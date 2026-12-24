@@ -239,15 +239,6 @@ pub struct ExtensionRegistry {
 }
 
 impl ExtensionRegistry {
-    pub fn review(
-        &self,
-        request: &ash_action_policy::ActionReviewRequest,
-        cancellation: &CancellationToken,
-        execution: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<ash_protocol::ClassifierAssessment, ExtensionError> {
-        async_utils::block_on(self.review_async(request, cancellation, execution))
-    }
-
     pub async fn review_async(
         &self,
         request: &ash_action_policy::ActionReviewRequest,
@@ -432,19 +423,22 @@ impl ExtensionRegistry {
         Ok(tools)
     }
 
-    pub fn contribute_skill_activations(
+    pub async fn contribute_skill_activations(
         &self,
         input: SkillActivationContext<'_>,
     ) -> Result<Vec<FrozenSkillActivation>, ExtensionError> {
         let mut activations = Vec::new();
         let mut identities = BTreeSet::new();
         for contributor in &self.skill_activation {
-            for activation in contributor.contribute(match input.session_id() {
-                Some(session_id) => {
-                    SkillActivationContext::for_session(session_id, input.user_input())
-                }
-                None => SkillActivationContext::new(input.user_input()),
-            })? {
+            for activation in contributor
+                .contribute(match input.session_id() {
+                    Some(session_id) => {
+                        SkillActivationContext::for_session(session_id, input.user_input())
+                    }
+                    None => SkillActivationContext::new(input.user_input()),
+                })
+                .await?
+            {
                 if !identities.insert(activation.id.clone()) {
                     return Err(ExtensionError::new(format!(
                         "multiple extensions activated Skill '{}:{}'",

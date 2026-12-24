@@ -89,7 +89,7 @@ pub(crate) struct AddedDir {
     pub(crate) choices: DirChoices,
 }
 
-pub(crate) fn load_selection<T>(
+pub(crate) async fn load_selection<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
 ) -> Result<DirChoices, ClientError>
@@ -100,10 +100,11 @@ where
         .list_session_dirs(SessionDirListParams {
             session_id: session_id.clone(),
         })
+        .await
         .map(|result| choices(session_id, result))
 }
 
-pub(crate) fn add<T>(
+pub(crate) async fn add<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     path: PathBuf,
@@ -117,6 +118,7 @@ where
             path,
             permissions: Vec::new(),
         })
+        .await
         .map_err(|error| error.to_string())?;
     let already_present = match result.mutation {
         SessionDirMutationDto::Added => false,
@@ -140,7 +142,7 @@ where
     })
 }
 
-pub(crate) fn remove<T>(
+pub(crate) async fn remove<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     path: PathBuf,
@@ -153,6 +155,7 @@ where
             session_id: session_id.clone(),
             path,
         })
+        .await
         .map(|result| {
             choices(
                 session_id,
@@ -164,7 +167,7 @@ where
         })
 }
 
-pub(crate) fn set_permissions<T>(
+pub(crate) async fn set_permissions<T>(
     client: &mut AppServerClient<T>,
     params: SessionDirectoryGrantSetParams,
 ) -> Result<DirChoices, ClientError>
@@ -172,18 +175,21 @@ where
     T: JsonRpcTransport,
 {
     let session_id = params.session_id.clone();
-    client.set_session_directory_grant(params).map(|result| {
-        choices(
-            &session_id,
-            SessionDirListResult {
-                revision: result.revision,
-                dirs: result.dirs,
-            },
-        )
-    })
+    client
+        .set_session_directory_grant(params)
+        .await
+        .map(|result| {
+            choices(
+                &session_id,
+                SessionDirListResult {
+                    revision: result.revision,
+                    dirs: result.dirs,
+                },
+            )
+        })
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     command: Command,
@@ -193,27 +199,29 @@ where
 {
     match command {
         Command::Add { request_id, path } => {
-            let result = add(client, session_id, path);
+            let result = add(client, session_id, path).await;
             return Ok(Event::AddCompleted { request_id, result });
         }
         Command::Remove { path } => {
             let event_path = path.clone();
-            remove(client, session_id, path).map(|choices| Event::Removed {
-                path: event_path,
-                choices,
-            })
+            remove(client, session_id, path)
+                .await
+                .map(|choices| Event::Removed {
+                    path: event_path,
+                    choices,
+                })
         }
-        Command::SetPermissions(params) => {
-            set_permissions(client, params).map(Event::PermissionsUpdated)
-        }
-        Command::MoveSession { path } => {
-            move_session(client, session_id, path).map(|path| Event::Moved { path })
-        }
+        Command::SetPermissions(params) => set_permissions(client, params)
+            .await
+            .map(Event::PermissionsUpdated),
+        Command::MoveSession { path } => move_session(client, session_id, path)
+            .await
+            .map(|path| Event::Moved { path }),
     }
     .map_err(|error| error.to_string())
 }
 
-pub(crate) fn move_session<T>(
+pub(crate) async fn move_session<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     path: PathBuf,
@@ -222,11 +230,13 @@ where
     T: JsonRpcTransport,
 {
     // Selecting a cwd does not grant filesystem or command permissions for it.
-    let target = client.move_session_dir(SessionDirMoveParams {
-        session_id: session_id.clone(),
-        path,
-        permissions: Vec::new(),
-    })?;
+    let target = client
+        .move_session_dir(SessionDirMoveParams {
+            session_id: session_id.clone(),
+            path,
+            permissions: Vec::new(),
+        })
+        .await?;
     Ok(target.cwd)
 }
 

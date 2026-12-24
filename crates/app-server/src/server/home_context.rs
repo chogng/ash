@@ -18,8 +18,9 @@ impl HomeContext {
     }
 }
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for HomeContext {
-    fn snapshot(
+    async fn snapshot(
         &self,
         request: &HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {

@@ -3,7 +3,6 @@ use ash_model_provider::ModelEventSink;
 use ash_model_provider::ModelInvoker;
 use ash_model_provider::ModelProviderError;
 use ash_protocol::ModelRequest;
-use ash_protocol::ModelResponse;
 use core_api::CoreError;
 use core_api::ModelSelection;
 use core_api::ModelService;
@@ -15,13 +14,22 @@ use std::time::Instant;
 
 struct ReadOnlyAuth;
 impl ash_client::OperationClient for ReadOnlyAuth {
-    fn execute(
-        &self,
-        _: &ash_client::ClientRequest,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        Err(ash_client::ClientError::Transport(
-            "Live memory tests do not refresh authentication".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Err(ash_client::ClientError::Transport(
+                "Live memory tests do not refresh authentication".into(),
+            ))
+        })
     }
 }
 struct IgnoreDeltas;
@@ -35,38 +43,42 @@ struct LiveModel {
     requests: Mutex<Vec<ModelRequest>>,
 }
 impl ModelService for LiveModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let mut request = request.clone();
-        request.reasoning = Some(ash_protocol::ReasoningConfig {
-            effort: ash_protocol::ReasoningEffort::Low,
-            summary: false,
-        });
-        self.requests.lock().unwrap().push(request.clone());
-        self.model
-            .stream_with_cancellation(&request, cancellation, &mut IgnoreDeltas)
-            .map_err(|error| {
-                let category = match error {
-                    ModelProviderError::InvalidRequest(message) => {
-                        format!("invalid request: {message}")
-                    }
-                    ModelProviderError::AuthFailed(_) => "authentication failed".into(),
-                    ModelProviderError::Credential(_) => "credential unavailable".into(),
-                    ModelProviderError::ConfigurationMissing => "configuration missing".into(),
-                    ModelProviderError::Api(_) => "API request failed".into(),
-                    _ => "model response failed".into(),
-                };
-                eprintln!("Live memory acceptance: {category}");
-                CoreError::Model(format!("Live memory provider: {category}"))
-            })
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut request = request.clone();
+            request.reasoning = Some(ash_protocol::ReasoningConfig {
+                effort: ash_protocol::ReasoningEffort::Low,
+                summary: false,
+            });
+            self.requests.lock().unwrap().push(request.clone());
+            self.model
+                .execute_async(&request, cancellation, Some(&mut IgnoreDeltas))
+                .await
+                .map_err(|error| {
+                    let category = match error {
+                        ModelProviderError::InvalidRequest(message) => {
+                            format!("invalid request: {message}")
+                        }
+                        ModelProviderError::AuthFailed(_) => "authentication failed".into(),
+                        ModelProviderError::Credential(_) => "credential unavailable".into(),
+                        ModelProviderError::ConfigurationMissing => "configuration missing".into(),
+                        ModelProviderError::Api(_) => "API request failed".into(),
+                        _ => "model response failed".into(),
+                    };
+                    eprintln!("Live memory acceptance: {category}");
+                    CoreError::Model(format!("Live memory provider: {category}"))
+                })
+        })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Live provider acceptance; uses existing read-only authentication and isolated synthetic memories"]
 async fn memories_live_model_saves_and_recalls_an_authorized_fact() {
     let home = ash_chatgpt::codex_home().expect("Authentication home unavailable");
@@ -95,23 +107,26 @@ async fn memories_live_model_saves_and_recalls_an_authorized_fact() {
                 &model_provider_info::ModelProviderConfig::new(model_ref.provider.clone()),
                 &model_ref,
             )
+            .await
             .map_err(|_| "Live model initialization failed")
             .unwrap(),
         requests: Mutex::new(Vec::new()),
     });
     let root = tempfile::tempdir().unwrap();
     let server = super::server_with_model(model.clone())
+        .await
         .with_config_store(enabled_memories(root.path()))
         .with_local_memories(&root.path().join("state.sqlite"))
+        .await
         .unwrap();
     let mut host = server.product_host_connection();
-    super::initialize(&server, &mut host);
-    let session = super::create_session(&server, &mut host, 2, "memory-live")["result"]["session"]
+    super::initialize(&server, &mut host).await;
+    let session = super::create_session(&server, &mut host, 2, "memory-live").await["result"]["session"]
         ["sessionId"]
         .as_str()
         .unwrap()
         .to_owned();
-    let thread = super::create_thread(&server, &mut host, 3, "memory-live", &session, 0)["result"]
+    let thread = super::create_thread(&server, &mut host, 3, "memory-live", &session, 0).await["result"]
         ["value"]["threadId"]
         .as_str()
         .unwrap()
@@ -120,7 +135,7 @@ async fn memories_live_model_saves_and_recalls_an_authorized_fact() {
         &server,
         &mut host,
         json!({"jsonrpc":"2.0","id":4,"method":"memory/policy/update","params":{"commandId":"enable","scope":{"type":"profile"},"expectedRevision":0,"automaticRead":"firstInvocation","modelWrite":"enabled"}}),
-    );
+    ).await;
     assert!(
         enabled.get("error").is_none(),
         "Memory consent was not enabled"
@@ -137,7 +152,7 @@ async fn memories_live_model_saves_and_recalls_an_authorized_fact() {
             &server,
             host,
             json!({"jsonrpc":"2.0","id":id,"method":"session/request","params":{"commandId":format!("turn-{id}"),"sessionId":session,"request":{"type":"startTurn","threadId":thread,"expectedSequence":sequence,"input":[{"type":"text","text":prompt}],"toolMode":"direct"}}}),
-        );
+        ).await;
         assert!(started.get("error").is_none(), "Live Turn was not accepted");
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
@@ -167,7 +182,7 @@ async fn memories_live_model_saves_and_recalls_an_authorized_fact() {
         &server,
         &mut host,
         json!({"jsonrpc":"2.0","id":6,"method":"memory/search","params":{"scope":{"type":"profile"},"query":"cobalt"}}),
-    );
+    ).await;
     assert_eq!(
         saved["result"]["matches"].as_array().map(Vec::len),
         Some(1),

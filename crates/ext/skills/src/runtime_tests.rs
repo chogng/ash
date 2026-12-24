@@ -171,6 +171,7 @@ async fn extension_owns_explicit_activation_and_model_fragment_contribution() {
 
     let activations = registry
         .contribute_skill_activations(SkillActivationContext::new(&input))
+        .await
         .unwrap();
     assert_eq!(activations.len(), 1);
     assert_eq!(activations[0].reason, SkillActivationReason::Explicit);
@@ -589,8 +590,8 @@ fn dir_source_and_watcher_filter_are_runtime_owned() {
     let _ = fs::remove_dir_all(dir);
 }
 
-#[test]
-fn session_loads_skills_from_its_checkout() {
+#[tokio::test]
+async fn session_loads_skills_from_its_checkout() {
     struct Checkout(PathBuf);
 
     impl crate::SessionSkillSourceProvider for Checkout {
@@ -625,7 +626,7 @@ fn session_loads_skills_from_its_checkout() {
     let session = ash_protocol::SessionId::new("checkout-session").unwrap();
     for snapshot in [
         runtime.list_for_session(&session).unwrap(),
-        runtime.list_context_for_session(&session).unwrap(),
+        runtime.list_context_for_session(&session).await.unwrap(),
     ] {
         assert_eq!(snapshot.entries.len(), 1);
         assert_eq!(
@@ -657,8 +658,8 @@ fn directory_skill_watch_scope_stays_on_the_catalog_when_missing_or_present() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn live_directory_skill_watcher_discovers_creation_edits_and_recreation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_directory_skill_watcher_discovers_creation_edits_and_recreation() {
     struct Events(std::sync::mpsc::Sender<u64>);
     impl crate::SkillRuntimeEventSink for Events {
         fn skills_changed(&self, generation: u64) {
@@ -677,7 +678,9 @@ fn live_directory_skill_watcher_discovers_creation_edits_and_recreation() {
     )
     .unwrap();
     runtime.bind_dir_root(dir.clone()).unwrap();
-    let watcher = runtime.start_watching();
+    let watcher = runtime
+        .start_watching(&tokio::runtime::Handle::current())
+        .unwrap();
     let root = dir.join(".ash/skills");
     let mut generation = runtime.list(SkillCatalogReload::Cached).unwrap().generation;
 

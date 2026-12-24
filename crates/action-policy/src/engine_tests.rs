@@ -42,10 +42,10 @@ struct PanicClassifier;
 impl ActionClassifier for PanicClassifier {
     type Error = TestClassifierError;
 
-    fn classify(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         panic!("classifier should not have been called")
     }
@@ -56,10 +56,10 @@ struct StaticClassifier(Result<ClassifierAssessment, TestClassifierError>);
 impl ActionClassifier for StaticClassifier {
     type Error = TestClassifierError;
 
-    fn classify(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         self.0.clone()
     }
@@ -83,11 +83,13 @@ fn request(sandbox: SandboxCompatibility) -> ActionReviewRequest {
     )
 }
 
-fn decide<C: ActionClassifier>(
+async fn decide<C: ActionClassifier>(
     engine: &ActionPolicyEngine<C>,
     request: &ActionReviewRequest,
 ) -> Result<ExecutionDecision, PolicyError> {
-    engine.decide(request, &CancellationSource::new().token())
+    engine
+        .decide(request, &CancellationSource::new().token())
+        .await
 }
 
 fn exact_exec_policy(digest: &ActionDigest, effect: ExecPolicyEffect) -> ExecPolicySnapshot {
@@ -108,8 +110,8 @@ fn exact_exec_policy(digest: &ActionDigest, effect: ExecPolicyEffect) -> ExecPol
     .unwrap()
 }
 
-#[test]
-fn supported_actions_run_in_the_sandbox_without_classifier_review() {
+#[tokio::test]
+async fn supported_actions_run_in_the_sandbox_without_classifier_review() {
     let policy = SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied);
     let request = request(SandboxCompatibility::Supported(policy));
     let engine = ActionPolicyEngine::with_no_exec_rules(
@@ -119,13 +121,13 @@ fn supported_actions_run_in_the_sandbox_without_classifier_review() {
     );
 
     assert_eq!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::RunSandboxed(policy)
     );
 }
 
-#[test]
-fn review_after_authoritative_ask_user_does_not_reapply_the_sandbox_fast_path() {
+#[tokio::test]
+async fn review_after_authoritative_ask_user_does_not_reapply_the_sandbox_fast_path() {
     let policy = SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied);
     let request = request(SandboxCompatibility::Supported(policy));
     let assessment = ClassifierAssessment::new(
@@ -148,14 +150,15 @@ fn review_after_authoritative_ask_user_does_not_reapply_the_sandbox_fast_path() 
 
     assert!(matches!(
         engine
-            .review_after_authoritative_ask_user(&request, &CancellationSource::new().token())
+            .review_after_authoritative_ask_user_async(&request, &CancellationSource::new().token())
+            .await
             .unwrap(),
         ExecutionDecision::RunAutoReviewed(_)
     ));
 }
 
-#[test]
-fn confirmed_sandbox_denial_reaches_the_classifier() {
+#[tokio::test]
+async fn confirmed_sandbox_denial_reaches_the_classifier() {
     let policy = SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied);
     let request = request(SandboxCompatibility::Supported(policy)).after_sandbox_denial(
         SandboxDenialEvidence::new("network access denied", "operation not permitted"),
@@ -179,13 +182,13 @@ fn confirmed_sandbox_denial_reaches_the_classifier() {
     );
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::RunAutoReviewed(_)
     ));
 }
 
-#[test]
-fn exact_user_allowlist_entry_remains_an_explicit_unsandboxed_path() {
+#[tokio::test]
+async fn exact_user_allowlist_entry_remains_an_explicit_unsandboxed_path() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -203,15 +206,15 @@ fn exact_user_allowlist_entry_remains_an_explicit_unsandboxed_path() {
     .with_user_allowlist(UserAllowlist::new([grant]));
 
     assert_eq!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::RunUnsandboxed {
             grant_id: GrantId::new("grant-1")
         }
     );
 }
 
-#[test]
-fn medium_risk_implicitly_authorized_action_receives_a_bound_auto_review_grant() {
+#[tokio::test]
+async fn medium_risk_implicitly_authorized_action_receives_a_bound_auto_review_grant() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -233,7 +236,7 @@ fn medium_risk_implicitly_authorized_action_receives_a_bound_auto_review_grant()
         ReviewFailurePolicy::Block,
     );
 
-    let ExecutionDecision::RunAutoReviewed(grant) = decide(&engine, &request).unwrap() else {
+    let ExecutionDecision::RunAutoReviewed(grant) = decide(&engine, &request).await.unwrap() else {
         panic!("eligible reviewer approval must create a policy-bound grant");
     };
     assert_eq!(grant.assessment_id(), &AssessmentId::new("assessment-1"));
@@ -244,8 +247,8 @@ fn medium_risk_implicitly_authorized_action_receives_a_bound_auto_review_grant()
     ));
 }
 
-#[test]
-fn invalid_approval_capabilities_fail_closed_for_any_classifier() {
+#[tokio::test]
+async fn invalid_approval_capabilities_fail_closed_for_any_classifier() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -274,14 +277,14 @@ fn invalid_approval_capabilities_fail_closed_for_any_classifier() {
         );
 
         assert!(matches!(
-            decide(&engine, &request).unwrap(),
+            decide(&engine, &request).await.unwrap(),
             ExecutionDecision::Block(BlockReason::ReviewFailed { .. })
         ));
     }
 }
 
-#[test]
-fn high_risk_action_without_explicit_authorization_asks_the_user() {
+#[tokio::test]
+async fn high_risk_action_without_explicit_authorization_asks_the_user() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -303,14 +306,14 @@ fn high_risk_action_without_explicit_authorization_asks_the_user() {
         ReviewFailurePolicy::Block,
     );
 
-    let ExecutionDecision::AskUser(approval) = decide(&engine, &request).unwrap() else {
+    let ExecutionDecision::AskUser(approval) = decide(&engine, &request).await.unwrap() else {
         panic!("high risk without explicit authorization must ask the user");
     };
     assert_eq!(approval.assessment(), Some(&assessment));
 }
 
-#[test]
-fn critical_risk_action_cannot_be_auto_approved() {
+#[tokio::test]
+async fn critical_risk_action_cannot_be_auto_approved() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -333,13 +336,13 @@ fn critical_risk_action_cannot_be_auto_approved() {
     );
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::Block(BlockReason::CriticalRisk { .. })
     ));
 }
 
-#[test]
-fn revised_action_cannot_broaden_the_resolved_capabilities() {
+#[tokio::test]
+async fn revised_action_cannot_broaden_the_resolved_capabilities() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -363,13 +366,13 @@ fn revised_action_cannot_broaden_the_resolved_capabilities() {
     );
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::Block(BlockReason::ReviewFailed { .. })
     ));
 }
 
-#[test]
-fn deterministic_deny_never_calls_the_classifier() {
+#[tokio::test]
+async fn deterministic_deny_never_calls_the_classifier() {
     let request = request(SandboxCompatibility::NotApplicable {
         reason: "external action".to_owned(),
     });
@@ -385,13 +388,13 @@ fn deterministic_deny_never_calls_the_classifier() {
     );
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::Block(BlockReason::DeterministicRule { .. })
     ));
 }
 
-#[test]
-fn classifier_failure_asks_only_when_the_host_selected_that_failure_policy() {
+#[tokio::test]
+async fn classifier_failure_asks_only_when_the_host_selected_that_failure_policy() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -402,13 +405,13 @@ fn classifier_failure_asks_only_when_the_host_selected_that_failure_policy() {
     );
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::AskUser(_)
     ));
 }
 
-#[test]
-fn rejects_assessment_bound_to_another_action() {
+#[tokio::test]
+async fn rejects_assessment_bound_to_another_action() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -428,13 +431,13 @@ fn rejects_assessment_bound_to_another_action() {
     );
 
     assert_eq!(
-        decide(&engine, &request),
+        decide(&engine, &request).await,
         Err(PolicyError::ClassifierBindingMismatch)
     );
 }
 
-#[test]
-fn built_in_sandbox_requirement_overrides_the_user_allowlist() {
+#[tokio::test]
+async fn built_in_sandbox_requirement_overrides_the_user_allowlist() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network unavailable".to_owned(),
     });
@@ -455,13 +458,13 @@ fn built_in_sandbox_requirement_overrides_the_user_allowlist() {
     .with_user_allowlist(UserAllowlist::new([grant]));
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::Block(BlockReason::SandboxRequiredButUnavailable { .. })
     ));
 }
 
-#[test]
-fn require_sandbox_rule_blocks_after_the_sandbox_denies_execution() {
+#[tokio::test]
+async fn require_sandbox_rule_blocks_after_the_sandbox_denies_execution() {
     let policy = SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied);
     let request = request(SandboxCompatibility::Supported(policy)).after_sandbox_denial(
         SandboxDenialEvidence::new("network access denied", "operation not permitted"),
@@ -476,13 +479,13 @@ fn require_sandbox_rule_blocks_after_the_sandbox_denies_execution() {
     );
 
     assert!(matches!(
-        decide(&engine, &request).unwrap(),
+        decide(&engine, &request).await.unwrap(),
         ExecutionDecision::Block(BlockReason::SandboxRequiredButUnavailable { .. })
     ));
 }
 
-#[test]
-fn deterministic_allow_creates_an_exact_action_policy_grant() {
+#[tokio::test]
+async fn deterministic_allow_creates_an_exact_action_policy_grant() {
     let request = request(SandboxCompatibility::NotApplicable {
         reason: "host-mediated action".to_owned(),
     });
@@ -498,7 +501,8 @@ fn deterministic_allow_creates_an_exact_action_policy_grant() {
         ReviewFailurePolicy::Block,
     );
 
-    let ExecutionDecision::RunExecPolicyGranted(grant) = decide(&engine, &request).unwrap() else {
+    let ExecutionDecision::RunExecPolicyGranted(grant) = decide(&engine, &request).await.unwrap()
+    else {
         panic!("deterministic allow must create an exact action-policy grant");
     };
     assert_eq!(grant.exec_policy_revision(), &expected_exec_revision);

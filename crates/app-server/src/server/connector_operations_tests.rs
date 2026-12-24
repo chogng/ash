@@ -27,7 +27,7 @@ use connectors::ConnectorRuntimeBinding;
 use std::sync::Arc;
 use std::time::Duration;
 
-fn server() -> AppServer {
+async fn server() -> AppServer {
     let connector = ConnectorDefinition::new(
         ConnectorId::new("acme/github:connector:account").unwrap(),
         "GitHub",
@@ -36,10 +36,10 @@ fn server() -> AppServer {
     )
     .unwrap();
     let authority = ConnectorAuthority::in_memory([connector]).unwrap();
-    server_with_authority(authority)
+    server_with_authority(authority).await
 }
 
-fn server_with_authority(authority: ConnectorAuthority) -> AppServer {
+async fn server_with_authority(authority: ConnectorAuthority) -> AppServer {
     let service = Arc::new(ConnectorCredentialService::new(
         authority,
         Arc::new(MemorySecretStore::default()),
@@ -52,13 +52,16 @@ fn server_with_authority(authority: ConnectorAuthority) -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_connector_service(service)
 }
 
 struct TestOAuthProvider;
 
+#[async_trait::async_trait]
 impl ConnectorOAuthProvider for TestOAuthProvider {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _connector: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
@@ -72,7 +75,7 @@ impl ConnectorOAuthProvider for TestOAuthProvider {
         Ok(url.to_string())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _connector: &ConnectorDefinition,
         request: ConnectorOAuthExchangeRequest<'_>,
@@ -86,7 +89,7 @@ impl ConnectorOAuthProvider for TestOAuthProvider {
         })
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _connector: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
@@ -97,7 +100,7 @@ impl ConnectorOAuthProvider for TestOAuthProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _connector: &ConnectorDefinition,
         _request: ConnectorOAuthRevokeRequest,
@@ -106,7 +109,7 @@ impl ConnectorOAuthProvider for TestOAuthProvider {
     }
 }
 
-fn oauth_server(binding: ConnectorRuntimeBinding) -> AppServer {
+async fn oauth_server(binding: ConnectorRuntimeBinding) -> AppServer {
     let connector_id = ConnectorId::new("acme/github:connector:account").unwrap();
     let connector =
         ConnectorDefinition::new(connector_id.clone(), "GitHub", "GitHub tools", binding).unwrap();
@@ -128,14 +131,17 @@ fn oauth_server(binding: ConnectorRuntimeBinding) -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_connector_service(service)
     .with_connector_oauth_service(oauth)
 }
 
 struct TestDeviceOAuthProvider;
 
+#[async_trait::async_trait]
 impl ConnectorDeviceOAuthProvider for TestDeviceOAuthProvider {
-    fn start(
+    async fn start(
         &self,
         _: &ConnectorDefinition,
     ) -> Result<ConnectorDeviceOAuthGrant, ConnectorOAuthError> {
@@ -148,7 +154,7 @@ impl ConnectorDeviceOAuthProvider for TestDeviceOAuthProvider {
         })
     }
 
-    fn poll(
+    async fn poll(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorDeviceOAuthPollRequest<'_>,
@@ -164,7 +170,7 @@ impl ConnectorDeviceOAuthProvider for TestDeviceOAuthProvider {
         ))
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
@@ -175,7 +181,7 @@ impl ConnectorDeviceOAuthProvider for TestDeviceOAuthProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &ConnectorDefinition,
         _: ConnectorOAuthRevokeRequest,
@@ -188,7 +194,7 @@ impl ConnectorDeviceOAuthProvider for TestDeviceOAuthProvider {
     }
 }
 
-fn device_oauth_server() -> AppServer {
+async fn device_oauth_server() -> AppServer {
     let connector_id = ConnectorId::new("acme/github:connector:account").unwrap();
     let connector = ConnectorDefinition::new(
         connector_id.clone(),
@@ -215,11 +221,13 @@ fn device_oauth_server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_connector_service(service)
     .with_connector_device_oauth_service(oauth)
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut crate::server::ConnectionState,
     id: u64,
@@ -232,12 +240,12 @@ fn call(
         "method": method,
         "params": params,
     });
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-#[test]
-fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets() {
+    let server = server().await;
     let mut connection = server.connection();
     let initialized = call(
         &server,
@@ -248,7 +256,8 @@ fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some());
     assert_eq!(initialized["result"]["capabilities"]["connectors"], true);
 
@@ -258,7 +267,8 @@ fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets
         2,
         "connector/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["generation"], 1);
     assert_eq!(
         listed["result"]["connectors"][0]["mcpServerId"],
@@ -283,7 +293,8 @@ fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets
             "accountDisplayName": "Octocat",
             "apiToken": "super-secret-token"
         }),
-    );
+    )
+    .await;
     assert_eq!(connected["result"]["generation"], 3);
     assert_eq!(connected["result"]["disposition"], "updated");
 
@@ -293,7 +304,8 @@ fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets
         4,
         "connector/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let serialized = connected_list.to_string();
     assert!(!serialized.contains("super-secret-token"));
     assert!(!serialized.contains("credentialReference"));
@@ -329,20 +341,22 @@ fn app_server_connects_lists_notifies_and_disconnects_without_projecting_secrets
             "expectedGeneration": 3,
             "connectorId": "acme/github:connector:account"
         }),
-    );
+    )
+    .await;
     assert_eq!(disconnected["result"]["command"]["generation"], 4);
     assert_eq!(disconnected["result"]["credentialCleanup"], "deleted");
 }
 
-#[test]
-fn app_server_oauth_is_one_shot_and_projects_only_browser_navigation_values() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_oauth_is_one_shot_and_projects_only_browser_navigation_values() {
     verify_oauth_connection(
         ConnectorRuntimeBinding::mcp_server("plugin:acme/github:mcp:github").unwrap(),
-    );
+    )
+    .await;
 }
 
-#[test]
-fn connector_list_reports_package_issues_and_never_offers_a_token_for_a_missing_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connector_list_reports_package_issues_and_never_offers_a_token_for_a_missing_provider() {
     let connector = ConnectorDefinition::new(
         ConnectorId::new("acme/github:connector:account").unwrap(),
         "GitHub",
@@ -361,7 +375,7 @@ fn connector_list_reports_package_issues_and_never_offers_a_token_for_a_missing_
             .into(),
         )
         .unwrap();
-    let server = server_with_authority(authority);
+    let server = server_with_authority(authority).await;
     let mut connection = server.connection();
     call(
         &server,
@@ -371,14 +385,16 @@ fn connector_list_reports_package_issues_and_never_offers_a_token_for_a_missing_
         serde_json::json!({
             "clientInfo": {"name": "test", "version": "1"}, "capabilities": {}
         }),
-    );
+    )
+    .await;
     let listed = call(
         &server,
         &mut connection,
         2,
         "connector/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["packageIssues"],
         serde_json::json!({"acme/broken": "missingService"})
@@ -392,14 +408,14 @@ fn connector_list_reports_package_issues_and_never_offers_a_token_for_a_missing_
     assert_eq!(account.get("mcpServerId"), Some(&serde_json::Value::Null));
 }
 
-#[test]
-fn connector_native_provider_signs_in_without_a_tool_server() {
-    verify_oauth_connection(ConnectorRuntimeBinding::Provider);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connector_native_provider_signs_in_without_a_tool_server() {
+    verify_oauth_connection(ConnectorRuntimeBinding::Provider).await;
 }
 
-fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
+async fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
     let native = binding == ConnectorRuntimeBinding::Provider;
-    let server = oauth_server(binding);
+    let server = oauth_server(binding).await;
     let mut connection = server.connection();
     call(
         &server,
@@ -410,14 +426,16 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let listed = call(
         &server,
         &mut connection,
         2,
         "connector/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["connectors"][0]["availableActions"],
         serde_json::json!(["connectOAuth"])
@@ -440,7 +458,8 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
                 "accountDisplayName": "Octocat",
                 "apiToken": "test-value"
             }),
-        );
+        )
+        .await;
         assert_eq!(rejected["error"]["code"], -32036);
     }
 
@@ -456,7 +475,8 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
             "connectionGeneration": 1,
             "redirectUri": "http://127.0.0.1:43117/oauth/callback"
         }),
-    );
+    )
+    .await;
     let authorization_url = started["result"]["authorizationUrl"].as_str().unwrap();
     let parsed = url::Url::parse(authorization_url).unwrap();
     let state = parsed
@@ -475,7 +495,8 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
             "state": &state,
             "authorizationCode": "one-shot-code"
         }),
-    );
+    )
+    .await;
     assert_eq!(completed["result"]["generation"], 3);
     let serialized = call(
         &server,
@@ -484,6 +505,7 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
         "connector/list",
         serde_json::json!({}),
     )
+    .await
     .to_string();
     assert!(!serialized.contains("one-shot-code"));
     assert!(!serialized.contains("provider-access-token"));
@@ -498,7 +520,8 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
             "state": &state,
             "authorizationCode": "one-shot-code"
         }),
-    );
+    )
+    .await;
     assert_eq!(replayed_callback["error"]["code"], -32038);
     assert_eq!(
         replayed_callback["error"]["message"],
@@ -506,9 +529,9 @@ fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
     );
 }
 
-#[test]
-fn app_server_device_oauth_projects_only_user_values_and_connects_after_poll() {
-    let server = device_oauth_server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_device_oauth_projects_only_user_values_and_connects_after_poll() {
+    let server = device_oauth_server().await;
     let mut connection = server.connection();
     call(
         &server,
@@ -519,14 +542,16 @@ fn app_server_device_oauth_projects_only_user_values_and_connects_after_poll() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let listed = call(
         &server,
         &mut connection,
         2,
         "connector/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["connectors"][0]["oauthMethods"],
         serde_json::json!(["device"])
@@ -542,7 +567,8 @@ fn app_server_device_oauth_projects_only_user_values_and_connects_after_poll() {
             "connectorId": "acme/github:connector:account",
             "connectionGeneration": 1
         }),
-    );
+    )
+    .await;
     assert_eq!(started["result"]["userCode"], "ABCD-EFGH");
     assert_eq!(
         started["result"]["verificationUri"],
@@ -557,7 +583,8 @@ fn app_server_device_oauth_projects_only_user_values_and_connects_after_poll() {
         4,
         "connector/connect/oauth/device/poll",
         serde_json::json!({"flowId": started["result"]["flowId"]}),
-    );
+    )
+    .await;
     assert_eq!(polled["result"]["status"], "connected");
     let serialized = call(
         &server,
@@ -566,14 +593,15 @@ fn app_server_device_oauth_projects_only_user_values_and_connects_after_poll() {
         "connector/list",
         serde_json::json!({}),
     )
+    .await
     .to_string();
     assert!(!serialized.contains("device-access-token"));
     assert!(!serialized.contains("device-lifecycle"));
 }
 
-#[test]
-fn app_server_device_oauth_cancel_consumes_the_flow_and_revokes_connecting_state() {
-    let server = device_oauth_server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_device_oauth_cancel_consumes_the_flow_and_revokes_connecting_state() {
+    let server = device_oauth_server().await;
     let mut connection = server.connection();
     call(
         &server,
@@ -584,7 +612,8 @@ fn app_server_device_oauth_cancel_consumes_the_flow_and_revokes_connecting_state
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let started = call(
         &server,
         &mut connection,
@@ -596,14 +625,16 @@ fn app_server_device_oauth_cancel_consumes_the_flow_and_revokes_connecting_state
             "connectorId": "acme/github:connector:account",
             "connectionGeneration": 1
         }),
-    );
+    )
+    .await;
     let cancelled = call(
         &server,
         &mut connection,
         3,
         "connector/connect/oauth/device/cancel",
         serde_json::json!({"flowId": started["result"]["flowId"]}),
-    );
+    )
+    .await;
     assert_eq!(cancelled["result"]["generation"], 3);
     let replay = call(
         &server,
@@ -611,13 +642,14 @@ fn app_server_device_oauth_cancel_consumes_the_flow_and_revokes_connecting_state
         4,
         "connector/connect/oauth/device/cancel",
         serde_json::json!({"flowId": started["result"]["flowId"]}),
-    );
+    )
+    .await;
     assert_eq!(replay["error"]["code"], -32038);
 }
 
-#[test]
-fn connector_enablement_roundtrips_retained_authorization_without_secret_projection() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connector_enablement_roundtrips_retained_authorization_without_secret_projection() {
+    let server = server().await;
     let mut connection = server.connection();
     call(
         &server,
@@ -627,7 +659,7 @@ fn connector_enablement_roundtrips_retained_authorization_without_secret_project
         serde_json::json!({
             "clientInfo": { "name": "connector-enablement-test", "version": "1" }, "capabilities": {}
         }),
-    );
+    ).await;
     let connected = call(
         &server,
         &mut connection,
@@ -638,7 +670,8 @@ fn connector_enablement_roundtrips_retained_authorization_without_secret_project
             "connectorId": "acme/github:connector:account", "connectionGeneration": 1,
             "accountId": "octocat", "accountDisplayName": "Octocat", "apiToken": "retained-secret"
         }),
-    );
+    )
+    .await;
     assert_eq!(connected["result"]["generation"], 3);
     for (request_id, enabled, expected_generation) in [(3, false, 3), (5, true, 4)] {
         let changed = call(
@@ -650,7 +683,7 @@ fn connector_enablement_roundtrips_retained_authorization_without_secret_project
                 "commandId": format!("enablement-{request_id}"), "expectedGeneration": expected_generation,
                 "connectorId": "acme/github:connector:account", "enabled": enabled
             }),
-        );
+        ).await;
         assert_eq!(changed["result"]["generation"], expected_generation + 1);
         let list = call(
             &server,
@@ -658,7 +691,8 @@ fn connector_enablement_roundtrips_retained_authorization_without_secret_project
             request_id + 1,
             "connector/list",
             serde_json::json!({}),
-        );
+        )
+        .await;
         let connector = &list["result"]["connectors"][0];
         assert_eq!(connector["enabled"], enabled);
         assert_eq!(connector["state"]["status"], "connected");
@@ -676,6 +710,7 @@ fn connector_enablement_roundtrips_retained_authorization_without_secret_project
             "commandId": "stale-enablement", "expectedGeneration": 3,
             "connectorId": "acme/github:connector:account", "enabled": false
         }),
-    );
+    )
+    .await;
     assert!(stale.get("error").is_some());
 }

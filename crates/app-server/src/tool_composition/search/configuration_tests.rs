@@ -15,8 +15,13 @@ use std::sync::atomic::Ordering;
 
 struct ReadyEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for ReadyEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -81,15 +86,15 @@ fn hybrid_config() -> (ToolSearchConfig, BTreeMap<ProviderId, ModelProviderConfi
     )
 }
 
-#[test]
-fn hybrid_resolution_uses_the_selected_model_and_passes_the_probe() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hybrid_resolution_uses_the_selected_model_and_passes_the_probe() {
     let (config, providers) = hybrid_config();
     let provider = Arc::new(TestSemanticModelProvider {
         resolutions: AtomicUsize::new(0),
     });
     let semantic_provider: Arc<dyn SemanticModelProvider> = provider.clone();
 
-    let resolution = resolve_tool_search(&config, &providers, Some(&semantic_provider));
+    let resolution = resolve_tool_search(&config, &providers, Some(&semantic_provider)).await;
 
     assert_eq!(provider.resolutions.load(Ordering::SeqCst), 1);
     assert_eq!(
@@ -100,11 +105,11 @@ fn hybrid_resolution_uses_the_selected_model_and_passes_the_probe() {
     );
 }
 
-#[test]
-fn missing_runtime_is_unavailable_without_enabling_lexical_fallback() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_runtime_is_unavailable_without_enabling_lexical_fallback() {
     let (config, providers) = hybrid_config();
 
-    let resolution = resolve_tool_search(&config, &providers, None);
+    let resolution = resolve_tool_search(&config, &providers, None).await;
 
     assert_eq!(
         resolution.status,

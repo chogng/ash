@@ -6,12 +6,13 @@ use std::sync::Mutex;
 
 struct Account(Mutex<GitHubAuthorization>);
 
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for Account {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
         Ok(self.0.lock().unwrap().clone())
     }
 
-    fn token(&self, grant: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
+    async fn token(&self, grant: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
         assert_eq!(grant.host, "github.com");
         assert_eq!(grant, &*self.0.lock().unwrap());
         Ok(SecretValue::new(b"fixture-account".to_vec()))
@@ -33,29 +34,29 @@ fn fixture(dir: &std::path::Path) -> (GitHubAccountMcp, Arc<Account>) {
     (source, account)
 }
 
-#[test]
-fn account_mcp_only_uses_a_current_github_com_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_mcp_only_uses_a_current_github_com_grant() {
     let dir = tempfile::tempdir().unwrap();
     let (source, account) = fixture(dir.path());
-    assert!(source.materialize(0).is_none());
+    assert!(source.materialize(0).await.is_none());
     source.revision.invalidate(0);
-    assert!(source.materialize(1).is_none());
+    assert!(source.materialize(1).await.is_none());
     std::fs::write(&source.program, b"fixture").unwrap();
     account.0.lock().unwrap().host = "enterprise.example".into();
-    assert!(source.materialize(1).is_none());
+    assert!(source.materialize(1).await.is_none());
     account.0.lock().unwrap().host = "github.com".into();
     let fence = AccountFence {
         source: source.clone(),
-        grant: account.authorization().unwrap(),
+        grant: account.authorization().await.unwrap(),
         revision: 1,
     };
-    assert!(fence.acquire().is_some());
+    assert!(fence.acquire().await.is_some());
     account.0.lock().unwrap().grant_id = "rotated".into();
-    assert!(fence.acquire().is_none());
+    assert!(fence.acquire().await.is_none());
     assert!(!fence.authorizes());
     assert_eq!(source.revision(), 2);
-    assert!(source.materialize(1).is_none());
-    assert!(source.materialize(2).is_some());
+    assert!(source.materialize(1).await.is_none());
+    assert!(source.materialize(2).await.is_some());
     source
         .policy
         .set_built_in_enablement(
@@ -64,12 +65,12 @@ fn account_mcp_only_uses_a_current_github_com_grant() {
             source.policy.generation(),
         )
         .unwrap();
-    assert!(source.materialize(2).is_none());
+    assert!(source.materialize(2).await.is_none());
 }
 
 #[cfg(unix)]
-#[test]
-fn account_mcp_shares_the_native_tool_set_and_retires_on_logout() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_mcp_shares_the_native_tool_set_and_retires_on_logout() {
     use ash_core::ToolService;
     use ash_core_plugins::BuiltInToolPermission;
     use ash_extension_api::ExtensionRegistryBuilder;
@@ -125,7 +126,7 @@ for line in sys.stdin:
     ]);
     let revisions = accounts.revisions();
     assert_eq!(revisions, [1]);
-    let server = accounts.servers(&revisions).pop().unwrap();
+    let server = accounts.servers(&revisions).await.pop().unwrap();
     assert!(!format!("{:?}", server.definition()).contains("fixture-account"));
     let config = ash_config::ConfigStore::open(dir.path().join("config.sqlite3")).unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
@@ -147,6 +148,7 @@ for line in sys.stdin:
         ),
         Default::default(),
     )
+    .await
     .unwrap()
     .unwrap();
     let mcp = Arc::new(mcp);
@@ -217,7 +219,7 @@ for line in sys.stdin:
     assert_eq!(mcp.tools.definitions().len(), 47);
     source.revision.invalidate(1);
     assert!(!accounts.is_current(&revisions));
-    assert!(accounts.servers(&revisions).is_empty());
+    assert!(accounts.servers(&revisions).await.is_empty());
     assert!(!tool.is_current());
     assert!(mcp.tools.definitions().is_empty());
     assert_eq!(app.tools(&source.policy, connected()).len(), 16);

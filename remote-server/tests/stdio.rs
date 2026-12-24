@@ -23,8 +23,8 @@ use ash_app_server_protocol::protocol::terminal::TerminalWriteParams;
 use base64::Engine;
 use tempfile::tempdir;
 
-#[test]
-fn remote_directories_share_a_backend_with_separate_authorities() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_directories_share_a_backend_with_separate_authorities() {
     let root = tempdir().unwrap();
     let profile = root.path().join("profile");
     let first_dir = root.path().join("first");
@@ -33,7 +33,7 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
         std::fs::create_dir(dir).unwrap();
         std::fs::write(dir.join("file.txt"), content).unwrap();
     }
-    let connect = |dir: Option<&std::path::Path>| {
+    let connect = async |dir: Option<&std::path::Path>| {
         let mut command = StdioAppServerCommand::new(env!("CARGO_BIN_EXE_ash-remote-server"))
             .with_argument("connect")
             .with_environment_variable("ASH_HOME", profile.clone().into_os_string())
@@ -50,6 +50,7 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap()
     };
     let backend = std::env::var_os("ASH_APP_SERVER_PATH")
@@ -67,10 +68,10 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
         )
         .unwrap()
     };
-    let first = connect(Some(&first_dir));
+    let first = connect(Some(&first_dir)).await;
     let initial = status();
-    let second = connect(Some(&second_dir));
-    let empty = connect(None);
+    let second = connect(Some(&second_dir)).await;
+    let empty = connect(None).await;
     let shared = status();
     assert!(initial.pid.is_some());
     assert_eq!(shared.pid, initial.pid);
@@ -90,6 +91,7 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
     assert_eq!(
         first_client
             .read_file(read("file.txt".into()))
+            .await
             .unwrap()
             .content,
         "first"
@@ -97,6 +99,7 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
     assert_eq!(
         second_client
             .read_file(read("file.txt".into()))
+            .await
             .unwrap()
             .content,
         "second"
@@ -104,18 +107,23 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
     assert!(
         first_client
             .read_file(read(second_dir.join("file.txt")))
+            .await
             .is_err()
     );
     assert!(
         empty
             .client()
             .read_file(read(first_dir.join("file.txt")))
+            .await
             .is_err()
     );
 
     // The shared process must preserve exact-revision save conflicts across connections.
-    let same_dir = connect(Some(&first_dir));
-    let before = first_client.read_file(read("file.txt".into())).unwrap();
+    let same_dir = connect(Some(&first_dir)).await;
+    let before = first_client
+        .read_file(read("file.txt".into()))
+        .await
+        .unwrap();
     same_dir
         .client()
         .write_file(FsWriteFileParams {
@@ -127,6 +135,7 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
             encoding: None,
             options: None,
         })
+        .await
         .unwrap();
     assert!(
         first_client
@@ -139,6 +148,7 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
                 encoding: None,
                 options: None,
             })
+            .await
             .is_err()
     );
     assert_eq!(
@@ -146,18 +156,19 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
         "changed externally"
     );
 
-    first.shutdown().unwrap();
+    first.shutdown().await.unwrap();
     assert_eq!(status().pid, initial.pid);
     assert_eq!(
         second_client
             .read_file(read("file.txt".into()))
+            .await
             .unwrap()
             .content,
         "second"
     );
-    same_dir.shutdown().unwrap();
-    empty.shutdown().unwrap();
-    second.shutdown().unwrap();
+    same_dir.shutdown().await.unwrap();
+    empty.shutdown().await.unwrap();
+    second.shutdown().await.unwrap();
     ash_app_server_daemon::run_lifecycle(
         ash_app_server_daemon::LifecycleCommand::Stop,
         ash_app_server_daemon::ConnectionOptions::new(
@@ -171,8 +182,8 @@ fn remote_directories_share_a_backend_with_separate_authorities() {
     .unwrap();
 }
 
-#[test]
-fn empty_remote_connection_has_no_directory_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn empty_remote_connection_has_no_directory_authority() {
     let targets = if cfg!(unix) {
         vec![vec!["app-server", "--listen", "stdio://"], vec!["connect"]]
     } else {
@@ -195,11 +206,13 @@ fn empty_remote_connection_has_no_directory_authority() {
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap();
         assert!(
             session
                 .client()
                 .set_env_dirs(EnvDirsSetParams { dirs: vec![] })
+                .await
                 .unwrap()
                 .dirs
                 .is_empty()
@@ -218,14 +231,15 @@ fn empty_remote_connection_has_no_directory_authority() {
                     auto_guess_encoding: None,
                     candidate_guess_encodings: None,
                 })
+                .await
                 .is_err()
         );
-        session.shutdown().unwrap();
+        session.shutdown().await.unwrap();
     }
 }
 
-#[test]
-fn remote_server_serves_a_schema_checked_stdio_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_server_serves_a_schema_checked_stdio_session() {
     let root = tempdir().unwrap();
     let dir = root.path().join("dir");
     let profile = root.path().join("profile");
@@ -245,18 +259,19 @@ fn remote_server_serves_a_schema_checked_stdio_session() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     let mut client = session.client();
-    let events = session.take_events().unwrap();
+    let mut events = session.take_events().unwrap();
 
-    assert!(client.list_sessions().unwrap().sessions.is_empty());
+    assert!(client.list_sessions().await.unwrap().sessions.is_empty());
 
-    session.shutdown().unwrap();
-    assert_shutdown_event(&events);
+    session.shutdown().await.unwrap();
+    assert_shutdown_event(&mut events).await;
 }
 
-#[test]
-fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
     let root = tempdir().unwrap();
     let dir = root.path().join("dir");
     let profile = root.path().join("profile");
@@ -276,8 +291,9 @@ fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
-    let events = session.take_events().unwrap();
+    let mut events = session.take_events().unwrap();
     let mut client = session.client();
     let created = client
         .terminal_create(TerminalCreateParams {
@@ -293,6 +309,7 @@ fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
             cwd: None,
             execution: None,
         })
+        .await
         .unwrap();
     #[cfg(windows)]
     let input = "echo ash-remote-terminal-ready\r\nexit\r\n";
@@ -304,6 +321,7 @@ fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
             terminal_id: created.terminal_id.clone(),
             data: input.into(),
         })
+        .await
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -320,6 +338,7 @@ fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
                 after_command_sequence,
                 max_chunks: 128,
             })
+            .await
             .unwrap();
         after_sequence = read.next_sequence;
         after_command_sequence = read.next_command_sequence;
@@ -344,19 +363,20 @@ fn remote_server_forwards_the_terminal_lifecycle_over_stdio() {
             dir_id: None,
             terminal_id: created.terminal_id,
         })
+        .await
         .unwrap();
 
-    session.shutdown().unwrap();
-    assert_shutdown_event(&events);
+    session.shutdown().await.unwrap();
+    assert_shutdown_event(&mut events).await;
 }
 
-fn assert_shutdown_event(events: &AppServerEvents) {
+async fn assert_shutdown_event(events: &mut AppServerEvents) {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .expect("connection must close within two seconds");
-        match events.recv_timeout(remaining).unwrap() {
+        match events.recv_timeout(remaining).await.unwrap() {
             // Notifications queued before shutdown remain ahead of the terminal event.
             AppServerEvent::Notification(_) => {}
             AppServerEvent::ConnectionClosed(reason) => {
@@ -368,8 +388,8 @@ fn assert_shutdown_event(events: &AppServerEvents) {
 }
 
 #[cfg(unix)]
-#[test]
-fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
     let root = tempdir().unwrap();
     let dir = root.path().join("dir");
     let profile = root.path().join("profile");
@@ -389,6 +409,7 @@ fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
 
     let first_session =
         AppServerSession::start_stdio(command(), client_info(), ClientCapabilities::default())
+            .await
             .unwrap();
     let mut first_client = first_session.client();
     let created = first_client
@@ -405,6 +426,7 @@ fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
             cwd: None,
             execution: None,
         })
+        .await
         .unwrap();
     let lease = created.reconnect.unwrap();
     first_client
@@ -413,25 +435,30 @@ fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
             terminal_id: created.terminal_id.clone(),
             data: "printf 'ash-reconnected-terminal\\n'\n".into(),
         })
+        .await
         .unwrap();
-    first_session.shutdown().unwrap();
+    first_session.shutdown().await.unwrap();
     thread::sleep(Duration::from_millis(500));
 
     let second_session =
         AppServerSession::start_stdio(command(), client_info(), ClientCapabilities::default())
+            .await
             .unwrap();
     let mut second_client = second_session.client();
     let attach_deadline = Instant::now() + Duration::from_secs(2);
     let attached = loop {
-        match second_client.terminal_attach(TerminalAttachParams {
-            lifetime_token: None,
-            dir_id: None,
-            terminal_id: created.terminal_id.clone(),
-            reconnect_token: lease.reconnect_token.clone(),
-            attach_nonce: None,
-            rows: 30,
-            cols: 100,
-        }) {
+        match second_client
+            .terminal_attach(TerminalAttachParams {
+                lifetime_token: None,
+                dir_id: None,
+                terminal_id: created.terminal_id.clone(),
+                reconnect_token: lease.reconnect_token.clone(),
+                attach_nonce: None,
+                rows: 30,
+                cols: 100,
+            })
+            .await
+        {
             Ok(attached) => break attached,
             Err(error) if Instant::now() < attach_deadline => {
                 let _ = error;
@@ -455,6 +482,7 @@ fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
                 after_command_sequence,
                 max_chunks: 128,
             })
+            .await
             .unwrap();
         after_sequence = read.next_sequence;
         after_command_sequence = read.next_command_sequence;
@@ -477,7 +505,8 @@ fn shared_backend_preserves_a_reconnectable_terminal_between_stdio_clients() {
             dir_id: None,
             terminal_id: created.terminal_id,
         })
+        .await
         .unwrap();
-    second_session.shutdown().unwrap();
+    second_session.shutdown().await.unwrap();
     thread::sleep(Duration::from_millis(500));
 }

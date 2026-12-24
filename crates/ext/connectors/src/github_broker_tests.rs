@@ -18,13 +18,25 @@ struct RecordingHttpClient {
 }
 
 impl HttpClient for RecordingHttpClient {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| HttpClientError::Transport("missing response".into()))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| HttpClientError::Transport("missing response".into()))
+        })
     }
 }
 
@@ -38,8 +50,8 @@ fn definition() -> ConnectorDefinition {
     .unwrap()
 }
 
-#[test]
-fn brokered_pkce_keeps_confidential_secret_out_of_client_and_returns_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn brokered_pkce_keeps_confidential_secret_out_of_client_and_returns_account() {
     let http = Arc::new(RecordingHttpClient {
         requests: Mutex::new(Vec::new()),
         responses: Mutex::new(
@@ -71,6 +83,7 @@ fn brokered_pkce_keeps_confidential_secret_out_of_client_and_returns_account() {
                 redirect_uri: "http://127.0.0.1:49152/callback",
             },
         )
+        .await
         .unwrap();
     assert!(authorization.starts_with("https://oauth.ash.example/v1/oauth/github/authorize?"));
     let credential = provider
@@ -83,6 +96,7 @@ fn brokered_pkce_keeps_confidential_secret_out_of_client_and_returns_account() {
                 redirect_uri: "http://127.0.0.1:49152/callback",
             },
         )
+        .await
         .unwrap();
     assert_eq!(credential.account_id.as_str(), "42");
     assert_eq!(credential.runtime_secret.expose(), b"gho_access");

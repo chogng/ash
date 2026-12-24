@@ -9,7 +9,8 @@ use sqlx::SqliteConnection;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc;
+use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use tokio::sync::watch;
 
@@ -200,15 +201,17 @@ impl ConfigStore {
     }
 
     /// Subscribes to committed API changes and valid external TOML edits.
-    pub fn subscribe_changes(&self) -> Receiver<ConfigChange> {
+    pub fn subscribe_changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<ConfigChange> {
         self.subscribe_changes_cancellable().0
     }
 
-    /// Disconnects just this receiver when the returned closure is called. A blocking
-    /// consumer can wait for the next committed change without polling for shutdown.
+    /// Disconnects just this receiver after all queued changes have been delivered.
     pub fn subscribe_changes_cancellable(
         &self,
-    ) -> (Receiver<ConfigChange>, impl FnOnce() + Send + Sync + use<>) {
+    ) -> (
+        tokio::sync::mpsc::UnboundedReceiver<ConfigChange>,
+        impl FnOnce() + Send + Sync + use<>,
+    ) {
         self.subscribers.subscribe()
     }
 

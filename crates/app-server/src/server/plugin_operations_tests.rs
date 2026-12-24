@@ -11,8 +11,8 @@ use std::fs;
 use std::sync::Arc;
 use tempfile::tempdir;
 
-#[test]
-fn archive_requests_round_trip_only_installed_content_on_authorized_connections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archive_requests_round_trip_only_installed_content_on_authorized_connections() {
     let source = tempdir().unwrap();
     let profile = tempdir().unwrap();
     write_sdk_package(source.path());
@@ -26,9 +26,9 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
         .unwrap()
         .package;
     drop(authority);
-    let server = plugin_server(profile.path());
+    let server = plugin_server(profile.path()).await;
     let params = serde_json::json!({"source":"local","id":"acme/sdk","version":"1.0.0","digest":installed.digest});
-    let mut client = initialized_connection(&server);
+    let mut client = initialized_connection(&server).await;
     assert!(
         call(
             &server,
@@ -36,7 +36,8 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
             2,
             "plugin/exportArchive",
             params.clone()
-        )["error"]
+        )
+        .await["error"]
             .is_object()
     );
     let mut host = server.product_host_connection();
@@ -46,11 +47,12 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
-    );
-    let exported = call(&server, &mut host, 2, "plugin/exportArchive", params);
+    )
+    .await;
+    let exported = call(&server, &mut host, 2, "plugin/exportArchive", params).await;
     let archive = exported["result"]["dataBase64"].as_str().unwrap();
     let target = tempdir().unwrap();
-    let other = plugin_server(target.path());
+    let other = plugin_server(target.path()).await;
     let mut browser = other.browser_connection();
     call(
         &other,
@@ -58,7 +60,8 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     let install = serde_json::json!({"commandId":"upload","expectedRevision":0,"dataBase64":archive,"previousDigest":null});
     assert!(
         call(
@@ -67,10 +70,11 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
             3,
             "plugin/installArchive",
             install.clone()
-        )["error"]
+        )
+        .await["error"]
             .is_object()
     );
-    let result = call(&other, &mut browser, 2, "plugin/installArchive", install);
+    let result = call(&other, &mut browser, 2, "plugin/installArchive", install).await;
     assert_eq!(result["result"]["source"], "local");
     assert_eq!(
         result["result"]["installation"]["digest"],
@@ -82,13 +86,14 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
         3,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(catalog["result"]["packages"][0]["enabled"], false);
     assert_eq!(catalog["result"]["packages"][0]["granted"], false);
 }
 
-#[test]
-fn declarative_extensions_are_manageable_without_becoming_effective_on_install() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn declarative_extensions_are_manageable_without_becoming_effective_on_install() {
     let source = tempdir().unwrap();
     fs::create_dir_all(source.path().join("matcher")).unwrap();
     fs::write(
@@ -115,7 +120,7 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
     )
     .unwrap();
     let profile = tempdir().unwrap();
-    let server = plugin_server(profile.path());
+    let server = plugin_server(profile.path()).await;
     server
         .plugin_processor()
         .plugin_authority()
@@ -126,14 +131,15 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
             &LocalPluginPackage::load(source.path()).unwrap(),
         )
         .unwrap();
-    let mut connection = initialized_connection(&server);
+    let mut connection = initialized_connection(&server).await;
     let listed = call(
         &server,
         &mut connection,
         2,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let package = &listed["result"]["packages"][0];
     assert_eq!(package["hasEditorExtensions"], true);
     assert_eq!(package["iconSlug"], "book");
@@ -149,8 +155,8 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
     assert_eq!(package["effective"], false);
 }
 
-#[test]
-fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access() {
     let source = tempdir().unwrap();
     let root = source.path();
     fs::create_dir_all(root.join("mcp")).unwrap();
@@ -170,7 +176,7 @@ fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access(
     )
     .unwrap();
     let profile = tempdir().unwrap();
-    let server = plugin_server(profile.path());
+    let server = plugin_server(profile.path()).await;
     server
         .plugin_processor()
         .plugin_authority()
@@ -181,14 +187,15 @@ fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access(
             &LocalPluginPackage::load(root).unwrap(),
         )
         .unwrap();
-    let mut connection = initialized_connection(&server);
+    let mut connection = initialized_connection(&server).await;
     let listed = call(
         &server,
         &mut connection,
         2,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let package = &listed["result"]["packages"][0];
     assert_eq!(
         package["mcpServers"],
@@ -199,8 +206,8 @@ fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access(
     assert_eq!(package["effective"], false);
 }
 
-#[test]
-fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
     let source = tempdir().unwrap();
     fs::create_dir_all(source.path().join("skills/review")).unwrap();
     fs::write(source.path().join("skills/review/SKILL.md"), "# Review").unwrap();
@@ -236,6 +243,8 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_plugin_authority(authority);
     let mut connection = server.connection();
     call(
@@ -247,7 +256,8 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
 
     let initial = call(
         &server,
@@ -255,7 +265,8 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
         2,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(initial["result"]["packages"][0]["enabled"], false);
     assert_eq!(
         initial["result"]["packages"][0]["hasEditorExtensions"],
@@ -278,7 +289,8 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
         3,
         "plugin/grant",
         target("grant-review", 1),
-    );
+    )
+    .await;
     assert_eq!(grant["result"]["activationGeneration"], 1);
     let enable = call(
         &server,
@@ -286,7 +298,8 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
         4,
         "plugin/enable",
         target("enable-review", 2),
-    );
+    )
+    .await;
     assert_eq!(enable["result"]["activationGeneration"], 2);
 
     let effective = call(
@@ -295,25 +308,26 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
         5,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(effective["result"]["packages"][0]["enabled"], true);
     assert_eq!(effective["result"]["packages"][0]["granted"], true);
     assert_eq!(effective["result"]["packages"][0]["effective"], true);
 }
 
-#[test]
-fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_grant() {
     let workspace = tempdir().unwrap();
     write_sdk_package(&workspace.path().join("extension"));
     let profile = tempdir().unwrap();
-    let server = plugin_server(profile.path());
+    let server = plugin_server(profile.path()).await;
     server.environment_runtime.write().unwrap().selected_grant =
         Some(ash_file_access::Grant::for_environment(
             ash_file_access::Dir::open_local(workspace.path()).unwrap(),
             ash_file_access::GrantSource::ExplicitUser,
             ash_file_access::Permissions::new([ash_file_access::Permission::ReadFiles]),
         ));
-    let mut connection = initialized_connection(&server);
+    let mut connection = initialized_connection(&server).await;
     let params =
         serde_json::json!({"commandId":"install-sdk","expectedRevision":0,"path":"extension"});
     let installed = call(
@@ -322,7 +336,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         2,
         "plugin/installLocal",
         params.clone(),
-    );
+    )
+    .await;
     assert_eq!(installed["result"]["id"], "acme/sdk");
     assert_eq!(installed["result"]["command"]["revision"], 1);
     let initial = call(
@@ -331,12 +346,13 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         29,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let first_installed_at = initial["result"]["packages"][0]["firstInstalledAt"]
         .as_u64()
         .unwrap();
     assert!(first_installed_at > 0);
-    let replay = call(&server, &mut connection, 3, "plugin/installLocal", params);
+    let replay = call(&server, &mut connection, 3, "plugin/installLocal", params).await;
     assert_eq!(replay["result"]["command"]["disposition"], "replayed");
     assert_eq!(replay["result"]["digest"], installed["result"]["digest"]);
     let replacement = call(
@@ -350,7 +366,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
             "path":"extension",
             "replaceDevelopmentDigest":installed["result"]["digest"],
         }),
-    );
+    )
+    .await;
     assert_eq!(replacement["error"]["code"], -32602);
     let list = call(
         &server,
@@ -358,7 +375,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         4,
         "plugin/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         list["result"]["packages"],
         serde_json::json!([{
@@ -379,7 +397,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         5,
         "plugin/enable",
         target("enable-sdk", 1),
-    );
+    )
+    .await;
     assert_eq!(enable["result"]["activationGeneration"], 1);
     let grant = call(
         &server,
@@ -387,7 +406,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         6,
         "plugin/grant",
         target("grant-sdk", 2),
-    );
+    )
+    .await;
     assert_eq!(grant["result"]["activationGeneration"], 2);
     let persisted = PluginActivationAuthority::open(profile.path()).unwrap();
     assert_eq!(persisted.snapshot().activation().packages().len(), 1);
@@ -397,7 +417,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         7,
         "plugin/disable",
         target("disable-sdk", 3),
-    );
+    )
+    .await;
     assert_eq!(disable["result"]["activationGeneration"], 3);
     let revoke = call(
         &server,
@@ -405,7 +426,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         8,
         "plugin/revokeGrant",
         target("revoke-sdk", 4),
-    );
+    )
+    .await;
     assert_eq!(revoke["result"]["revision"], 5, "{revoke}");
     let removed = call(
         &server,
@@ -413,7 +435,8 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
         9,
         "plugin/uninstall",
         target("uninstall-sdk", 5),
-    );
+    )
+    .await;
     assert_eq!(removed["result"]["revision"], 6, "{removed}");
     assert!(
         PluginActivationAuthority::open(profile.path())
@@ -424,13 +447,13 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
     );
 }
 
-#[test]
-fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
     let workspace = tempdir().unwrap();
     write_sdk_package(&workspace.path().join("extension"));
     let profile = tempdir().unwrap();
-    let server = plugin_server(profile.path());
-    let mut connection = initialized_connection(&server);
+    let server = plugin_server(profile.path()).await;
+    let mut connection = initialized_connection(&server).await;
     let params = |path: &str| serde_json::json!({"commandId":"install-sdk","expectedRevision":0,"path":path});
     let missing = call(
         &server,
@@ -438,7 +461,8 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
         2,
         "plugin/installLocal",
         params("extension"),
-    );
+    )
+    .await;
     assert_eq!(missing["error"]["data"]["kind"], "InvalidParams");
     let grant = ash_file_access::Grant::for_environment(
         ash_file_access::Dir::open_local(workspace.path()).unwrap(),
@@ -461,7 +485,8 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
             3 + index as u64,
             "plugin/installLocal",
             params(path),
-        );
+        )
+        .await;
         assert_eq!(
             rejected["error"]["data"]["kind"], "InvalidParams",
             "{rejected}"
@@ -473,7 +498,7 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
         7,
         "plugin/installLocal",
         serde_json::json!({"commandId":"install-sdk","expectedRevision":0,"path":"extension","dirId":"unknown"}),
-    );
+    ).await;
     assert_eq!(unknown_directory["error"]["data"]["kind"], "InvalidParams");
     let stale = call(
         &server,
@@ -481,7 +506,8 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
         8,
         "plugin/installLocal",
         serde_json::json!({"commandId":"install-sdk","expectedRevision":99,"path":"extension"}),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["data"]["kind"], "PluginRevisionConflict");
     grant.revoke();
     let revoked = call(
@@ -490,7 +516,8 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
         9,
         "plugin/installLocal",
         params("extension"),
-    );
+    )
+    .await;
     assert_eq!(revoked["error"]["data"]["kind"], "PermissionRequired");
     assert!(
         server
@@ -504,8 +531,8 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
 }
 
 #[cfg(unix)]
-#[test]
-fn sdk_installation_rejects_a_package_link_outside_the_authorized_directory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sdk_installation_rejects_a_package_link_outside_the_authorized_directory() {
     let workspace = tempdir().unwrap();
     let outside = tempdir().unwrap();
     write_sdk_package(&outside.path().join("extension"));
@@ -515,21 +542,22 @@ fn sdk_installation_rejects_a_package_link_outside_the_authorized_directory() {
     )
     .unwrap();
     let profile = tempdir().unwrap();
-    let server = plugin_server(profile.path());
+    let server = plugin_server(profile.path()).await;
     server.environment_runtime.write().unwrap().selected_grant =
         Some(ash_file_access::Grant::for_environment(
             ash_file_access::Dir::open_local(workspace.path()).unwrap(),
             ash_file_access::GrantSource::ExplicitUser,
             ash_file_access::Permissions::new([ash_file_access::Permission::ReadFiles]),
         ));
-    let mut connection = initialized_connection(&server);
+    let mut connection = initialized_connection(&server).await;
     let rejected = call(
         &server,
         &mut connection,
         2,
         "plugin/installLocal",
         serde_json::json!({"commandId":"install-sdk","expectedRevision":0,"path":"extension"}),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["data"]["kind"], "InvalidParams");
     assert!(
         server
@@ -557,7 +585,7 @@ fn write_sdk_package(root: &std::path::Path) {
     }"#).unwrap();
 }
 
-fn plugin_server(profile: &std::path::Path) -> AppServer {
+async fn plugin_server(profile: &std::path::Path) -> AppServer {
     AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
@@ -565,10 +593,12 @@ fn plugin_server(profile: &std::path::Path) -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_plugin_authority(PluginActivationAuthority::open(profile).unwrap())
 }
 
-fn initialized_connection(server: &AppServer) -> crate::server::ConnectionState {
+async fn initialized_connection(server: &AppServer) -> crate::server::ConnectionState {
     let mut connection = server.connection();
     assert!(
         call(
@@ -577,13 +607,14 @@ fn initialized_connection(server: &AppServer) -> crate::server::ConnectionState 
             1,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}})
-        )["result"]
+        )
+        .await["result"]
             .is_object()
     );
     connection
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut crate::server::ConnectionState,
     id: u64,
@@ -596,5 +627,5 @@ fn call(
         "method": method,
         "params": params,
     });
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }

@@ -24,7 +24,10 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(client: &mut AppServerClient<T>, command: Command) -> Result<Event, String>
+pub(crate) async fn execute<T>(
+    client: &mut AppServerClient<T>,
+    command: Command,
+) -> Result<Event, String>
 where
     T: JsonRpcTransport,
 {
@@ -32,13 +35,14 @@ where
         Command::ConnectDeviceOAuth {
             connector_id,
             connection_generation,
-        } => connect_device_oauth(client, connector_id, connection_generation),
+        } => connect_device_oauth(client, connector_id, connection_generation).await,
         Command::SetEnabled {
             connector_id,
             enabled,
         } => {
             let catalog = client
                 .list_connectors()
+                .await
                 .map_err(|error| error.to_string())?;
             client
                 .set_connector_enabled(ConnectorSetEnabledParams {
@@ -47,16 +51,17 @@ where
                     connector_id,
                     enabled,
                 })
+                .await
                 .map_err(|error| error.to_string())?;
-            load_selection(client)
+            load_selection(client).await
         }
-        Command::Disconnect { connector_id } => disconnect(client, connector_id),
+        Command::Disconnect { connector_id } => disconnect(client, connector_id).await,
     }
     .map(Event::PickerUpdated)
     .map_err(|error| error.to_string())
 }
 
-pub(crate) fn load_selection<T>(
+pub(crate) async fn load_selection<T>(
     client: &mut AppServerClient<T>,
 ) -> Result<ConnectorChoices, ClientError>
 where
@@ -64,10 +69,11 @@ where
 {
     client
         .list_connectors()
+        .await
         .map(|catalog| connector_choices(&catalog))
 }
 
-pub(crate) fn connect_device_oauth<T>(
+pub(crate) async fn connect_device_oauth<T>(
     client: &mut AppServerClient<T>,
     connector_id: String,
     connection_generation: u64,
@@ -75,14 +81,16 @@ pub(crate) fn connect_device_oauth<T>(
 where
     T: JsonRpcTransport,
 {
-    let catalog = client.list_connectors()?;
-    let started = client.start_connector_device_oauth(ConnectorDeviceOAuthStartParams {
-        command_id: new_command_id("connector-device-oauth").to_string(),
-        expected_generation: catalog.generation,
-        connector_id,
-        connection_generation,
-    })?;
-    let authorization = (|| {
+    let catalog = client.list_connectors().await?;
+    let started = client
+        .start_connector_device_oauth(ConnectorDeviceOAuthStartParams {
+            command_id: new_command_id("connector-device-oauth").to_string(),
+            expected_generation: catalog.generation,
+            connector_id,
+            connection_generation,
+        })
+        .await?;
+    let authorization = (async || {
         crate::host::clipboard::write_text(&started.user_code).map_err(ClientError::Transport)?;
         crate::host::browser::open_url(&started.verification_uri)
             .map_err(ClientError::Transport)?;
@@ -96,37 +104,45 @@ where
                 ));
             }
             std::thread::sleep(std::time::Duration::from_secs(retry_after.min(30)));
-            match client.poll_connector_device_oauth(ConnectorDeviceOAuthPollParams {
-                flow_id: started.flow_id.clone(),
-            })? {
+            match client
+                .poll_connector_device_oauth(ConnectorDeviceOAuthPollParams {
+                    flow_id: started.flow_id.clone(),
+                })
+                .await?
+            {
                 ConnectorDeviceOAuthPollResult::Pending {
                     retry_after_seconds,
                 } => retry_after = retry_after_seconds,
                 ConnectorDeviceOAuthPollResult::Connected { .. } => return Ok(()),
             }
         }
-    })();
+    })()
+    .await;
     if authorization.is_err() {
-        let _ = client.cancel_connector_device_oauth(ConnectorOAuthCancelParams {
-            flow_id: started.flow_id,
-        });
+        let _ = client
+            .cancel_connector_device_oauth(ConnectorOAuthCancelParams {
+                flow_id: started.flow_id,
+            })
+            .await;
     }
     authorization?;
-    load_selection(client)
+    load_selection(client).await
 }
 
-pub(crate) fn disconnect<T>(
+pub(crate) async fn disconnect<T>(
     client: &mut AppServerClient<T>,
     connector_id: String,
 ) -> Result<ConnectorChoices, ClientError>
 where
     T: JsonRpcTransport,
 {
-    let catalog = client.list_connectors()?;
-    client.disconnect_connector(ConnectorDisconnectParams {
-        command_id: new_command_id("connector-disconnect").to_string(),
-        expected_generation: catalog.generation,
-        connector_id,
-    })?;
-    load_selection(client)
+    let catalog = client.list_connectors().await?;
+    client
+        .disconnect_connector(ConnectorDisconnectParams {
+            command_id: new_command_id("connector-disconnect").to_string(),
+            expected_generation: catalog.generation,
+            connector_id,
+        })
+        .await?;
+    load_selection(client).await
 }

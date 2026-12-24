@@ -1,5 +1,8 @@
 use crate::SkillCatalogReload;
 use crate::SkillRuntime;
+use ash_async_utils::CancellationToken;
+use ash_async_utils::runtime::Worker;
+use ash_async_utils::runtime::blocking;
 use ash_file_watcher::DebouncedWatchReceiver;
 use ash_file_watcher::FileWatcher;
 use ash_file_watcher::FileWatcherBackend;
@@ -7,128 +10,105 @@ use ash_file_watcher::FileWatcherEvent;
 use ash_file_watcher::WatchPath;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::Duration;
+use tokio::runtime::Handle;
 
 const ALIASED_PATH_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
-#[derive(Default)]
 pub struct SkillWatcher {
-    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    _worker: Worker,
 }
 
 impl SkillRuntime {
-    pub fn start_watching(self: &Arc<Self>) -> SkillWatcher {
-        let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
+    /// The directory owns the subscription, and its host drives debouncing and config changes.
+    pub fn start_watching(self: &Arc<Self>, executor: &Handle) -> std::io::Result<SkillWatcher> {
         let runtime = Arc::downgrade(self);
-        let thread = std::thread::Builder::new()
-            .name("ash-skill-watcher".into())
-            .spawn(move || watch_skill_sources(runtime, shutdown_rx))
-            .ok();
-        if thread.is_none() {
-            return SkillWatcher::default();
-        }
-        SkillWatcher {
-            shutdown: Some(shutdown),
-            thread,
-        }
+        Ok(SkillWatcher {
+            _worker: Worker::spawn(executor, move |stop| watch_skill_sources(runtime, stop))?,
+        })
     }
 }
 
-impl Drop for SkillWatcher {
-    fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+async fn watch_skill_sources(runtime: std::sync::Weak<SkillRuntime>, stop: CancellationToken) {
+    if stop.is_cancelled() {
+        return;
     }
-}
-
-fn watch_skill_sources(
-    runtime: std::sync::Weak<SkillRuntime>,
-    mut shutdown: tokio::sync::oneshot::Receiver<()>,
-) {
-    let Ok(tokio_runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
+    let Some((
+        mut watched_paths,
+        mut config_changes,
+        file_watcher,
+        subscriber,
+        receiver,
+        mut registration,
+    )) = blocking(|| {
+        let skill_runtime = runtime.upgrade()?;
+        let config_changes = skill_runtime.config.config_changes();
+        let watched_paths = skill_runtime.watched_paths();
+        let backend = watcher_backend(&watched_paths);
+        let file_watcher = Arc::new(FileWatcher::new_with_backend(backend).ok()?);
+        let (subscriber, receiver) = file_watcher.add_subscriber();
+        let registration = subscriber
+            .register_paths(watch_paths(&watched_paths))
+            .ok()?;
+        // Registration can block on an OS probe. Reconcile once under live coverage.
+        if !stop.is_cancelled() {
+            let _ = skill_runtime.list(SkillCatalogReload::Refresh);
+        }
+        Some((
+            watched_paths,
+            config_changes,
+            file_watcher,
+            subscriber,
+            receiver,
+            registration,
+        ))
+    })
     else {
         return;
     };
-    let mut config_changes = runtime
-        .upgrade()
-        .and_then(|runtime| runtime.config.config_changes());
-    tokio_runtime.block_on(async move {
-        let Some(skill_runtime) = runtime.upgrade() else {
-            return;
-        };
-        let mut watched_paths = skill_runtime.watched_paths();
-        let backend = watcher_backend(&watched_paths);
-        drop(skill_runtime);
-        let Ok(file_watcher) = FileWatcher::new_with_backend(backend) else {
-            return;
-        };
-        let file_watcher = Arc::new(file_watcher);
-        let (subscriber, receiver) = file_watcher.add_subscriber();
-        let Ok(mut registration) = subscriber.register_paths(watch_paths(&watched_paths)) else {
-            return;
-        };
-        let mut receiver = DebouncedWatchReceiver::new(receiver, Duration::from_millis(75));
-        // Dynamic sources can change without a config commit or filesystem event.
-        let mut sources = tokio::time::interval(Duration::from_secs(2));
-        sources.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // Registration can block on an OS probe. Reconcile once under live coverage
-        // so edits made during asynchronous startup cannot leave the catalog stale.
-        if let Some(skill_runtime) = runtime.upgrade() {
-            let _ = skill_runtime.list(SkillCatalogReload::Refresh);
-        } else {
-            return;
-        }
-        loop {
-            tokio::select! {
-                _ = &mut shutdown => break,
-                _ = sources.tick() => {}
-                changed = async {
-                    match &mut config_changes {
-                        Some(changes) => changes.changed().await,
-                        None => std::future::pending().await,
-                    }
-                } => {
-                    if changed.is_err() {
-                        config_changes = None;
-                        continue;
-                    }
-                    let Some(skill_runtime) = runtime.upgrade() else {
-                        break;
-                    };
-                    let _ = skill_runtime.list(SkillCatalogReload::Cached);
+    let mut receiver = DebouncedWatchReceiver::new(receiver, Duration::from_millis(75));
+    // Dynamic sources can change without a config commit or filesystem event.
+    let mut sources = tokio::time::interval(Duration::from_secs(2));
+    sources.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        let reload = tokio::select! {
+            biased;
+            _ = stop.cancelled() => break,
+            _ = sources.tick() => None,
+            changed = async {
+                match &mut config_changes {
+                    Some(changes) => changes.changed().await,
+                    None => std::future::pending().await,
                 }
-                event = receiver.recv() => {
-                    let Some(event) = event else {
-                        break;
-                    };
-                    let Some(skill_runtime) = runtime.upgrade() else {
-                        break;
-                    };
-                    if event_affects_catalog(&skill_runtime, &event) {
-                        let _ = skill_runtime.list(SkillCatalogReload::Refresh);
-                    }
+            } => {
+                if changed.is_err() {
+                    config_changes = None;
+                    continue;
                 }
+                Some(SkillCatalogReload::Cached)
             }
-            let Some(skill_runtime) = runtime.upgrade() else {
-                break;
-            };
+            event = receiver.recv() => {
+                let Some(event) = event else { break; };
+                let Some(skill_runtime) = runtime.upgrade() else { break; };
+                event_affects_catalog(&skill_runtime, &event).then_some(SkillCatalogReload::Refresh)
+            }
+        };
+        let Some(skill_runtime) = runtime.upgrade() else {
+            break;
+        };
+        blocking(|| {
+            if let Some(reload) = reload {
+                let _ = skill_runtime.list(reload);
+            }
             refresh_registered_paths(
                 &skill_runtime,
                 &subscriber,
                 &mut registration,
                 &mut watched_paths,
             );
-        }
-        drop(registration);
-    });
+        });
+    }
+    blocking(|| drop((registration, subscriber, file_watcher)));
 }
 
 fn refresh_registered_paths(

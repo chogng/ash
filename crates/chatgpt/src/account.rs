@@ -48,19 +48,19 @@ impl ChatGptAccount {
 
     /// Reads usage for exactly this account, recovering authentication at most once.
     /// Credential management follows the same ownership rules as model requests.
-    pub fn read_rate_limits(
+    pub async fn read_rate_limits(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<RateLimits, ChatGptUsageError> {
-        let (result, identity) = self.read(account_id, cancellation, |target| {
-            Client::new(
-                self.auth.client.as_ref(),
-                target.api_target(),
+        let (result, identity) = self
+            .read(
+                account_id,
+                cancellation,
                 RouteStyle::ChatGpt,
-            )?
-            .read_rate_limit_status(cancellation)
-        })?;
+                |client, token| Box::pin(client.read_rate_limit_status(token)),
+            )
+            .await?;
         if result
             .usage
             .account_id
@@ -76,63 +76,73 @@ impl ChatGptAccount {
         Ok(result.usage)
     }
 
-    pub(crate) fn read_config_bundle(
+    pub(crate) async fn read_config_bundle(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<backend_client::chatgpt::ConfigBundle, ChatGptUsageError> {
-        self.read(account_id, cancellation, |target| {
-            Client::new(
-                self.auth.client.as_ref(),
-                target.api_target(),
-                RouteStyle::Codex,
-            )?
-            .read_config_bundle(cancellation)
-        })
+        self.read(
+            account_id,
+            cancellation,
+            RouteStyle::Codex,
+            |client, token| Box::pin(client.read_config_bundle(token)),
+        )
+        .await
         .map(|(bundle, _)| bundle)
     }
 
-    fn read<T>(
+    async fn read<T>(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
-        read: impl Fn(&ChatGptApiTarget) -> Result<T, RequestError>,
+        style: RouteStyle,
+        read: impl for<'a> Fn(
+            &'a Client<'a>,
+            &'a CancellationToken,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<T, RequestError>> + Send + 'a>,
+        > + Send
+        + Sync,
     ) -> Result<(T, AccountIdentity), ChatGptUsageError> {
         if account_id.trim().is_empty() {
             return Err(ChatGptUsageError::InvalidAccount);
         }
         check_cancelled(cancellation)?;
-        let identity = self.account_identity(account_id)?;
+        let identity = self.account_identity(account_id).await?;
         // A started credential refresh must commit rotated tokens even if this query is cancelled.
-        let target = self.auth.api_target_for(BASE_URL);
+        let target = self.auth.api_target_for(BASE_URL).await;
         check_cancelled(cancellation)?;
-        self.check_usage_account(&identity)?;
+        self.check_usage_account(&identity).await?;
         let target = target.map_err(|_| ChatGptUsageError::AccountUnavailable)?;
         // The target must still identify the requested account after a concurrent refresh.
         check_target_account(&target, &identity)?;
-        let result = match read(&target) {
+        let attempt = async |target: &ChatGptApiTarget| {
+            let client = Client::new(self.auth.client.as_ref(), target.api_target(), style)?;
+            read(&client, cancellation).await
+        };
+        let result = match attempt(&target).await {
             Err(RequestError::HttpStatus(401)) => {
                 check_cancelled(cancellation)?;
-                self.check_usage_account(&identity)?;
-                let recovered = self.auth.recover_unauthorized_for(&target, BASE_URL);
+                self.check_usage_account(&identity).await?;
+                let recovered = self.auth.recover_unauthorized_for(&target, BASE_URL).await;
                 check_cancelled(cancellation)?;
-                self.check_usage_account(&identity)?;
+                self.check_usage_account(&identity).await?;
                 let recovered = recovered.map_err(|_| ChatGptUsageError::AccountUnavailable)?;
                 let Some(recovered) = recovered else {
-                    self.auth.note_rejected(&target);
+                    self.auth.note_rejected(&target).await;
                     return Err(ChatGptUsageError::AuthenticationRequired);
                 };
                 check_target_account(&recovered, &identity)?;
-                let result = read(&recovered);
+                let result = attempt(&recovered).await;
                 if matches!(result, Err(RequestError::HttpStatus(401))) {
-                    self.auth.note_rejected(&recovered);
+                    self.auth.note_rejected(&recovered).await;
                 }
                 result
             }
             result => result,
         };
         check_cancelled(cancellation)?;
-        self.check_usage_account(&identity)?;
+        self.check_usage_account(&identity).await?;
         result
             .map(|value| (value, identity))
             .map_err(|error| match error {
@@ -142,10 +152,14 @@ impl ChatGptAccount {
             })
     }
 
-    fn account_identity(&self, account_id: &str) -> Result<AccountIdentity, ChatGptUsageError> {
+    async fn account_identity(
+        &self,
+        account_id: &str,
+    ) -> Result<AccountIdentity, ChatGptUsageError> {
         let credential = self
             .auth
             .load_credential()
+            .await
             .map_err(|_| ChatGptUsageError::AccountUnavailable)?
             .ok_or(ChatGptUsageError::AccountUnavailable)?;
         if credential.account_id.as_deref() != Some(account_id) {
@@ -156,8 +170,11 @@ impl ChatGptAccount {
             .map_err(|_| ChatGptUsageError::AccountUnavailable)
     }
 
-    fn check_usage_account(&self, identity: &AccountIdentity) -> Result<(), ChatGptUsageError> {
-        if self.account_identity(&identity.account_id)? != *identity {
+    async fn check_usage_account(
+        &self,
+        identity: &AccountIdentity,
+    ) -> Result<(), ChatGptUsageError> {
+        if self.account_identity(&identity.account_id).await? != *identity {
             return Err(ChatGptUsageError::AccountChanged);
         }
         Ok(())

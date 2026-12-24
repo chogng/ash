@@ -6,8 +6,8 @@ use async_utils::CancellationSource;
 use http_client::HttpMethod;
 use serde_json::json;
 
-#[test]
-fn credit_reports_preserve_signed_events_and_enterprise_series() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credit_reports_preserve_signed_events_and_enterprise_series() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let client = Transport::response(
@@ -17,6 +17,7 @@ fn credit_reports_preserve_signed_events_and_enterprise_series() {
     let AnalyticsResponse::Credits(report) = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_analytics(AnalyticsReport::Credits, "", "", &token)
+        .await
         .unwrap()
     else {
         panic!("expected credit events")
@@ -49,6 +50,7 @@ fn credit_reports_preserve_signed_events_and_enterprise_series() {
                 "2026-09-21",
                 &token,
             )
+            .await
             .unwrap()
     else {
         panic!("expected enterprise credits")
@@ -71,8 +73,8 @@ fn credit_reports_preserve_signed_events_and_enterprise_series() {
     );
 }
 
-#[test]
-fn workspace_report_preserves_activity_models_and_grouped_costs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_report_preserves_activity_models_and_grouped_costs() {
     let body = json!({
         "balance_unit":"credits","group_by":"day","breakdown_by":["model"],
         "active_users_summary":{"total_users":3,"clients":[{"client_id":"future","users":2}],"models":[{"model":"m","users":3,"threads":4,"turns":5}]},
@@ -91,6 +93,7 @@ fn workspace_report_preserves_activity_models_and_grouped_costs() {
             "2026-09-21",
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap()
     else {
         panic!("expected workspace usage")
@@ -134,8 +137,8 @@ fn workspace_report_preserves_activity_models_and_grouped_costs() {
     assert_eq!(group.cost_usd.as_deref(), Some("0.0000000000001"));
 }
 
-#[test]
-fn invocation_reports_preserve_plugin_and_skill_identity_and_counts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invocation_reports_preserve_plugin_and_skill_identity_and_counts() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let client = Transport::response(
@@ -150,6 +153,7 @@ fn invocation_reports_preserve_plugin_and_skill_identity_and_counts() {
             "2026-09-21",
             &token,
         )
+        .await
         .unwrap()
     else {
         panic!("expected plugin usage")
@@ -177,6 +181,7 @@ fn invocation_reports_preserve_plugin_and_skill_identity_and_counts() {
             "2026-09-21",
             &token,
         )
+        .await
         .unwrap()
     else {
         panic!("expected skill usage")
@@ -193,8 +198,8 @@ fn invocation_reports_preserve_plugin_and_skill_identity_and_counts() {
     );
 }
 
-#[test]
-fn reports_reject_another_report_shape_without_exposing_body() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reports_reject_another_report_shape_without_exposing_body() {
     let target = target(BASE_URL);
     let client = Transport::response(
         200,
@@ -214,14 +219,15 @@ fn reports_reject_another_report_shape_without_exposing_body() {
                 "2026-09-21",
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap_err();
         assert_eq!(error, RequestError::InvalidResponse);
         assert!(!format!("{error:?} {error}").contains("private-surface"));
     }
 }
 
-#[test]
-fn plan_history_preserves_approximation_freshness_and_fractional_breakdowns() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plan_history_preserves_approximation_freshness_and_fractional_breakdowns() {
     let target = target(BASE_URL);
     for approximate in [json!(null), json!(false), json!(true)] {
         let client = Transport::response(200, &json!({"data_as_of":"2026-09-21","coverage_start":null,"coverage_complete":true,"approximate":approximate,"boundary_tolerance_seconds":300,
@@ -229,6 +235,7 @@ fn plan_history_preserves_approximation_freshness_and_fractional_breakdowns() {
         let history = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_plan_limit_history(&CancellationSource::new().token())
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(history.approximate, approximate.as_bool());
@@ -248,8 +255,8 @@ fn plan_history_preserves_approximation_freshness_and_fractional_breakdowns() {
     }
 }
 
-#[test]
-fn every_analytics_report_uses_its_route_query_and_typed_response() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_analytics_report_uses_its_route_query_and_typed_response() {
     let token = CancellationSource::new().token();
     for (style, prefix) in [
         (RouteStyle::Codex, "api/codex"),
@@ -305,6 +312,7 @@ fn every_analytics_report_uses_its_route_query_and_typed_response() {
             let backend = Client::new(&client, &target, style).unwrap();
             let response = backend
                 .read_analytics(report, "2026-09-01", "2026-09-22", &token)
+                .await
                 .unwrap();
             assert!(matches!(
                 (report, response),
@@ -371,7 +379,9 @@ fn every_analytics_report_uses_its_route_query_and_typed_response() {
             let cancelled = CancellationSource::new();
             cancelled.cancel();
             assert_eq!(
-                backend.read_analytics(report, "2026-09-01", "2026-09-22", &cancelled.token()),
+                backend
+                    .read_analytics(report, "2026-09-01", "2026-09-22", &cancelled.token())
+                    .await,
                 Err(RequestError::Cancelled)
             );
             assert_eq!(client.requests.lock().unwrap().len(), 1);
@@ -390,7 +400,9 @@ fn every_analytics_report_uses_its_route_query_and_typed_response() {
                 let client = Transport::response(status, body);
                 let backend = Client::new(&client, &target, style).unwrap();
                 assert_eq!(
-                    backend.read_analytics(report, "2026-09-01", "2026-09-22", &token),
+                    backend
+                        .read_analytics(report, "2026-09-01", "2026-09-22", &token)
+                        .await,
                     Err(expected)
                 );
             }
@@ -398,8 +410,8 @@ fn every_analytics_report_uses_its_route_query_and_typed_response() {
     }
 }
 
-#[test]
-fn analytics_preserves_attribution_units_unknown_dimensions_and_missing_amounts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn analytics_preserves_attribution_units_unknown_dimensions_and_missing_amounts() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let client = Transport::response(200, &json!({
@@ -412,6 +424,7 @@ fn analytics_preserves_attribution_units_unknown_dimensions_and_missing_amounts(
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
     let AnalyticsResponse::Usage(report) = backend
         .read_analytics(AnalyticsReport::Usage, "2026-09-21", "2026-09-22", &token)
+        .await
         .unwrap()
     else {
         panic!("usage report");
@@ -432,8 +445,8 @@ fn analytics_preserves_attribution_units_unknown_dimensions_and_missing_amounts(
     );
 }
 
-#[test]
-fn analytics_rejects_invalid_dates_ranges_and_limits_before_network() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn analytics_rejects_invalid_dates_ranges_and_limits_before_network() {
     let client = Transport::response(200, r#"{"data":[]}"#);
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
@@ -446,7 +459,9 @@ fn analytics_rejects_invalid_dates_ranges_and_limits_before_network() {
         ("0000-01-01", "2026-09-22"),
     ] {
         assert_eq!(
-            backend.read_analytics(AnalyticsReport::Usage, start, end, &token),
+            backend
+                .read_analytics(AnalyticsReport::Usage, start, end, &token)
+                .await,
             Err(RequestError::InvalidRequest)
         );
     }
@@ -456,18 +471,21 @@ fn analytics_rejects_invalid_dates_ranges_and_limits_before_network() {
         AnalyticsReport::EnterpriseCredits { breakdown: "" },
     ] {
         assert_eq!(
-            backend.read_analytics(report, "2026-09-01", "2026-09-22", &token),
+            backend
+                .read_analytics(report, "2026-09-01", "2026-09-22", &token)
+                .await,
             Err(RequestError::InvalidRequest)
         );
     }
     assert!(client.requests.lock().unwrap().is_empty());
     backend
         .read_analytics(AnalyticsReport::Usage, "2024-02-29", "2024-03-01", &token)
+        .await
         .unwrap();
 }
 
-#[test]
-fn plan_history_distinguishes_unavailable_from_failure_and_incomplete_accounting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plan_history_distinguishes_unavailable_from_failure_and_incomplete_accounting() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let body = json!({"coverage_complete":false,"periods":[{
@@ -476,7 +494,11 @@ fn plan_history_distinguishes_unavailable_from_failure_and_incomplete_accounting
     }]});
     let client = Transport::response(200, &body.to_string());
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-    let history = backend.read_plan_limit_history(&token).unwrap().unwrap();
+    let history = backend
+        .read_plan_limit_history(&token)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(history.approximate, None);
     assert!(!history.coverage_complete);
     assert_eq!(history.periods[0].used_basis_points, None);
@@ -492,7 +514,7 @@ fn plan_history_distinguishes_unavailable_from_failure_and_incomplete_accounting
     for status in [404, 401, 500] {
         let client = Transport::response(status, "private data");
         let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-        let result = backend.read_plan_limit_history(&token);
+        let result = backend.read_plan_limit_history(&token).await;
         if status == 404 {
             assert_eq!(result, Ok(None));
         } else {

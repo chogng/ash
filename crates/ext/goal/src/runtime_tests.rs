@@ -616,18 +616,21 @@ impl ScriptedModel {
 }
 
 impl ModelService for ScriptedModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("script contains a response")
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("script contains a response")
+        })
     }
 }
 

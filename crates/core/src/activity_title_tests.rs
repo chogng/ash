@@ -64,23 +64,26 @@ fn input_only_uses_public_context_and_requested_operation_hints() {
 async fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
     struct TitleModel;
     impl ModelService for TitleModel {
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            request: &ash_protocol::ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, CoreError> {
-            assert!(request.tools.is_empty());
-            assert_eq!(request.tool_choice, ash_protocol::ToolChoice::None);
-            assert!(!request.parallel_tool_calls);
-            assert_eq!(request.max_output_tokens, Some(160));
-            Ok(ash_protocol::ModelResponse {
-                output: vec![ash_protocol::ResponseItem::Text(
-                    "Checking files\nChecked files".into(),
-                )],
-                stop_reason: StopReason::Completed,
-                usage: None,
-                billing: None,
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            request: &'a ash_protocol::ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                assert!(request.tools.is_empty());
+                assert_eq!(request.tool_choice, ash_protocol::ToolChoice::None);
+                assert!(!request.parallel_tool_calls);
+                assert_eq!(request.max_output_tokens, Some(160));
+                Ok(ash_protocol::ModelResponse {
+                    output: vec![ash_protocol::ResponseItem::Text(
+                        "Checking files\nChecked files".into(),
+                    )],
+                    stop_reason: StopReason::Completed,
+                    usage: None,
+                    billing: None,
+                })
             })
         }
     }

@@ -28,13 +28,13 @@ pub(super) enum ValidatedUserInput<'a> {
     Audio(&'a AudioAttachmentRef),
 }
 
-pub(super) fn normalize_attachments(
+pub(super) async fn normalize_attachments(
     input: &[UserInput],
     attachments: &Arc<Attachments>,
 ) -> Result<Vec<UserInput>, CoreError> {
-    input
-        .iter()
-        .map(|input| match input {
+    let mut normalized = Vec::with_capacity(input.len());
+    for input in input {
+        normalized.push(match input {
             UserInput::AudioAttachment { attachment } => {
                 attachments
                     .verify_audio(attachment)
@@ -56,7 +56,8 @@ pub(super) fn normalize_attachments(
                 .map(|attachment| UserInput::ImageAttachment { attachment })
                 .map_err(|error| CoreError::InvalidInput(error.to_string())),
             UserInput::Image { url } if is_remote_image_url(url) => attachments
-                .import_remote_url(url)
+                .import_remote_url(url, &ash_async_utils::CancellationSource::new().token())
+                .await
                 .map(|attachment| UserInput::ImageAttachment { attachment })
                 .map_err(|error| CoreError::InvalidInput(error.to_string())),
             UserInput::Image { .. } => Err(CoreError::InvalidInput(
@@ -69,8 +70,9 @@ pub(super) fn normalize_attachments(
             | UserInput::Skill { .. }
             | UserInput::ToolSelection { .. }
             | UserInput::Mention { .. } => Ok(input.clone()),
-        })
-        .collect()
+        }?);
+    }
+    Ok(normalized)
 }
 
 /// The source coordinates also bind the materialized item to its steering receipt.

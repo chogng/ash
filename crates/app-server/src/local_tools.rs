@@ -948,23 +948,22 @@ fn review_shell_redirect(
 }
 
 impl ToolExecutorReviewer for LocalExecutorReviewer {
-    fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError> {
-        ash_async_utils::block_on(self.prepare_for_session(call, None, None))
-    }
-
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<PreparedToolExecution, CoreError> {
-        let identity = facts.execution_identity().ok_or_else(|| {
-            CoreError::Policy("local executors require durable caller identity".into())
-        })?;
-        ash_async_utils::block_on(self.prepare_for_session(
-            call,
-            Some(identity.session_id()),
-            Some(identity.thread_id()),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, PreparedToolExecution> {
+        Box::pin(async move {
+            let identity = facts.execution_identity().ok_or_else(|| {
+                CoreError::Policy("local executors require durable caller identity".into())
+            })?;
+            self.prepare_for_session(
+                call,
+                Some(identity.session_id()),
+                Some(identity.thread_id()),
+            )
+            .await
+        })
     }
 }
 
@@ -1750,10 +1749,10 @@ struct LocalPolicyClassifier;
 impl ActionClassifier for LocalPolicyClassifier {
     type Error = std::convert::Infallible;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         let _ = cancellation.check();
         let reason = if matches!(
@@ -1786,22 +1785,26 @@ impl ActionPolicyService for LocalShellPolicy {
         self.action_policy_revision.as_str().to_owned()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        ActionPolicyEngine::new(
-            self.action_policy_revision.clone(),
-            self.exec_policy.clone(),
-            LocalPolicyClassifier,
-            ReviewFailurePolicy::Block,
-        )
-        .decide(request, cancellation)
-        .map_err(|error| CoreError::Policy(error.to_string()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            ActionPolicyEngine::new(
+                self.action_policy_revision.clone(),
+                self.exec_policy.clone(),
+                LocalPolicyClassifier,
+                ReviewFailurePolicy::Block,
+            )
+            .decide(request, cancellation)
+            .await
+            .map_err(|error| CoreError::Policy(error.to_string()))
+        })
     }
 }
 

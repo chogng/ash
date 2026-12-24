@@ -1,11 +1,10 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::SyncSender;
-use std::thread::JoinHandle;
+use tokio::runtime::Handle;
+use tokio::sync::Notify;
 
 use ash_async_utils::CancellationSource;
 use ash_codebase::CodebaseSemanticError;
@@ -52,8 +51,6 @@ struct SemanticIndexJobInner {
     service: Arc<CodebaseSemanticService>,
     state: RwLock<SemanticIndexJobSnapshot>,
     active: Mutex<Option<ActiveOperation>>,
-    pending: AtomicBool,
-    suppressed: AtomicBool,
     next_operation_id: AtomicU64,
 }
 
@@ -101,12 +98,15 @@ impl CodebaseSemanticMetricsSink for AppServerSemanticIndexMetrics {
 pub(super) struct SemanticIndexJobController {
     inner: Arc<SemanticIndexJobInner>,
     control: Mutex<()>,
-    wake: Mutex<Option<SyncSender<()>>>,
-    thread: Mutex<Option<JoinHandle<()>>>,
+    wake: Arc<Notify>,
+    worker: crate::host_runtime::Worker,
 }
 
 impl SemanticIndexJobController {
-    pub(super) async fn start(service: Arc<CodebaseSemanticService>) -> Result<Arc<Self>, String> {
+    pub(super) async fn start(
+        executor: &Handle,
+        service: Arc<CodebaseSemanticService>,
+    ) -> Arc<Self> {
         let target_generation = service.lexical_generation().await.unwrap_or(0);
         let published_generation = service.published_generation().await.unwrap_or(None);
         let initial_state = match published_generation {
@@ -134,28 +134,26 @@ impl SemanticIndexJobController {
                 last_error_code: None,
             }),
             active: Mutex::new(None),
-            pending: AtomicBool::new(false),
-            suppressed: AtomicBool::new(false),
             next_operation_id: AtomicU64::new(1),
         });
-        let (wake, receiver) = std::sync::mpsc::sync_channel(1);
+        let wake = Arc::new(Notify::new());
+        let worker_wake = Arc::clone(&wake);
         let worker_inner = Arc::clone(&inner);
-        let thread = std::thread::Builder::new()
-            .name("ash-semantic-index".into())
-            .spawn(move || {
-                while receiver.recv().is_ok() {
-                    while worker_inner.pending.swap(false, Ordering::AcqRel) {
-                        ash_async_utils::block_on(worker_inner.run_once());
-                    }
+        let worker = crate::host_runtime::spawn_worker(executor, |stop| async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    _ = worker_wake.notified() => worker_inner.run_once(&stop).await,
                 }
-            })
-            .map_err(|error| format!("failed to initialize semantic index worker: {error}"))?;
-        Ok(Arc::new(Self {
+            }
+        });
+        Arc::new(Self {
             inner,
             control: Mutex::new(()),
-            wake: Mutex::new(Some(wake)),
-            thread: Mutex::new(Some(thread)),
-        }))
+            wake,
+            worker,
+        })
     }
 
     /// Coalesces refreshes and cancels an obsolete in-flight generation.
@@ -165,8 +163,6 @@ impl SemanticIndexJobController {
             .control
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.inner.suppressed.store(false, Ordering::Release);
-        self.inner.pending.store(true, Ordering::Release);
         self.cancel_active();
         {
             let mut state = self
@@ -180,17 +176,10 @@ impl SemanticIndexJobController {
             }
             state.last_error_code = None;
         }
-        let wake = self
-            .wake
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(wake) = wake.as_ref() {
-            match wake.try_send(()) {
-                Ok(()) | Err(std::sync::mpsc::TrySendError::Full(())) => {}
-                Err(std::sync::mpsc::TrySendError::Disconnected(())) => {
-                    log::warn!("semantic index worker stopped unexpectedly");
-                }
-            }
+        if self.worker.is_running() {
+            self.wake.notify_one();
+        } else {
+            log::warn!("semantic index worker stopped unexpectedly");
         }
     }
 
@@ -215,30 +204,10 @@ impl SemanticIndexJobController {
     }
 }
 
-impl Drop for SemanticIndexJobController {
-    fn drop(&mut self) {
-        self.inner.suppressed.store(true, Ordering::Release);
-        self.inner.pending.store(false, Ordering::Release);
-        self.cancel_active();
-        self.wake
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(thread) = self
-            .thread
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
-        {
-            let _ = thread.join();
-        }
-    }
-}
-
 impl SemanticIndexJobInner {
-    async fn run_once(self: &Arc<Self>) {
+    async fn run_once(self: &Arc<Self>, stop: &ash_async_utils::CancellationToken) {
         let operation_id = self.next_operation_id.fetch_add(1, Ordering::Relaxed);
-        let cancellation = CancellationSource::new();
+        let cancellation = stop.child_source();
         let target_generation = self.service.lexical_generation().await.unwrap_or(0);
         let published_generation = self.service.published_generation().await.unwrap_or(None);
         *self
@@ -266,9 +235,6 @@ impl SemanticIndexJobInner {
             retry_count: 0,
             last_error_code: None,
         };
-        if self.suppressed.load(Ordering::Acquire) {
-            cancellation.cancel();
-        }
 
         let progress = OperationProgressSink {
             operation_id,

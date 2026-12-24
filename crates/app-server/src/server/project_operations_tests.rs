@@ -17,11 +17,11 @@ use core_api::StartThreadRequest;
 use std::str::FromStr;
 use std::sync::Arc;
 
-#[test]
-fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
+    let fixture = Fixture::new().await;
     let mut host = fixture.server.product_host_connection();
-    initialize(&fixture.server, &mut host);
+    initialize(&fixture.server, &mut host).await;
     let legacy_folder = format!("folder-{}", "a".repeat(64));
     let mut request_id = 2;
     for (id, scope) in [
@@ -38,7 +38,8 @@ fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
             serde_json::json!({
                 "commandId": id, "projectId": id, "name": id, "description": "", "scope": scope,
             }),
-        );
+        )
+        .await;
         assert_eq!(created["result"]["project"]["projectId"], id, "{created}");
         request_id += 1;
     }
@@ -48,7 +49,8 @@ fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
         request_id,
         "project/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     request_id += 1;
     let projects = shared["result"]["projects"].as_array().unwrap();
     assert_eq!(projects.len(), 4);
@@ -59,7 +61,8 @@ fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
             request_id,
             "project/read",
             serde_json::json!({ "projectId": project["projectId"] }),
-        );
+        )
+        .await;
         request_id += 1;
         assert_eq!(
             details["result"]["project"]["projectId"],
@@ -76,7 +79,8 @@ fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
             request_id,
             "project/list",
             serde_json::json!({ "scope": scope }),
-        );
+        )
+        .await;
         let ids: Vec<_> = response["result"]["projects"]
             .as_array()
             .unwrap()
@@ -92,53 +96,56 @@ fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
         request_id,
         "project/read",
         serde_json::json!({ "projectId": "code-project", "scope": "chat" }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ProjectNotFound");
 }
 
-#[test]
-fn scheduling_scope_reuses_projects_without_deleting_their_records() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduling_scope_reuses_projects_without_deleting_their_records() {
+    let fixture = Fixture::new().await;
     let path = fixture.directory.path().join("state.sqlite3");
     let scheduler = Arc::new(ash_symphony::Store::open(&path).unwrap());
     let server = fixture.server.with_symphony_store(scheduler.clone());
     let mut host = server.product_host_connection();
-    initialize(&server, &mut host);
-    let mut rpc = |id, method: &str, params| call(&server, &mut host, id, method, params);
+    initialize(&server, &mut host).await;
+    let mut rpc =
+        async |id, method: &str, params| call(&server, &mut host, id, method, params).await;
     let urls = serde_json::json!(["https://github.com/team/shared"]);
     let created = rpc(
         2,
         "project/create",
         serde_json::json!({"commandId":"create","projectId":"shared","name":"Shared","description":"","repositoryUrls":urls}),
-    );
+    ).await;
     assert_eq!(
         created["result"]["project"]["repositoryUrls"], urls,
         "{created}"
     );
     let scope = |id, included| serde_json::json!({"commandId":id,"projectId":"shared","expectedRevision":1,"change":{"type":"setIncluded","included":included}});
     assert_eq!(
-        rpc(3, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        rpc(3, "symphony/project/list", serde_json::json!({})).await["result"]["projects"],
         serde_json::json!([])
     );
-    let added = rpc(4, "symphony/project/update", scope("add", true));
+    let added = rpc(4, "symphony/project/update", scope("add", true)).await;
     assert_eq!(added["result"]["project"]["projectId"], "shared", "{added}");
-    let listed = rpc(5, "symphony/project/list", serde_json::json!({}));
+    let listed = rpc(5, "symphony/project/list", serde_json::json!({})).await;
     assert_eq!(listed["result"]["projects"][0]["repositoryUrls"], urls);
-    rpc(6, "symphony/project/update", scope("remove", false));
+    rpc(6, "symphony/project/update", scope("remove", false)).await;
     assert_eq!(
-        rpc(7, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        rpc(7, "symphony/project/list", serde_json::json!({})).await["result"]["projects"],
         serde_json::json!([])
     );
     assert_eq!(
-        rpc(8, "project/read", serde_json::json!({"projectId":"shared"}))["result"]["project"],
+        rpc(8, "project/read", serde_json::json!({"projectId":"shared"})).await["result"]["project"],
         created["result"]["project"]
     );
-    rpc(9, "symphony/project/update", scope("again", true));
+    rpc(9, "symphony/project/update", scope("again", true)).await;
     let deleted = rpc(
         10,
         "project/delete",
         serde_json::json!({"commandId":"delete","projectId":"shared","expectedRevision":1}),
-    );
+    )
+    .await;
     assert_eq!(
         deleted["result"]["project"]["status"], "deleted",
         "{deleted}"
@@ -146,9 +153,9 @@ fn scheduling_scope_reuses_projects_without_deleting_their_records() {
     assert!(scheduler.project_scope().unwrap().is_empty());
 }
 
-#[test]
-fn symphony_uses_shared_projects_and_teams() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn symphony_uses_shared_projects_and_teams() {
+    let fixture = Fixture::new().await;
     let root = fixture.directory.path();
     let server = fixture
         .server
@@ -156,23 +163,25 @@ fn symphony_uses_shared_projects_and_teams() {
             ash_symphony::Store::open(&root.join("state.sqlite3")).unwrap(),
         ))
         .with_local_teams(&root.join("state.sqlite3"))
+        .await
         .unwrap();
     let mut host = server.product_host_connection();
-    initialize(&server, &mut host);
-    let mut rpc = |id, method: &str, params| call(&server, &mut host, id, method, params);
+    initialize(&server, &mut host).await;
+    let mut rpc =
+        async |id, method: &str, params| call(&server, &mut host, id, method, params).await;
 
     let create = serde_json::json!({
         "commandId": "create-delivery", "projectId": "delivery", "name": "Delivery", "description": "", "scope": "code",
     });
-    let code = rpc(2, "project/create", create.clone());
-    let denied = rpc(3, "symphony/project/create", create);
+    let code = rpc(2, "project/create", create.clone()).await;
+    let denied = rpc(3, "symphony/project/create", create).await;
     assert_eq!(denied["error"]["message"], "InvalidParams");
     rpc(
         19,
         "symphony/project/update",
         serde_json::json!({"commandId":"include-delivery", "projectId":"delivery","expectedRevision":1,"change":{"type":"setIncluded","included":true}}),
-    );
-    let listed = rpc(4, "symphony/project/list", serde_json::json!({}));
+    ).await;
+    let listed = rpc(4, "symphony/project/list", serde_json::json!({})).await;
     assert_eq!(
         listed["result"]["projects"][0]["name"], "Delivery",
         "{listed}"
@@ -180,8 +189,9 @@ fn symphony_uses_shared_projects_and_teams() {
     assert_eq!(code["result"]["project"]["name"], "Delivery", "{code}");
     let ensure =
         serde_json::json!({"projectId": "delivery", "coordinatorResponsibility": "Handle work"});
-    let code = rpc(6, "project/team/ensure", ensure.clone())["result"]["project"].clone();
-    let symphony = rpc(7, "symphony/project/team/ensure", ensure)["result"]["project"].clone();
+    let code = rpc(6, "project/team/ensure", ensure.clone()).await["result"]["project"].clone();
+    let symphony =
+        rpc(7, "symphony/project/team/ensure", ensure).await["result"]["project"].clone();
     assert!(code["defaultTeamId"].is_string());
     assert!(symphony["defaultTeamId"].is_string());
     assert_eq!(code["defaultTeamId"], symphony["defaultTeamId"]);
@@ -192,7 +202,7 @@ fn symphony_uses_shared_projects_and_teams() {
         serde_json::json!({
             "commandId": "rename-delivery", "projectId": "delivery", "expectedRevision": symphony["revision"], "change": {"type":"rename", "name": "Orchestration"},
         }),
-    );
+    ).await;
     assert_eq!(
         updated["result"]["project"]["name"], "Orchestration",
         "{updated}"
@@ -202,17 +212,18 @@ fn symphony_uses_shared_projects_and_teams() {
             9,
             "project/read",
             serde_json::json!({"projectId": "delivery"})
-        )["result"]["project"]["name"],
+        )
+        .await["result"]["project"]["name"],
         "Orchestration"
     );
 
     let archived = rpc(10, "symphony/project/update", serde_json::json!({
         "commandId": "archive-delivery", "projectId": "delivery", "expectedRevision": updated["result"]["project"]["revision"], "change": {"type":"archive"},
-    }))["result"]["project"].clone();
+    })).await["result"]["project"].clone();
     assert_eq!(archived["archived"], true);
     assert_eq!(archived["defaultTeamId"], symphony["defaultTeamId"]);
     assert_eq!(
-        rpc(11, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        rpc(11, "symphony/project/list", serde_json::json!({})).await["result"]["projects"],
         serde_json::json!([])
     );
     assert_eq!(
@@ -220,25 +231,26 @@ fn symphony_uses_shared_projects_and_teams() {
             12,
             "symphony/project/list",
             serde_json::json!({"includeArchived": true})
-        )["result"]["projects"],
+        )
+        .await["result"]["projects"],
         serde_json::json!([archived])
     );
     let restored = rpc(13, "symphony/project/update", serde_json::json!({
         "commandId": "restore-delivery", "projectId": "delivery", "expectedRevision": archived["revision"], "change": {"type":"restore"},
-    }))["result"]["project"].clone();
+    })).await["result"]["project"].clone();
     assert_eq!(restored["archived"], false);
     assert_eq!(
-        rpc(14, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        rpc(14, "symphony/project/list", serde_json::json!({})).await["result"]["projects"],
         serde_json::json!([restored])
     );
 
     let delete = serde_json::json!({
         "commandId": "delete-delivery", "projectId": "delivery", "expectedRevision": restored["revision"],
     });
-    let deleted = rpc(15, "symphony/project/delete", delete.clone());
+    let deleted = rpc(15, "symphony/project/delete", delete.clone()).await;
     assert_eq!(deleted["result"]["project"]["deleted"], true, "{deleted}");
     assert_eq!(
-        rpc(16, "symphony/project/delete", delete)["result"]["disposition"],
+        rpc(16, "symphony/project/delete", delete).await["result"]["disposition"],
         "replayed"
     );
     assert_eq!(
@@ -246,7 +258,8 @@ fn symphony_uses_shared_projects_and_teams() {
             17,
             "symphony/project/list",
             serde_json::json!({"includeArchived": true})
-        )["result"]["projects"],
+        )
+        .await["result"]["projects"],
         serde_json::json!([])
     );
     assert_eq!(
@@ -254,30 +267,33 @@ fn symphony_uses_shared_projects_and_teams() {
             18,
             "project/read",
             serde_json::json!({"projectId": "delivery"})
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "ProjectNotFound"
     );
 }
 
-#[test]
-fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
+    let fixture = Fixture::new().await;
     let database = fixture.directory.path().join("state.sqlite3");
     let server = fixture
         .server
         .with_symphony_store(Arc::new(ash_symphony::Store::open(&database).unwrap()));
     let mut writer = server.product_host_connection();
     let mut reader = server.product_host_connection();
-    initialize(&server, &mut writer);
-    initialize(&server, &mut reader);
-    let mut rpc = |id, method: &str, params| call(&server, &mut writer, id, method, params);
+    initialize(&server, &mut writer).await;
+    initialize(&server, &mut reader).await;
+    let mut rpc =
+        async |id, method: &str, params| call(&server, &mut writer, id, method, params).await;
     let created = rpc(
         2,
         "symphony/project/create",
         serde_json::json!({
             "commandId": "create-review", "projectId": "review", "name": "Review",
         }),
-    );
+    )
+    .await;
     assert_eq!(created["result"]["project"]["revision"], 1, "{created}");
     assert!(created["result"]["project"].get("defaultDisplay").is_none());
     let notifications = server.connection_notifications(&reader);
@@ -303,11 +319,11 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
     ] {
         let mut invalid = update.clone();
         invalid["change"]["display"][key] = value;
-        let response = rpc(id, "symphony/project/update", invalid);
+        let response = rpc(id, "symphony/project/update", invalid).await;
         assert_eq!(response["error"]["message"], error, "{response}");
     }
     assert!(notifications.drain().is_empty());
-    let saved = rpc(6, "symphony/project/update", update.clone());
+    let saved = rpc(6, "symphony/project/update", update.clone()).await;
     let project = &saved["result"]["project"];
     assert_eq!(project["revision"], 2, "{saved}");
     assert_eq!(project["name"], "Review");
@@ -322,13 +338,14 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
         2,
         "symphony/project/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(&listed["result"]["projects"][0], project);
-    let replay = rpc(7, "symphony/project/update", update.clone());
+    let replay = rpc(7, "symphony/project/update", update.clone()).await;
     assert_eq!(replay["result"]["disposition"], "replayed");
     let mut stale = update;
     stale["commandId"] = serde_json::json!("another-view");
-    let response = call(&server, &mut reader, 3, "symphony/project/update", stale);
+    let response = call(&server, &mut reader, 3, "symphony/project/update", stale).await;
     assert_eq!(response["error"]["message"], "SymphonyConflict");
     assert!(notifications.drain().is_empty());
     let edited = rpc(
@@ -338,14 +355,16 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
             "commandId": "edit-review", "projectId": "review", "expectedRevision": 2,
             "change": { "type": "edit", "name": "Updated", "description": "", "repositoryUrls": [], "sourceFolders": [] },
         }),
-    );
+    ).await;
     assert_eq!(
         edited["result"]["project"]["defaultDisplay"], display,
         "{edited}"
     );
     let reopened = ash_symphony::project_catalog::Catalog(Arc::new(
         ash_projects::ProjectCoordinator::new(Arc::new(
-            ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(&database)).unwrap(),
+            ash_projects::SqliteProjectStore::open(&database)
+                .await
+                .unwrap(),
         )),
     ));
     let persisted = reopened.list().unwrap().pop().unwrap();
@@ -353,11 +372,11 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
     assert_eq!(serde_json::json!(persisted.default_display), display);
 }
 
-#[test]
-fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() {
+    let fixture = Fixture::new().await;
     let mut host = fixture.server.product_host_connection();
-    initialize(&fixture.server, &mut host);
+    initialize(&fixture.server, &mut host).await;
     let notifications = fixture.server.connection_notifications(&host);
     let created = call(
         &fixture.server,
@@ -367,7 +386,7 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
         serde_json::json!({
             "commandId": "create-delete-test", "projectId": "delete-test", "name": "Delete test", "description": "",
         }),
-    );
+    ).await;
     assert_eq!(created["result"]["project"]["revision"], 1);
     let stale = call(
         &fixture.server,
@@ -377,7 +396,8 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
         serde_json::json!({
             "commandId": "stale-delete", "projectId": "delete-test", "expectedRevision": 0,
         }),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["message"], "ProjectRevisionConflict");
     let params = serde_json::json!({ "commandId": "delete-test", "projectId": "delete-test", "expectedRevision": 1 });
     let deleted = call(
@@ -386,10 +406,11 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
         4,
         "project/delete",
         params.clone(),
-    );
+    )
+    .await;
     assert_eq!(deleted["result"]["project"]["status"], "deleted");
     assert_eq!(notifications.drain().len(), 2);
-    let replayed = call(&fixture.server, &mut host, 5, "project/delete", params);
+    let replayed = call(&fixture.server, &mut host, 5, "project/delete", params).await;
     assert_eq!(replayed["result"]["disposition"], "replayed");
     assert!(notifications.drain().is_empty());
     let list = call(
@@ -398,7 +419,8 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
         6,
         "project/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(list["result"]["projects"], serde_json::json!([]));
     let read = call(
         &fixture.server,
@@ -406,10 +428,11 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
         7,
         "project/read",
         serde_json::json!({"projectId": "delete-test"}),
-    );
+    )
+    .await;
     assert_eq!(read["error"]["message"], "ProjectNotFound");
     let mut renderer = fixture.server.connection();
-    initialize(&fixture.server, &mut renderer);
+    initialize(&fixture.server, &mut renderer).await;
     let denied = call(
         &fixture.server,
         &mut renderer,
@@ -418,13 +441,14 @@ fn project_delete_rpc_is_revision_checked_retry_safe_and_notifies_other_hosts() 
         serde_json::json!({
             "commandId": "forged-delete", "projectId": "delete-test", "expectedRevision": 2,
         }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "PermissionRequired");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let root_thread = fixture.start_root("project-root-thread").await;
     let source = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(source.path()).unwrap();
@@ -438,18 +462,19 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
         .revision(&root_thread.session_id);
 
     let mut renderer = fixture.server.connection();
-    initialize(&fixture.server, &mut renderer);
+    initialize(&fixture.server, &mut renderer).await;
     let denied = call(
         &fixture.server,
         &mut renderer,
         2,
         "project/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "PermissionRequired");
 
     let mut host = fixture.server.product_host_connection();
-    initialize(&fixture.server, &mut host);
+    initialize(&fixture.server, &mut host).await;
     let notifications = fixture.server.connection_notifications(&host);
     let created = call(
         &fixture.server,
@@ -462,7 +487,8 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
             "name": "Ash",
             "description": "long-lived multi-root entry"
         }),
-    );
+    )
+    .await;
     assert_eq!(created["result"]["project"]["revision"], 1);
     assert_eq!(notifications.drain().len(), 1);
 
@@ -480,7 +506,8 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
             "name": "forged",
             "purpose": "must be rejected"
         }),
-    );
+    )
+    .await;
     assert_eq!(forged["error"]["message"], "InvalidParams");
 
     let params = serde_json::json!({
@@ -498,7 +525,8 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
         6,
         "project/root/add",
         params.clone(),
-    );
+    )
+    .await;
     assert_eq!(added["result"]["disposition"], "committed");
     assert_eq!(
         added["result"]["project"]["roots"][0]["dirId"],
@@ -521,7 +549,7 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
         grant_revision
     );
 
-    let replayed = call(&fixture.server, &mut host, 7, "project/root/add", params);
+    let replayed = call(&fixture.server, &mut host, 7, "project/root/add", params).await;
     assert_eq!(replayed["result"]["disposition"], "replayed");
     let changed = notifications.drain();
     assert_eq!(changed.len(), 1);
@@ -537,7 +565,8 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
         8,
         "project/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let summary = &listed["result"]["projects"][0];
     assert_eq!(summary["folderPaths"], serde_json::json!([root_uri]));
     assert_eq!(summary["sessionIds"], serde_json::json!([]));
@@ -557,7 +586,8 @@ async fn project_rpc_keeps_catalog_associations_separate_from_directory_authorit
         9,
         "project/read",
         serde_json::json!({"projectId": "project-rpc"}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["project"]["roots"].as_array().unwrap().len(),
         1
@@ -589,7 +619,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state.sqlite3");
         let threads = Arc::new(ThreadController::with_store(Arc::new(
@@ -600,7 +630,10 @@ impl Fixture {
             Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
             ash_app_server_diff::compute,
         )
+        .await
+        .unwrap()
         .with_local_projects(&path)
+        .await
         .unwrap();
         Self { directory, server }
     }
@@ -644,7 +677,7 @@ impl Fixture {
     }
 }
 
-fn initialize(server: &AppServer, connection: &mut ConnectionState) {
+async fn initialize(server: &AppServer, connection: &mut ConnectionState) {
     let initialized = call(
         server,
         connection,
@@ -654,11 +687,12 @@ fn initialize(server: &AppServer, connection: &mut ConnectionState) {
             "clientInfo": {"name": "project-test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some());
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut ConnectionState,
     id: u64,
@@ -666,25 +700,27 @@ fn call(
     params: serde_json::Value,
 ) -> serde_json::Value {
     serde_json::from_str(
-        &server.handle_json(
-            connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "method": method,
-                "params": params
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": method,
+                    "params": params
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap()
 }
 
-#[test]
-fn project_appearance_updates_one_field_and_preserves_project_details() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_appearance_updates_one_field_and_preserves_project_details() {
+    let fixture = Fixture::new().await;
     let mut host = fixture.server.product_host_connection();
-    initialize(&fixture.server, &mut host);
+    initialize(&fixture.server, &mut host).await;
     let created = call(
         &fixture.server,
         &mut host,
@@ -694,11 +730,11 @@ fn project_appearance_updates_one_field_and_preserves_project_details() {
             "commandId": "create-review", "projectId": "review", "name": "Review", "description": "Check results",
             "icon": "folder", "color": "terminal.ansiBlue",
         }),
-    );
+    ).await;
     assert_eq!(created["result"]["project"]["revision"], 1);
     assert_eq!(created["result"]["project"]["icon"], "folder");
     assert_eq!(created["result"]["project"]["color"], "terminal.ansiBlue");
-    let mut update = |id, revision, field: &str, value| {
+    let mut update = async |id, revision, field: &str, value| {
         call(
             &fixture.server,
             &mut host,
@@ -709,23 +745,24 @@ fn project_appearance_updates_one_field_and_preserves_project_details() {
                 "expectedRevision": revision, "field": field, "value": value,
             }),
         )
+        .await
     };
     assert_eq!(
-        update(3, 1, "icon", Some("chat"))["result"]["project"]["icon"],
+        update(3, 1, "icon", Some("chat")).await["result"]["project"]["icon"],
         "chat"
     );
     assert_eq!(
-        update(4, 1, "color", Some("terminal.ansiRed"))["error"]["message"],
+        update(4, 1, "color", Some("terminal.ansiRed")).await["error"]["message"],
         "ProjectRevisionConflict"
     );
     assert_eq!(
-        update(5, 2, "color", Some("invalid token"))["error"]["message"],
+        update(5, 2, "color", Some("invalid token")).await["error"]["message"],
         "ProjectOperationFailed"
     );
-    let updated = update(6, 2, "color", Some("terminal.ansiRed"));
+    let updated = update(6, 2, "color", Some("terminal.ansiRed")).await;
     assert_eq!(updated["result"]["project"]["icon"], "chat");
     assert_eq!(updated["result"]["project"]["color"], "terminal.ansiRed");
-    let cleared = update(7, 3, "icon", None);
+    let cleared = update(7, 3, "icon", None).await;
     assert_eq!(cleared["result"]["project"]["color"], "terminal.ansiRed");
     assert!(cleared["result"]["project"].get("icon").is_none());
     let listed = call(
@@ -734,7 +771,8 @@ fn project_appearance_updates_one_field_and_preserves_project_details() {
         8,
         "project/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["projects"][0]["color"], "terminal.ansiRed");
     let read = call(
         &fixture.server,
@@ -742,17 +780,18 @@ fn project_appearance_updates_one_field_and_preserves_project_details() {
         9,
         "project/read",
         serde_json::json!({"projectId": "review"}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["project"]["description"], "Check results");
     assert_eq!(read["result"]["project"]["color"], "terminal.ansiRed");
     assert!(read["result"]["project"].get("icon").is_none());
 }
 
-#[test]
-fn project_materials_round_trip_without_granting_file_access() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_materials_round_trip_without_granting_file_access() {
+    let fixture = Fixture::new().await;
     let mut host = fixture.server.product_host_connection();
-    initialize(&fixture.server, &mut host);
+    initialize(&fixture.server, &mut host).await;
     let source = tempfile::tempdir().unwrap();
     let path = ash_utils_path_uri::PathUri::from_absolute_path(
         &ash_utils_absolute_path::AbsolutePathBuf::from_absolute(source.path().join("paper.pdf"))
@@ -769,7 +808,7 @@ fn project_materials_round_trip_without_granting_file_access() {
         serde_json::json!({
             "commandId": "create-material-project", "projectId": "material-project", "name": "Research", "description": "Read the evidence", "materials": [material]
         }),
-    );
+    ).await;
     assert_eq!(
         created["result"]["project"]["materials"],
         serde_json::json!([material])
@@ -782,7 +821,7 @@ fn project_materials_round_trip_without_granting_file_access() {
         serde_json::json!({
             "commandId": "add-text-material", "projectId": "material-project", "expectedRevision": 1, "name": "Research notes", "description": "Updated goal", "materials": [material, text]
         }),
-    );
+    ).await;
     assert_eq!(
         updated["result"]["project"]["materials"],
         serde_json::json!([material, text])
@@ -793,7 +832,8 @@ fn project_materials_round_trip_without_granting_file_access() {
         4,
         "project/read",
         serde_json::json!({"projectId": "material-project"}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["project"]["materials"],
         serde_json::json!([material, text])
@@ -806,27 +846,28 @@ fn project_materials_round_trip_without_granting_file_access() {
         serde_json::json!({
             "commandId": "remove-material-project", "projectId": "material-project", "expectedRevision": 2, "name": "Research notes", "description": "Updated goal", "materials": []
         }),
-    );
+    ).await;
     assert_eq!(
         removed["result"]["project"]["materials"],
         serde_json::json!([])
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_members_follow_the_active_project_and_reject_stale_targets() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let session = fixture.start_root("member-session").await.session_id;
     let server = fixture
         .server
         .with_local_teams(&fixture.directory.path().join("state.sqlite3"))
+        .await
         .unwrap();
     let mut host = server.product_host_connection();
-    initialize(&server, &mut host);
+    initialize(&server, &mut host).await;
     let mut id = 1;
-    let mut rpc = |method, params| {
+    let mut rpc = async |method, params| {
         id += 1;
-        let response = call(&server, &mut host, id, method, params);
+        let response = call(&server, &mut host, id, method, params).await;
         assert!(response["result"].is_object(), "{response}");
         response["result"]["project"].clone()
     };
@@ -838,34 +879,41 @@ async fn session_members_follow_the_active_project_and_reject_stale_targets() {
             serde_json::json!({
                 "commandId":name, "projectId":name, "name":name, "description":"", "scope":"code"
             }),
-        );
+        )
+        .await;
         let project = rpc(
             "project/team/ensure",
             serde_json::json!({
                 "projectId":name, "coordinatorResponsibility":"Coordinate"
             }),
-        );
+        )
+        .await;
         let team_id =
             ash_protocol::TeamId::new(project["defaultTeamId"].as_str().unwrap()).unwrap();
         let team = server.teams.as_ref().unwrap().read(&team_id).await.unwrap();
         let member = team.coordinator_id;
-        assert!(resolver.member(&session, &member).is_err());
+        assert!(resolver.member(&session, &member).await.is_err());
         rpc(
             "project/session/link",
             serde_json::json!({
                 "commandId":format!("link-{name}"), "projectId":name,
                 "expectedRevision":project["revision"], "sessionId":session
             }),
+        )
+        .await;
+        assert_eq!(
+            resolver.member(&session, &member).await.unwrap().agent_id,
+            member
         );
-        assert_eq!(resolver.member(&session, &member).unwrap().agent_id, member);
         if let Some(old) = previous {
-            assert!(resolver.member(&session, &old).is_err());
+            assert!(resolver.member(&session, &old).await.is_err());
             let stale = ash_protocol::ProjectId::new("first").unwrap();
             assert!(
                 server
                     .project_agents()
                     .unwrap()
                     .resolve(Some(&stale), &session, &member)
+                    .await
                     .is_err()
             );
         }
@@ -873,11 +921,11 @@ async fn session_members_follow_the_active_project_and_reject_stale_targets() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_context_follows_membership_without_reading_referenced_files() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let mut host = fixture.server.product_host_connection();
-    initialize(&fixture.server, &mut host);
+    initialize(&fixture.server, &mut host).await;
     let code = fixture.start_root("writing").await;
     let chat = fixture
         .server
@@ -899,9 +947,9 @@ async fn project_context_follows_membership_without_reading_referenced_files() {
         &ash_utils_absolute_path::AbsolutePathBuf::from_absolute(file).unwrap(),
     );
     let mut id = 0;
-    let mut rpc = |method, params| {
+    let mut rpc = async |method, params| {
         id += 1;
-        let response = call(&fixture.server, &mut host, id + 1, method, params);
+        let response = call(&fixture.server, &mut host, id + 1, method, params).await;
         assert!(response["result"].is_object(), "{response}");
     };
     rpc(
@@ -913,7 +961,7 @@ async fn project_context_follows_membership_without_reading_referenced_files() {
                 {"kind":"file", "name":"private.txt", "path":path, "sizeBytes":16}
             ]
         }),
-    );
+    ).await;
     let context = async |thread: &ash_core::ThreadSnapshot| {
         fixture
             .server
@@ -942,7 +990,7 @@ async fn project_context_follows_membership_without_reading_referenced_files() {
                 "commandId":format!("link-{index}"), "projectId":"notes", "expectedRevision":index+1,
                 "sessionId":thread.session_id
             }),
-        );
+        ).await;
         assert_eq!(context(thread).await, ["Use metric units\n\nStyle\n简明"]);
     }
     rpc(
@@ -950,7 +998,7 @@ async fn project_context_follows_membership_without_reading_referenced_files() {
         serde_json::json!({
             "commandId":"unlink", "projectId":"notes", "expectedRevision":3, "sessionId":chat.session_id
         }),
-    );
+    ).await;
     assert!(context(&chat).await.is_empty());
     assert_eq!(context(&code).await.len(), 1);
     rpc(
@@ -958,6 +1006,7 @@ async fn project_context_follows_membership_without_reading_referenced_files() {
         serde_json::json!({
             "commandId":"archive", "projectId":"notes", "expectedRevision":4
         }),
-    );
+    )
+    .await;
     assert!(context(&code).await.is_empty());
 }

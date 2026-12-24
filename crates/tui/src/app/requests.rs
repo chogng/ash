@@ -91,7 +91,7 @@ impl RequestTasks {
         &mut self,
         key: Option<RequestKey>,
         name: &'static str,
-        request: impl FnOnce() -> Completion + Send + 'static,
+        request: impl Future<Output = Completion> + Send + 'static,
         app: &mut App,
         origin: RequestOrigin,
     ) {
@@ -121,7 +121,7 @@ impl RequestTasks {
         &mut self,
         key: Option<RequestKey>,
         name: &'static str,
-        request: impl FnOnce() -> Result<E, String> + Send + 'static,
+        request: impl Future<Output = Result<E, String>> + Send + 'static,
         app: &mut App,
         origin: RequestOrigin,
     ) where
@@ -130,7 +130,7 @@ impl RequestTasks {
         self.spawn(
             key,
             name,
-            move || Completion::Presentation(request().map(Into::into)),
+            async move { Completion::Presentation(request.await.map(Into::into)) },
             app,
             origin,
         );

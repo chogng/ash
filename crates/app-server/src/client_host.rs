@@ -109,6 +109,7 @@ impl std::fmt::Debug for IdeAttachment {
 enum RetiredRequest {
     Completed,
     Abandoned,
+    Cleanup { owner: u64 },
 }
 
 impl ClientHostState {
@@ -443,20 +444,15 @@ impl ClientHost {
     }
 
     #[cfg(test)]
-    pub(crate) fn submit_turn(
+    pub(crate) async fn submit_turn(
         &self,
         thread: &ash_protocol::ThreadId,
         connection: Option<u64>,
         document_mode: TextDocumentMode,
         submit: impl FnOnce() -> Result<TurnReceipt, CoreError>,
     ) -> Result<TurnReceipt, CoreError> {
-        ash_async_utils::block_on(self.submit_turn_with_ide(
-            thread,
-            connection,
-            document_mode,
-            None,
-            async || submit(),
-        ))
+        self.submit_turn_with_ide(thread, connection, document_mode, None, async || submit())
+            .await
     }
 
     pub(crate) async fn submit_turn_with_ide(
@@ -649,6 +645,13 @@ impl ClientHost {
                 .map_err(|_| "client host state lock poisoned".to_string())?;
             let Some(pending) = state.pending.get(&request_id) else {
                 return match state.retired.get(&request_id) {
+                    Some(RetiredRequest::Cleanup { owner }) if *owner == connection_id => {
+                        state.retired.insert(request_id, RetiredRequest::Completed);
+                        Ok(true)
+                    }
+                    Some(RetiredRequest::Cleanup { .. }) => {
+                        Err("client host response came from a non-owning connection".into())
+                    }
                     Some(RetiredRequest::Abandoned) => Ok(true),
                     Some(RetiredRequest::Completed) => {
                         Err(format!("duplicate client host response: {request_id}"))
@@ -676,31 +679,16 @@ impl ClientHost {
         Ok(true)
     }
 
-    pub(crate) fn request<M: HostRequest>(
+    /// Release requests have no result consumer. Queue them before returning from Drop
+    /// and accept one owner acknowledgement without retaining a waiting task.
+    pub(crate) fn send_cleanup<M: HostRequest<Response = ()>>(
         &self,
         owner: u64,
-        method: M,
+        _: M,
         params: &M::Params,
-        cancellation: &CancellationToken,
-    ) -> Result<M::Response, ClientHostError> {
-        self.request_with_timeout(owner, method, params, cancellation, REQUEST_TIMEOUT)
-    }
-
-    pub(crate) fn request_with_timeout<M: HostRequest>(
-        &self,
-        owner: u64,
-        _method: M,
-        params: &M::Params,
-        cancellation: &CancellationToken,
-        timeout: Duration,
-    ) -> Result<M::Response, ClientHostError> {
-        ash_async_utils::block_on(self.request_with_timeout_async(
-            owner,
-            _method,
-            params,
-            cancellation,
-            timeout,
-        ))
+    ) -> Result<(), ClientHostError> {
+        self.send_request(owner, M::METHOD, params, None)
+            .map(|_| ())
     }
 
     pub(crate) async fn request_async<M: HostRequest>(
@@ -730,6 +718,48 @@ impl ClientHost {
         })
     }
 
+    fn send_request(
+        &self,
+        owner: u64,
+        method: HostMethod,
+        params: &impl Serialize,
+        reply: Option<oneshot::Sender<Result<Value, ClientHostError>>>,
+    ) -> Result<String, ClientHostError> {
+        // Encode the payload once, before locking the connection registry or reserving an ID.
+        let envelope = JsonRpcRequest::new(JsonRpcId::Null(()), method.as_str().into(), params);
+        let mut request = serde_json::to_value(envelope)
+            .map_err(|error| ClientHostError::Failed(error.to_string()))?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| ClientHostError::Failed("client host state lock poisoned".into()))?;
+        let outbound = state
+            .owners
+            .get(&owner)
+            .map(|owner| owner.outbound.clone())
+            .ok_or(ClientHostError::CapabilityUnavailable)?;
+        state.next_request_id = state
+            .next_request_id
+            .checked_add(1)
+            .ok_or_else(|| ClientHostError::Failed("client host request ID exhausted".into()))?;
+        let request_id = format!("client-host:{owner}:{}", state.next_request_id);
+        request["id"] = Value::String(request_id.clone());
+        if let Some(sender) = reply {
+            state.pending.insert(
+                request_id.clone(),
+                PendingRequest {
+                    connection_id: owner,
+                    sender,
+                },
+            );
+        } else {
+            state.retire(request_id.clone(), RetiredRequest::Cleanup { owner });
+        }
+        drop(state);
+        outbound.push(request);
+        Ok(request_id)
+    }
+
     async fn request_wire(
         &self,
         owner: u64,
@@ -744,46 +774,13 @@ impl ClientHost {
         cancellation
             .check()
             .map_err(|signal| ClientHostError::Cancelled(signal.reason().to_string()))?;
-        let params = serde_json::to_value(params)
-            .map_err(|error| ClientHostError::Failed(error.to_string()))?;
         let (sender, receiver) = oneshot::channel();
-        let (request_id, outbound) = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| ClientHostError::Failed("client host state lock poisoned".into()))?;
-            let outbound = state
-                .owners
-                .get(&owner)
-                .map(|owner| owner.outbound.clone())
-                .ok_or(ClientHostError::CapabilityUnavailable)?;
-            state.next_request_id = state.next_request_id.checked_add(1).ok_or_else(|| {
-                ClientHostError::Failed("client host request ID exhausted".into())
-            })?;
-            let request_id = format!("client-host:{owner}:{}", state.next_request_id);
-            state.pending.insert(
-                request_id.clone(),
-                PendingRequest {
-                    connection_id: owner,
-                    sender,
-                },
-            );
-            (request_id, outbound)
-        };
+        let request_id = self.send_request(owner, method, params, Some(sender))?;
         let _registration = PendingRequestGuard {
             host: self,
             owner,
             request_id: &request_id,
         };
-        let request = JsonRpcRequest::new(
-            JsonRpcId::String(request_id.clone()),
-            method.as_str().into(),
-            params,
-        );
-        outbound.push(
-            serde_json::to_value(request)
-                .map_err(|error| ClientHostError::Failed(error.to_string()))?,
-        );
 
         let max_timeout = match method {
             HostMethod::BrowserPerform => Duration::from_secs(185),

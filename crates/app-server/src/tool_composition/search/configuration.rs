@@ -28,7 +28,7 @@ pub(crate) struct ToolSearchResolution {
     pub(crate) status: ToolSearchEmbeddingStatus,
 }
 
-pub(crate) fn resolve_tool_search(
+pub(crate) async fn resolve_tool_search(
     config: &ToolSearchConfig,
     providers: &BTreeMap<ProviderId, ModelProviderConfig>,
     model_provider: Option<&Arc<dyn SemanticModelProvider>>,
@@ -40,7 +40,7 @@ pub(crate) fn resolve_tool_search(
         };
     }
 
-    let result = resolve_hybrid(config, providers, model_provider);
+    let result = resolve_hybrid(config, providers, model_provider).await;
     match result {
         Ok((options, model)) => ToolSearchResolution {
             options,
@@ -56,7 +56,7 @@ pub(crate) fn resolve_tool_search(
     }
 }
 
-fn resolve_hybrid(
+async fn resolve_hybrid(
     config: &ToolSearchConfig,
     providers: &BTreeMap<ProviderId, ModelProviderConfig>,
     model_provider: Option<&Arc<dyn SemanticModelProvider>>,
@@ -79,7 +79,9 @@ fn resolve_hybrid(
         .map_err(|error| format!("Tool Search embedding model is unavailable: {error}"))?;
     let options = ToolSearchOptions::new()
         .with_embedding(embedding)
-        .and_then(|options| options.with_mode(ToolSearchModeConfig::HybridEmbedding))
+        .map_err(|error| error.to_string())?
+        .with_mode(ToolSearchModeConfig::HybridEmbedding)
+        .await
         .map_err(|error| error.to_string())?;
     Ok((options, model))
 }

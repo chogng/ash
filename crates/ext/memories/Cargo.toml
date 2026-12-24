@@ -12,7 +12,6 @@ path = "src/lib.rs"
 
 [dependencies]
 async-trait.workspace = true
-blocking = { workspace = true }
 async-utils = { package = "ash-async-utils", path = "../../async-utils" }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 memories = { workspace = true }

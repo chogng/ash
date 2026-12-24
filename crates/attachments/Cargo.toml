@@ -11,6 +11,7 @@ name = "ash_attachments"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 rayon = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 attachment-store = { workspace = true }
@@ -23,6 +24,7 @@ ash-protocol = { workspace = true }
 ash-utils-image = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = { workspace = true }
 image = { workspace = true, features = ["png"] }
 

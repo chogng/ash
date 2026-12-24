@@ -5,8 +5,8 @@ use crate::test_support::Transport;
 use async_utils::CancellationSource;
 use serde_json::json;
 
-#[test]
-fn profile_distinguishes_missing_statistics_from_zero_and_empty_lists() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_distinguishes_missing_statistics_from_zero_and_empty_lists() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     for stats in [
@@ -17,6 +17,7 @@ fn profile_distinguishes_missing_statistics_from_zero_and_empty_lists() {
         let profile = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_account_profile(&token)
+            .await
             .unwrap();
         assert_eq!(profile.profile, None);
         assert_eq!(profile.metadata, None);
@@ -31,6 +32,7 @@ fn profile_distinguishes_missing_statistics_from_zero_and_empty_lists() {
     let stats = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_account_profile(&token)
+        .await
         .unwrap()
         .stats;
     assert_eq!(stats.total_threads, Some(0));
@@ -39,8 +41,8 @@ fn profile_distinguishes_missing_statistics_from_zero_and_empty_lists() {
     assert_eq!(stats.top_invocations, Some(vec![]));
 }
 
-#[test]
-fn profile_retains_identity_freshness_history_and_invocation_details() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_retains_identity_freshness_history_and_invocation_details() {
     let body = json!({
         "profile":{"display_name":"Reader","username":"reader"},
         "metadata":{"stats_as_of":"2026-09-21T00:00:00Z","stats_error":"partial"},
@@ -58,6 +60,7 @@ fn profile_retains_identity_freshness_history_and_invocation_details() {
     let profile = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_account_profile(&CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(
         profile.profile.unwrap(),
@@ -124,8 +127,8 @@ fn profile_retains_identity_freshness_history_and_invocation_details() {
     );
 }
 
-#[test]
-fn profile_rejects_invalid_statistics_without_leaking_the_profile() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_rejects_invalid_statistics_without_leaking_the_profile() {
     let target = target(BASE_URL);
     for stats in [
         json!(null),
@@ -141,14 +144,15 @@ fn profile_rejects_invalid_statistics_without_leaking_the_profile() {
         let error = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_account_profile(&CancellationSource::new().token())
+            .await
             .unwrap_err();
         assert_eq!(error, RequestError::InvalidResponse);
         assert!(!format!("{error:?} {error}").contains("private-user"));
     }
 }
 
-#[test]
-fn account_formats_keep_workspace_order_and_reject_ambiguous_ids() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_formats_keep_workspace_order_and_reject_ambiguous_ids() {
     let token = CancellationSource::new().token();
     let target = target(BASE_URL);
     for accounts in [
@@ -167,7 +171,7 @@ fn account_formats_keep_workspace_order_and_reject_ambiguous_ids() {
                 .to_string(),
         );
         let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-        let accounts = backend.read_accounts(&token).unwrap();
+        let accounts = backend.read_accounts(&token).await.unwrap();
         assert_eq!(
             accounts
                 .accounts
@@ -190,14 +194,15 @@ fn account_formats_keep_workspace_order_and_reject_ambiguous_ids() {
         assert_eq!(
             Client::new(&client, &target, RouteStyle::ChatGpt)
                 .unwrap()
-                .read_accounts(&token),
+                .read_accounts(&token)
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }
 }
 
-#[test]
-fn profile_preserves_large_counts_and_unknown_invocations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_preserves_large_counts_and_unknown_invocations() {
     let token = CancellationSource::new().token();
     let target = target(BASE_URL);
     let client = Transport::response(
@@ -207,6 +212,7 @@ fn profile_preserves_large_counts_and_unknown_invocations() {
     let profile = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_account_profile(&token)
+        .await
         .unwrap();
     assert_eq!(profile.stats.lifetime_tokens, Some(1234567890123));
     assert_eq!(profile.stats.total_threads, None);

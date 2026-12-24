@@ -101,19 +101,20 @@ pub(crate) enum Event {
     Config(crate::config::Event),
 }
 
-pub(crate) fn execute<T: JsonRpcTransport>(
+pub(crate) async fn execute<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     thread_id: Option<&ThreadId>,
     command: Command,
 ) -> Result<Event, String> {
     if command == Command::Configure {
         return crate::config::execute(client, crate::config::Command::OpenEditor)
+            .await
             .map(Event::Config);
     }
-    let result = (|| -> Result<Page, ash_app_server_client::ClientError> {
+    let result = (async || -> Result<Page, ash_app_server_client::ClientError> {
         Ok(match command.clone() {
             Command::Scopes => {
-                let config = client.read_config()?;
+                let config = client.read_config().await?;
                 let enabled = config
                     .features
                     .iter()
@@ -123,7 +124,8 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                 let scopes = client
                     .memory_scopes(MemoryScopesParams {
                         thread_id: thread_id.cloned(),
-                    })?
+                    })
+                    .await?
                     .scopes;
                 let scope = scopes
                     .iter()
@@ -137,7 +139,7 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                     .policy
                     .scope
                     .clone();
-                let list = browse(client, scope, String::new(), None)?;
+                let list = browse(client, scope, String::new(), None).await?;
                 Page::Scopes {
                     enabled,
                     scopes,
@@ -151,26 +153,35 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                 loaded,
             } => {
                 let append = cursor.is_some();
-                let mut list = browse(client, scope.clone(), query.clone(), cursor)?;
+                let mut list = browse(client, scope.clone(), query.clone(), cursor).await?;
                 while !append && list.entries.len() < loaded {
                     let Some(cursor) = list.cursor.take() else {
                         break;
                     };
-                    let mut next = browse(client, scope.clone(), query.clone(), Some(cursor))?;
+                    let mut next =
+                        browse(client, scope.clone(), query.clone(), Some(cursor)).await?;
                     list.entries.append(&mut next.entries);
                     list.cursor = next.cursor;
                 }
                 Page::List(list)
             }
-            Command::Read { scope, id } => Page::Read(client.read_memory(MemoryReadParams {
-                scope,
-                memory_id: id,
-            })?),
+            Command::Read { scope, id } => Page::Read(
+                client
+                    .read_memory(MemoryReadParams {
+                        scope,
+                        memory_id: id,
+                    })
+                    .await?,
+            ),
             Command::Citation(reference) => {
                 let citation = memories::MemoryCitation::parse(&reference).map_err(|error| {
                     ash_app_server_client::ClientError::Protocol(error.to_string())
                 })?;
-                Page::Citation(client.read_memory_citation(MemoryCitationReadParams { citation })?)
+                Page::Citation(
+                    client
+                        .read_memory_citation(MemoryCitationReadParams { citation })
+                        .await?,
+                )
             }
             Command::Add {
                 command_id,
@@ -190,7 +201,8 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                             title,
                             body,
                             origin: None,
-                        })?
+                        })
+                        .await?
                         .memory,
                 )
             }
@@ -208,16 +220,19 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                         expected_revision: memory.revision,
                         title,
                         body,
-                    })?
+                    })
+                    .await?
                     .memory,
             ),
             Command::Delete { command_id, memory } => {
-                client.delete_memory(MemoryDeleteParams {
-                    command_id,
-                    memory_id: memory.memory_id,
-                    scope: memory.scope,
-                    expected_revision: memory.revision,
-                })?;
+                client
+                    .delete_memory(MemoryDeleteParams {
+                        command_id,
+                        memory_id: memory.memory_id,
+                        scope: memory.scope,
+                        expected_revision: memory.revision,
+                    })
+                    .await?;
                 Page::Deleted
             }
             Command::Policy { command_id, policy } => Page::Policy(
@@ -228,15 +243,19 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                         expected_revision: policy.revision,
                         automatic_read: policy.automatic_read,
                         model_write: policy.model_write,
-                    })?
+                    })
+                    .await?
                     .policy,
             ),
-            Command::ReadPolicy(scope) => {
-                Page::Policy(client.read_memory_policy(MemoryPolicyReadParams { scope })?)
-            }
+            Command::ReadPolicy(scope) => Page::Policy(
+                client
+                    .read_memory_policy(MemoryPolicyReadParams { scope })
+                    .await?,
+            ),
             Command::Configure => unreachable!("configuration is dispatched above"),
         })
     })()
+    .await
     .map_err(|error| {
         let code = match &error {
             ash_app_server_client::ClientError::Server { code, .. } => Some(*code),
@@ -259,18 +278,20 @@ pub(crate) fn execute<T: JsonRpcTransport>(
     Ok(Event::Finished { command, result })
 }
 
-fn browse<T: JsonRpcTransport>(
+async fn browse<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     scope: MemoryScope,
     query: String,
     cursor: Option<String>,
 ) -> Result<Listing, ash_app_server_client::ClientError> {
     let (revision, entries, cursor) = if query.is_empty() {
-        let page = client.list_memories(MemoryListParams {
-            scope: scope.clone(),
-            cursor,
-            limit: Some(20),
-        })?;
+        let page = client
+            .list_memories(MemoryListParams {
+                scope: scope.clone(),
+                cursor,
+                limit: Some(20),
+            })
+            .await?;
         (
             page.catalog_revision,
             page.memories
@@ -286,12 +307,14 @@ fn browse<T: JsonRpcTransport>(
             page.next_cursor,
         )
     } else {
-        let page = client.search_memories(MemorySearchParams {
-            scope: scope.clone(),
-            query: query.clone(),
-            cursor,
-            limit: Some(20),
-        })?;
+        let page = client
+            .search_memories(MemorySearchParams {
+                scope: scope.clone(),
+                query: query.clone(),
+                cursor,
+                limit: Some(20),
+            })
+            .await?;
         (
             page.catalog_revision,
             page.matches

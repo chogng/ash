@@ -9,7 +9,6 @@ use ash_client::RetryPolicy;
 use ash_http_client::HttpHeader;
 use serde::Deserialize;
 use serde::Serialize;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -54,7 +53,7 @@ struct PollResponse {
     code_verifier: String,
 }
 
-pub(crate) fn request_device_code(
+pub(crate) async fn request_device_code(
     client: &dyn OperationClient,
 ) -> Result<DeviceCode, ChatGptError> {
     let body = serde_json::to_vec(&UserCodeRequest {
@@ -64,6 +63,7 @@ pub(crate) fn request_device_code(
     let request = json_request(DEVICE_USER_CODE_URL, body)?;
     let response = client
         .execute(&request)
+        .await
         .map_err(|_| ChatGptError::new("ChatGPT OAuth service is unavailable"))?;
     if !response.is_success() {
         return Err(ChatGptError::new(format!(
@@ -87,7 +87,7 @@ pub(crate) fn request_device_code(
     })
 }
 
-pub(crate) fn complete_device_login(
+pub(crate) async fn complete_device_login(
     client: &dyn OperationClient,
     device: &DeviceCode,
     cancellation: &CancellationToken,
@@ -104,7 +104,8 @@ pub(crate) fn complete_device_login(
         .map_err(|_| ChatGptError::new("ChatGPT device login could not be encoded"))?;
         let request = json_request(DEVICE_TOKEN_URL, body)?;
         let response = client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|_| ChatGptError::new("ChatGPT OAuth service is unavailable"))?;
         if response.is_success() {
             let code: PollResponse = serde_json::from_slice(response.body())
@@ -114,7 +115,7 @@ pub(crate) fn complete_device_login(
                     "OpenAI returned an incomplete device token",
                 ));
             }
-            return exchange_code(client, &code, cancellation);
+            return exchange_code(client, &code, cancellation).await;
         }
         if response.status() != 403 && response.status() != 404 {
             return Err(ChatGptError::new(format!(
@@ -130,11 +131,12 @@ pub(crate) fn complete_device_login(
                 .interval
                 .min(deadline.saturating_duration_since(Instant::now())),
             cancellation,
-        )?;
+        )
+        .await?;
     }
 }
 
-fn exchange_code(
+async fn exchange_code(
     client: &dyn OperationClient,
     code: &PollResponse,
     cancellation: &CancellationToken,
@@ -171,7 +173,8 @@ fn exchange_code(
     .map_err(|_| ChatGptError::new("ChatGPT token exchange could not be constructed"))?
     .without_redirects();
     let response = client
-        .execute_with_cancellation(&request, cancellation)
+        .execute_async(&request, cancellation, None)
+        .await
         .map_err(|_| ChatGptError::new("ChatGPT OAuth service is unavailable"))?;
     if !response.is_success() {
         return Err(ChatGptError::new(format!(
@@ -198,7 +201,7 @@ fn json_request(url: &str, body: Vec<u8>) -> Result<ClientRequest, ChatGptError>
     .map_err(|_| ChatGptError::new("ChatGPT OAuth request could not be constructed"))
 }
 
-fn wait_with_cancellation(
+async fn wait_with_cancellation(
     duration: Duration,
     cancellation: &CancellationToken,
 ) -> Result<(), ChatGptError> {
@@ -208,7 +211,7 @@ fn wait_with_cancellation(
             .check()
             .map_err(|_| ChatGptError::new("ChatGPT device authorization was cancelled"))?;
         let slice = remaining.min(CANCELLATION_POLL_INTERVAL);
-        thread::sleep(slice);
+        tokio::time::sleep(slice).await;
         remaining = remaining.saturating_sub(slice);
     }
     Ok(())

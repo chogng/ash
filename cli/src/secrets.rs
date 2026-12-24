@@ -26,17 +26,22 @@ pub(super) enum Mode {
     File,
 }
 
-pub(super) fn run(command: Command) -> Result<(), CliError> {
-    let session = management::connect()?;
-    let mut client = session.client();
-    let state = match command {
-        Command::Status => client.read_secret_storage_status(),
-        Command::Authorize => client.authorize_secret_storage(),
-        Command::Mode { mode } => client.set_secret_storage_mode(match mode {
-            Mode::Encrypted => SecretStorageMode::Encrypted,
-            Mode::File => SecretStorageMode::File,
-        }),
-    }
-    .map_err(CliError::failure)?;
-    print_json(&state)
+pub(super) async fn run(command: Command) -> Result<(), CliError> {
+    management::with_client(async |client| {
+        let state = match command {
+            Command::Status => client.read_secret_storage_status().await,
+            Command::Authorize => client.authorize_secret_storage().await,
+            Command::Mode { mode } => {
+                client
+                    .set_secret_storage_mode(match mode {
+                        Mode::Encrypted => SecretStorageMode::Encrypted,
+                        Mode::File => SecretStorageMode::File,
+                    })
+                    .await
+            }
+        }
+        .map_err(CliError::failure)?;
+        print_json(&state)
+    })
+    .await
 }

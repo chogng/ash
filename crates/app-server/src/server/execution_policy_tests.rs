@@ -16,32 +16,37 @@ impl ActionPolicyService for DomainPolicy {
     fn revision(&self) -> String {
         "domain".into()
     }
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            CapabilitySet::new([]),
-            "domain request",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                CapabilitySet::new([]),
+                "domain request",
+            )))
+        })
     }
 
-    fn review_approval(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    fn review_approval_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
         _: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<Option<ExecutionDecision>, CoreError> {
-        assert!(!request.file_write().is_some_and(|write| write.protected));
-        Ok(None)
+    ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+        Box::pin(async move {
+            assert!(!request.file_write().is_some_and(|write| write.protected));
+            Ok(None)
+        })
     }
 }
 
-#[test]
-fn checkout_rules_are_rechecked_before_execution() {
-    let server = crate::tests::server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checkout_rules_are_rechecked_before_execution() {
+    let server = crate::tests::server().await;
     let source = tempfile::tempdir().unwrap();
     let checkout = tempfile::tempdir().unwrap();
     let checkout_config = checkout.path().join(".ash");
@@ -82,7 +87,9 @@ fn checkout_rules_are_rechecked_before_execution() {
         ActionPolicyRevision::new("domain"),
     );
     assert!(matches!(
-        policy.decide_in_context(&context, &request, &cancellation),
+        policy
+            .decide_async(Some(&context), &request, &cancellation)
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
     std::fs::write(
@@ -96,7 +103,9 @@ effect = { kind = "deny", reason = "fixture protection" }
     )
     .unwrap();
     assert!(matches!(
-        policy.decide_in_context(&context, &request, &cancellation),
+        policy
+            .decide_async(Some(&context), &request, &cancellation)
+            .await,
         Ok(ExecutionDecision::Block(_))
     ));
     let authority = ash_protocol::ToolExecutionAuthority::ApprovedOnce {
@@ -104,19 +113,20 @@ effect = { kind = "deny", reason = "fixture protection" }
     };
     assert!(
         policy
-            .validate_execution_in_context(&context, &request, authority, &cancellation)
+            .validate_execution_async(&context, &request, authority, &cancellation)
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_session() {
     use ash_protocol::ActionApprovalDecision;
     use ash_protocol::ApprovalMode;
     use ash_protocol::Capability;
     use ash_protocol::CapabilityKind;
 
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let policy = server.shared_action_policy(Arc::new(DomainPolicy));
     let cancellation = ash_async_utils::CancellationSource::new().token();
     let directory = tempfile::tempdir().unwrap();
@@ -153,7 +163,8 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
                 mode,
                 &original,
                 &cancellation
-            ),
+            )
+            .await,
             Ok(ExecutionDecision::AskUser(_))
         ));
     }
@@ -164,7 +175,8 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
             ApprovalMode::BypassPermissions,
             &original,
             &cancellation
-        ),
+        )
+        .await,
         Ok(ExecutionDecision::RunWithPermissionBypass(_))
     ));
     assert_eq!(
@@ -185,15 +197,18 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
         turn: &turn,
     };
     policy
-        .record_approval(
+        .record_approval_async(
             &context,
             &original,
             ActionApprovalDecision::ApproveFileWriteForSession,
         )
+        .await
         .unwrap();
     let same_file = request("tasks.json", "changed contents", "root");
     assert!(matches!(
-        policy.decide_in_context(&context, &same_file, &cancellation),
+        policy
+            .decide_async(Some(&context), &same_file, &cancellation)
+            .await,
         Ok(ExecutionDecision::RunUnsandboxed { .. })
     ));
     for different in [
@@ -201,7 +216,9 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
         request("tasks.json", "original", "replaced-root"),
     ] {
         assert!(matches!(
-            policy.decide_in_context(&context, &different, &cancellation),
+            policy
+                .decide_async(Some(&context), &different, &cancellation)
+                .await,
             Ok(ExecutionDecision::AskUser(_))
         ));
     }
@@ -211,7 +228,9 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
         turn: &turn,
     };
     assert!(matches!(
-        policy.decide_in_context(&other, &same_file, &cancellation),
+        policy
+            .decide_async(Some(&other), &same_file, &cancellation)
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
     server
@@ -221,13 +240,15 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
         .dir_grants
         .clear_session(&session);
     assert!(matches!(
-        policy.decide_in_context(&context, &same_file, &cancellation),
+        policy
+            .decide_async(Some(&context), &same_file, &cancellation)
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
 }
 
-#[test]
-fn every_source_and_approval_mode_obeys_shared_denials_and_managed_modes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_source_and_approval_mode_obeys_shared_denials_and_managed_modes() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(directory.path().join("config.db")).unwrap());
     store
@@ -275,7 +296,8 @@ fn every_source_and_approval_mode_obeys_shared_denials_and_managed_modes() {
                     mode,
                     &request,
                     &ash_async_utils::CancellationSource::new().token()
-                ),
+                )
+                .await,
                 Ok(ExecutionDecision::Block(_))
             ));
         }
@@ -296,8 +318,8 @@ fn every_source_and_approval_mode_obeys_shared_denials_and_managed_modes() {
     );
 }
 
-#[test]
-fn disabled_prompt_categories_are_hard_constraints_in_every_approval_mode() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabled_prompt_categories_are_hard_constraints_in_every_approval_mode() {
     let mut environment = EnvironmentRuntimeConfig::default();
     let mut config = ash_config::ResolvedConfig::default();
     config.permissions.approval_prompts = ash_config::ApprovalPromptControls {
@@ -345,26 +367,33 @@ fn disabled_prompt_categories_are_hard_constraints_in_every_approval_mode() {
                     mode,
                     &request,
                     &ash_async_utils::CancellationSource::new().token()
-                ),
+                )
+                .await,
                 Ok(ExecutionDecision::Block(_))
             ));
         }
         assert!(
             policy
-                .validate_execution(
+                .validate_execution_async(
+                    &core_api::ActionPolicyContext {
+                        session: &ash_protocol::SessionId::new("session").unwrap(),
+                        thread: &ash_protocol::ThreadId::new("thread").unwrap(),
+                        turn: &ash_protocol::TurnId::new("turn").unwrap()
+                    },
                     &request,
                     ash_protocol::ToolExecutionAuthority::ApprovedOnce {
                         request_id: ash_protocol::RequestId::new("stale").unwrap()
                     },
                     &ash_async_utils::CancellationSource::new().token()
                 )
+                .await
                 .is_err()
         );
     }
 }
 
-#[test]
-fn new_network_rules_block_local_processes_until_the_runtime_enforces_managed_egress() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_network_rules_block_local_processes_until_the_runtime_enforces_managed_egress() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(directory.path().join("config.db")).unwrap());
     let environment = Arc::new(RwLock::new(EnvironmentRuntimeConfig::default()));
@@ -390,11 +419,17 @@ fn new_network_rules_block_local_processes_until_the_runtime_enforces_managed_eg
     let cancellation = ash_async_utils::CancellationSource::new();
     assert!(
         policy
-            .validate_execution(
+            .validate_execution_async(
+                &core_api::ActionPolicyContext {
+                    session: &ash_protocol::SessionId::new("session").unwrap(),
+                    thread: &ash_protocol::ThreadId::new("thread").unwrap(),
+                    turn: &ash_protocol::TurnId::new("turn").unwrap()
+                },
                 &request,
                 ash_protocol::ToolExecutionAuthority::Sandboxed,
                 &cancellation.token()
             )
+            .await
             .is_ok()
     );
     store
@@ -416,11 +451,17 @@ fn new_network_rules_block_local_processes_until_the_runtime_enforces_managed_eg
         .unwrap();
     assert!(
         policy
-            .validate_execution(
+            .validate_execution_async(
+                &core_api::ActionPolicyContext {
+                    session: &ash_protocol::SessionId::new("session").unwrap(),
+                    thread: &ash_protocol::ThreadId::new("thread").unwrap(),
+                    turn: &ash_protocol::TurnId::new("turn").unwrap()
+                },
                 &request,
                 ash_protocol::ToolExecutionAuthority::Sandboxed,
                 &cancellation.token()
             )
+            .await
             .unwrap_err()
             .to_string()
             .contains("network permission policy is pending")
@@ -429,11 +470,17 @@ fn new_network_rules_block_local_processes_until_the_runtime_enforces_managed_eg
         crate::local_tools::LocalToolConfig::from_resolved(&store.committed_snapshot().values);
     assert!(
         policy
-            .validate_execution(
+            .validate_execution_async(
+                &core_api::ActionPolicyContext {
+                    session: &ash_protocol::SessionId::new("session").unwrap(),
+                    thread: &ash_protocol::ThreadId::new("thread").unwrap(),
+                    turn: &ash_protocol::TurnId::new("turn").unwrap()
+                },
                 &request,
                 ash_protocol::ToolExecutionAuthority::Sandboxed,
                 &cancellation.token()
             )
+            .await
             .is_ok()
     );
 }

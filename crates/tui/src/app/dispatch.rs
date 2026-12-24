@@ -28,7 +28,7 @@ pub(crate) struct ProductCommandOutput {
     pub(crate) conversation_change: Option<ConversationChange>,
 }
 
-pub(crate) fn execute_product_command<T>(
+pub(crate) async fn execute_product_command<T>(
     mut conversation: Option<ActiveConversation>,
     client: &mut AppServerClient<T>,
     workspace: &Path,
@@ -39,6 +39,7 @@ where
 {
     let command = invocation.display_text();
     dispatch(&mut conversation, client, workspace, invocation)
+        .await
         .map(|output| ProductCommandOutput {
             conversation,
             command,
@@ -48,7 +49,7 @@ where
         .map_err(|error| error.to_string())
 }
 
-fn dispatch<T>(
+async fn dispatch<T>(
     conversation: &mut Option<ActiveConversation>,
     client: &mut AppServerClient<T>,
     workspace: &Path,
@@ -93,6 +94,7 @@ where
                         thread_id: current.thread_id().clone(),
                     },
                 })
+                .await
                 .map_err(|error| CommandExecutionError(error.to_string()))?;
             let SessionRequestResult::Recap(result) = result else {
                 return Err(CommandExecutionError("Expected a session recap".into()));
@@ -107,30 +109,36 @@ where
         }
         TuiSlashCommandAction::Status => {
             output.events.push(
-                status::Event::PanelOpened(status::load_status_panel(
-                    client,
-                    conversation
-                        .as_ref()
-                        .map(|conversation| status::StatusRequestScope {
-                            session_id: conversation.session_id(),
-                            thread_id: conversation.thread_id(),
-                        }),
-                )?)
+                status::Event::PanelOpened(
+                    status::load_status_panel(
+                        client,
+                        conversation
+                            .as_ref()
+                            .map(|conversation| status::StatusRequestScope {
+                                session_id: conversation.session_id(),
+                                thread_id: conversation.thread_id(),
+                            }),
+                    )
+                    .await?,
+                )
                 .into(),
             );
         }
         TuiSlashCommandAction::DebugContext => {
             output.events.push(
-                crate::context::Event::Opened(crate::context::load_panel(
-                    client,
-                    conversation
-                        .as_ref()
-                        .map(|conversation| crate::context::RequestScope {
-                            session_id: conversation.session_id(),
-                            thread_id: conversation.thread_id(),
-                        }),
-                    ash_app_server_protocol::protocol::model::ContextReadDetail::Diagnostics,
-                )?)
+                crate::context::Event::Opened(
+                    crate::context::load_panel(
+                        client,
+                        conversation
+                            .as_ref()
+                            .map(|conversation| crate::context::RequestScope {
+                                session_id: conversation.session_id(),
+                                thread_id: conversation.thread_id(),
+                            }),
+                        ash_app_server_protocol::protocol::model::ContextReadDetail::Diagnostics,
+                    )
+                    .await?,
+                )
                 .into(),
             );
         }
@@ -145,6 +153,7 @@ where
                             thread_id: conversation.thread_id(),
                         }),
                 )
+                .await
                 .into(),
             );
         }
@@ -160,6 +169,7 @@ where
                     conversation.as_ref().map(ActiveConversation::thread_id),
                     command,
                 )
+                .await
                 .map_err(CommandExecutionError)?
                 .into(),
             );
@@ -177,6 +187,7 @@ where
             };
             output.events.push(
                 crate::extension_packages::execute(client, request)
+                    .await
                     .map_err(CommandExecutionError)?
                     .into(),
             );
@@ -191,38 +202,47 @@ where
                         ..Default::default()
                     }),
                 )
+                .await
                 .map_err(CommandExecutionError)?
                 .into(),
             );
         }
         TuiSlashCommandAction::Skills => {
             output.events.push(
-                crate::skills::Event::SettingsOpened(load_selection(
-                    client,
-                    conversation.as_ref().map(ActiveConversation::session_id),
-                    SkillCatalogReloadDto::Refresh,
-                )?)
+                crate::skills::Event::SettingsOpened(
+                    load_selection(
+                        client,
+                        conversation.as_ref().map(ActiveConversation::session_id),
+                        SkillCatalogReloadDto::Refresh,
+                    )
+                    .await?,
+                )
                 .into(),
             );
         }
         TuiSlashCommandAction::Mcp => {
             output
                 .events
-                .push(mcp::Event::SettingsOpened(mcp::load_selection(client)?).into());
+                .push(mcp::Event::SettingsOpened(mcp::load_selection(client).await?).into());
         }
         TuiSlashCommandAction::Hooks => {
             output.events.push(
-                hooks::Event::Opened(hooks::load(
-                    client,
-                    conversation.as_ref().map(ActiveConversation::session_id),
-                )?)
+                hooks::Event::Opened(
+                    hooks::load(
+                        client,
+                        conversation.as_ref().map(ActiveConversation::session_id),
+                    )
+                    .await?,
+                )
                 .into(),
             );
         }
         TuiSlashCommandAction::Ide => {
-            output
-                .events
-                .push(crate::ide::toggle(client, workspace, &arguments)?.into());
+            output.events.push(
+                crate::ide::toggle(client, workspace, &arguments)
+                    .await?
+                    .into(),
+            );
         }
         TuiSlashCommandAction::Desktop => {
             if !arguments.is_empty() {
@@ -241,27 +261,34 @@ where
                 client,
                 conversation.session_id().clone(),
                 conversation.thread_id().clone(),
-            )?;
+            )
+            .await?;
             output.events.push(opened.into());
         }
         TuiSlashCommandAction::Connectors => {
             output.events.push(
-                crate::connectors::Event::PickerOpened(crate::connectors::load_selection(client)?)
-                    .into(),
+                crate::connectors::Event::PickerOpened(
+                    crate::connectors::load_selection(client).await?,
+                )
+                .into(),
             );
         }
         TuiSlashCommandAction::Resume => {
             if arguments.is_empty() {
                 output.events.push(
-                    sessions::Event::PickerOpened(sessions::load_selection(
-                        client,
-                        conversation.as_ref().map(|c| c.session_id().as_str()),
-                    )?)
+                    sessions::Event::PickerOpened(
+                        sessions::load_selection(
+                            client,
+                            conversation.as_ref().map(|c| c.session_id().as_str()),
+                        )
+                        .await?,
+                    )
                     .into(),
                 );
             } else {
-                let next =
-                    ActiveConversation::open(client, &arguments, None).map_err(session_error)?;
+                let next = ActiveConversation::open(client, &arguments, None)
+                    .await
+                    .map_err(session_error)?;
                 output.conversation_change = Some(ConversationChange {
                     notice: format!(
                         "Resumed session {} on thread {}.",
@@ -277,17 +304,21 @@ where
             output.conversation_change = Some(
                 require_conversation_mut(conversation)?
                     .archive_and_replace(client, workspace)
+                    .await
                     .map_err(session_error)?,
             );
         }
         TuiSlashCommandAction::Rewind => {
             if arguments.is_empty() {
                 output.events.push(
-                    crate::thread::Event::RewindPickerOpened(rewind::load_selection(
-                        client,
-                        require_conversation(conversation)?.session_id(),
-                        require_conversation(conversation)?.thread_id(),
-                    )?)
+                    crate::thread::Event::RewindPickerOpened(
+                        rewind::load_selection(
+                            client,
+                            require_conversation(conversation)?.session_id(),
+                            require_conversation(conversation)?.thread_id(),
+                        )
+                        .await?,
+                    )
                     .into(),
                 );
             } else {
@@ -299,6 +330,7 @@ where
                 output.conversation_change = Some(
                     require_conversation_mut(conversation)?
                         .rewind_active_thread(client, before_turn_id, &arguments)
+                        .await
                         .map_err(session_error)?,
                 );
             }
@@ -310,11 +342,12 @@ where
                 output.conversation_change = Some(
                     active
                         .replace_with_new(client, &arguments, workspace)
+                        .await
                         .map_err(session_error)?,
                 );
                 return Ok(output);
             }
-            *conversation = Some(ActiveConversation::start_at(client, arguments, workspace)?);
+            *conversation = Some(ActiveConversation::start_at(client, arguments, workspace).await?);
             output.conversation_change = Some(ConversationChange {
                 notice: "Started a new session.".into(),
                 transcript: crate::sessions::ConversationTranscript::Clear,
@@ -323,10 +356,13 @@ where
         TuiSlashCommandAction::AddDir => {
             if arguments.is_empty() {
                 output.events.push(
-                    dirs::Event::PickerOpened(dirs::load_selection(
-                        client,
-                        require_conversation(conversation)?.session_id(),
-                    )?)
+                    dirs::Event::PickerOpened(
+                        dirs::load_selection(
+                            client,
+                            require_conversation(conversation)?.session_id(),
+                        )
+                        .await?,
+                    )
                     .into(),
                 );
             } else {
@@ -336,6 +372,7 @@ where
                     require_conversation(conversation)?.session_id(),
                     std::path::PathBuf::from(&arguments),
                 )
+                .await
                 .map_err(CommandExecutionError)?;
                 let result = if update.already_present {
                     format!("Directory already added: {arguments}")
@@ -361,6 +398,7 @@ where
                 ));
             }
             let cwd = dirs::move_session(client, session_id, PathBuf::from(target))
+                .await
                 .map_err(|error| CommandExecutionError(error.to_string()))?;
             let command = format!("/cd {target}");
             let result = format!("Moved session to {}", cwd.display());
@@ -378,6 +416,7 @@ where
             output.conversation_change = Some(
                 require_conversation_mut(conversation)?
                     .branch_active_thread(client, &arguments)
+                    .await
                     .map_err(session_error)?,
             );
         }

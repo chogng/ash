@@ -40,7 +40,7 @@ impl ReviewModelResolver {
         }
     }
 
-    pub fn resolve(
+    pub async fn resolve(
         &self,
         config: &ResolvedConfig,
     ) -> Result<ProviderReviewModel, ReviewModelResolutionError> {
@@ -57,6 +57,7 @@ impl ReviewModelResolver {
         let invoker = self
             .model_provider
             .runtime(ModelRuntimeRequest::new(model.clone(), provider.clone()))
+            .await
             .map_err(|error| ReviewModelResolutionError(error.to_string()))?;
         Ok(ProviderReviewModel::new(model, invoker).with_reasoning(
             config
@@ -141,23 +142,12 @@ impl ProviderReviewModel {
 }
 
 impl ReviewModel for ProviderReviewModel {
-    fn complete(
-        &self,
-        request: &ReviewModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        async_utils::block_on(self.review_response(request, cancellation))
-    }
-
     fn complete_async<'a>(
         &'a self,
         request: &'a ReviewModelRequest,
         cancellation: &'a CancellationToken,
-    ) -> Option<guardian_reviewer::ReviewFuture<'a>> {
-        self.invoker.supports_async().then(|| {
-            Box::pin(self.review_response(request, cancellation))
-                as guardian_reviewer::ReviewFuture<'a>
-        })
+    ) -> guardian_reviewer::ReviewFuture<'a> {
+        Box::pin(self.review_response(request, cancellation))
     }
 }
 
@@ -278,23 +268,16 @@ mod tests;
 
 /// Installs a pooled asynchronous reviewer behind the extension review contract.
 pub fn install(builder: &mut extension_api::ExtensionRegistryBuilder, model: ProviderReviewModel) {
+    builder.approval_reviewer(Arc::new(PooledReviewer(pool(model))));
+}
+
+fn pool(model: ProviderReviewModel) -> ReviewerPool<ProviderReviewModel> {
     let metrics = model.metrics.clone();
     let tags = model.metric_tags();
-    builder.approval_reviewer(Arc::new(PooledReviewer(
-        ReviewerPool::new(model).with_metrics(metrics, tags),
-    )));
+    ReviewerPool::new(model).with_metrics(metrics, tags)
 }
 struct PooledReviewer(ReviewerPool<ProviderReviewModel>);
 impl extension_api::ApprovalReviewContributor for PooledReviewer {
-    fn review(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-        execution: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<protocol::ClassifierAssessment, extension_api::ExtensionError> {
-        async_utils::block_on(self.review_async(request, cancellation, execution))
-    }
-
     fn review_async<'a>(
         &'a self,
         request: &'a ActionReviewRequest,
@@ -322,6 +305,21 @@ impl extension_api::ApprovalReviewContributor for PooledReviewer {
 
 /// Captures the isolated reviewer and its revision identity for a host policy.
 pub fn reviewer(model: ProviderReviewModel) -> extension_api::ApprovalReviewer {
+    configured_reviewer(model, pool)
+}
+
+/// Captures a reviewer that shares the host executor across model revisions.
+pub fn reviewer_with_executor(
+    model: ProviderReviewModel,
+    executor: tokio::runtime::Handle,
+) -> extension_api::ApprovalReviewer {
+    configured_reviewer(model, |model| pool(model).with_executor(executor))
+}
+
+fn configured_reviewer(
+    model: ProviderReviewModel,
+    make_pool: impl FnOnce(ProviderReviewModel) -> ReviewerPool<ProviderReviewModel>,
+) -> extension_api::ApprovalReviewer {
     let identity = format!(
         "{}/{}:{:?}",
         model.model().provider,
@@ -329,7 +327,7 @@ pub fn reviewer(model: ProviderReviewModel) -> extension_api::ApprovalReviewer {
         model.reasoning
     );
     let mut builder = extension_api::ExtensionRegistryBuilder::new();
-    install(&mut builder, model);
+    builder.approval_reviewer(Arc::new(PooledReviewer(make_pool(model))));
     extension_api::ApprovalReviewer::Configured {
         identity,
         registry: Arc::new(builder.build()),

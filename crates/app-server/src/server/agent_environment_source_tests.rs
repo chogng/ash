@@ -46,8 +46,8 @@ fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-#[test]
-fn inspection_only_directory_open_and_environment_move_do_not_run_repository_helpers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inspection_only_directory_open_and_environment_move_do_not_run_repository_helpers() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     git(
@@ -100,7 +100,11 @@ fn inspection_only_directory_open_and_environment_move_do_not_run_repository_hel
             },
         })
         .unwrap();
-    let runtime = Arc::new(crate::LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(
+        crate::LocalProfileRuntime::open(profile.path())
+            .await
+            .unwrap(),
+    );
     let server = crate::open_app_server(
         crate::AppServerOptions::new(profile.path())
             .with_profile_runtime(runtime)
@@ -108,6 +112,7 @@ fn inspection_only_directory_open_and_environment_move_do_not_run_repository_hel
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     assert_eq!(
         server
@@ -132,6 +137,7 @@ fn inspection_only_directory_open_and_environment_move_do_not_run_repository_hel
             scope: HarnessContextScope::Environment,
             read_paths: &[],
         })
+        .await
         .unwrap();
     assert_repository_facts(context.environment().unwrap().repository());
     assert!(
@@ -141,8 +147,10 @@ fn inspection_only_directory_open_and_environment_move_do_not_run_repository_hel
 
     let moved = contributions
         .environment_for_directory(directory.canonical_path(), RepositoryInspection::Allowed)
+        .await
         .unwrap()
         .snapshot([directory.canonical_path().to_path_buf()])
+        .await
         .unwrap();
     assert_repository_facts(moved.repository());
     assert!(
@@ -174,22 +182,24 @@ fn assert_repository_facts(repository: &RepositoryEnvironment) {
     );
 }
 
-#[test]
-fn environment_capture_preserves_unborn_detached_and_plain_directories() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn environment_capture_preserves_unborn_detached_and_plain_directories() {
     let root = tempfile::tempdir().unwrap();
-    let capture = || {
+    let capture = async || {
         AgentEnvironmentSource::capture(root.path(), RepositoryInspection::Allowed)
+            .await
             .unwrap()
             .repository()
+            .await
             .unwrap()
     };
-    assert_eq!(capture(), RepositoryEnvironment::NotDetected);
+    assert_eq!(capture().await, RepositoryEnvironment::NotDetected);
     git(
         root.path(),
         &["init", "--quiet", "--initial-branch=environment-test"],
     );
     assert_eq!(
-        capture(),
+        capture().await,
         RepositoryEnvironment::git(
             Some("environment-test".into()),
             Some("environment-test".into()),
@@ -208,7 +218,7 @@ fn environment_capture_preserves_unborn_detached_and_plain_directories() {
         main_branch,
         status,
         recent_commits,
-    } = capture()
+    } = capture().await
     else {
         panic!("detached repository was omitted");
     };
@@ -218,24 +228,29 @@ fn environment_capture_preserves_unborn_detached_and_plain_directories() {
     assert!(recent_commits.contains("Initial"));
     assert_eq!(
         AgentEnvironmentSource::capture(root.path(), RepositoryInspection::Omit)
+            .await
             .unwrap()
             .repository()
+            .await
             .unwrap(),
         RepositoryEnvironment::NotDetected
     );
 }
 
-#[test]
-fn directory_projections_reuse_installation_checks_without_reusing_repository_facts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_projections_reuse_installation_checks_without_reusing_repository_facts() {
     let source_dir = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
     git(
         source_dir.path(),
         &["init", "--quiet", "--initial-branch=source"],
     );
-    let (source, initial) = crate::git_service::with_process_timings(|| {
-        AgentEnvironmentSource::capture(source_dir.path(), RepositoryInspection::Allowed).unwrap()
-    });
+    let (source, initial) = crate::git_service::observe_request(async {
+        AgentEnvironmentSource::capture(source_dir.path(), RepositoryInspection::Allowed)
+            .await
+            .unwrap()
+    })
+    .await;
     assert_eq!(
         initial
             .records
@@ -257,11 +272,13 @@ fn directory_projections_reuse_installation_checks_without_reusing_repository_fa
         &["init", "--quiet", "--initial-branch=projection"],
     );
     std::fs::write(target.path().join("first.txt"), "first\n").unwrap();
-    let (projected, reads) = crate::git_service::with_process_timings(|| {
+    let (projected, reads) = crate::git_service::observe_request(async {
         source
             .for_directory(target.path(), RepositoryInspection::Allowed)
+            .await
             .unwrap()
-    });
+    })
+    .await;
     assert!(
         !reads
             .records
@@ -279,7 +296,7 @@ fn directory_projections_reuse_installation_checks_without_reusing_repository_fa
     assert_eq!(projected.host.os_version(), "host-version");
     assert_eq!(projected.host.shell(), "host-shell");
     assert!(
-        matches!(projected.repository().unwrap(), RepositoryEnvironment::Git { branch, status, .. } if branch.as_deref() == Some("projection") && status.contains("first.txt"))
+        matches!(projected.repository().await.unwrap(), RepositoryEnvironment::Git { branch, status, .. } if branch.as_deref() == Some("projection") && status.contains("first.txt"))
     );
     git(
         target.path(),
@@ -288,27 +305,30 @@ fn directory_projections_reuse_installation_checks_without_reusing_repository_fa
     std::fs::write(target.path().join("second.txt"), "second\n").unwrap();
     let refreshed = projected
         .for_directory(target.path(), RepositoryInspection::Allowed)
+        .await
         .unwrap();
     assert!(
-        matches!(refreshed.repository().unwrap(), RepositoryEnvironment::Git { branch, status, .. } if branch.as_deref() == Some("updated") && status.contains("second.txt"))
+        matches!(refreshed.repository().await.unwrap(), RepositoryEnvironment::Git { branch, status, .. } if branch.as_deref() == Some("updated") && status.contains("second.txt"))
     );
     assert!(
-        matches!(source.repository().unwrap(), RepositoryEnvironment::Git { branch, .. } if branch.as_deref() == Some("source"))
+        matches!(source.repository().await.unwrap(), RepositoryEnvironment::Git { branch, .. } if branch.as_deref() == Some("source"))
     );
-    let (omitted, reads) = crate::git_service::with_process_timings(|| {
+    let (omitted, reads) = crate::git_service::observe_request(async {
         refreshed
             .for_directory(source_dir.path(), RepositoryInspection::Omit)
+            .await
             .unwrap()
-    });
+    })
+    .await;
     assert!(reads.records.is_empty());
     assert_eq!(
-        omitted.repository().unwrap(),
+        omitted.repository().await.unwrap(),
         RepositoryEnvironment::NotDetected
     );
 }
 
-#[test]
-fn workspace_repository_context_is_captured_on_first_use_and_revoked_with_its_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_repository_context_is_captured_on_first_use_and_revoked_with_its_grant() {
     let root = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(root.path()).unwrap();
     let grant = Grant::for_environment(
@@ -320,22 +340,23 @@ fn workspace_repository_context_is_captured_on_first_use_and_revoked_with_its_gr
         dir.canonical_path(),
         RepositoryInspection::OnSnapshot(grant.authorize(Permission::InspectRepository).unwrap()),
     )
+    .await
     .unwrap();
 
     git(
         root.path(),
         &["init", "--quiet", "--initial-branch=on-demand"],
     );
-    let repository = source.repository().unwrap();
+    let repository = source.repository().await.unwrap();
     assert!(matches!(
         &repository,
         RepositoryEnvironment::Git { branch, .. } if branch.as_deref() == Some("on-demand")
     ));
-    assert_eq!(source.clone().repository().unwrap(), repository);
+    assert_eq!(source.clone().repository().await.unwrap(), repository);
 
     grant.revoke();
     assert_eq!(
-        source.repository().unwrap(),
+        source.repository().await.unwrap(),
         RepositoryEnvironment::NotDetected
     );
     git(
@@ -349,13 +370,13 @@ fn workspace_repository_context_is_captured_on_first_use_and_revoked_with_its_gr
     );
     source.replace_repository_grant(&replacement);
     assert!(matches!(
-        source.repository().unwrap(),
+        source.repository().await.unwrap(),
         RepositoryEnvironment::Git { branch, .. } if branch.as_deref() == Some("new-grant")
     ));
 }
 
-#[test]
-fn environment_capture_omits_content_queries_that_can_start_repository_programs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn environment_capture_omits_content_queries_that_can_start_repository_programs() {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet", "--initial-branch=main"]);
     std::fs::write(root.path().join("tracked.txt"), "initial\n").unwrap();
@@ -380,10 +401,12 @@ fn environment_capture_omits_content_queries_that_can_start_repository_programs(
             "sh .git/content-helper",
         ],
     );
-    let capture = || {
+    let capture = async || {
         AgentEnvironmentSource::capture(root.path(), RepositoryInspection::Allowed)
+            .await
             .unwrap()
             .repository()
+            .await
             .unwrap()
     };
     let RepositoryEnvironment::Git {
@@ -391,7 +414,7 @@ fn environment_capture_omits_content_queries_that_can_start_repository_programs(
         status,
         recent_commits,
         ..
-    } = capture()
+    } = capture().await
     else {
         panic!("repository metadata was omitted");
     };
@@ -407,7 +430,7 @@ fn environment_capture_omits_content_queries_that_can_start_repository_programs(
         status,
         recent_commits,
         ..
-    } = capture()
+    } = capture().await
     else {
         panic!("repository metadata was omitted");
     };

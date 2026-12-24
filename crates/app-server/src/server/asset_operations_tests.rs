@@ -16,13 +16,20 @@ const PNG: &[u8] = &[
 const ASSET: &str = "11111111-1111-4111-8111-111111111111";
 const VERSION: &str = "22222222-2222-4222-8222-222222222222";
 
-fn rpc(server: &AppServer, connection: &mut ConnectionState, method: &str, params: Value) -> Value {
+async fn rpc(
+    server: &AppServer,
+    connection: &mut ConnectionState,
+    method: &str,
+    params: Value,
+) -> Value {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let response = server.handle_json(
-        connection,
-        &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-    );
+    let response = server
+        .handle_json(
+            connection,
+            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
+        )
+        .await;
     let value: Value = serde_json::from_str(&response).unwrap();
     if method == "asset/import/start" {
         assert!(value.get("result").is_some(), "{value}");
@@ -30,20 +37,20 @@ fn rpc(server: &AppServer, connection: &mut ConnectionState, method: &str, param
     value
 }
 
-fn initialize(server: &AppServer) -> ConnectionState {
+async fn initialize(server: &AppServer) -> ConnectionState {
     let mut connection = server.connection();
     let result = rpc(
         server,
         &mut connection,
         "initialize",
         json!({"clientInfo":{"name":"asset-test","version":"1"},"capabilities":{"notifications":true}}),
-    );
+    ).await;
     assert!(result.get("result").is_some(), "{result}");
     connection
 }
 
-#[test]
-fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_close() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_close() {
     let temp = tempfile::tempdir().unwrap();
     let server = AppServer::new(
         Arc::new(ash_core::ThreadController::with_store(Arc::new(
@@ -54,17 +61,20 @@ fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_clos
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_local_assets(&temp.path().join("state.sqlite"))
+    .await
     .unwrap();
-    let mut first = initialize(&server);
-    let mut second = initialize(&server);
+    let mut first = initialize(&server).await;
+    let mut second = initialize(&server).await;
     assert_eq!(
         rpc(
             &server,
             &mut first,
             "asset/import/start",
             json!({"assetId":ASSET,"versionId":VERSION,"name":"product.png","source":"file:///product.png","size":PNG.len()})
-        )["result"]["maxChunkBytes"],
+        ).await["result"]["maxChunkBytes"],
         assets::MAX_CHUNK_BYTES
     );
     assert_eq!(
@@ -73,7 +83,8 @@ fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_clos
             &mut second,
             "asset/import/write",
             json!({"versionId":VERSION,"offset":0,"dataBase64":STANDARD.encode(PNG)})
-        )["error"]["data"]["kind"],
+        )
+        .await["error"]["data"]["kind"],
         "AssetNotFound"
     );
     assert_eq!(
@@ -82,7 +93,8 @@ fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_clos
             &mut first,
             "asset/import/write",
             json!({"versionId":VERSION,"offset":0,"dataBase64":STANDARD.encode(PNG)})
-        )["result"]["nextOffset"],
+        )
+        .await["result"]["nextOffset"],
         PNG.len()
     );
     let version = rpc(
@@ -90,17 +102,19 @@ fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_clos
         &mut first,
         "asset/import/finish",
         json!({"versionId":VERSION}),
-    )["result"]
+    )
+    .await["result"]
         .clone();
     assert_eq!(version["width"], 2);
-    server.close_connection(first);
+    server.close_connection(first).await;
     assert_eq!(
         rpc(
             &server,
             &mut second,
             "asset/version",
             json!({"assetId":ASSET,"versionId":VERSION})
-        )["result"],
+        )
+        .await["result"],
         version
     );
     let bytes = rpc(
@@ -108,7 +122,8 @@ fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_clos
         &mut second,
         "asset/read",
         json!({"assetId":ASSET,"versionId":VERSION,"offset":0,"maxBytes":196608}),
-    );
+    )
+    .await;
     assert_eq!(
         STANDARD
             .decode(bytes["result"]["dataBase64"].as_str().unwrap())
@@ -118,8 +133,8 @@ fn asset_rpc_uploads_are_isolated_but_committed_versions_survive_connection_clos
     assert_eq!(bytes["result"]["eof"], true);
 }
 
-#[test]
-fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomically() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomically() {
     let temp = tempfile::tempdir().unwrap();
     let server = AppServer::new(
         Arc::new(ash_core::ThreadController::with_store(Arc::new(
@@ -130,27 +145,32 @@ fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomic
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_local_assets(&temp.path().join("state.sqlite"))
+    .await
     .unwrap();
-    let mut connection = initialize(&server);
+    let mut connection = initialize(&server).await;
     rpc(
         &server,
         &mut connection,
         "asset/import/start",
         json!({"assetId":ASSET,"versionId":VERSION,"name":"product.png","source":"file:///product.png","size":PNG.len()}),
-    );
+    ).await;
     rpc(
         &server,
         &mut connection,
         "asset/import/write",
         json!({"versionId":VERSION,"offset":0,"dataBase64":STANDARD.encode(PNG)}),
-    );
+    )
+    .await;
     rpc(
         &server,
         &mut connection,
         "asset/import/finish",
         json!({"versionId":VERSION}),
-    );
+    )
+    .await;
     let collection = "44444444-4444-4444-8444-444444444444";
     assert!(
         rpc(
@@ -159,6 +179,7 @@ fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomic
             "asset/collection/create",
             json!({"id":collection,"name":"Brand"})
         )
+        .await
         .get("result")
         .is_some()
     );
@@ -169,10 +190,11 @@ fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomic
             "asset/catalog/update",
             json!({"assetId":ASSET,"favorite":true,"collectionIds":[collection]})
         )
+        .await
         .get("result")
         .is_some()
     );
-    let catalog = rpc(&server, &mut connection, "asset/catalog", json!({}))["result"].clone();
+    let catalog = rpc(&server, &mut connection, "asset/catalog", json!({})).await["result"].clone();
     assert_eq!(catalog["entries"][0]["version"]["versionId"], VERSION);
     assert_eq!(catalog["entries"][0]["favorite"], true);
     assert_eq!(catalog["entries"][0]["collectionIds"], json!([collection]));
@@ -182,11 +204,11 @@ fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomic
             &mut connection,
             "asset/catalog/update",
             json!({"assetId":ASSET,"favorite":false,"collectionIds":["55555555-5555-4555-8555-555555555555"]})
-        )["error"]["data"]["kind"],
+        ).await["error"]["data"]["kind"],
         "AssetNotFound"
     );
     assert_eq!(
-        rpc(&server, &mut connection, "asset/catalog", json!({}))["result"],
+        rpc(&server, &mut connection, "asset/catalog", json!({})).await["result"],
         catalog
     );
     assert!(
@@ -196,11 +218,12 @@ fn asset_catalog_rpc_persists_organization_and_rejects_unknown_membership_atomic
             "asset/collection/delete",
             json!({"id":collection})
         )
+        .await
         .get("result")
         .is_some()
     );
     assert_eq!(
-        rpc(&server, &mut connection, "asset/catalog", json!({}))["result"]["entries"][0]["collectionIds"],
+        rpc(&server, &mut connection, "asset/catalog", json!({})).await["result"]["entries"][0]["collectionIds"],
         json!([])
     );
 }

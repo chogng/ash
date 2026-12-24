@@ -36,15 +36,7 @@ impl IdeTarget {
                 .is_some_and(|host| host.is_connected(self.connection_id))
     }
 
-    pub(crate) fn request(
-        &self,
-        params: &IdeHostRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<IdeHostResult, ClientHostError> {
-        ash_async_utils::block_on(self.request_async(params, cancellation))
-    }
-
-    pub(crate) async fn request_async(
+    pub(crate) async fn request(
         &self,
         params: &IdeHostRequest,
         cancellation: &CancellationToken,

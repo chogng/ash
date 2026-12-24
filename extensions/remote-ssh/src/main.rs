@@ -22,8 +22,9 @@ impl Extension for RemoteSsh {
     }
 }
 
-fn main() {
-    if external_ext_sdk::run_stdio(RemoteSsh).is_err() {
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() {
+    if external_ext_sdk::run_stdio(RemoteSsh).await.is_err() {
         eprintln!("Remote SSH extension stopped");
         std::process::exit(1);
     }

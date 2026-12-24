@@ -11,6 +11,8 @@ name = "ash_connectors_extension"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 ash-async-utils = { workspace = true, features = ["wait"] }
 ash-utils-plugins = { workspace = true }
 file-system = { package = "ash-file-system", path = "../../file-system" }
@@ -30,6 +32,7 @@ ash-sqlite = { workspace = true }
 ash-tools = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tempfile = { workspace = true }
 
 

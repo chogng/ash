@@ -14,15 +14,15 @@ pub(super) fn after_authorized_path() {
     }
 }
 
-#[test]
-fn document_updates_preserve_bom_eol_and_reject_changed_disk_revisions() {
+#[tokio::test]
+async fn document_updates_preserve_bom_eol_and_reject_changed_disk_revisions() {
     let temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temp.path()).unwrap();
     let path = dir.canonical_path().join("file.txt");
     fs::write(&path, "\u{feff}old\r\n").unwrap();
     let files = FileTextDocuments::new(dir);
     let token = CancellationSource::new().token();
-    let snapshot = files.read(&path, &token).unwrap().unwrap();
+    let snapshot = files.read(&path, &token).await.unwrap().unwrap();
     assert_eq!(snapshot.text, "old\r\n");
     files
         .apply(
@@ -32,25 +32,28 @@ fn document_updates_preserve_bom_eol_and_reject_changed_disk_revisions() {
             }],
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}new\r\n");
-    let snapshot = files.read(&path, &token).unwrap().unwrap();
+    let snapshot = files.read(&path, &token).await.unwrap().unwrap();
     fs::write(&path, "external").unwrap();
     assert_eq!(
-        files.apply(
-            vec![TextDocumentChange::Update {
-                snapshot: snapshot.id,
-                text: "stale".into()
-            }],
-            &token
-        ),
+        files
+            .apply(
+                vec![TextDocumentChange::Update {
+                    snapshot: snapshot.id,
+                    text: "stale".into()
+                }],
+                &token
+            )
+            .await,
         Err(TextDocumentError::Conflict)
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), "external");
 }
 
-#[test]
-fn document_batch_checks_every_source_before_creating_or_moving_files() {
+#[tokio::test]
+async fn document_batch_checks_every_source_before_creating_or_moving_files() {
     for operation in ["update", "delete", "move"] {
         let temp = tempfile::tempdir().unwrap();
         let dir = Dir::open_local(temp.path()).unwrap();
@@ -60,7 +63,7 @@ fn document_batch_checks_every_source_before_creating_or_moving_files() {
         fs::write(&path, "old").unwrap();
         let files = FileTextDocuments::new(dir);
         let token = CancellationSource::new().token();
-        let snapshot = files.read(&path, &token).unwrap().unwrap();
+        let snapshot = files.read(&path, &token).await.unwrap().unwrap();
         let change = match operation {
             "update" => TextDocumentChange::Update {
                 snapshot: snapshot.id,
@@ -78,16 +81,18 @@ fn document_batch_checks_every_source_before_creating_or_moving_files() {
         };
         fs::write(&path, "external").unwrap();
         assert_eq!(
-            files.apply(
-                vec![
-                    TextDocumentChange::Create {
-                        path: created.clone(),
-                        text: "first".into()
-                    },
-                    change
-                ],
-                &token
-            ),
+            files
+                .apply(
+                    vec![
+                        TextDocumentChange::Create {
+                            path: created.clone(),
+                            text: "first".into()
+                        },
+                        change
+                    ],
+                    &token
+                )
+                .await,
             Err(TextDocumentError::Conflict)
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "external");
@@ -96,8 +101,8 @@ fn document_batch_checks_every_source_before_creating_or_moving_files() {
     }
 }
 
-#[test]
-fn document_creation_cannot_replace_an_intervening_writer() {
+#[tokio::test]
+async fn document_creation_cannot_replace_an_intervening_writer() {
     let temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temp.path()).unwrap();
     let path = dir.canonical_path().join("new.txt");
@@ -112,13 +117,14 @@ fn document_creation_cannot_replace_an_intervening_writer() {
                 }],
                 &CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), "external");
 }
 
-#[test]
-fn authorized_documents_enforce_paths_and_revocation_at_commit() {
+#[tokio::test]
+async fn authorized_documents_enforce_paths_and_revocation_at_commit() {
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
     use ash_file_access::PathAccess;
@@ -153,13 +159,14 @@ fn authorized_documents_enforce_paths_and_revocation_at_commit() {
         [],
     );
     let token = CancellationSource::new().token();
-    assert!(editor.read(&secret, &token).is_err());
+    assert!(editor.read(&secret, &token).await.is_err());
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink("secret", dir.canonical_path().join("alias")).unwrap();
         assert!(
             editor
                 .read(&dir.canonical_path().join("alias"), &token)
+                .await
                 .is_err()
         );
         fs::create_dir(dir.canonical_path().join("denied-directory")).unwrap();
@@ -193,11 +200,12 @@ fn authorized_documents_enforce_paths_and_revocation_at_commit() {
                     }],
                     &token
                 )
+                .await
                 .is_err()
         );
         assert!(!dir.canonical_path().join("denied-directory/new").exists());
     }
-    let snapshot = editor.read(&visible, &token).unwrap().unwrap();
+    let snapshot = editor.read(&visible, &token).await.unwrap().unwrap();
     grant.revoke();
     assert!(
         editor
@@ -208,6 +216,7 @@ fn authorized_documents_enforce_paths_and_revocation_at_commit() {
                 }],
                 &token
             )
+            .await
             .is_err()
     );
     assert_eq!(fs::read_to_string(visible).unwrap(), "old");
@@ -251,8 +260,8 @@ enum PathRace {
 }
 
 #[cfg(unix)]
-#[test]
-fn document_reads_reject_replacements_before_and_after_backend_policy_checks() {
+#[tokio::test]
+async fn document_reads_reject_replacements_before_and_after_backend_policy_checks() {
     for race in [PathRace::Authorization, PathRace::Resolution] {
         for (replaced, target) in [
             ("visible", "restricted"),
@@ -280,10 +289,12 @@ fn document_reads_reject_replacements_before_and_after_backend_policy_checks() {
             }
             // These deterministic hooks model an external writer at each IO boundary;
             // no timing loop is needed to hit the formerly vulnerable interleaving.
-            let result = documents.read(
-                &root.join("visible/nested/file"),
-                &CancellationSource::new().token(),
-            );
+            let result = documents
+                .read(
+                    &root.join("visible/nested/file"),
+                    &CancellationSource::new().token(),
+                )
+                .await;
             assert!(
                 result.is_err(),
                 "{race:?} followed replaced {replaced}: {result:?}"
@@ -298,8 +309,8 @@ fn document_reads_reject_replacements_before_and_after_backend_policy_checks() {
 }
 
 #[cfg(unix)]
-#[test]
-fn document_creates_reject_replacements_before_and_after_backend_policy_checks() {
+#[tokio::test]
+async fn document_creates_reject_replacements_before_and_after_backend_policy_checks() {
     for access in [
         ash_file_access::PathAccess::Denied,
         ash_file_access::PathAccess::ReadOnly,
@@ -329,13 +340,15 @@ fn document_creates_reject_replacements_before_and_after_backend_policy_checks()
                 } else {
                     "visible/file"
                 };
-                let result = documents.apply(
-                    vec![TextDocumentChange::Create {
-                        path: root.join(path),
-                        text: "agent".into(),
-                    }],
-                    &CancellationSource::new().token(),
-                );
+                let result = documents
+                    .apply(
+                        vec![TextDocumentChange::Create {
+                            path: root.join(path),
+                            text: "agent".into(),
+                        }],
+                        &CancellationSource::new().token(),
+                    )
+                    .await;
                 assert!(
                     result.is_err(),
                     "{race:?}, {access:?}, missing_parent={missing_parent}: {result:?}"
@@ -354,8 +367,8 @@ fn document_creates_reject_replacements_before_and_after_backend_policy_checks()
 }
 
 #[cfg(unix)]
-#[test]
-fn document_mutations_validate_and_publish_through_the_same_pinned_parents() {
+#[tokio::test]
+async fn document_mutations_validate_and_publish_through_the_same_pinned_parents() {
     #[derive(Clone, Copy)]
     enum Operation {
         Create,
@@ -384,6 +397,7 @@ fn document_mutations_validate_and_publish_through_the_same_pinned_parents() {
             let token = CancellationSource::new().token();
             let snapshot = documents
                 .read(&root.join("visible/file"), &token)
+                .await
                 .unwrap()
                 .unwrap();
             let change = match operation {
@@ -409,7 +423,7 @@ fn document_mutations_validate_and_publish_through_the_same_pinned_parents() {
                 fs::rename(hook_root.join("visible"), hook_root.join("old")).unwrap();
                 std::os::unix::fs::symlink("restricted", hook_root.join("visible")).unwrap();
             });
-            documents.apply(vec![change], &token).unwrap();
+            documents.apply(vec![change], &token).await.unwrap();
             assert_eq!(
                 fs::read_to_string(root.join("restricted/file")).unwrap(),
                 "secret"
@@ -442,8 +456,8 @@ fn document_mutations_validate_and_publish_through_the_same_pinned_parents() {
 }
 
 #[cfg(unix)]
-#[test]
-fn document_edits_use_the_current_policy_for_cached_snapshots() {
+#[tokio::test]
+async fn document_edits_use_the_current_policy_for_cached_snapshots() {
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
     use ash_file_access::PathAccess;
@@ -472,6 +486,7 @@ fn document_edits_use_the_current_policy_for_cached_snapshots() {
         let token = CancellationSource::new().token();
         let snapshot = reader
             .read(&root.join("visible/file"), &token)
+            .await
             .unwrap()
             .unwrap();
         let policy = PathAccessPolicy::new(
@@ -506,6 +521,7 @@ fn document_edits_use_the_current_policy_for_cached_snapshots() {
                     }],
                     &token
                 )
+                .await
                 .is_err()
         );
         assert_eq!(
@@ -517,8 +533,8 @@ fn document_edits_use_the_current_policy_for_cached_snapshots() {
 }
 
 #[cfg(unix)]
-#[test]
-fn document_operations_preserve_allowed_symlinks_and_create_missing_parents() {
+#[tokio::test]
+async fn document_operations_preserve_allowed_symlinks_and_create_missing_parents() {
     let temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temp.path()).unwrap();
     let root = dir.canonical_path();
@@ -528,7 +544,11 @@ fn document_operations_preserve_allowed_symlinks_and_create_missing_parents() {
     std::os::unix::fs::symlink("visible/file", root.join("leaf")).unwrap();
     let documents = restricted_documents(&dir, ash_file_access::PathAccess::Denied);
     let token = CancellationSource::new().token();
-    let snapshot = documents.read(&root.join("leaf"), &token).unwrap().unwrap();
+    let snapshot = documents
+        .read(&root.join("leaf"), &token)
+        .await
+        .unwrap()
+        .unwrap();
     documents
         .apply(
             vec![
@@ -543,6 +563,7 @@ fn document_operations_preserve_allowed_symlinks_and_create_missing_parents() {
             ],
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(
         fs::read_to_string(root.join("visible/file")).unwrap(),
@@ -560,8 +581,8 @@ fn document_operations_preserve_allowed_symlinks_and_create_missing_parents() {
 }
 
 #[cfg(unix)]
-#[test]
-fn document_reads_still_allow_readonly_subtrees() {
+#[tokio::test]
+async fn document_reads_still_allow_readonly_subtrees() {
     let temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temp.path()).unwrap();
     fs::create_dir(dir.canonical_path().join("restricted")).unwrap();
@@ -569,7 +590,7 @@ fn document_reads_still_allow_readonly_subtrees() {
     fs::write(&path, "readable").unwrap();
     let documents = restricted_documents(&dir, ash_file_access::PathAccess::ReadOnly);
     let token = CancellationSource::new().token();
-    let snapshot = documents.read(&path, &token).unwrap().unwrap();
+    let snapshot = documents.read(&path, &token).await.unwrap().unwrap();
     assert_eq!(snapshot.text, "readable");
     assert!(
         documents
@@ -580,14 +601,15 @@ fn document_reads_still_allow_readonly_subtrees() {
                 }],
                 &token
             )
+            .await
             .is_err()
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "readable");
 }
 
 #[cfg(unix)]
-#[test]
-fn document_creation_cannot_read_a_replaced_editorconfig() {
+#[tokio::test]
+async fn document_creation_cannot_read_a_replaced_editorconfig() {
     let temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temp.path()).unwrap();
     let root = dir.canonical_path().to_path_buf();
@@ -626,6 +648,7 @@ fn document_creation_cannot_read_a_replaced_editorconfig() {
                 }],
                 &CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     assert!(root.join("original-config").exists());
@@ -633,8 +656,8 @@ fn document_creation_cannot_read_a_replaced_editorconfig() {
     assert_eq!(fs::read_dir(root.join("restricted")).unwrap().count(), 1);
 }
 
-#[test]
-fn cached_document_owners_cannot_rebind_a_policy_to_a_different_root() {
+#[tokio::test]
+async fn cached_document_owners_cannot_rebind_a_policy_to_a_different_root() {
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
     use ash_file_access::Permission;
@@ -646,7 +669,7 @@ fn cached_document_owners_cannot_rebind_a_policy_to_a_different_root() {
     fs::write(&path, "old").unwrap();
     let owner = std::sync::Arc::new(FileTextDocuments::new(dir.clone()));
     let token = CancellationSource::new().token();
-    let snapshot = owner.read(&path, &token).unwrap().unwrap();
+    let snapshot = owner.read(&path, &token).await.unwrap().unwrap();
     let nested = Dir::open_local(dir.canonical_path().join("nested")).unwrap();
     let grant = Grant::for_environment(
         nested,
@@ -659,20 +682,22 @@ fn cached_document_owners_cannot_rebind_a_policy_to_a_different_root() {
         [(snapshot.id.clone(), path.clone())],
     );
     assert_eq!(
-        documents.apply(
-            vec![TextDocumentChange::Update {
-                snapshot: snapshot.id,
-                text: "new".into(),
-            }],
-            &token
-        ),
+        documents
+            .apply(
+                vec![TextDocumentChange::Update {
+                    snapshot: snapshot.id,
+                    text: "new".into(),
+                }],
+                &token
+            )
+            .await,
         Err(TextDocumentError::Conflict)
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "old");
 }
 
-#[test]
-fn async_disk_reads_keep_revision_and_revocation_checks_on_publication() {
+#[tokio::test]
+async fn async_disk_reads_keep_revision_and_revocation_checks_on_publication() {
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
     use ash_file_access::Permission;
@@ -694,22 +719,19 @@ fn async_disk_reads_keep_revision_and_revocation_checks_on_publication() {
         [],
     ));
     let token = CancellationSource::new().token();
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(async {
-            let snapshot = editor.read_async(&path, &token).await.unwrap().unwrap();
-            fs::write(&path, "changed").unwrap();
-            let change = TextDocumentChange::Update {
-                snapshot: snapshot.id,
-                text: "replacement".into(),
-            };
-            assert!(matches!(
-                editor.clone().apply_async(vec![change], &token).await,
-                Err(TextDocumentError::Conflict)
-            ));
-            grant.revoke();
-            assert!(editor.read_async(&path, &token).await.is_err());
-            assert_eq!(fs::read_to_string(&path).unwrap(), "changed");
-        });
+    {
+        let snapshot = editor.read(&path, &token).await.unwrap().unwrap();
+        fs::write(&path, "changed").unwrap();
+        let change = TextDocumentChange::Update {
+            snapshot: snapshot.id,
+            text: "replacement".into(),
+        };
+        assert!(matches!(
+            editor.clone().apply(vec![change], &token).await,
+            Err(TextDocumentError::Conflict)
+        ));
+        grant.revoke();
+        assert!(editor.read(&path, &token).await.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "changed");
+    }
 }

@@ -31,7 +31,7 @@ async fn issue_access_queries_the_issue_node_and_rejects_incomplete_permissions(
     });
     http.push(200, issue(18));
     http.push(200, json!({"data":{"node":fields}}));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let access = client.issue_access(&repository(), 18).await.unwrap();
     assert_eq!(serde_json::to_value(access.permissions).unwrap(), fields);
     {
@@ -64,7 +64,7 @@ async fn stage_sync_preserves_unmanaged_labels_and_resumes_an_explicit_partial_w
     http.push(200,json!([{"name":"bug","color":"123456","node_id":"bug"},{"name":"progress","color":"123456","node_id":"progress"}]));
     http.push(200, metadata(&["bug", "progress"], &[]));
     http.push(200, metadata(&["bug", "progress"], &[]));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let managed = ["queued", "progress", "review"].map(str::to_owned);
     assert_eq!(
         client
@@ -121,7 +121,7 @@ async fn assignment_refuses_other_owners_and_releases_only_the_requested_account
     http.push(200, metadata(&["bug"], &["me", "other"]));
     http.push(200, metadata(&["bug"], &["other"]));
     http.push(200, metadata(&["bug"], &["other"]));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert!(matches!(
         client.assign_issue(&repository(), 18, "other").await,
         Err(Error::Conflict(_))
@@ -168,7 +168,7 @@ async fn issue_creation_editing_closure_and_comment_lifecycle_use_typed_http() {
     http.push(201, comment.clone());
     http.push(200, comment);
     http.push(204, serde_json::Value::Null);
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert_eq!(
         client
             .create_issue(

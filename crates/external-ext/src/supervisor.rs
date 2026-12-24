@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -130,7 +129,7 @@ struct SupervisorInner {
     activation: ExtensionActivationSpec,
     limits: ExtensionHostLimits,
     state: Mutex<SupervisorState>,
-    lifecycle: Mutex<()>,
+    lifecycle: tokio::sync::Mutex<()>,
     next_request_id: AtomicU64,
     started_at: Instant,
     registration_listener: Mutex<Option<Arc<dyn Fn(crate::HostEventContext) + Send + Sync>>>,
@@ -184,7 +183,7 @@ impl ExtensionHostSupervisor {
                     last_health_probe: Instant::now(),
                     health_probe: None,
                 }),
-                lifecycle: Mutex::new(()),
+                lifecycle: tokio::sync::Mutex::new(()),
                 next_request_id: AtomicU64::new(1),
                 started_at: Instant::now(),
                 registration_listener: Mutex::new(None),
@@ -192,8 +191,8 @@ impl ExtensionHostSupervisor {
         })
     }
 
-    pub fn start(&self) -> Result<ExtensionHostSnapshot, ExtensionHostError> {
-        self.start_with_initialization(None)
+    pub async fn start(&self) -> Result<ExtensionHostSnapshot, ExtensionHostError> {
+        self.start_with_initialization(None).await
     }
 
     /// Binds the product fleet's existing snapshot publisher to admitted registry changes.
@@ -209,24 +208,20 @@ impl ExtensionHostSupervisor {
     }
 
     /// Binds window facts to the first incarnation; recovery retains this activation's snapshot.
-    pub fn start_with_initialization(
+    pub async fn start_with_initialization(
         &self,
         initialization: Option<external_ext_protocol::ExtensionHostInitialization>,
     ) -> Result<ExtensionHostSnapshot, ExtensionHostError> {
-        self.start_with_client(initialization, None)
+        self.start_with_client(initialization, None).await
     }
 
     /// Binds standard Node service calls to the initiating product client. Recovery reuses it.
-    pub fn start_with_client(
+    pub async fn start_with_client(
         &self,
         initialization: Option<external_ext_protocol::ExtensionHostInitialization>,
         handler: Option<Arc<ExtensionBackgroundClientHandler>>,
     ) -> Result<ExtensionHostSnapshot, ExtensionHostError> {
-        let _lifecycle = self
-            .inner
-            .lifecycle
-            .lock()
-            .map_err(|_| ExtensionHostError::HostExited)?;
+        let _lifecycle = self.inner.lifecycle.lock().await;
         let (status, process) = {
             let mut state = self
                 .inner
@@ -250,7 +245,7 @@ impl ExtensionHostSupervisor {
                 return Ok(self.snapshot());
             }
             ExtensionHostStatus::Ready => {
-                self.recover_locked()?;
+                self.recover_locked().await?;
                 return Ok(self.snapshot());
             }
             ExtensionHostStatus::CrashLoop => return Err(ExtensionHostError::CrashLoop),
@@ -258,10 +253,10 @@ impl ExtensionHostSupervisor {
             | ExtensionHostStatus::Starting
             | ExtensionHostStatus::Recovering => {}
         }
-        match self.launch_and_activate() {
+        match self.launch_and_activate().await {
             Ok(()) => Ok(self.snapshot()),
             Err(error) if restartable(&error) => {
-                self.recover_locked()?;
+                self.recover_locked().await?;
                 Ok(self.snapshot())
             }
             Err(error) => Err(error),
@@ -272,7 +267,7 @@ impl ExtensionHostSupervisor {
     ///
     /// App Server should call this from its runtime health loop. A deliberately stopped host stays
     /// stopped; a ready host whose process exited consumes restart budget and replays activation.
-    pub fn reconcile(&self) -> Result<ExtensionHostSnapshot, ExtensionHostError> {
+    pub async fn reconcile(&self) -> Result<ExtensionHostSnapshot, ExtensionHostError> {
         let (status, incarnation, failed) = {
             let mut state = self
                 .inner
@@ -285,7 +280,7 @@ impl ExtensionHostSupervisor {
                 if let Some(probe) = state.health_probe.take() {
                     // Health maintenance also owns revocation. Never block that loop
                     // waiting for one peer: inspect its pending pong on the next tick.
-                    match probe.request.recv_timeout(Duration::ZERO) {
+                    match probe.request.try_response() {
                         Ok(Some(response)) => {
                             failed = require_success(Some(response), |success| {
                                 matches!(success, HostSuccess::Pong)
@@ -324,7 +319,7 @@ impl ExtensionHostSupervisor {
         };
         match status {
             ExtensionHostStatus::Ready if failed => {
-                self.recover_failed_incarnation(incarnation)?;
+                self.recover_failed_incarnation(incarnation).await?;
             }
             ExtensionHostStatus::CrashLoop => return Err(ExtensionHostError::CrashLoop),
             ExtensionHostStatus::Stopped
@@ -335,12 +330,8 @@ impl ExtensionHostSupervisor {
         Ok(self.snapshot())
     }
 
-    pub fn shutdown(&self) -> Result<(), ExtensionHostError> {
-        let _lifecycle = self
-            .inner
-            .lifecycle
-            .lock()
-            .map_err(|_| ExtensionHostError::HostExited)?;
+    pub async fn shutdown(&self) -> Result<(), ExtensionHostError> {
+        let _lifecycle = self.inner.lifecycle.lock().await;
         let (process, incarnation, client_worker) = {
             let mut state = self
                 .inner
@@ -356,7 +347,9 @@ impl ExtensionHostSupervisor {
                 state.client_worker.take(),
             )
         };
-        drop(client_worker);
+        if let Some(worker) = client_worker {
+            worker.shutdown().await;
+        }
         let Some(process) = process else {
             let mut state = self
                 .inner
@@ -367,22 +360,22 @@ impl ExtensionHostSupervisor {
             state.invocation_leases.clear();
             return Ok(());
         };
-        let deactivate = self.request(&process, incarnation, HostRequestKind::Deactivate);
-        let _ = deactivate.and_then(|pending| {
+        if let Ok(pending) = self.request(&process, incarnation, HostRequestKind::Deactivate) {
+            let _ = pending
+                .recv_timeout(self.inner.limits.shutdown_timeout)
+                .await;
+        }
+        let graceful = async {
+            let pending = self.request(&process, incarnation, HostRequestKind::Shutdown)?;
             require_success(
-                pending.recv_timeout(self.inner.limits.shutdown_timeout)?,
-                |success| matches!(success, HostSuccess::Deactivated),
-            )
-            .map(|_| ())
-        });
-        let shutdown = self.request(&process, incarnation, HostRequestKind::Shutdown);
-        let graceful = shutdown.and_then(|pending| {
-            require_success(
-                pending.recv_timeout(self.inner.limits.shutdown_timeout)?,
+                pending
+                    .recv_timeout(self.inner.limits.shutdown_timeout)
+                    .await?,
                 |success| matches!(success, HostSuccess::Shutdown),
             )
             .map(|_| ())
-        });
+        }
+        .await;
         terminate_confirmed(&process)?;
         {
             let mut state = self
@@ -470,12 +463,12 @@ impl ExtensionHostSupervisor {
         }
     }
 
-    fn ensure_ready(&self) -> Result<(), ExtensionHostError> {
+    async fn ensure_ready(&self) -> Result<(), ExtensionHostError> {
         let ready = self.ready_process();
         if ready.is_some_and(|process| !process.has_exited()) {
             return Ok(());
         }
-        self.start().map(|_| ())
+        self.start().await.map(|_| ())
     }
 
     fn ready_process(&self) -> Option<Arc<dyn ExtensionHostProcess>> {
@@ -485,16 +478,17 @@ impl ExtensionHostSupervisor {
             .flatten()
     }
 
-    fn launch_and_activate(&self) -> Result<(), ExtensionHostError> {
+    async fn launch_and_activate(&self) -> Result<(), ExtensionHostError> {
         let lease = self
             .inner
             .activation
             .acquire()
             .ok_or(ExtensionHostError::AuthorityDenied)?;
-        let process = self
-            .inner
-            .launcher
-            .spawn(&self.inner.command, &self.inner.limits)?;
+        let process = ash_async_utils::runtime::blocking(|| {
+            self.inner
+                .launcher
+                .spawn(&self.inner.command, &self.inner.limits)
+        })?;
         let incarnation = {
             let mut state = self
                 .inner
@@ -529,44 +523,30 @@ impl ExtensionHostSupervisor {
             .client_handler
             .clone();
         let weak = Arc::downgrade(&self.inner);
-        let handler = handler.map(|handler| {
+        let worker = handler.map(|handler| {
             let guarded: Arc<ExtensionBackgroundClientHandler> =
                 Arc::new(move |context, operation, token, timeout| {
-                    client::service_background_operation(
-                        &weak,
-                        context.incarnation,
-                        operation,
-                        |operation| handler(context, operation, token, timeout),
-                    )
+                    let weak = weak.clone();
+                    let handler = Arc::clone(&handler);
+                    Box::pin(async move {
+                        client::service_background_operation(
+                            &weak,
+                            context.incarnation,
+                            operation,
+                            |op| handler(context, op, token, timeout),
+                        )
+                        .await
+                    })
                 });
-            guarded
+            BackgroundClientWorker::start(
+                process.clone(),
+                self.inner.activation.clone(),
+                guarded,
+                self.inner.limits.request_timeout,
+            )
         });
-        let worker = handler
-            .map(|handler| {
-                BackgroundClientWorker::start(
-                    Arc::clone(&process),
-                    self.inner.activation.clone(),
-                    handler,
-                    self.inner.limits.request_timeout,
-                )
-            })
-            .transpose();
-        let worker = match worker {
-            Ok(worker) => worker,
-            Err(error) => {
-                terminate_confirmed(&process)?;
-                let mut state = self
-                    .inner
-                    .state
-                    .lock()
-                    .map_err(|_| ExtensionHostError::HostExited)?;
-                state.status = ExtensionHostStatus::Stopped;
-                state.process = None;
-                return Err(error);
-            }
-        };
         // Startup needs the same pump as background listeners; retain it only after activation.
-        let result = self.initialize_and_activate(&process, incarnation);
+        let result = self.initialize_and_activate(&process, incarnation).await;
         match result {
             Ok(registrations) => {
                 let mut state = self
@@ -644,7 +624,7 @@ impl ExtensionHostSupervisor {
         }
     }
 
-    fn initialize_and_activate(
+    async fn initialize_and_activate(
         &self,
         process: &Arc<dyn ExtensionHostProcess>,
         incarnation: u64,
@@ -659,7 +639,8 @@ impl ExtensionHostSupervisor {
             }),
         )?;
         let response = initialize
-            .recv_timeout(self.inner.limits.startup_timeout)?
+            .recv_timeout(self.inner.limits.startup_timeout)
+            .await?
             .ok_or(ExtensionHostError::StartupTimedOut)?;
         let initialized = require_success(Some(response), |success| {
             matches!(success, HostSuccess::Initialized(_))
@@ -692,9 +673,10 @@ impl ExtensionHostSupervisor {
                         self.inner.activation.activation_generation().get(),
                     ),
                     external_ext_protocol::ExtensionClientOperation::ReadInitialization {},
-                    &cancellation.token(),
+                    cancellation.token(),
                     self.inner.limits.startup_timeout,
                 )
+                .await
                 .map_err(|failure| ExtensionHostError::HostRejected {
                     code: failure.code,
                     message: failure.message,
@@ -739,7 +721,7 @@ impl ExtensionHostSupervisor {
             } else {
                 remaining
             };
-            if let Some(response) = activate.recv_timeout(poll)? {
+            if let Some(response) = activate.recv_timeout(poll).await? {
                 break response;
             }
         };
@@ -787,30 +769,28 @@ impl ExtensionHostSupervisor {
         }
     }
 
-    fn recover_failed_incarnation(&self, incarnation: u64) -> Result<(), ExtensionHostError> {
-        let _lifecycle = self
-            .inner
-            .lifecycle
-            .lock()
-            .map_err(|_| ExtensionHostError::HostExited)?;
-        let state = self
-            .inner
-            .state
-            .lock()
-            .map_err(|_| ExtensionHostError::HostExited)?;
-        if state.incarnation != incarnation
-            || matches!(
-                state.status,
-                ExtensionHostStatus::Stopped | ExtensionHostStatus::CrashLoop
-            )
+    async fn recover_failed_incarnation(&self, incarnation: u64) -> Result<(), ExtensionHostError> {
+        let _lifecycle = self.inner.lifecycle.lock().await;
         {
-            return Ok(());
+            let state = self
+                .inner
+                .state
+                .lock()
+                .map_err(|_| ExtensionHostError::HostExited)?;
+            if state.incarnation != incarnation
+                || matches!(
+                    state.status,
+                    ExtensionHostStatus::Stopped | ExtensionHostStatus::CrashLoop
+                )
+            {
+                return Ok(());
+            }
         }
-        drop(state);
-        self.recover_locked()
+
+        self.recover_locked().await
     }
 
-    fn recover_locked(&self) -> Result<(), ExtensionHostError> {
+    async fn recover_locked(&self) -> Result<(), ExtensionHostError> {
         loop {
             let (process, incarnation, decision, client_worker) = {
                 let mut state = self
@@ -828,7 +808,9 @@ impl ExtensionHostSupervisor {
                     .record_failure(self.inner.started_at.elapsed());
                 (process, incarnation, decision, state.client_worker.take())
             };
-            drop(client_worker);
+            if let Some(worker) = client_worker {
+                worker.shutdown().await;
+            }
             if let Some(process) = process {
                 terminate_confirmed(&process)?;
                 let mut state = self
@@ -850,7 +832,7 @@ impl ExtensionHostSupervisor {
                     .status = ExtensionHostStatus::CrashLoop;
                 return Err(ExtensionHostError::CrashLoop);
             };
-            thread::sleep(delay);
+            tokio::time::sleep(delay).await;
             if !self.inner.activation.authority().authorizes() {
                 self.inner
                     .state
@@ -859,7 +841,7 @@ impl ExtensionHostSupervisor {
                     .status = ExtensionHostStatus::Stopped;
                 return Err(ExtensionHostError::AuthorityDenied);
             }
-            match self.launch_and_activate() {
+            match self.launch_and_activate().await {
                 Ok(()) => return Ok(()),
                 Err(error) if restartable(&error) => continue,
                 Err(error) => return Err(error),
@@ -872,7 +854,7 @@ fn terminate_confirmed(process: &Arc<dyn ExtensionHostProcess>) -> Result<(), Ex
     if process.has_exited() {
         return Ok(());
     }
-    process.terminate()?;
+    ash_async_utils::runtime::blocking(|| process.terminate())?;
     if process.has_exited() {
         Ok(())
     } else {

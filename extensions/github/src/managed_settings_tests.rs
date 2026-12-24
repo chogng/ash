@@ -26,7 +26,7 @@ async fn managed_settings_reads_the_account_endpoint_without_exposing_credential
         200,
         json!({"permissions":{"disableBypassPermissionsMode":"disable"}}),
     );
-    let settings = github(http.clone()).managed_settings().await.unwrap();
+    let settings = github(http.clone()).await.managed_settings().await.unwrap();
     assert_eq!(
         settings,
         Some(json!({"permissions":{"disableBypassPermissionsMode":"disable"}}))
@@ -45,7 +45,7 @@ async fn managed_settings_distinguishes_removal_permission_failure_and_invalid_d
     http.push(404, json!({}));
     http.push(403, json!({"message":"private"}));
     http.push(200, json!(["invalid"]));
-    let client = github(http);
+    let client = github(http).await;
     assert_eq!(client.managed_settings().await.unwrap(), None);
     assert_eq!(
         client.managed_settings().await.unwrap_err(),
@@ -76,7 +76,7 @@ async fn managed_settings_compatibility_refusal_does_not_expose_or_require_error
             b"not-json-private-token".to_vec(),
         )));
     http.push(200, json!({"model":"allowed-model"}));
-    let client = github(http);
+    let client = github(http).await;
     for _ in 0..4 {
         let error = client.managed_settings().await.unwrap_err();
         assert_eq!(error, Error::ManagedSettingsUpdateRequired);
@@ -106,8 +106,8 @@ fn read(
     }
 }
 
-#[test]
-fn windows_share_results_failures_and_explicit_retry_with_authoritative_withdrawal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn windows_share_results_failures_and_explicit_retry_with_authoritative_withdrawal() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!({"model":"managed"}));
     http.push(466, json!({"private":"not-forwarded"}));
@@ -117,7 +117,7 @@ fn windows_share_results_failures_and_explicit_retry_with_authoritative_withdraw
     let first =
         ApiProvider::with_managed_settings(credentials.clone(), http.clone(), store.clone());
     let second = ApiProvider::with_managed_settings(credentials.clone(), http.clone(), store);
-    let grant = credentials.authorization().unwrap();
+    let grant = credentials.authorization().await.unwrap();
     let source = CancellationSource::new();
     let ready = read(
         &first,
@@ -193,12 +193,15 @@ fn windows_share_results_failures_and_explicit_retry_with_authoritative_withdraw
 #[derive(Clone)]
 struct AccountCredentials(GitHubAuthorization);
 
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for AccountCredentials {
-    fn authorization(&self) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
+    async fn authorization(
+        &self,
+    ) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
         Ok(self.0.clone())
     }
 
-    fn token(
+    async fn token(
         &self,
         grant: &GitHubAuthorization,
     ) -> std::result::Result<ash_secrets::SecretValue, ash_login::LoginError> {
@@ -271,32 +274,41 @@ struct HeldHttp {
 }
 
 impl ash_http_client::HttpClient for HeldHttp {
-    fn execute(
-        &self,
-        _: &ash_http_client::HttpRequest,
-    ) -> std::result::Result<ash_http_client::HttpResponse, ash_http_client::HttpClientError> {
-        if self
-            .requests
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            == 0
-        {
-            self.entered.send(()).unwrap();
-            self.release
-                .lock()
-                .unwrap()
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
-        }
-        Ok(ash_http_client::HttpResponse::new(
-            200,
-            vec![],
-            br#"{"model":"managed"}"#.to_vec(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            if self
+                .requests
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                == 0
+            {
+                self.entered.send(()).unwrap();
+                self.release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+            }
+            Ok(ash_http_client::HttpResponse::new(
+                200,
+                vec![],
+                br#"{"model":"managed"}"#.to_vec(),
+            ))
+        })
     }
 }
 
-#[test]
-fn cancelling_a_window_does_not_cancel_another_windows_in_flight_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_window_does_not_cancel_another_windows_in_flight_refresh() {
     let (entered, started) = std::sync::mpsc::sync_channel(1);
     let (release, held) = std::sync::mpsc::sync_channel(1);
     let http = Arc::new(HeldHttp {
@@ -305,7 +317,7 @@ fn cancelling_a_window_does_not_cancel_another_windows_in_flight_refresh() {
         requests: Default::default(),
     });
     let provider = Arc::new(ApiProvider::new(Arc::new(Credentials), http.clone()));
-    let grant = Credentials.authorization().unwrap();
+    let grant = Credentials.authorization().await.unwrap();
     let owner = CancellationSource::new();
     let waiting = CancellationSource::new();
     std::thread::scope(|scope| {
@@ -347,8 +359,8 @@ fn cancelling_a_window_does_not_cancel_another_windows_in_flight_refresh() {
     assert_eq!(http.requests.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-#[test]
-fn cancelled_network_attempts_do_not_become_shared_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_network_attempts_do_not_become_shared_failures() {
     let (entered, started) = std::sync::mpsc::sync_channel(1);
     let (release, held) = std::sync::mpsc::sync_channel(1);
     let http = Arc::new(HeldHttp {
@@ -357,7 +369,7 @@ fn cancelled_network_attempts_do_not_become_shared_failures() {
         requests: Default::default(),
     });
     let provider = ApiProvider::new(Arc::new(Credentials), http.clone());
-    let grant = Credentials.authorization().unwrap();
+    let grant = Credentials.authorization().await.unwrap();
     let cancelled = CancellationSource::new();
     std::thread::scope(|scope| {
         let pending = scope.spawn(|| {

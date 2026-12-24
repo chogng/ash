@@ -12,7 +12,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::OnceLock;
+use tokio::sync::OnceCell;
 
 const MAX_GIT_STATUS_LINES: usize = 40;
 
@@ -31,26 +31,22 @@ enum RepositorySource {
 
 struct AuthorizedRepository {
     authorization: Authorization,
-    snapshot: OnceLock<Result<RepositoryEnvironment, AgentEnvironmentError>>,
+    snapshot: OnceCell<Result<RepositoryEnvironment, AgentEnvironmentError>>,
 }
 
 impl RepositorySource {
-    fn capture(
+    async fn capture(
         root: &Path,
         inspection: RepositoryInspection,
         git: &GitClient,
     ) -> Result<Self, AgentEnvironmentError> {
         Ok(match inspection {
-            RepositoryInspection::Allowed => Self::Captured(capture_repository(
-                root,
-                git,
-                GitEnvironmentScope::ContainingRepository,
-            )?),
-            RepositoryInspection::RootOnly => Self::Captured(capture_repository(
-                root,
-                git,
-                GitEnvironmentScope::RootOnly,
-            )?),
+            RepositoryInspection::Allowed => Self::Captured(
+                capture_repository(root, git, GitEnvironmentScope::ContainingRepository).await?,
+            ),
+            RepositoryInspection::RootOnly => {
+                Self::Captured(capture_repository(root, git, GitEnvironmentScope::RootOnly).await?)
+            }
             RepositoryInspection::Omit => Self::Captured(RepositoryEnvironment::NotDetected),
             RepositoryInspection::OnSnapshot(authorization) => Self::authorized(authorization),
         })
@@ -59,7 +55,7 @@ impl RepositorySource {
     fn authorized(authorization: Authorization) -> Self {
         Self::Authorized(Arc::new(AuthorizedRepository {
             authorization,
-            snapshot: OnceLock::new(),
+            snapshot: OnceCell::new(),
         }))
     }
 }
@@ -79,7 +75,7 @@ impl AgentEnvironmentSource {
         self.host.cwd()
     }
 
-    pub(super) fn for_directory(
+    pub(super) async fn for_directory(
         &self,
         path: &Path,
         repository_inspection: RepositoryInspection,
@@ -91,17 +87,17 @@ impl AgentEnvironmentSource {
                 self.host.os_version().to_owned(),
                 self.host.shell().to_owned(),
             )?,
-            repository: RepositorySource::capture(path, repository_inspection, &self.git)?,
+            repository: RepositorySource::capture(path, repository_inspection, &self.git).await?,
             git: self.git.clone(),
         })
     }
 
-    pub(super) fn capture(
+    pub(super) async fn capture(
         dir_root: &Path,
         repository_inspection: RepositoryInspection,
     ) -> Result<Self, AgentEnvironmentError> {
         let git = GitClient::system();
-        let repository = RepositorySource::capture(dir_root, repository_inspection, &git)?;
+        let repository = RepositorySource::capture(dir_root, repository_inspection, &git).await?;
         let host = HostEnvironment::new(
             dir_root.to_path_buf(),
             platform_name().into(),
@@ -129,43 +125,44 @@ impl AgentEnvironmentSource {
             ));
     }
 
-    pub(super) fn snapshot(
+    pub(super) async fn snapshot(
         &self,
         dirs: impl IntoIterator<Item = PathBuf>,
     ) -> Result<AgentEnvironmentSnapshot, AgentEnvironmentError> {
         let dirs = Dirs::new(dirs)?;
         Ok(AgentEnvironmentSnapshot::new(
             self.host.clone(),
-            self.repository()?,
+            self.repository().await?,
             dirs,
         ))
     }
 
-    fn repository(&self) -> Result<RepositoryEnvironment, AgentEnvironmentError> {
+    async fn repository(&self) -> Result<RepositoryEnvironment, AgentEnvironmentError> {
         match &self.repository {
             RepositorySource::Captured(repository) => Ok(repository.clone()),
             RepositorySource::Authorized(repository) => {
                 let authorization = &repository.authorization;
                 let dir = authorization.dir();
                 // The directory grant owns the read, including reuse of the cached snapshot.
+                if authorization.permission() != Permission::InspectRepository {
+                    return Ok(RepositoryEnvironment::NotDetected);
+                }
                 authorization
-                    .execute(
-                        authorization.subject(),
-                        dir,
-                        Permission::InspectRepository,
-                        || {
-                            repository
-                                .snapshot
-                                .get_or_init(|| {
-                                    capture_repository(
-                                        dir.canonical_path(),
-                                        &self.git,
-                                        GitEnvironmentScope::ContainingRepository,
-                                    )
-                                })
-                                .clone()
-                        },
-                    )
+                    .execute_async(|| async {
+                        repository
+                            .snapshot
+                            .get_or_init(|| async {
+                                capture_repository(
+                                    dir.canonical_path(),
+                                    &self.git,
+                                    GitEnvironmentScope::ContainingRepository,
+                                )
+                                .await
+                            })
+                            .await
+                            .clone()
+                    })
+                    .await
                     .unwrap_or(Ok(RepositoryEnvironment::NotDetected))
             }
         }
@@ -196,17 +193,17 @@ fn command_output(dir_root: &Path, program: &str, arguments: &[&str]) -> Option<
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-fn capture_repository(
+async fn capture_repository(
     dir_root: &Path,
     git: &GitClient,
     scope: GitEnvironmentScope,
 ) -> Result<RepositoryEnvironment, AgentEnvironmentError> {
     // InspectRepository does not authorize executing repository-configured programs.
     // Keep process identity, query hardening, and resource limits in the shared Git owner.
-    let summary = super::request_dispatch::runtime().ok().and_then(|runtime| {
-        let client = crate::git_service::current_client().with_shared_reads(git);
-        crate::git_service::run(runtime, client.environment_summary_in(dir_root, scope)).ok()
-    });
+    let client = crate::git_service::current_client().with_shared_reads(git);
+    let summary = crate::git_service::cancellable(client.environment_summary_in(dir_root, scope))
+        .await
+        .ok();
     let Some(summary) = summary else {
         return Ok(RepositoryEnvironment::NotDetected);
     };

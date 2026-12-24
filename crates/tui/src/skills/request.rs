@@ -21,7 +21,7 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut AppServerClient<T>,
     session_id: Option<&SessionId>,
     command: Command,
@@ -33,13 +33,13 @@ where
         Command::SetEnablement {
             skill_id,
             enablement,
-        } => set_enablement(client, session_id, skill_id, enablement),
+        } => set_enablement(client, session_id, skill_id, enablement).await,
     }
     .map(Event::SettingsUpdated)
     .map_err(|error| error.to_string())
 }
 
-pub(crate) fn load_selection<T>(
+pub(crate) async fn load_selection<T>(
     client: &mut AppServerClient<T>,
     session_id: Option<&SessionId>,
     reload: SkillCatalogReloadDto,
@@ -52,10 +52,11 @@ where
             reload,
             session_id: session_id.cloned(),
         })
+        .await
         .map(|catalog| skill_choices(&catalog))
 }
 
-pub(crate) fn set_enablement<T>(
+pub(crate) async fn set_enablement<T>(
     client: &mut AppServerClient<T>,
     session_id: Option<&SessionId>,
     skill_id: SkillId,
@@ -64,13 +65,15 @@ pub(crate) fn set_enablement<T>(
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config()?;
-    client.set_skill_enablement(SkillSetEnablementParams {
-        session_id: session_id.cloned(),
-        command_id: new_command_id("skill-enablement"),
-        expected_revision: config.revision,
-        skill_id,
-        enablement,
-    })?;
-    load_selection(client, session_id, SkillCatalogReloadDto::Cached)
+    let config = client.read_config().await?;
+    client
+        .set_skill_enablement(SkillSetEnablementParams {
+            session_id: session_id.cloned(),
+            command_id: new_command_id("skill-enablement"),
+            expected_revision: config.revision,
+            skill_id,
+            enablement,
+        })
+        .await?;
+    load_selection(client, session_id, SkillCatalogReloadDto::Cached).await
 }

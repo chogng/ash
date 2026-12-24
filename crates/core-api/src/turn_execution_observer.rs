@@ -71,14 +71,15 @@ pub struct TurnToolExecutionStarted {
 /// `will_execute` is fail-closed: returning an error prevents model and Tool execution. Repeated
 /// calls for a resumed Turn must be idempotent. `did_finish` must retain sealing failures in the
 /// host ledger rather than rewriting the already committed terminal Thread state.
+#[async_trait::async_trait]
 pub trait TurnExecutionObserver: Send + Sync {
-    fn will_execute(&self, event: &TurnExecutionStarted) -> Result<(), CoreError>;
+    async fn will_execute(&self, event: &TurnExecutionStarted) -> Result<(), CoreError>;
 
-    fn did_finish(&self, event: &TurnExecutionFinished);
+    async fn did_finish(&self, event: &TurnExecutionFinished);
 
-    fn tool_will_execute(&self, _: &TurnToolExecutionStarted) -> Result<(), CoreError> {
+    async fn tool_will_execute(&self, _: &TurnToolExecutionStarted) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn tool_did_finish(&self, _: &TurnToolExecutionFinished) {}
+    async fn tool_did_finish(&self, _: &TurnToolExecutionFinished) {}
 }

@@ -4,11 +4,9 @@ use ash_protocol::{ThreadId, TurnId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(75);
-const WATCH_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Counts active Tool and Hook write lifecycles so filesystem notifications can identify writes
 /// that happened outside an attributed execution window.
@@ -21,7 +19,7 @@ pub struct WriteLifecycleTracker {
 #[derive(Default)]
 struct CheckpointGate {
     threads: std::sync::Mutex<std::collections::BTreeSet<ThreadId>>,
-    released: std::sync::Condvar,
+    released: tokio::sync::Notify,
 }
 
 /// Keeps new write lifecycles out of one Thread until a file checkpoint commits.
@@ -37,23 +35,30 @@ impl Drop for WriteCheckpointLease {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&self.thread_id);
-        self.gate.released.notify_all();
+        self.gate.released.notify_waiters();
     }
 }
 
 impl WriteLifecycleTracker {
-    pub fn begin(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), String> {
-        let mut gate = self
+    pub async fn begin(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<(), String> {
+        loop {
+            // Subscribe before checking the gate so a concurrent release cannot be lost.
+            let released = self.checkpoints.released.notified();
+            if self.try_begin(thread_id, turn_id)? {
+                return Ok(());
+            }
+            released.await;
+        }
+    }
+
+    fn try_begin(&self, thread_id: &ThreadId, turn_id: &TurnId) -> Result<bool, String> {
+        let gate = self
             .checkpoints
             .threads
             .lock()
             .map_err(|_| "checkpoint gate poisoned".to_string())?;
-        while gate.contains(thread_id) {
-            gate = self
-                .checkpoints
-                .released
-                .wait(gate)
-                .map_err(|_| "checkpoint gate poisoned".to_string())?;
+        if gate.contains(thread_id) {
+            return Ok(false);
         }
         let mut active = self
             .active
@@ -65,7 +70,7 @@ impl WriteLifecycleTracker {
         *count = count
             .checked_add(1)
             .ok_or_else(|| "write lifecycle count exhausted".to_string())?;
-        Ok(())
+        Ok(true)
     }
 
     pub fn try_checkpoint(
@@ -119,95 +124,17 @@ impl WriteLifecycleTracker {
 
 /// Watches the managed Git worktree for one Thread and refreshes its open ChangeSets.
 pub struct GitTurnChangeWatcher {
-    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    _registration: ash_file_watcher::WatchRegistration,
+    _subscriber: ash_file_watcher::FileWatcherSubscriber,
+    receiver: DebouncedWatchReceiver,
 }
 
 impl GitTurnChangeWatcher {
-    pub fn start(
-        watcher: Arc<FileWatcher>,
-        thread_id: ThreadId,
-        roots: Vec<PathBuf>,
-        ledger: TurnChangeLedger,
-        store: Arc<dyn TurnChangeStore>,
-        write_lifecycles: WriteLifecycleTracker,
-        publish: Arc<dyn Fn(&[TurnChangeSet]) + Send + Sync>,
-    ) -> Result<Self, String> {
+    /// Registers before returning so no writes are missed while the host schedules the task.
+    pub fn subscribe(watcher: &Arc<FileWatcher>, roots: Vec<PathBuf>) -> Result<Self, String> {
         if roots.is_empty() {
             return Err("Git Turn change watcher requires at least one worktree root".into());
         }
-        let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
-        let (startup, startup_rx) = std::sync::mpsc::sync_channel(1);
-        let thread = std::thread::Builder::new()
-            .name("git-turn-change-watcher".into())
-            .spawn(move || {
-                watch_thread(
-                    watcher,
-                    thread_id,
-                    roots,
-                    ledger,
-                    store,
-                    write_lifecycles,
-                    publish,
-                    shutdown_rx,
-                    startup,
-                )
-            })
-            .map_err(|error| format!("failed to start Git Turn change watcher: {error}"))?;
-        match startup_rx.recv_timeout(WATCH_STARTUP_TIMEOUT) {
-            Ok(Ok(())) => Ok(Self {
-                shutdown: Some(shutdown),
-                thread: Some(thread),
-            }),
-            Ok(Err(error)) => {
-                let _ = shutdown.send(());
-                let _ = thread.join();
-                Err(error)
-            }
-            Err(error) => {
-                let _ = shutdown.send(());
-                let _ = thread.join();
-                Err(format!(
-                    "Git Turn change watcher did not become ready: {error}"
-                ))
-            }
-        }
-    }
-}
-
-impl Drop for GitTurnChangeWatcher {
-    fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn watch_thread(
-    watcher: Arc<FileWatcher>,
-    thread_id: ThreadId,
-    roots: Vec<PathBuf>,
-    ledger: TurnChangeLedger,
-    store: Arc<dyn TurnChangeStore>,
-    write_lifecycles: WriteLifecycleTracker,
-    publish: Arc<dyn Fn(&[TurnChangeSet]) + Send + Sync>,
-    mut shutdown: tokio::sync::oneshot::Receiver<()>,
-    startup: std::sync::mpsc::SyncSender<Result<(), String>>,
-) {
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-    else {
-        let _ = startup.send(Err(
-            "failed to initialize Git Turn change watcher runtime".into()
-        ));
-        return;
-    };
-    runtime.block_on(async move {
         let (subscriber, receiver) = watcher.add_subscriber();
         let paths = roots
             .into_iter()
@@ -216,37 +143,40 @@ fn watch_thread(
                 recursive: true,
             })
             .collect();
-        let _registration = match subscriber.register_paths(paths) {
-            Ok(registration) => registration,
-            Err(error) => {
-                let _ = startup.send(Err(format!(
-                    "failed to register managed Git worktree watcher: {error}"
-                )));
-                return;
-            }
-        };
-        if startup.send(Ok(())).is_err() {
-            return;
-        }
-        let mut receiver = DebouncedWatchReceiver::new(receiver, WATCH_DEBOUNCE);
+        let registration = subscriber
+            .register_paths(paths)
+            .map_err(|error| format!("failed to register managed Git worktree watcher: {error}"))?;
+        Ok(Self {
+            _registration: registration,
+            _subscriber: subscriber,
+            receiver: DebouncedWatchReceiver::new(receiver, WATCH_DEBOUNCE),
+        })
+    }
+
+    /// Stops between refreshes, after any admitted ledger update has been published.
+    pub async fn run(
+        &mut self,
+        thread_id: &ThreadId,
+        ledger: &TurnChangeLedger,
+        store: &dyn TurnChangeStore,
+        write_lifecycles: &WriteLifecycleTracker,
+        publish: &(dyn Fn(&[TurnChangeSet]) + Send + Sync),
+        stop: impl std::future::Future,
+    ) {
+        let mut stop = std::pin::pin!(stop);
         loop {
             tokio::select! {
-                _ = &mut shutdown => break,
-                event = receiver.recv() => {
+                biased;
+                _ = &mut stop => break,
+                event = self.receiver.recv() => {
                     if event.is_none() {
                         break;
                     }
-                    refresh_thread(
-                        &thread_id,
-                        &ledger,
-                        store.as_ref(),
-                        &write_lifecycles,
-                        publish.as_ref(),
-                    ).await;
+                    refresh_thread(thread_id, ledger, store, write_lifecycles, publish).await;
                 }
             }
         }
-    });
+    }
 }
 
 async fn refresh_thread(
@@ -272,14 +202,16 @@ async fn refresh_thread(
     turns.dedup();
     for (session_id, turn_id) in turns {
         let active_count = write_lifecycles.count(thread_id, &turn_id);
-        let refreshed =
-            match ledger.refresh_turn(session_id.clone(), thread_id.clone(), turn_id.clone()) {
-                Ok(records) => records,
-                Err(error) => {
-                    log::warn!("Git Turn change watcher refresh failed: {error}");
-                    continue;
-                }
-            };
+        let refreshed = match ledger
+            .refresh_turn(session_id.clone(), thread_id.clone(), turn_id.clone())
+            .await
+        {
+            Ok(records) => records,
+            Err(error) => {
+                log::warn!("Git Turn change watcher refresh failed: {error}");
+                continue;
+            }
+        };
         publish(&refreshed);
         if active_count > 0 {
             continue;
@@ -294,12 +226,15 @@ async fn refresh_thread(
                     .any(|path| !record.write_paths.contains(path))
         });
         if unexplained {
-            match ledger.record_ambiguous_write(
-                session_id,
-                thread_id.clone(),
-                turn_id,
-                "filesystem write observed outside a known Tool or Hook lifecycle".into(),
-            ) {
+            match ledger
+                .record_ambiguous_write(
+                    session_id,
+                    thread_id.clone(),
+                    turn_id,
+                    "filesystem write observed outside a known Tool or Hook lifecycle".into(),
+                )
+                .await
+            {
                 Ok(records) => publish(&records),
                 Err(error) => {
                     log::warn!("Git Turn change watcher attribution failed: {error}")

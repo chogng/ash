@@ -123,12 +123,12 @@ struct ForwardArgs {
 ///
 /// The executable owns process hardening and internal helper dispatch before this entry.
 /// Help and version output do not start an App Server or access user configuration.
-pub fn run(arguments: impl IntoIterator<Item = impl Into<OsString> + Clone>) -> i32 {
+pub async fn run(arguments: impl IntoIterator<Item = impl Into<OsString> + Clone>) -> i32 {
     let cli = match cli::parse_arguments::<Cli>(arguments) {
         cli::ParseOutcome::Parsed(cli) => cli,
         cli::ParseOutcome::Exit(code) => return code,
     };
-    match dispatch(cli) {
+    match dispatch(cli).await {
         Ok(code) => code,
         Err(error) => {
             eprintln!("ash: {}", error.message);
@@ -137,7 +137,7 @@ pub fn run(arguments: impl IntoIterator<Item = impl Into<OsString> + Clone>) -> 
     }
 }
 
-fn dispatch(cli: Cli) -> Result<i32, CliError> {
+async fn dispatch(cli: Cli) -> Result<i32, CliError> {
     // Register custom ASH_HOME before any command can create it. Forwarded
     // backend commands and non-interactive clients need the same ownership as TUI.
     if !matches!(
@@ -155,12 +155,12 @@ fn dispatch(cli: Cli) -> Result<i32, CliError> {
     let result = match cli.command {
         Some(Command::InstallManaged(options)) => install::run(options),
         Some(Command::Uninstall(options)) => uninstall::run(options),
-        None | Some(Command::Code) => {
-            local_tui::run(configured_dir()?, profile_root()?).map_err(CliError::failure)
-        }
+        None | Some(Command::Code) => local_tui::run(configured_dir()?, profile_root()?)
+            .await
+            .map_err(CliError::failure),
         Some(Command::App(options)) => app::run(options),
-        Some(Command::Ask { prompt }) => exec::ask(prompt.join(" ")),
-        Some(Command::Exec(options)) => exec::execute(options),
+        Some(Command::Ask { prompt }) => exec::ask(prompt.join(" ")).await,
+        Some(Command::Exec(options)) => exec::execute(options).await,
         Some(Command::Resume {
             session_id,
             thread_id,
@@ -170,34 +170,41 @@ fn dispatch(cli: Cli) -> Result<i32, CliError> {
                 ash_protocol::ThreadId::new(thread_id).map_err(CliError::usage)?,
             );
             local_tui::resume(configured_dir()?, profile_root()?, recovery)
+                .await
                 .map_err(CliError::failure)
         }
         Some(Command::Sessions) => {
-            management::with_client(|client| print_json(&client.list_sessions()?))
+            management::with_client(async |client| print_json(&client.list_sessions().await?)).await
         }
         Some(Command::Fork {
             session_id,
             thread_id,
             title,
-        }) => management::fork(session_id, thread_id, title),
-        Some(Command::Archive { session_id }) => management::session_request(
-            session_id,
-            ash_app_server_protocol::protocol::session::SessionRequest::Archive,
-        ),
-        Some(Command::Unarchive { session_id }) => management::session_request(
-            session_id,
-            ash_app_server_protocol::protocol::session::SessionRequest::Restore,
-        ),
-        Some(Command::Login(options)) => login::run(options),
-        Some(Command::Logout { provider }) => login::logout(provider),
-        Some(Command::Mcp { command }) => management::mcp(command),
-        Some(Command::Plugin { command }) => management::plugin(command),
-        Some(Command::Doctor(options)) => doctor::run(options),
-        Some(Command::Secrets { command }) => secrets::run(command),
-        Some(Command::AppServer(arguments)) => return app_server::run(arguments.arguments),
-        Some(Command::Remote(arguments)) => {
-            remote::run(arguments.arguments).map_err(CliError::failure)
+        }) => management::fork(session_id, thread_id, title).await,
+        Some(Command::Archive { session_id }) => {
+            management::session_request(
+                session_id,
+                ash_app_server_protocol::protocol::session::SessionRequest::Archive,
+            )
+            .await
         }
+        Some(Command::Unarchive { session_id }) => {
+            management::session_request(
+                session_id,
+                ash_app_server_protocol::protocol::session::SessionRequest::Restore,
+            )
+            .await
+        }
+        Some(Command::Login(options)) => login::run(options).await,
+        Some(Command::Logout { provider }) => login::logout(provider).await,
+        Some(Command::Mcp { command }) => management::mcp(command).await,
+        Some(Command::Plugin { command }) => management::plugin(command).await,
+        Some(Command::Doctor(options)) => doctor::run(options).await,
+        Some(Command::Secrets { command }) => secrets::run(command).await,
+        Some(Command::AppServer(arguments)) => return app_server::run(arguments.arguments),
+        Some(Command::Remote(arguments)) => remote::run(arguments.arguments)
+            .await
+            .map_err(CliError::failure),
         Some(Command::Update { channel, status }) => {
             let arguments = if status {
                 vec!["--status".into()]

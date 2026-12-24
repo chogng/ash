@@ -224,14 +224,11 @@ async fn emit_hook(
     hooks: Arc<dyn HookService>,
     request: HookEventRequest,
 ) -> Result<HookEventDecision, String> {
-    tokio::task::spawn_blocking(move || {
-        let cancellation = CancellationSource::new();
-        hooks
-            .event(&request, &cancellation.token())
-            .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    let cancellation = CancellationSource::new();
+    hooks
+        .event(&request, &cancellation.token())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

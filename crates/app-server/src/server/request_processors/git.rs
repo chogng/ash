@@ -99,7 +99,6 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio_util::context::RuntimeExt as _;
 use worktree::WorktreeAvailability;
 use worktree::WorktreeOwner;
 use worktree::WorktreeSelector;
@@ -109,6 +108,7 @@ const MAX_GIT_GRAPH_PAGE_SIZE: usize = 1000;
 /// Coordinates the existing owners needed by the git adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait GitRequestProcessorContext: Send + Sync {
+    fn git_executor(&self) -> &tokio::runtime::Handle;
     fn git_previews(&self) -> &super::git_previews::GitPreviews;
 
     fn authorize_worktree_source(
@@ -122,7 +122,7 @@ pub(super) trait GitRequestProcessorContext: Send + Sync {
         owner_thread_id: &str,
         command_id: &ash_protocol::CommandId,
     ) -> Result<(), super::RpcError>;
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
@@ -195,9 +195,11 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         }
     }
 
-    pub(super) fn connection_closed(&self) {
+    pub(super) async fn connection_closed(&self) {
         if let Ok(runtime) = self.context.git_runtime_service() {
-            runtime.close_connection(self.connection.connection_id);
+            runtime
+                .close_connection(self.connection.connection_id)
+                .await;
         }
     }
 
@@ -263,7 +265,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         };
         result(&GitAIContributionResult { present, co_author })
     }
-    pub(super) fn git_review_removal(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_review_removal(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::GitRemovalEntryDto;
         use ash_app_server_protocol::protocol::git::GitRemovalFileDto;
         use ash_app_server_protocol::protocol::git::GitRemovalReviewResult;
@@ -271,6 +273,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let review = self
             .git_runtime_service()?
             .review_removal_for(params.repository_id.as_deref(), paths(params.paths)?)
+            .await
             .map_err(git_error)?;
         result(&GitRemovalReviewResult {
             head: super::git_runtime::head(&review.head),
@@ -290,7 +293,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 .collect::<Result<Vec<_>, RpcError>>()?,
         })
     }
-    pub(super) fn git_remove_files(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_remove_files(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::GitRemovalModeDto;
         use ash_app_server_protocol::protocol::git::GitRemoveFilesParams;
         let params: GitRemoveFilesParams = decode(value)?;
@@ -331,10 +334,11 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let status = self
             .git_runtime_service()?
             .remove_files_for(params.repository_id.as_deref(), entries, mode, &head)
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
-    pub(super) fn git_transport(
+    pub(super) async fn git_transport(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -397,18 +401,21 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             }
         };
         let runtime = self.git_runtime_service()?;
-        let outcome = runtime.transport_for(
-            params.repository_id.as_deref(),
-            operation,
-            transport_options(params.transport),
-            cancellation,
-        );
+        let outcome = runtime
+            .transport_for(
+                params.repository_id.as_deref(),
+                operation,
+                transport_options(params.transport),
+                cancellation,
+            )
+            .await;
         let (status, outcome) = match outcome {
             Ok(status) => (status, GitTransportOutcomeDto::Completed),
             Err(GitRuntimeError::Service(GitServiceError::Git(GitError::TagConflict { tags }))) => {
                 (
                     runtime
                         .status_for(params.repository_id.as_deref())
+                        .await
                         .map_err(git_error)?,
                     GitTransportOutcomeDto::TagConflict { tags },
                 )
@@ -440,10 +447,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         use ash_app_server_protocol::protocol::git::GitInstallationDto;
         use ash_app_server_protocol::protocol::git::GitVersionResult;
         let _: GitRepositoryParams = decode(value)?;
-        let runtime = super::request_dispatch::runtime()
-            .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
-        let installation = match runtime
-            .wrap(crate::git_service::current_client().version())
+        let installation = match crate::git_service::current_client()
+            .version()
             .await
             .and_then(|version| {
                 version.check_supported()?;
@@ -466,18 +471,19 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         };
         result(&GitVersionResult { installation })
     }
-    pub(super) fn git_pull_preflight(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_pull_preflight(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::GitPullPreflightResult;
         let params: GitRepositoryParams = decode(value)?;
         result(&GitPullPreflightResult {
             upstream_rewritten: self
                 .git_runtime_service()?
                 .pull_upstream_was_rewritten_for(params.repository_id.as_deref())
+                .await
                 .map_err(git_error)?,
         })
     }
 
-    pub(super) fn git_blame(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_blame(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::{GitBlameParams, GitBlameResult};
         let params: GitBlameParams = decode(value)?;
         let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
@@ -505,6 +511,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 params.ignore_whitespace,
                 contents.as_deref(),
             )
+            .await
             .map_err(git_error)?;
         result(&GitBlameResult {
             object_id: line.object_id,
@@ -514,7 +521,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             subject: line.subject,
         })
     }
-    pub(super) fn git_file_history(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_file_history(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::{
             GitFileHistoryItemDto, GitFileHistoryParams, GitFileHistoryResult,
         };
@@ -543,6 +550,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 NonZeroUsize::new(limit).expect("validated file history page size"),
                 cursor,
             )
+            .await
             .map_err(git_error)?;
         result(&GitFileHistoryResult {
             items: page
@@ -567,11 +575,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_catalog(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_catalog(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         let catalog = self
             .git_runtime_service()?
             .catalog_for(params.repository_id.as_deref())
+            .await
             .map_err(git_error)?;
         result(&GitCatalogResult {
             tags: catalog
@@ -591,7 +600,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_command(
+    pub(super) async fn git_command(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -601,6 +610,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let (status, outcome) = self
             .git_runtime_service()?
             .command_for(params.repository_id.as_deref(), &command, cancellation)
+            .await
             .map_err(git_error)?;
         result(&GitCommandResult {
             operation: status.integration.as_ref().map(|state| state.operation),
@@ -612,7 +622,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_index_diff(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_index_diff(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitChangeFileParams = decode(value)?;
         let path = paths(vec![params.path])?.pop().expect("validated path");
         let diff = self
@@ -622,6 +632,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 &path,
                 comparison(params.comparison),
             )
+            .await
             .map_err(git_error)?;
         let hunks = diff
             .document
@@ -652,7 +663,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_index_edit(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_index_edit(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitIndexEditParams = decode(value)?;
         let request = ash_git::GitIndexEdit {
             path: paths(vec![params.path])?.pop().expect("validated path"),
@@ -669,6 +680,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let status = self
             .git_runtime_service()?
             .index_edit_for(params.repository_id.as_deref(), &request)
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
@@ -690,14 +702,9 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         if !parent.is_absolute() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let runtime = super::request_dispatch::runtime()
-            .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Runtime)))?;
-        let path = runtime
-            .wrap(
-                crate::git_service::current_client()
-                    .clone_repository_reference(&params.url, parent, params.reference.as_deref())
-                    .with_cancellation(cancellation.clone()),
-            )
+        let path = crate::git_service::current_client()
+            .clone_repository_reference(&params.url, parent, params.reference.as_deref())
+            .with_cancellation(cancellation.clone())
             .await
             .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Cancelled)))?
             .map_err(|error| git_error(GitRuntimeError::Service(GitServiceError::Git(error))))?;
@@ -722,18 +729,13 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         if params.target_path.len() > 32768 {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let runtime = super::request_dispatch::runtime()
-            .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Runtime)))?;
-        let path = runtime
-            .wrap(
-                crate::git_service::current_client()
-                    .clone_repository_to(
-                        &params.url,
-                        Path::new(&params.target_path),
-                        params.reference.as_deref(),
-                    )
-                    .with_cancellation(cancellation.clone()),
+        let path = crate::git_service::current_client()
+            .clone_repository_to(
+                &params.url,
+                Path::new(&params.target_path),
+                params.reference.as_deref(),
             )
+            .with_cancellation(cancellation.clone())
             .await
             .map_err(|_| git_error(GitRuntimeError::Service(GitServiceError::Cancelled)))?
             .map_err(|error| git_error(GitRuntimeError::Service(GitServiceError::Git(error))))?;
@@ -790,9 +792,14 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 .filter(|binding| binding.dir() == authorization.dir().canonical_path()),
             _ => None,
         };
-        let repositories =
-            super::git_runtime::repository_contexts(&authorization, binding.as_ref(), cancellation)
-                .map_err(git_error)?;
+        let repositories = super::git_runtime::repository_contexts(
+            self.context.git_executor(),
+            &authorization,
+            binding.as_ref(),
+            cancellation,
+        )
+        .await
+        .map_err(git_error)?;
         // Do not publish a context whose Session grant retired during the Git I/O.
         authorization
             .ensure_active()
@@ -836,6 +843,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             None
         };
         let comparison = super::git_runtime::session_comparison(
+            self.context.git_executor(),
             &authorization,
             &params.repository_id,
             params.comparison,
@@ -846,6 +854,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             }),
             cancellation,
         )
+        .await
         .map_err(git_error)?;
         authorization
             .ensure_active()
@@ -853,7 +862,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&comparison)
     }
 
-    pub(super) fn git_worktree_changes(
+    pub(super) async fn git_worktree_changes(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -879,6 +888,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             })
             .transpose()?;
         let changes = super::git_runtime::worktree_changes(
+            self.context.git_executor(),
             &authorization,
             params.query,
             (params.query == GitWorktreeChangesQuery::Diff
@@ -897,6 +907,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             cancellation,
             read.as_ref(),
         )
+        .await
         .map_err(git_error)?;
         authorization
             .ensure_active()
@@ -962,6 +973,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         };
         let mut discovered = runtime
             .discover_for(self.connection.connection_id, folders)
+            .await
             .map_err(git_error)?;
         // Watched state uses the canonical Git policy. Alternate executables and
         // rename thresholds still require their existing authoritative query.
@@ -976,6 +988,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             discovered.statuses = Some(
                 runtime
                     .published_statuses_for(&discovered.repositories)
+                    .await
                     .map_err(git_error)?,
             );
         }
@@ -1035,6 +1048,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         }
 
         let runtime = GitRuntime::new_for_dirs(
+            self.context.git_executor(),
             vec![(folder_id.to_owned(), authorization.clone())],
             Arc::new(
                 self.updates
@@ -1051,12 +1065,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 authorization,
                 watch_authorization,
                 runtime: Arc::clone(&runtime),
-                _watcher: watcher,
+                watcher,
             })));
         Ok(runtime)
     }
 
-    pub(super) fn git_status(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_status(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         let runtime = self.git_runtime_service()?;
         let view = params
@@ -1066,51 +1080,57 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .is_some_and(|threshold| threshold != 50);
         result(
             &if view {
-                runtime.status_view_for(params.repository_id.as_deref())
+                runtime
+                    .status_view_for(params.repository_id.as_deref())
+                    .await
             } else {
-                runtime.status_for(params.repository_id.as_deref())
+                runtime.status_for(params.repository_id.as_deref()).await
             }
             .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_changes_summary(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_changes_summary(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         result(
             &self
                 .git_runtime_service()?
                 .changes_summary_for(params.repository_id.as_deref())
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_staged_commit_preview(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_staged_commit_preview(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         result(
             &self
                 .git_runtime_service()?
                 .staged_commit_preview_for(params.repository_id.as_deref())
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_text_diff(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_text_diff(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitTextDiffParams = decode(value)?;
         let runtime = self.git_runtime_service()?;
         result(
             &match params.projection {
                 Some(GitTextDiffProjectionDto::Statistics) => {
-                    runtime.text_diff_summary_for(params.repository_id.as_deref())
+                    runtime
+                        .text_diff_summary_for(params.repository_id.as_deref())
+                        .await
                 }
                 None | Some(GitTextDiffProjectionDto::Contents) => {
-                    runtime.text_diff_for(params.repository_id.as_deref())
+                    runtime.text_diff_for(params.repository_id.as_deref()).await
                 }
             }
             .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_check_ignore(
+    pub(super) async fn git_check_ignore(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -1120,6 +1140,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let ignored = self
             .git_runtime_service()?
             .check_ignore_for(params.repository_id.as_deref(), &paths, cancellation)
+            .await
             .map_err(git_error)?;
         let ignored_paths = ignored
             .iter()
@@ -1152,35 +1173,42 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         result(&GitCheckIgnoreCancelResult { status })
     }
 
-    pub(super) fn git_branch_list(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_branch_list(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         let branches = self
             .git_runtime_service()?
             .local_branches_for(params.repository_id.as_deref())
+            .await
             .map_err(git_error)?;
         result(&GitBranchListResult { branches })
     }
 
-    pub(super) fn git_history(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_history(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         let commits = self
             .git_runtime_service()?
             .recent_commits_for(params.repository_id.as_deref())
+            .await
             .map_err(git_error)?;
         result(&GitHistoryResult { commits })
     }
 
-    pub(super) fn git_history_refs(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_history_refs(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitRepositoryParams = decode(value)?;
         result(
             &self
                 .git_runtime_service()?
                 .history_refs_for(params.repository_id.as_deref())
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_graph(&self, connection_id: u64, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_graph(
+        &self,
+        connection_id: u64,
+        value: &Value,
+    ) -> Result<Value, RpcError> {
         let params: GitGraphParams = decode(value)?;
         if params.limit == 0 || params.limit > MAX_GIT_GRAPH_PAGE_SIZE {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1204,22 +1232,24 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     params.cursor.as_deref(),
                     params.revisions.as_deref(),
                 )
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_commit_changes(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_commit_changes(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitCommitChangesParams = decode(value)?;
         validate_object_id(&params.object_id)?;
         result(
             &self
                 .git_runtime_service()?
                 .commit_changes_for(params.repository_id.as_deref(), &params.object_id)
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_compare_changes(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_compare_changes(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitCompareChangesParams = decode(value)?;
         validate_object_id(&params.object_id)?;
         if params.base_reference.is_empty()
@@ -1241,26 +1271,29 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     &params.base_reference,
                     mode,
                 )
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_commit_message(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_commit_message(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitCommitChangesParams = decode(value)?;
         validate_object_id(&params.object_id)?;
         let message = self
             .git_runtime_service()?
             .commit_message_for(params.repository_id.as_deref(), &params.object_id)
+            .await
             .map_err(git_error)?;
         result(&GitCommitMessageResult { message })
     }
 
-    pub(super) fn git_commit_details(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_commit_details(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitCommitChangesParams = decode(value)?;
         validate_object_id(&params.object_id)?;
         let details = self
             .git_runtime_service()?
             .commit_details_for(params.repository_id.as_deref(), &params.object_id)
+            .await
             .map_err(git_error)?;
         result(&GitCommitDetailsResult {
             author_name: details.author_name,
@@ -1275,7 +1308,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_commit_file(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_commit_file(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitCommitFileParams = decode(value)?;
         validate_object_id(&params.object_id)?;
         if let Some(base) = params.parent_object_id.as_deref() {
@@ -1293,11 +1326,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     &path,
                     params.parent_object_id.as_deref(),
                 )
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_change_file(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_change_file(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitChangeFileParams = decode(value)?;
         let path = paths(vec![params.path])?
             .pop()
@@ -1306,11 +1340,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             &self
                 .git_runtime_service()?
                 .change_file_for(params.repository_id.as_deref(), &path, params.comparison)
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_change_files(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_change_files(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitChangeFilesParams = decode(value)?;
         if params.paths.len() > 16 {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1319,11 +1354,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let files = self
             .git_runtime_service()?
             .change_files_for(params.repository_id.as_deref(), &paths, params.comparison)
+            .await
             .map_err(git_error)?;
         result(&GitChangeFilesResult { files })
     }
 
-    pub(super) fn git_conflict_file(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_conflict_file(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitConflictFileParams = decode(value)?;
         let path = paths(vec![params.path])?
             .pop()
@@ -1332,11 +1368,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             &self
                 .git_runtime_service()?
                 .conflict_file_for(params.repository_id.as_deref(), &path)
+                .await
                 .map_err(git_error)?,
         )
     }
 
-    pub(super) fn git_complete_conflict(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_complete_conflict(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitCompleteConflictParams = decode(value)?;
         if let ash_app_server_protocol::protocol::git::GitConflictResolutionDto::Edited { text } =
             &params.resolution
@@ -1356,11 +1393,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 params.expected_result_object_id,
                 params.resolution,
             )
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_branch_switch(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_branch_switch(&self, params: &Value) -> Result<Value, RpcError> {
         let params: GitBranchSwitchParams = decode(params)?;
         if params.name.trim().is_empty() || params.name.len() > 1024 || params.name.contains('\0') {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1376,11 +1414,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     ash_git::GitCheckoutPolicy::Keep
                 },
             )
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_branch_create(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_branch_create(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitBranchCreateParams = decode(value)?;
         if params.name.trim().is_empty() || params.name.len() > 1024 || params.name.contains('\0') {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1388,11 +1427,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let branches = self
             .git_runtime_service()?
             .create_branch_for(params.repository_id.as_deref(), &params.name)
+            .await
             .map_err(git_error)?;
         result(&GitBranchListResult { branches })
     }
 
-    pub(super) fn git_branch_delete(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_branch_delete(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitBranchDeleteParams = decode(value)?;
         if params.name.trim().is_empty() || params.name.len() > 1024 || params.name.contains('\0') {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1400,25 +1440,29 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let branches = self
             .git_runtime_service()?
             .delete_branch_for(params.repository_id.as_deref(), &params.name)
+            .await
             .map_err(git_error)?;
         result(&GitBranchListResult { branches })
     }
 
     pub(super) async fn git_worktree_create(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitWorktreeCreateParams = decode(value)?;
-        if let HookEventDecision::Deny { reason } =
-            self.context.emit_hook_event(&HookEventRequest {
+        if let HookEventDecision::Deny { reason } = self
+            .context
+            .emit_hook_event(&HookEventRequest {
                 event: HookEvent::WorktreeCreate,
                 scope: HookEventScope::User,
                 subject: Some(params.name.clone()),
                 tool_name: None,
-            })?
+            })
+            .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
         let source = self
             .git_runtime_service()?
             .mutable_source_for(params.repository_id.as_deref())
+            .await
             .map_err(git_error)?;
         let dirs = &self
             .dir_services
@@ -1428,21 +1472,21 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .worktree_creation_preferences()
             .map_err(|error| core_error(core_api::CoreError::InvalidInput(error)))?;
         if preferences.fetch_before_create {
-            dirs.runtime
-                .wrap(dirs.worktrees.fetch_before_create(&source))
+            dirs.worktrees
+                .fetch_before_create(&source)
                 .await
                 .map_err(|error| core_error(core_api::CoreError::Execution(error.to_string())))?;
         }
         let path = dirs
-            .runtime
-            .wrap(dirs.worktrees.create_unbound_with_options(
+            .worktrees
+            .create_unbound_with_options(
                 &source,
                 &params.name,
                 &worktree::WorktreePopulationOptions {
                     include_files: params.include_files,
                     symlink_folders: params.symlink_folders,
                 },
-            ))
+            )
             .await
             .map_err(|error| {
                 eprintln!("App Server worktree creation failed: {error:#}");
@@ -1513,8 +1557,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         {
             let state = super::connection_state(self.connection);
             if state.closed
-                || state.git_worktree_watches.len() >= 32
-                || state.git_worktree_watches.contains_key(&params.watch_id)
+                || state.watches.worktrees.len() >= 32
+                || state.watches.worktrees.contains_key(&params.watch_id)
             {
                 return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
             }
@@ -1527,14 +1571,10 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .context
             .authorize_worktree_source(source, ash_file_access::Permission::WatchFiles)?;
         let failed = || RpcError::new(-32061, AppServerErrorName::GitOperationFailed);
-        let runtime = super::request_dispatch::runtime().map_err(|_| failed())?;
         let repository = authorization
             .execute_async(|| async {
-                runtime
-                    .wrap(
-                        ash_git::GitClient::system()
-                            .open_repository(authorization.dir().canonical_path()),
-                    )
+                ash_git::GitClient::system()
+                    .open_repository(authorization.dir().canonical_path())
                     .await
             })
             .await
@@ -1549,6 +1589,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let connection_id = self.connection.connection_id;
         let watch_id = params.watch_id.clone();
         let watcher = GitWatcher::start_worktree_watch(
+            self.context.git_executor(),
             repository,
             authorization,
             self.config.clone(),
@@ -1562,21 +1603,25 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 );
             },
         )
+        .await
         .ok_or_else(failed)?;
         let mut state = super::connection_state(self.connection);
         if state.closed {
             return result(&());
         }
-        state.git_worktree_watches.insert(params.watch_id, watcher);
+        state.watches.worktrees.insert(params.watch_id, watcher);
         result(&())
     }
 
-    pub(super) fn git_worktree_unwatch(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_worktree_unwatch(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitWorktreeUnwatchParams = decode(value)?;
         let watcher = super::connection_state(self.connection)
-            .git_worktree_watches
+            .watches
+            .worktrees
             .remove(&params.watch_id);
-        drop(watcher);
+        if let Some(watcher) = watcher {
+            watcher.shutdown().await;
+        }
         result(&())
     }
 
@@ -1585,19 +1630,22 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         if params.checkout_root.is_empty() || params.checkout_root.len() > 32_768 {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        if let HookEventDecision::Deny { reason } =
-            self.context.emit_hook_event(&HookEventRequest {
+        if let HookEventDecision::Deny { reason } = self
+            .context
+            .emit_hook_event(&HookEventRequest {
                 event: HookEvent::WorktreeRemove,
                 scope: HookEventScope::User,
                 subject: Some(params.checkout_root.clone()),
                 tool_name: None,
-            })?
+            })
+            .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
         let source = self
             .git_runtime_service()?
             .mutable_source_for(params.repository_id.as_deref())
+            .await
             .map_err(git_error)?;
         let dirs = self
             .dir_services
@@ -1611,11 +1659,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 dirs.release_search(&checkout_root)
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
-                dirs.runtime
-                    .wrap(
-                        dirs.worktrees
-                            .remove_unbound(&source, Path::new(&params.checkout_root)),
-                    )
+                dirs.worktrees
+                    .remove_unbound(&source, Path::new(&params.checkout_root))
                     .await
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
             }
@@ -1625,8 +1670,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 )
                 .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
                 let worktree = dirs
-                    .runtime
-                    .wrap(dirs.worktrees.list(&source))
+                    .worktrees
+                    .list(&source)
                     .await
                     .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?
                     .into_iter()
@@ -1661,17 +1706,13 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let source = self
             .git_runtime_service()?
             .readable_source_for(repository_id)
+            .await
             .map_err(git_error)?;
         Self::list_worktrees_at(&source).await
     }
 
     async fn list_worktrees_at(source: &Path) -> Result<GitWorktreeListResult, RpcError> {
-        let runtime = super::request_dispatch::runtime()
-            .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
-        let worktrees = match runtime
-            .wrap(worktree::WorktreeManager::list_existing(source))
-            .await
-        {
+        let worktrees = match worktree::WorktreeManager::list_existing(source).await {
             Ok(worktrees) => worktrees,
             Err(error)
                 if matches!(
@@ -1739,17 +1780,18 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let source = self
             .git_runtime_service()?
             .readable_source_for(params.repository_id.as_deref())
+            .await
             .map_err(git_error)?;
         let dirs = self
             .dir_services
             .as_ref()
             .ok_or_else(|| RpcError::new(-32060, AppServerErrorName::GitUnavailable))?;
         let worktree = dirs
-            .runtime
-            .wrap(dirs.worktrees.resolve(
+            .worktrees
+            .resolve(
                 &source,
                 &WorktreeSelector::CheckoutRoot(PathBuf::from(params.checkout_root)),
-            ))
+            )
             .await
             .map_err(|_| RpcError::new(-32061, AppServerErrorName::GitOperationFailed))?;
         if !matches!(worktree.availability(), WorktreeAvailability::Ready)
@@ -1768,34 +1810,37 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_stage(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_stage(&self, params: &Value) -> Result<Value, RpcError> {
         let params: GitPathsParams = decode(params)?;
         let status = self
             .git_runtime_service()?
             .stage_for(params.repository_id.as_deref(), paths(params.paths)?)
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_unstage(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_unstage(&self, params: &Value) -> Result<Value, RpcError> {
         let params: GitPathsParams = decode(params)?;
         let status = self
             .git_runtime_service()?
             .unstage_for(params.repository_id.as_deref(), paths(params.paths)?)
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_discard_worktree(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_discard_worktree(&self, params: &Value) -> Result<Value, RpcError> {
         let params: GitPathsParams = decode(params)?;
         let status = self
             .git_runtime_service()?
             .discard_worktree_for(params.repository_id.as_deref(), paths(params.paths)?)
+            .await
             .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_commit(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn git_commit(&self, params: &Value) -> Result<Value, RpcError> {
         let params: GitCommitParams = decode(params)?;
         let request = ash_git::GitCommitRequest::new(params.message)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -1862,6 +1907,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let committed = self
             .git_runtime_service()?
             .commit_for(params.repository_id.as_deref(), request)
+            .await
             .map_err(git_error)?;
         result(&GitCommitResultDto {
             object_id: committed.object_id,
@@ -1869,7 +1915,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn git_fetch(
+    pub(super) async fn git_fetch(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -1884,20 +1930,24 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 GitFetchModeDto::All => GitRemoteMutation::Fetch,
                 GitFetchModeDto::Remote(name) => GitRemoteMutation::FetchRemote(name),
             };
-            runtime.transport_for(
-                params.repository_id.as_deref(),
-                operation,
-                transport_options(options),
-                cancellation,
-            )
+            runtime
+                .transport_for(
+                    params.repository_id.as_deref(),
+                    operation,
+                    transport_options(options),
+                    cancellation,
+                )
+                .await
         } else {
-            runtime.fetch_for(params.repository_id.as_deref(), mode, cancellation)
+            runtime
+                .fetch_for(params.repository_id.as_deref(), mode, cancellation)
+                .await
         }
         .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_pull(
+    pub(super) async fn git_pull(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -1906,20 +1956,24 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let mode = self.resolve_pull_mode(params.mode.unwrap_or_default())?;
         let runtime = self.git_runtime_service()?;
         let status = if let Some(options) = params.transport {
-            runtime.transport_for(
-                params.repository_id.as_deref(),
-                crate::git_service::GitRemoteMutation::Pull(mode),
-                transport_options(options),
-                cancellation,
-            )
+            runtime
+                .transport_for(
+                    params.repository_id.as_deref(),
+                    crate::git_service::GitRemoteMutation::Pull(mode),
+                    transport_options(options),
+                    cancellation,
+                )
+                .await
         } else {
-            runtime.pull_for(params.repository_id.as_deref(), mode, cancellation)
+            runtime
+                .pull_for(params.repository_id.as_deref(), mode, cancellation)
+                .await
         }
         .map_err(git_error)?;
         result(&GitOperationResult { status })
     }
 
-    pub(super) fn git_push(
+    pub(super) async fn git_push(
         &self,
         value: &Value,
         cancellation: &CancellationToken,
@@ -1927,14 +1981,18 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let params: GitRepositoryParams = decode(value)?;
         let runtime = self.git_runtime_service()?;
         let status = if let Some(options) = params.transport {
-            runtime.transport_for(
-                params.repository_id.as_deref(),
-                crate::git_service::GitRemoteMutation::Push,
-                transport_options(options),
-                cancellation,
-            )
+            runtime
+                .transport_for(
+                    params.repository_id.as_deref(),
+                    crate::git_service::GitRemoteMutation::Push,
+                    transport_options(options),
+                    cancellation,
+                )
+                .await
         } else {
-            runtime.push_for(params.repository_id.as_deref(), cancellation)
+            runtime
+                .push_for(params.repository_id.as_deref(), cancellation)
+                .await
         }
         .map_err(git_error)?;
         result(&GitOperationResult { status })
@@ -2264,7 +2322,9 @@ impl<C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'_, C> {
         )
         .await
         .map_err(super::git_operations::git_error)?;
-        git.reconcile().map_err(super::git_operations::git_error)?;
+        git.reconcile()
+            .await
+            .map_err(super::git_operations::git_error)?;
         super::result(&git.repositories())
     }
 }

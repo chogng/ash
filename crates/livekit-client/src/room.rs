@@ -9,9 +9,7 @@ use crate::ScreenTarget;
 use crate::protocol;
 use crate::protocol::Request;
 use crate::protocol::Response;
-use ash_external_ext::CancelReason;
 use ash_external_ext::ExtensionHostSupervisor;
-use ash_external_ext::ExtensionInvocationHandle;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +22,7 @@ pub struct MediaRoom {
     events: mpsc::Receiver<MediaEvent>,
     audio: mpsc::Receiver<AudioFrame>,
     video: mpsc::Receiver<ScreenFrame>,
+    cleanup: Option<tokio::runtime::Handle>,
     pump: tokio::task::JoinHandle<()>,
 }
 
@@ -35,12 +34,9 @@ impl MediaRoom {
         publication: AudioPublication,
     ) -> Result<Self, MediaError> {
         crate::validate_url(server_url)?;
-        let executable = executable.to_owned();
-        let worker = tokio::task::spawn_blocking(move || open(&executable))
-            .await
-            .map_err(|_| MediaError::Connection)??;
+        let worker = open(executable).await?;
         done(
-            request_async(
+            request(
                 &worker,
                 Request::Connect {
                     server_url: server_url.into(),
@@ -56,7 +52,7 @@ impl MediaRoom {
         let source = Arc::clone(&worker);
         let pump = tokio::spawn(async move {
             loop {
-                match request_async(&source, Request::Poll).await {
+                match request(&source, Request::Poll).await {
                     Ok(Response::Event(Some(MediaEvent::Audio(frame)))) => {
                         let _ = audio_tx.try_send(frame);
                     }
@@ -84,6 +80,7 @@ impl MediaRoom {
             audio,
             video,
             pump,
+            cleanup: Some(tokio::runtime::Handle::current()),
         })
     }
 
@@ -92,7 +89,7 @@ impl MediaRoom {
             return Err(MediaError::AudioFrame);
         }
         done(
-            request_async(
+            request(
                 &self.worker,
                 Request::SendAudio {
                     samples: samples.into(),
@@ -101,14 +98,14 @@ impl MediaRoom {
             .await?,
         )
     }
-    pub fn mute(&self) -> Result<(), MediaError> {
-        done(request(&self.worker, Request::Mute { muted: true })?)
+    pub async fn mute(&self) -> Result<(), MediaError> {
+        done(request(&self.worker, Request::Mute { muted: true }).await?)
     }
-    pub fn unmute(&self) -> Result<(), MediaError> {
-        done(request(&self.worker, Request::Mute { muted: false })?)
+    pub async fn unmute(&self) -> Result<(), MediaError> {
+        done(request(&self.worker, Request::Mute { muted: false }).await?)
     }
     pub async fn stats(&self) -> Result<MediaStats, MediaError> {
-        match request_async(&self.worker, Request::Stats).await? {
+        match request(&self.worker, Request::Stats).await? {
             Response::Stats(stats) => Ok(stats),
             Response::Done | Response::Event(_) | Response::ScreenSources(_) => {
                 Err(MediaError::Protocol)
@@ -135,29 +132,41 @@ impl MediaRoom {
         target: ScreenTarget,
         fps: u32,
     ) -> Result<(), MediaError> {
-        done(request_async(&self.worker, Request::ShareScreen { target, fps }).await?)?;
+        done(request(&self.worker, Request::ShareScreen { target, fps }).await?)?;
         Ok(())
     }
     pub async fn stop_screen_share(&mut self) -> Result<(), MediaError> {
-        done(request_async(&self.worker, Request::StopScreen).await?)?;
+        done(request(&self.worker, Request::StopScreen).await?)?;
         Ok(())
     }
-    pub async fn close(self) -> Result<(), MediaError> {
+    pub async fn close(mut self) -> Result<(), MediaError> {
         self.pump.abort();
-        done(request_async(&self.worker, Request::Close).await?)
+        let result = request(&self.worker, Request::Close).await.and_then(done);
+        let shutdown = self
+            .worker
+            .shutdown()
+            .await
+            .map_err(|_| MediaError::Connection);
+        self.cleanup = None;
+        result.and(shutdown)
     }
 }
 impl Drop for MediaRoom {
     fn drop(&mut self) {
         self.pump.abort();
-        let _ = self.worker.shutdown();
+        if let Some(host) = self.cleanup.take() {
+            let worker = Arc::clone(&self.worker);
+            host.spawn(async move {
+                let _ = worker.shutdown().await;
+            });
+        }
     }
 }
 
-pub fn screen_sources(executable: &Path) -> Result<Vec<ScreenSource>, MediaError> {
-    let worker = open(executable)?;
-    let response = request(&worker, Request::ScreenSources);
-    let _ = worker.shutdown();
+pub async fn screen_sources(executable: &Path) -> Result<Vec<ScreenSource>, MediaError> {
+    let worker = open(executable).await?;
+    let response = request(&worker, Request::ScreenSources).await;
+    let _ = worker.shutdown().await;
     match response? {
         Response::ScreenSources(sources) => Ok(sources),
         Response::Done | Response::Event(_) | Response::Stats(_) => Err(MediaError::Protocol),
@@ -173,50 +182,25 @@ pub(crate) fn done(response: Response) -> Result<(), MediaError> {
     }
 }
 
-fn open(executable: &Path) -> Result<Arc<ExtensionHostSupervisor>, MediaError> {
+async fn open(executable: &Path) -> Result<Arc<ExtensionHostSupervisor>, MediaError> {
     ExtensionHostSupervisor::start_product_resource(
         executable,
         protocol::EXTENSION_ID,
         protocol::MAX_PAYLOAD_BYTES,
     )
+    .await
     .map(Arc::new)
     .map_err(|_| MediaError::Unavailable)
 }
-fn request(worker: &ExtensionHostSupervisor, value: Request) -> Result<Response, MediaError> {
+async fn request(worker: &ExtensionHostSupervisor, value: Request) -> Result<Response, MediaError> {
     let handle = worker
         .begin_data_channel(
             protocol::CHANNEL_ID,
             serde_json::to_value(value).map_err(|_| MediaError::Protocol)?,
             Duration::from_secs(30),
         )
-        .map_err(|_| MediaError::Connection)?;
-    let result = handle.wait().map_err(|_| MediaError::Connection)?;
-    serde_json::from_value(result.payload).map_err(|_| MediaError::Protocol)?
-}
-async fn request_async(
-    worker: &ExtensionHostSupervisor,
-    value: Request,
-) -> Result<Response, MediaError> {
-    let handle = Arc::new(
-        worker
-            .begin_data_channel(
-                protocol::CHANNEL_ID,
-                serde_json::to_value(value).map_err(|_| MediaError::Protocol)?,
-                Duration::from_secs(30),
-            )
-            .map_err(|_| MediaError::Connection)?,
-    );
-    let cancel = Cancel(Arc::clone(&handle));
-    let result = tokio::task::spawn_blocking(move || handle.wait())
         .await
-        .map_err(|_| MediaError::Connection)?
         .map_err(|_| MediaError::Connection)?;
-    drop(cancel);
+    let result = handle.wait().await.map_err(|_| MediaError::Connection)?;
     serde_json::from_value(result.payload).map_err(|_| MediaError::Protocol)?
-}
-struct Cancel(Arc<ExtensionInvocationHandle>);
-impl Drop for Cancel {
-    fn drop(&mut self) {
-        let _ = self.0.cancel(CancelReason::Caller);
-    }
 }

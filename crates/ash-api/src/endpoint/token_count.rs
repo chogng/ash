@@ -31,7 +31,7 @@ pub enum InputTokenCountEndpoint {
 
 impl InputTokenCountEndpoint {
     /// Measures a canonical request with a fresh compatibility cancellation scope.
-    pub fn count_with_client(
+    pub async fn count_with_client(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -45,26 +45,12 @@ impl InputTokenCountEndpoint {
             client,
             &CancellationSource::new().token(),
         )
+        .await
     }
 
     /// Measures a canonical request while observing one caller-owned cancellation scope.
-    pub fn count_with_client_and_cancellation(
-        self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<InputTokenCount, ApiError> {
-        ash_async_utils::block_on(self.count_with_client_and_cancellation_async(
-            target,
-            model,
-            request,
-            client,
-            cancellation,
-        ))
-    }
-    pub async fn count_with_client_and_cancellation_async(
+
+    pub async fn count_with_client_and_cancellation(
         self,
         target: &ResolvedApiTarget,
         model: &str,

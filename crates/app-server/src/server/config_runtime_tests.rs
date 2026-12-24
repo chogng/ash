@@ -35,8 +35,8 @@ fn registry(sender: mpsc::Sender<u64>) -> Arc<ExtensionRegistry> {
     Arc::new(builder.build())
 }
 
-#[test]
-fn config_changes_reach_each_current_extension_registry_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn config_changes_reach_each_current_extension_registry_once() {
     let directory = tempfile::tempdir().unwrap();
     let config = ConfigStore::open(directory.path().join("config.sqlite3")).unwrap();
     let (first_sender, first_receiver) = mpsc::channel();
@@ -74,13 +74,14 @@ fn config_changes_reach_each_current_extension_registry_once() {
     assert!(third_receiver.try_recv().is_err());
 }
 
-#[test]
-fn profile_config_changes_keep_publishing_while_a_directory_watcher_is_live() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_config_changes_keep_publishing_while_a_directory_watcher_is_live() {
     let directory = tempfile::tempdir().unwrap();
     let config = ConfigStore::open(directory.path().join("config.sqlite3")).unwrap();
     let (published, changes) = mpsc::channel();
     let subscription = Arc::new(ConfigSubscription::start(&config, move |change| {
         published.send(change).unwrap();
+        std::future::ready(())
     }));
     let (observed, extension_changes) = mpsc::channel();
     let watcher = ConfigWatcher::start(

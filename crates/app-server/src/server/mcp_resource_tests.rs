@@ -35,6 +35,7 @@ struct ResourceTool {
     reads: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl ToolService for ResourceTool {
     fn definitions(&self) -> Vec<ToolDefinition> {
         vec![ToolDefinition {
@@ -49,7 +50,7 @@ impl ToolService for ResourceTool {
             strict: false,
         }]
     }
-    fn read_resource(
+    async fn read_resource(
         &self,
         _call: &ToolCall,
         uri: &str,
@@ -68,45 +69,57 @@ impl ToolService for ResourceTool {
             },
         ))
     }
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        panic!("resource reading must not execute or approve another tool call")
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(
+            async move { panic!("resource reading must not execute or approve another tool call") },
+        )
     }
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        panic!("resource reading must not execute another tool call")
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move { panic!("resource reading must not execute another tool call") })
     }
 }
 impl ActionPolicyService for ResourceTool {
     fn revision(&self) -> String {
         "resource-test".into()
     }
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        panic!("resource reading must not submit an unrelated action")
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { panic!("resource reading must not submit an unrelated action") })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_connection_owned_bytes()
 {
     let tools = Arc::new(ResourceTool::default());
-    let server = crate::tests::server().with_tool_service(tools.clone(), tools.clone());
+    let server = crate::tests::server()
+        .await
+        .with_tool_service(tools.clone(), tools.clone());
     let mut owner = server.connection();
     let mut other = server.connection();
-    crate::tests::initialize(&server, &mut owner);
-    crate::tests::initialize(&server, &mut other);
+    crate::tests::initialize(&server, &mut owner).await;
+    crate::tests::initialize(&server, &mut other).await;
     let session = call(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"resource-session","title":"Resources","access":"workspace", "executionTarget":null}}),
-    );
+    ).await;
     let session_id =
         SessionId::new(session["result"]["session"]["sessionId"].as_str().unwrap()).unwrap();
     let thread_id = ThreadId::new(
@@ -196,16 +209,17 @@ async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_conn
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":3,"method":"tool/resource/open","params":params}),
-    );
+    )
+    .await;
     assert_eq!(opened["result"]["mimeType"], "text/markdown", "{opened}");
     let resource = &opened["result"]["resourceId"];
     let read = json!({"jsonrpc":"2.0","id":4,"method":"resource/read","params":{"resourceId":resource,"offset":0,"maxBytes":262144}});
     assert_eq!(
-        call(&server, &mut other, read.clone())["error"]["message"],
+        call(&server, &mut other, read.clone()).await["error"]["message"],
         "ResourceNotOwner"
     );
     use base64::Engine;
-    let read = call(&server, &mut owner, read);
+    let read = call(&server, &mut owner, read).await;
     assert_eq!(
         base64::engine::general_purpose::STANDARD
             .decode(read["result"]["dataBase64"].as_str().unwrap())
@@ -227,6 +241,7 @@ async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_conn
                 &mut owner,
                 json!({"jsonrpc":"2.0","id":5,"method":"tool/resource/open","params":invalid})
             )
+            .await
             .get("error")
             .is_some()
         );
@@ -240,6 +255,7 @@ async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_conn
             &mut owner,
             json!({"jsonrpc":"2.0","id":6,"method":"tool/resource/open","params":retired})
         )
+        .await
         .get("error")
         .is_some()
     );
@@ -248,7 +264,7 @@ async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_conn
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":7,"method":"tool/resource/cancel","params":{"sessionId":session_id,"threadId":thread_id,"operationId":"cancelled-read"}}),
-    );
+    ).await;
     assert!(cancellation.get("result").is_some(), "{cancellation}");
     tools.retired.store(false, Ordering::Release);
     retired["operationId"] = json!("cancelled-read");
@@ -257,7 +273,8 @@ async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_conn
             &server,
             &mut owner,
             json!({"jsonrpc":"2.0","id":8,"method":"tool/resource/open","params":retired})
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "RequestCancelled"
     );
     assert_eq!(tools.reads.load(Ordering::Relaxed), 1);
@@ -268,18 +285,19 @@ async fn linked_resource_rpc_uses_canonical_coordinates_frozen_bindings_and_conn
             &mut owner,
             json!({"jsonrpc":"2.0","id":9,"method":"tool/app/resource/open","params":app_read})
         )
+        .await
         .get("error")
         .is_some()
     );
     assert_eq!(tools.reads.load(Ordering::Relaxed), 1);
 }
 
-fn call(
+async fn call(
     server: &super::AppServer,
     connection: &mut super::ConnectionState,
     request: Value,
 ) -> Value {
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
 #[derive(Default)]
@@ -287,6 +305,7 @@ struct AppTools {
     executions: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl ToolService for AppTools {
     fn list_app_tools(
         &self,
@@ -332,7 +351,7 @@ impl ToolService for AppTools {
         Ok((call, binding))
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         call: &ToolCall,
         uri: &str,
@@ -366,53 +385,67 @@ impl ToolService for AppTools {
         ))
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ash_action_policy::ResolvedAction::new(
-                ash_protocol::ActionDigest::from_canonical_bytes(
-                    serde_json::to_vec(&call.arguments).unwrap(),
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ash_action_policy::ResolvedAction::new(
+                    ash_protocol::ActionDigest::from_canonical_bytes(
+                        serde_json::to_vec(&call.arguments).unwrap(),
+                    ),
+                    ash_protocol::ActionKind::ExternalServiceMutation,
+                    "Edit the report",
+                    ash_protocol::CapabilitySet::new([ash_protocol::Capability::new(
+                        ash_protocol::CapabilityKind::ExternalMutation,
+                        "report",
+                    )]),
                 ),
-                ash_protocol::ActionKind::ExternalServiceMutation,
-                "Edit the report",
-                ash_protocol::CapabilitySet::new([ash_protocol::Capability::new(
-                    ash_protocol::CapabilityKind::ExternalMutation,
-                    "report",
-                )]),
-            ),
-            ash_protocol::ActionProvenance::new(ash_protocol::ActionSource::McpServer, "test-app"),
-            ash_action_policy::SandboxCompatibility::NotApplicable {
-                reason: "remote action".into(),
-            },
-            ash_protocol::ActionPolicyRevision::new("app-test"),
-        ))
+                ash_protocol::ActionProvenance::new(
+                    ash_protocol::ActionSource::McpServer,
+                    "test-app",
+                ),
+                ash_action_policy::SandboxCompatibility::NotApplicable {
+                    reason: "remote action".into(),
+                },
+                ash_protocol::ActionPolicyRevision::new("app-test"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authority: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        cancellation
-            .check()
-            .map_err(|_| CoreError::Cancelled("cancelled".into()))?;
-        let ToolAuthorization::ApprovedOnce(grant) = authority else {
-            panic!("App mutation requires a one-time Core approval");
-        };
-        assert_eq!(grant.tool_call_id(), &call.id);
-        self.executions.fetch_add(1, Ordering::Relaxed);
-        Ok(ToolExecutionOutput::SuccessContent(vec![
-            ContentPart::Text(format!("Edited {}", call.arguments["value"])),
-            ContentPart::Artifact {
-                artifact: ToolOutputArtifact::new(
-                    ToolOutputArtifactSource::ViewMetadata,
-                    "application/json".into(),
-                    ToolOutputArtifactData::Json {
-                        json: "{\"viewOnly\":8}".into(),
-                    },
-                ),
-            },
-        ]))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authority: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|_| CoreError::Cancelled("cancelled".into()))?;
+            let ToolAuthorization::ApprovedOnce(grant) = authority else {
+                panic!("App mutation requires a one-time Core approval");
+            };
+            assert_eq!(grant.tool_call_id(), &call.id);
+            self.executions.fetch_add(1, Ordering::Relaxed);
+            Ok(ToolExecutionOutput::SuccessContent(vec![
+                ContentPart::Text(format!("Edited {}", call.arguments["value"])),
+                ContentPart::Artifact {
+                    artifact: ToolOutputArtifact::new(
+                        ToolOutputArtifactSource::ViewMetadata,
+                        "application/json".into(),
+                        ToolOutputArtifactData::Json {
+                            json: "{\"viewOnly\":8}".into(),
+                        },
+                    ),
+                },
+            ]))
+        })
     }
 }
 
@@ -420,34 +453,38 @@ impl ActionPolicyService for AppTools {
     fn revision(&self) -> String {
         "app-test".into()
     }
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::AskUser(
-            ash_action_policy::ApprovalRequest::new(
-                request.action().digest().clone(),
-                request.action().required_capabilities().clone(),
-                "Approve the report edit",
-            ),
-        ))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::AskUser(
+                ash_action_policy::ApprovalRequest::new(
+                    request.action().digest().clone(),
+                    request.action().required_capabilities().clone(),
+                    "Approve the report edit",
+                ),
+            ))
+        })
     }
 }
 
 struct NoAppModel;
 impl core_api::ModelService for NoAppModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        _: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        panic!("App Tool Turns must never invoke a model")
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        _: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move { panic!("App Tool Turns must never invoke a model") })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
     let tools = Arc::new(AppTools::default());
     let server = Arc::new(
@@ -458,6 +495,8 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
             Arc::new(NoAppModel),
             ash_app_server_diff::compute,
         )
+        .await
+        .unwrap()
         .with_ephemeral_environment_state()
         .with_tool_service(tools.clone(), tools.clone()),
     );
@@ -466,13 +505,13 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"app-test","version":"1"},"capabilities":{"agentInteractions":{"version":1,"kinds":["approval"]}}}}),
-    );
+    ).await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let created = call(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"app-session","title":"App","access":"workspace", "executionTarget":null}}),
-    );
+    ).await;
     let session = &created["result"]["session"];
     let session_id = SessionId::new(session["sessionId"].as_str().unwrap()).unwrap();
     let thread_id = ThreadId::new(session["threads"][0]["threadId"].as_str().unwrap()).unwrap();
@@ -556,7 +595,8 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":90,"method":"tool/app/list","params":app_list}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["tools"][0]["name"], "edit", "{listed}");
     assert_eq!(
         listed["result"]["tools"][0]["_meta"]["ui"]["visibility"],
@@ -575,6 +615,7 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 &mut owner,
                 json!({"jsonrpc":"2.0","id":91,"method":"tool/app/list","params":invalid})
             )
+            .await
             .get("error")
             .is_some()
         );
@@ -585,7 +626,8 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":8,"method":"tool/resource/open","params":template_params}),
-    );
+    )
+    .await;
     assert_eq!(
         template["result"]["appCsp"]["connectDomains"],
         json!(["https://api.example.com"]),
@@ -595,14 +637,15 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":5,"method":"tool/app/resource/open","params":resource_params}),
-    );
+    )
+    .await;
     assert_eq!(opened["result"]["mimeType"], "application/json", "{opened}");
     assert_eq!(opened["result"]["encoding"], "text", "{opened}");
     let read = call(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":6,"method":"resource/read","params":{"resourceId":opened["result"]["resourceId"],"offset":0,"maxBytes":262144}}),
-    );
+    ).await;
     use base64::Engine;
     assert_eq!(
         base64::engine::general_purpose::STANDARD
@@ -629,6 +672,7 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 &mut owner,
                 json!({"jsonrpc":"2.0","id":7,"method":"tool/app/resource/open","params":invalid})
             )
+            .await
             .get("error")
             .is_some()
         );
@@ -637,7 +681,7 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":3,"method":"session/thread/subscribe","params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}}),
-    );
+    ).await;
     assert!(subscribed.get("result").is_some(), "{subscribed}");
     let params = json!({"sessionId":session_id,"threadId":thread_id,"itemId":result.item.item_id(),"contentIndex":0,"remoteName":"edit","argumentsJson":"{\"value\":8}","operationId":"edit-approved"});
     for (field, value) in [
@@ -655,6 +699,7 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 &mut owner,
                 json!({"jsonrpc":"2.0","id":4,"method":"tool/app/call","params":invalid})
             )
+            .await
             .get("error")
             .is_some()
         );
@@ -666,7 +711,8 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
             json!({"jsonrpc":"2.0","id":10 + index,"method":"tool/app/call","params":params});
         let worker_server = server.clone();
         let mut worker_owner = owner.clone();
-        let worker = std::thread::spawn(move || call(&worker_server, &mut worker_owner, request));
+        let worker =
+            tokio::spawn(async move { call(&worker_server, &mut worker_owner, request).await });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let snapshot = loop {
             let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
@@ -702,7 +748,7 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 &server,
                 &mut owner,
                 json!({"jsonrpc":"2.0","id":40,"method":"tool/app/cancel","params":{"sessionId":session_id,"threadId":thread_id,"operationId":params["operationId"]}}),
-            );
+            ).await;
             assert!(cancelled.get("result").is_some(), "{cancelled}");
         } else {
             let approved = call(
@@ -711,10 +757,10 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 json!({"jsonrpc":"2.0","id":30 + index,"method":"session/request","params":{
                     "commandId":format!("app-approval-{index}"),"sessionId":session_id,"request":{"type":"resolveInteraction","threadId":thread_id,"expectedSequence":snapshot.sequence,"turnId":app_turn.turn_id,"requestId":pending.request_id,"response":{"type":"approval","response":{"decision":decision}}}
                 }}),
-            );
+            ).await;
             assert!(approved.get("result").is_some(), "{approved}");
         }
-        let response = worker.join().unwrap();
+        let response = worker.await.unwrap();
         if decision == "cancel" {
             assert_eq!(
                 response["error"]["message"], "RequestCancelled",
@@ -746,13 +792,13 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 &server,
                 &mut other,
                 json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"another-app","version":"1"},"capabilities":{"agentInteractions":{"version":1,"kinds":["approval"]}}}}),
-            );
+            ).await;
             assert!(initialized.get("result").is_some());
             let worker_server = server.clone();
             let mut worker_owner = other.clone();
             let request = json!({"jsonrpc":"2.0","id":2,"method":"tool/app/call","params":params});
             let worker =
-                std::thread::spawn(move || call(&worker_server, &mut worker_owner, request));
+                tokio::spawn(async move { call(&worker_server, &mut worker_owner, request).await });
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let separate = loop {
                 let current = server.threads().read_thread(&thread_id).await.unwrap();
@@ -766,9 +812,9 @@ async fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation(
                 &server,
                 &mut other,
                 json!({"jsonrpc":"2.0","id":3,"method":"tool/app/cancel","params":{"sessionId":session_id,"threadId":thread_id,"operationId":params["operationId"]}}),
-            );
+            ).await;
             assert!(cancelled.get("result").is_some());
-            let response = worker.join().unwrap();
+            let response = worker.await.unwrap();
             assert_eq!(
                 separate.turns.len(),
                 original.turns.len() + 1,

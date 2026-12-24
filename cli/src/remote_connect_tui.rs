@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use ash_remote::RemoteDirPath;
@@ -13,7 +12,7 @@ use super::runtime::ReadyRemoteRuntime;
 use crate::reconnect;
 use crate::reconnect::Failure;
 
-pub(super) fn run(
+pub(super) async fn run(
     ready: ReadyRemoteRuntime,
     ssh_executable: Option<PathBuf>,
     entry: RemoteConnectEntry,
@@ -43,7 +42,10 @@ pub(super) fn run(
         if start_empty {
             options = options.with_empty_start();
         }
-        match ash_tui::run(session, options).map_err(|error| error.to_string())? {
+        match ash_tui::run(session, options)
+            .await
+            .map_err(|error| error.to_string())?
+        {
             ash_tui::TuiExit::UserRequested | ash_tui::TuiExit::TerminationRequested => {
                 return Ok(());
             }
@@ -53,6 +55,7 @@ pub(super) fn run(
                 let target = SshTarget::new(profile.target().host().clone(), dir);
                 let selected = RemoteProfile::new(target, profile.runtime().clone());
                 let ready = runtime::reconnect_exact(&selected, ssh_executable.as_deref())
+                    .await
                     .map_err(|error| error.to_string())?;
                 profile = ready.profile.into_profile();
                 session = ready.session;
@@ -69,18 +72,12 @@ pub(super) fn run(
                 eprintln!("Remote App Server disconnected: {reason}");
                 let reconnect_profile = profile.clone();
                 let reconnect_ssh = ssh_executable.clone();
-                let Some(ready) = reconnect::interactive(
+                let Some(ready) = ash_tui::wait_for_reconnect(
+                    reconnect(&reconnect_profile, reconnect_ssh.as_deref(), &reason),
                     next_recovery.as_ref(),
                     &next_drafts,
-                    move |cancelled| {
-                        reconnect(
-                            &reconnect_profile,
-                            reconnect_ssh.as_deref(),
-                            &reason,
-                            cancelled,
-                        )
-                    },
                 )
+                .await
                 .map_err(|error| {
                     reconnect::recovery_error(
                         error,
@@ -146,17 +143,16 @@ fn recovery_command(
     command
 }
 
-fn reconnect(
+async fn reconnect(
     profile: &RemoteProfile,
     ssh_executable: Option<&std::path::Path>,
     initial_reason: &str,
-    cancelled: &Receiver<()>,
 ) -> Result<ReadyRemoteRuntime, String> {
     let started = Instant::now();
     reconnect::retry(
         "Remote App Server",
         initial_reason,
-        || match runtime::reconnect_exact(profile, ssh_executable) {
+        async || match runtime::reconnect_exact(profile, ssh_executable).await {
             Ok(ready) => Ok(ready),
             Err(error) if error.kind() == RemoteConnectionFailureKind::Transport => {
                 Err(Failure::Retryable(error.to_string()))
@@ -165,10 +161,9 @@ fn reconnect(
                 "Remote App Server reconnect stopped because the verified runtime changed or rejected the connection: {error}"
             ))),
         },
-        |delay| reconnect::wait(delay, Some(cancelled)),
         || started.elapsed(),
         |_, _| {},
-    )
+    ).await
 }
 
 #[cfg(test)]

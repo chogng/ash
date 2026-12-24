@@ -32,17 +32,22 @@ fn call() -> ToolCall {
     }
 }
 
-#[test]
-fn dynamic_tool_requires_approval_then_round_trips_the_frozen_call() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dynamic_tool_requires_approval_then_round_trips_the_frozen_call() {
     let composition = compose_dynamic_tools(vec![specification("Look up client state.")])
         .unwrap()
         .unwrap();
     let call = call();
-    let reviewed = composition.tools.prepare(&call).unwrap();
+    let reviewed = composition
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert!(matches!(
         composition
             .policy
-            .decide(&reviewed, &CancellationSource::new().token()),
+            .decide_async(None, &reviewed, &CancellationSource::new().token())
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
 

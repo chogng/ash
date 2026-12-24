@@ -40,7 +40,6 @@ use sha2::Digest;
 use sha2::Sha256;
 use std::path::Path;
 use std::sync::Arc;
-use tokio_util::context::RuntimeExt as _;
 
 const MAX_FILE_SIDE_BYTES: usize = 512 * 1024;
 
@@ -128,33 +127,30 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             .iter()
             .find(|file| file.path == Path::new(&params.path))
             .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        runtime
-            .dirs
-            .runtime
-            .wrap(async {
-                let git = ash_git::GitClient::system();
-                let (before, before_truncated, before_binary) = read_repository_blob(
-                    &git,
-                    &repository.comparison.git_directory,
-                    file.before_object_id.as_deref(),
-                )
-                .await?;
-                let (after, after_truncated, after_binary) = read_repository_blob(
-                    &git,
-                    &repository.comparison.git_directory,
-                    file.after_object_id.as_deref(),
-                )
-                .await?;
-                let binary = file.binary || before_binary || after_binary;
-                result(&TurnChangesReadFileResult {
-                    path: params.path,
-                    binary,
-                    truncated: before_truncated || after_truncated,
-                    before: (!binary).then_some(before).flatten(),
-                    after: (!binary).then_some(after).flatten(),
-                })
+        async {
+            let git = ash_git::GitClient::system();
+            let (before, before_truncated, before_binary) = read_repository_blob(
+                &git,
+                &repository.comparison.git_directory,
+                file.before_object_id.as_deref(),
+            )
+            .await?;
+            let (after, after_truncated, after_binary) = read_repository_blob(
+                &git,
+                &repository.comparison.git_directory,
+                file.after_object_id.as_deref(),
+            )
+            .await?;
+            let binary = file.binary || before_binary || after_binary;
+            result(&TurnChangesReadFileResult {
+                path: params.path,
+                binary,
+                truncated: before_truncated || after_truncated,
+                before: (!binary).then_some(before).flatten(),
+                after: (!binary).then_some(after).flatten(),
             })
-            .await
+        }
+        .await
     }
 
     pub(super) async fn turn_changes_list(&self, params: &Value) -> Result<Value, RpcError> {
@@ -336,68 +332,65 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
                 "Switch back to the ChangeSet's working directory before committing it".into(),
             ));
         }
-        let response = runtime
-            .dirs
-            .runtime
-            .wrap(async {
-                let git = ash_git::GitClient::system();
-                let repository = git
-                    .open_repository(target.source_repository_root())
-                    .await
-                    .map_err(|error| operation_error(error.to_string()))?;
-                let operation = ash_git::repository_operation_lock(&repository);
-                let _operation = operation
-                    .lock()
-                    .map_err(|_| operation_error("repository operation lock poisoned".into()))?;
-                if let Some(response) =
-                    replayed_response(&runtime, &params.command_id, &fingerprint).await?
-                {
-                    return Ok(response);
-                }
-                let commit = git_turn_changes::prepare_selection(
-                    &git,
-                    &repository,
-                    git_turn_changes::commit_transaction_id(params.command_id.as_str()),
-                    &params.session_id,
-                    &params.thread_id,
-                    &records,
-                    &selections,
-                    params.message.clone(),
+        let response = async {
+            let git = ash_git::GitClient::system();
+            let repository = git
+                .open_repository(target.source_repository_root())
+                .await
+                .map_err(|error| operation_error(error.to_string()))?;
+            let operation = ash_git::repository_operation_lock(&repository);
+            let _operation = super::git_turn_changes_commit::acquire_operation(&operation)
+                .await
+                .map_err(operation_error)?;
+            if let Some(response) =
+                replayed_response(&runtime, &params.command_id, &fingerprint).await?
+            {
+                return Ok(response);
+            }
+            let commit = git_turn_changes::prepare_selection(
+                &git,
+                &repository,
+                git_turn_changes::commit_transaction_id(params.command_id.as_str()),
+                &params.session_id,
+                &params.thread_id,
+                &records,
+                &selections,
+                params.message.clone(),
+            )
+            .await
+            .map_err(mutation_error)?;
+            let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
+                unreachable!("new selection is prepared");
+            };
+            let files = git
+                .diff_trees(&repository, prepared.target_tree(), prepared.final_tree())
+                .await
+                .map_err(|error| operation_error(error.to_string()))?;
+            let preview = TurnChangesPrepareCommitResult {
+                commit_id: commit.commit_id.clone(),
+                target_branch: commit.target_branch.clone(),
+                message: commit.message.clone(),
+                files: files
+                    .into_iter()
+                    .map(git_turn_changes::change_file)
+                    .map(|file| file_dto(&file))
+                    .collect(),
+                warnings: commit.warnings.clone(),
+            };
+            let response = result(&preview)?;
+            runtime
+                .store
+                .save_preview(
+                    &commit,
+                    params.command_id.as_str(),
+                    &fingerprint,
+                    &response.to_string(),
                 )
                 .await
-                .map_err(mutation_error)?;
-                let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
-                    unreachable!("new selection is prepared");
-                };
-                let files = git
-                    .diff_trees(&repository, prepared.target_tree(), prepared.final_tree())
-                    .await
-                    .map_err(|error| operation_error(error.to_string()))?;
-                let preview = TurnChangesPrepareCommitResult {
-                    commit_id: commit.commit_id.clone(),
-                    target_branch: commit.target_branch.clone(),
-                    message: commit.message.clone(),
-                    files: files
-                        .into_iter()
-                        .map(git_turn_changes::change_file)
-                        .map(|file| file_dto(&file))
-                        .collect(),
-                    warnings: commit.warnings.clone(),
-                };
-                let response = result(&preview)?;
-                runtime
-                    .store
-                    .save_preview(
-                        &commit,
-                        params.command_id.as_str(),
-                        &fingerprint,
-                        &response.to_string(),
-                    )
-                    .await
-                    .map_err(|error| mutation_error(error.to_string()))?;
-                Ok::<_, RpcError>(response)
-            })
-            .await?;
+                .map_err(|error| mutation_error(error.to_string()))?;
+            Ok::<_, RpcError>(response)
+        }
+        .await?;
         Ok(response)
     }
 
@@ -420,32 +413,29 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
             return Err(operation_error("commit has no preview".into()));
         };
-        runtime
-            .dirs
-            .runtime
-            .wrap(async {
-                let git = ash_git::GitClient::system();
-                let files = git
-                    .diff_trees_at_git_dir(
-                        &capture.git_common_dir,
-                        prepared.target_tree(),
-                        prepared.final_tree(),
-                    )
-                    .await
-                    .map_err(|error| operation_error(error.to_string()))?;
-                result(&TurnChangesPrepareCommitResult {
-                    commit_id: commit.commit_id.clone(),
-                    target_branch: commit.target_branch.clone(),
-                    message: commit.message.clone(),
-                    files: files
-                        .into_iter()
-                        .map(git_turn_changes::change_file)
-                        .map(|file| file_dto(&file))
-                        .collect(),
-                    warnings: commit.warnings.clone(),
-                })
+        async {
+            let git = ash_git::GitClient::system();
+            let files = git
+                .diff_trees_at_git_dir(
+                    &capture.git_common_dir,
+                    prepared.target_tree(),
+                    prepared.final_tree(),
+                )
+                .await
+                .map_err(|error| operation_error(error.to_string()))?;
+            result(&TurnChangesPrepareCommitResult {
+                commit_id: commit.commit_id.clone(),
+                target_branch: commit.target_branch.clone(),
+                message: commit.message.clone(),
+                files: files
+                    .into_iter()
+                    .map(git_turn_changes::change_file)
+                    .map(|file| file_dto(&file))
+                    .collect(),
+                warnings: commit.warnings.clone(),
             })
-            .await
+        }
+        .await
     }
 
     pub(super) async fn turn_changes_read_commit_file(
@@ -470,39 +460,35 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let TurnPublication::Prepared { commit: prepared } = &commit.publication else {
             return Err(operation_error("commit has no preview".into()));
         };
-        runtime
-            .dirs
-            .runtime
-            .wrap(async {
-                let git = ash_git::GitClient::system();
-                let files = git
-                    .diff_trees_at_git_dir(
-                        &capture.git_common_dir,
-                        prepared.target_tree(),
-                        prepared.final_tree(),
-                    )
-                    .await
-                    .map_err(|error| operation_error(error.to_string()))?;
-                let file = files
-                    .iter()
-                    .find(|file| file.path() == Path::new(&params.path))
-                    .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-                let (before, before_truncated, before_binary) =
-                    read_repository_blob(&git, &capture.git_common_dir, file.before_object_id())
-                        .await?;
-                let (after, after_truncated, after_binary) =
-                    read_repository_blob(&git, &capture.git_common_dir, file.after_object_id())
-                        .await?;
-                let binary = file.binary() || before_binary || after_binary;
-                result(&TurnChangesReadFileResult {
-                    path: params.path,
-                    binary,
-                    truncated: before_truncated || after_truncated,
-                    before: (!binary).then_some(before).flatten(),
-                    after: (!binary).then_some(after).flatten(),
-                })
+        async {
+            let git = ash_git::GitClient::system();
+            let files = git
+                .diff_trees_at_git_dir(
+                    &capture.git_common_dir,
+                    prepared.target_tree(),
+                    prepared.final_tree(),
+                )
+                .await
+                .map_err(|error| operation_error(error.to_string()))?;
+            let file = files
+                .iter()
+                .find(|file| file.path() == Path::new(&params.path))
+                .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+            let (before, before_truncated, before_binary) =
+                read_repository_blob(&git, &capture.git_common_dir, file.before_object_id())
+                    .await?;
+            let (after, after_truncated, after_binary) =
+                read_repository_blob(&git, &capture.git_common_dir, file.after_object_id()).await?;
+            let binary = file.binary() || before_binary || after_binary;
+            result(&TurnChangesReadFileResult {
+                path: params.path,
+                binary,
+                truncated: before_truncated || after_truncated,
+                before: (!binary).then_some(before).flatten(),
+                after: (!binary).then_some(after).flatten(),
             })
-            .await
+        }
+        .await
     }
 
     pub(super) async fn turn_changes_commit(&self, params: &Value) -> Result<Value, RpcError> {
@@ -595,6 +581,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             .map_err(|error| mutation_error(error.to_string()))?;
         runtime.publish(&updated);
         super::git_turn_changes_commit::spawn_commit_job(
+            &runtime.background,
             Arc::clone(&runtime.store),
             Arc::clone(&runtime.updates),
             binding,
@@ -793,13 +780,8 @@ async fn read_blob_side(
     let Some(object_id) = object_id else {
         return Ok((None, false, false));
     };
-    let (bytes, truncated) = super::request_dispatch::runtime()
-        .map_err(|error| operation_error(error.to_string()))?
-        .wrap(ash_git::GitClient::system().read_blob_at_git_dir(
-            &record.git_common_dir,
-            object_id,
-            MAX_FILE_SIDE_BYTES,
-        ))
+    let (bytes, truncated) = ash_git::GitClient::system()
+        .read_blob_at_git_dir(&record.git_common_dir, object_id, MAX_FILE_SIDE_BYTES)
         .await
         .map_err(|error| operation_error(error.to_string()))?;
     let binary = bytes.contains(&0) || std::str::from_utf8(&bytes).is_err();

@@ -15,7 +15,7 @@ async-fs.workspace = true
 blocking.workspace = true
 futures-lite.workspace = true
 trash.workspace = true
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 ec4rs = { workspace = true }
 chardetng = { workspace = true }
 encoding_rs = { workspace = true, features = ["fast-legacy-encode"] }
@@ -49,7 +49,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 clipboard-win = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
 # Windows replacement preserves the target ACL through a narrowly scoped Win32 call.

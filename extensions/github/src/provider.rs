@@ -51,11 +51,10 @@ impl GitHubProvider for ApiProvider {
                 let http = self.http.clone();
                 let token = cancellation.clone();
                 Ok(GitHubResponse::ReporterSearch(
-                    blocking::unblock(move || {
-                        GitHubIssueReporter::new(&target, http)
-                            .and_then(|reporter| reporter.search(&title, &token))
-                    })
-                    .await,
+                    match GitHubIssueReporter::new(&target, http) {
+                        Ok(reporter) => reporter.search(&title, &token).await,
+                        Err(error) => Err(error),
+                    },
                 ))
             }
             GitHubRequest::Issues {
@@ -123,11 +122,10 @@ impl GitHubProvider for ApiProvider {
                 };
                 let http = self.http.clone();
                 Ok(GitHubResponse::ReporterSubmit(
-                    blocking::unblock(move || {
-                        GitHubIssueReporter::new(&target, http)
-                            .and_then(|reporter| reporter.submit(&credentials, &title, &body))
-                    })
-                    .await,
+                    match GitHubIssueReporter::new(&target, http) {
+                        Ok(reporter) => reporter.submit(&credentials, &title, &body).await,
+                        Err(error) => Err(error),
+                    },
                 ))
             }
             request => {
@@ -162,14 +160,17 @@ struct SelectedCredentials {
     credentials: Arc<dyn GitHubCredentialProvider>,
     authorization: GitHubAuthorization,
 }
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for SelectedCredentials {
-    fn authorization(&self) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
+    async fn authorization(
+        &self,
+    ) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
         Ok(self.authorization.clone())
     }
-    fn token(
+    async fn token(
         &self,
         authorization: &GitHubAuthorization,
     ) -> std::result::Result<ash_secrets::SecretValue, ash_login::LoginError> {
-        self.credentials.token(authorization)
+        self.credentials.token(authorization).await
     }
 }

@@ -9,10 +9,11 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
 async-trait.workspace = true
 ash-protocol.workspace = true
 ash-projects.workspace = true
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 liquid.workspace = true
 chrono.workspace = true
 shell-words.workspace = true
@@ -24,7 +25,7 @@ serde-saphyr.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tempfile.workspace = true
 
 [lints]

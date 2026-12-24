@@ -20,8 +20,8 @@ use crate::ModelService;
 use crate::PromptImageDetailLimits;
 use attachment_store::FileAttachmentStore;
 
-#[test]
-fn provider_receives_ephemeral_data_url_instead_of_durable_attachment_reference() {
+#[tokio::test]
+async fn provider_receives_ephemeral_data_url_instead_of_durable_attachment_reference() {
     let attachments = Arc::new(Attachments::in_memory());
     let attachment = attachments
         .import_data_url(&crate::test_image::one_pixel_png_data_url())
@@ -38,11 +38,13 @@ fn provider_receives_ephemeral_data_url_instead_of_durable_attachment_reference(
     let service = AttachmentModelService::new(provider.clone(), attachments);
 
     service
-        .invoke(
+        .execute_async(
             ModelSelection::ConfiguredDefault,
             &request,
             &CancellationSource::new().token(),
+            None,
         )
+        .await
         .unwrap();
 
     assert!(matches!(
@@ -61,8 +63,8 @@ fn provider_receives_ephemeral_data_url_instead_of_durable_attachment_reference(
     ));
 }
 
-#[test]
-fn audio_is_materialized_only_in_the_provider_request() {
+#[tokio::test]
+async fn audio_is_materialized_only_in_the_provider_request() {
     let attachments = Arc::new(Attachments::in_memory());
     let attachment = attachments
         .import_audio_bytes(
@@ -81,11 +83,13 @@ fn audio_is_materialized_only_in_the_provider_request() {
     let provider = Arc::new(RecordingModel::default());
     let service = AttachmentModelService::new(provider.clone(), attachments);
     service
-        .invoke(
+        .execute_async(
             ModelSelection::ConfiguredDefault,
             &request,
             &CancellationSource::new().token(),
+            None,
         )
+        .await
         .unwrap();
     assert_eq!(request, original);
     let captured = provider.request.lock().unwrap();
@@ -97,8 +101,8 @@ fn audio_is_materialized_only_in_the_provider_request() {
     );
 }
 
-#[test]
-fn inline_audio_measurement_and_invocation_do_not_write_attachment_storage() {
+#[tokio::test]
+async fn inline_audio_measurement_and_invocation_do_not_write_attachment_storage() {
     let root = tempfile::tempdir().unwrap();
     let attachments = Arc::new(Attachments::new(Arc::new(
         FileAttachmentStore::open(root.path()).unwrap(),
@@ -122,13 +126,20 @@ fn inline_audio_measurement_and_invocation_do_not_write_attachment_storage() {
     let cancellation = CancellationSource::new().token();
 
     service
-        .measure_input(ModelSelection::ConfiguredDefault, &request, &cancellation)
+        .measure_input_async(ModelSelection::ConfiguredDefault, &request, &cancellation)
+        .await
         .unwrap();
     assert_eq!(provider.request.lock().unwrap().as_ref(), Some(&original));
     assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
 
     service
-        .invoke(ModelSelection::ConfiguredDefault, &request, &cancellation)
+        .execute_async(
+            ModelSelection::ConfiguredDefault,
+            &request,
+            &cancellation,
+            None,
+        )
+        .await
         .unwrap();
     assert_eq!(provider.request.lock().unwrap().as_ref(), Some(&original));
     assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
@@ -143,20 +154,27 @@ fn inline_audio_measurement_and_invocation_do_not_write_attachment_storage() {
     *provider.request.lock().unwrap() = None;
     assert!(
         service
-            .measure_input(ModelSelection::ConfiguredDefault, &request, &cancellation)
+            .measure_input_async(ModelSelection::ConfiguredDefault, &request, &cancellation)
+            .await
             .is_err()
     );
     assert!(
         service
-            .invoke(ModelSelection::ConfiguredDefault, &request, &cancellation)
+            .execute_async(
+                ModelSelection::ConfiguredDefault,
+                &request,
+                &cancellation,
+                None
+            )
+            .await
             .is_err()
     );
     assert!(provider.request.lock().unwrap().is_none());
     assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
 }
 
-#[test]
-fn selected_model_policy_downsamples_only_the_provider_request_clone() {
+#[tokio::test]
+async fn selected_model_policy_downsamples_only_the_provider_request_clone() {
     let attachments = Arc::new(Attachments::in_memory());
     let attachment = attachments
         .import_bytes(test_png(2_400, 1_200), ash_protocol::ImageMediaType::Png)
@@ -176,11 +194,13 @@ fn selected_model_policy_downsamples_only_the_provider_request_clone() {
     let service = AttachmentModelService::new(provider.clone(), attachments.clone());
 
     service
-        .invoke(
+        .execute_async(
             ModelSelection::ConfiguredDefault,
             &request,
             &CancellationSource::new().token(),
+            None,
         )
+        .await
         .unwrap();
 
     let recorded = provider.request.lock().unwrap();
@@ -206,8 +226,8 @@ fn selected_model_policy_downsamples_only_the_provider_request_clone() {
     ));
 }
 
-#[test]
-fn legacy_inline_data_urls_use_the_same_ephemeral_provider_policy() {
+#[tokio::test]
+async fn legacy_inline_data_urls_use_the_same_ephemeral_provider_policy() {
     let source_url = ash_utils_image::data_url_from_bytes("image/png", &test_png(2_400, 1_200));
     let mut request = ModelRequest::text("describe this legacy image");
     let InputItem::Message(message) = &mut request.input[0] else {
@@ -224,11 +244,13 @@ fn legacy_inline_data_urls_use_the_same_ephemeral_provider_policy() {
     let service = AttachmentModelService::new(provider.clone(), Arc::new(Attachments::in_memory()));
 
     service
-        .invoke(
+        .execute_async(
             ModelSelection::ConfiguredDefault,
             &request,
             &CancellationSource::new().token(),
+            None,
         )
+        .await
         .unwrap();
 
     let recorded = provider.request.lock().unwrap();
@@ -275,36 +297,42 @@ impl RecordingModel {
     }
 }
 
+#[async_trait::async_trait]
 impl ModelService for RecordingModel {
-    fn measure_input(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        *self.request.lock().unwrap() = Some(request.clone());
-        Ok(ContextTokenMeasurementOutcome::Unavailable)
+    fn measure_input_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            *self.request.lock().unwrap() = Some(request.clone());
+            Ok(ContextTokenMeasurementOutcome::Unavailable)
+        })
     }
 
-    fn image_input_policy(
+    async fn image_input_policy(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<PromptImageDetailLimits, CoreError> {
         Ok(self.image_policy)
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        *self.request.lock().unwrap() = Some(request.clone());
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("ok".into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            *self.request.lock().unwrap() = Some(request.clone());
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("ok".into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }

@@ -46,17 +46,19 @@ pub(crate) enum ConversationTranscript {
 
 impl ActiveConversation {
     #[cfg(all(test, feature = "in-process-tests"))]
-    pub(crate) fn start<T>(
+    pub(crate) async fn start<T>(
         client: &mut AppServerClient<T>,
         title: String,
     ) -> Result<Self, ClientError>
     where
         T: JsonRpcTransport,
     {
-        create_conversation(client, title, None).map(|(conversation, _)| conversation)
+        create_conversation(client, title, None)
+            .await
+            .map(|(conversation, _)| conversation)
     }
 
-    pub(crate) fn start_at<T>(
+    pub(crate) async fn start_at<T>(
         client: &mut AppServerClient<T>,
         title: String,
         root: &std::path::Path,
@@ -71,10 +73,11 @@ impl ActiveConversation {
                 root: root.to_path_buf(),
             }),
         )
+        .await
         .map(|(conversation, _)| conversation)
     }
 
-    pub(crate) fn recover<T>(
+    pub(crate) async fn recover<T>(
         client: &mut AppServerClient<T>,
         recovery: crate::TuiRecoveryState,
     ) -> Result<Self, ClientError>
@@ -85,7 +88,8 @@ impl ActiveConversation {
         let session = client
             .read_session(SessionReadParams {
                 session_id: session_id.clone(),
-            })?
+            })
+            .await?
             .session;
         if session.session_id != session_id
             || !session.threads.iter().any(|thread| {
@@ -106,7 +110,8 @@ impl ActiveConversation {
                 session_id: session.session_id.clone(),
                 thread_id: thread_id.clone(),
                 history: None,
-            })?
+            })
+            .await?
             .thread;
         if snapshot.session_id != session_id || snapshot.thread_id != thread_id {
             return Err(ClientError::Protocol(
@@ -140,7 +145,7 @@ impl ActiveConversation {
         self.thread_sequence = self.thread_sequence.max(sequence);
     }
 
-    pub(crate) fn select_thread<T>(
+    pub(crate) async fn select_thread<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         thread_id: ThreadId,
@@ -151,7 +156,8 @@ impl ActiveConversation {
         let session = client
             .read_session(SessionReadParams {
                 session_id: self.session.session_id.clone(),
-            })?
+            })
+            .await?
             .session;
         let thread = session
             .threads
@@ -173,7 +179,8 @@ impl ActiveConversation {
                 session_id: session.session_id.clone(),
                 thread_id: thread_id.clone(),
                 history: None,
-            })?
+            })
+            .await?
             .thread;
         self.session = session;
         self.thread_id = thread_id;
@@ -184,7 +191,7 @@ impl ActiveConversation {
         })
     }
 
-    pub(crate) fn archive_and_replace<T>(
+    pub(crate) async fn archive_and_replace<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         workspace: &std::path::Path,
@@ -195,7 +202,8 @@ impl ActiveConversation {
         self.session = client
             .read_session(SessionReadParams {
                 session_id: self.session.session_id.clone(),
-            })?
+            })
+            .await?
             .session;
         let session_id = self.session.session_id.clone();
         self.session = client
@@ -204,14 +212,15 @@ impl ActiveConversation {
                 session_id,
                 request: SessionRequest::Archive,
             })
+            .await
             .and_then(expect_session_result)?
             .session;
-        let mut change = self.replace_with_new(client, "", workspace)?;
+        let mut change = self.replace_with_new(client, "", workspace).await?;
         change.notice = "Archived the previous session and started a new session.".into();
         Ok(change)
     }
 
-    pub(crate) fn replace_with_new<T>(
+    pub(crate) async fn replace_with_new<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         arguments: &str,
@@ -226,7 +235,7 @@ impl ActiveConversation {
                 root: workspace.to_path_buf(),
             }
         });
-        let (conversation, _) = create_conversation(client, title, Some(target))?;
+        let (conversation, _) = create_conversation(client, title, Some(target)).await?;
         *self = conversation;
         Ok(ConversationChange {
             notice: "Started a new session.".into(),
@@ -234,7 +243,7 @@ impl ActiveConversation {
         })
     }
 
-    pub(crate) fn branch_active_thread<T>(
+    pub(crate) async fn branch_active_thread<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         arguments: &str,
@@ -256,13 +265,15 @@ impl ActiveConversation {
                     title,
                 },
             })
+            .await
             .and_then(expect_thread_result)?;
         let snapshot = client
             .read_session_thread(SessionThreadReadParams {
                 session_id: result.session.session_id.clone(),
                 thread_id: result.thread_id.clone(),
                 history: None,
-            })?
+            })
+            .await?
             .thread;
         self.session = result.session;
         self.thread_id = result.thread_id;
@@ -273,7 +284,7 @@ impl ActiveConversation {
         })
     }
 
-    pub(super) fn side_chat_source_turn<T>(
+    pub(super) async fn side_chat_source_turn<T>(
         &self,
         client: &mut AppServerClient<T>,
         source_turn_id: Option<TurnId>,
@@ -291,7 +302,8 @@ impl ActiveConversation {
                         preview_tool_results: None,
                         turn_limit: 1,
                     }),
-                })?
+                })
+                .await?
                 .thread
                 .turns
                 .pop()
@@ -300,7 +312,7 @@ impl ActiveConversation {
         }
     }
 
-    pub(super) fn create_side_chat<T>(
+    pub(super) async fn create_side_chat<T>(
         &self,
         client: &mut AppServerClient<T>,
         source_turn_id: TurnId,
@@ -323,6 +335,7 @@ impl ActiveConversation {
                     selection: None,
                 },
             })
+            .await
             .and_then(expect_thread_result)?;
         let snapshot = client
             .read_session_thread(SessionThreadReadParams {
@@ -332,7 +345,8 @@ impl ActiveConversation {
                     preview_tool_results: None,
                     turn_limit: 1,
                 }),
-            })?
+            })
+            .await?
             .thread;
         Ok(Self {
             session: result.session,
@@ -341,7 +355,7 @@ impl ActiveConversation {
         })
     }
 
-    pub(crate) fn rewind_active_thread<T>(
+    pub(crate) async fn rewind_active_thread<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         before_turn_id: TurnId,
@@ -361,13 +375,15 @@ impl ActiveConversation {
                     title,
                 },
             })
+            .await
             .and_then(expect_thread_result)?;
         let snapshot = client
             .read_session_thread(SessionThreadReadParams {
                 session_id: result.session.session_id.clone(),
                 thread_id: result.thread_id.clone(),
                 history: None,
-            })?
+            })
+            .await?
             .thread;
         self.session = result.session;
         self.thread_id = result.thread_id;
@@ -378,7 +394,7 @@ impl ActiveConversation {
         })
     }
 
-    pub(crate) fn restore_message<T>(
+    pub(crate) async fn restore_message<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         item_id: ash_protocol::ItemId,
@@ -400,13 +416,15 @@ impl ActiveConversation {
                     title,
                 },
             })
+            .await
             .and_then(expect_thread_result)?;
         let snapshot = client
             .read_session_thread(SessionThreadReadParams {
                 session_id: result.session.session_id.clone(),
                 thread_id: result.thread_id.clone(),
                 history: None,
-            })?
+            })
+            .await?
             .thread;
         self.session = result.session;
         self.thread_id = result.thread_id;
@@ -417,7 +435,7 @@ impl ActiveConversation {
         })
     }
 
-    pub(crate) fn open<T: JsonRpcTransport>(
+    pub(crate) async fn open<T: JsonRpcTransport>(
         client: &mut AppServerClient<T>,
         arguments: &str,
         preferred_thread_id: Option<&ThreadId>,
@@ -425,20 +443,21 @@ impl ActiveConversation {
         let session_id = SessionId::new(arguments)
             .map_err(|error| SessionsError(format!("invalid session ID '{arguments}': {error}")))?;
         let session = client
-            .read_session(SessionReadParams { session_id })?
+            .read_session(SessionReadParams { session_id })
+            .await?
             .session;
-        Self::open_session(client, session, preferred_thread_id)
+        Self::open_session(client, session, preferred_thread_id).await
     }
 
-    pub(super) fn restore_and_open<T: JsonRpcTransport>(
+    pub(super) async fn restore_and_open<T: JsonRpcTransport>(
         client: &mut AppServerClient<T>,
         session_id: SessionId,
     ) -> Result<Self, SessionsError> {
-        let session = super::restore_session(client, session_id)?;
-        Self::open_session(client, session, None)
+        let session = super::restore_session(client, session_id).await?;
+        Self::open_session(client, session, None).await
     }
 
-    fn open_session<T: JsonRpcTransport>(
+    async fn open_session<T: JsonRpcTransport>(
         client: &mut AppServerClient<T>,
         session: Session,
         preferred_thread_id: Option<&ThreadId>,
@@ -473,7 +492,8 @@ impl ActiveConversation {
                 session_id: session.session_id.clone(),
                 thread_id: thread_id.clone(),
                 history: None,
-            })?
+            })
+            .await?
             .thread;
         Ok(Self {
             session,
@@ -494,7 +514,7 @@ fn is_conversation_thread(thread: &ash_protocol::SessionThread) -> bool {
     thread.parent_thread_id.is_none() || thread.forked_from_id.is_some()
 }
 
-fn create_conversation<T>(
+async fn create_conversation<T>(
     client: &mut AppServerClient<T>,
     title: String,
     execution_target: Option<SessionExecutionTarget>,
@@ -502,18 +522,20 @@ fn create_conversation<T>(
 where
     T: JsonRpcTransport,
 {
-    let session = client.create_session(SessionCreateParams {
-        defer_catalog: false,
-        access: ash_protocol::SessionAccess::Workspace,
-        agent_id: None,
-        agent: ash_protocol::AgentRoleSelection::Default,
-        command_id: new_command_id("session"),
-        title,
-        execution_target,
-        branch_name: None,
-        worktree_start: None,
-        environment_variables: None,
-    })?;
+    let session = client
+        .create_session(SessionCreateParams {
+            defer_catalog: false,
+            access: ash_protocol::SessionAccess::Workspace,
+            agent_id: None,
+            agent: ash_protocol::AgentRoleSelection::Default,
+            command_id: new_command_id("session"),
+            title,
+            execution_target,
+            branch_name: None,
+            worktree_start: None,
+            environment_variables: None,
+        })
+        .await?;
     let thread_id = current_conversation_thread(&session.session)
         .map(|thread| thread.thread_id.clone())
         .ok_or_else(|| {
@@ -527,7 +549,8 @@ where
             session_id: session.session.session_id.clone(),
             thread_id: thread_id.clone(),
             history: None,
-        })?
+        })
+        .await?
         .thread;
     Ok((
         ActiveConversation {

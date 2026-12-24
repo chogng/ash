@@ -329,6 +329,13 @@ impl BrowserToolService {
     }
 }
 
+impl BrowserToolService {
+    fn browser_review(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
+        let request = self.materialize(call)?;
+        self.review(call, &request)
+    }
+}
+
 impl ToolService for BrowserToolService {
     fn tool_set(&self, _: &ash_protocol::ToolName) -> Option<&'static str> {
         Some("core.browser")
@@ -342,92 +349,43 @@ impl ToolService for BrowserToolService {
         self.definitions.clone()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        let request = self.materialize(call)?;
-        self.review(call, &request)
-    }
-
     fn execute_async<'a>(
         &'a self,
-        call: &'a ash_protocol::ToolCall,
-        authorization: &'a ash_core::ToolAuthorization,
-        cancellation: &'a ash_async_utils::CancellationToken,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
         facts: &'a ash_core::ToolExecutionFacts,
-        interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
-        sink: &'a mut dyn ash_core::ToolOutputSink,
-    ) -> ash_core::ToolServiceFuture<'a> {
-        crate::tool_composition::execute_legacy(
-            self.clone(),
-            call,
-            authorization,
-            cancellation,
-            facts,
-            interactions,
-            sink,
-        )
-    }
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "Browser tools require an originating task and browser host".into(),
-        ))
-    }
-
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ash_core::ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        self.browser_for(facts)?;
-        self.prepare(call)
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ash_core::ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let (browser, session) = self.browser_for(facts)?;
-        self.execute_request(call, cancellation, &browser, &session)
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ash_core::ToolExecutionFacts,
-        _: &mut dyn ash_core::ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ash_core::ToolExecutionFacts,
         interactions: Arc<dyn ash_core::ToolInteractionService>,
-        _: &mut dyn ash_core::ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let (browser, session) = self.browser_for(facts)?;
-        let lease = browser
-            .with_network_policy(
-                crate::network_policy::ExecutionNetworkPolicy::new(
-                    self.prepare(call)?,
-                    interactions,
-                ),
-                cancellation,
-            )
-            .map_err(browser_error)?;
-        self.execute_request(call, cancellation, &lease.host, &session)
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let (browser, session) = self.browser_for(facts)?;
+            let lease = browser
+                .with_network_policy(
+                    crate::network_policy::ExecutionNetworkPolicy::new(
+                        self.browser_review(call)?,
+                        interactions,
+                    ),
+                    cancellation,
+                )
+                .map_err(browser_error)?;
+            self.execute_request(call, cancellation, &lease.host, &session)
+                .await
+        })
+    }
+
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            self.browser_for(facts)?;
+            self.browser_review(call)
+        })
     }
 }
 
@@ -446,7 +404,7 @@ impl BrowserToolService {
         Ok((browser, identity.session_id().clone()))
     }
 
-    fn execute_request(
+    async fn execute_request(
         &self,
         call: &ToolCall,
         cancellation: &CancellationToken,
@@ -455,7 +413,7 @@ impl BrowserToolService {
     ) -> Result<ToolExecutionOutput, CoreError> {
         let output = match self.materialize(call)? {
             BrowserToolRequest::CanvasList => {
-                json!({ "canvases": browser.list_canvases(session, cancellation).map_err(browser_error)?.map(|definitions| definitions.into_iter().map(|definition| json!({ "extension_id": definition.id.extension_id, "canvas_id": definition.id.canvas_id, "display_name": definition.display_name, "description": definition.description, "requires_input": definition.requires_input })).collect::<Vec<_>>()) })
+                json!({ "canvases": browser.list_canvases(session, cancellation).await.map_err(browser_error)?.map(|definitions| definitions.into_iter().map(|definition| json!({ "extension_id": definition.id.extension_id, "canvas_id": definition.id.canvas_id, "display_name": definition.display_name, "description": definition.description, "requires_input": definition.requires_input })).collect::<Vec<_>>()) })
             }
             BrowserToolRequest::CanvasOpen(arguments) => {
                 let created = browser
@@ -474,15 +432,17 @@ impl BrowserToolService {
                         },
                         cancellation,
                     )
+                    .await
                     .map_err(browser_error)?;
                 json!({ "target_id": created.target_id.0 })
             }
             BrowserToolRequest::List => {
-                json!({ "pages": browser.list_targets(cancellation).map_err(browser_error)?.into_iter().map(|page| json!({ "target_id": page.target_id.0, "url": page.url, "title": page.title, "loading": page.loading })).collect::<Vec<_>>() })
+                json!({ "pages": browser.list_targets(cancellation).await.map_err(browser_error)?.into_iter().map(|page| json!({ "target_id": page.target_id.0, "url": page.url, "title": page.title, "loading": page.loading })).collect::<Vec<_>>() })
             }
             BrowserToolRequest::Interaction(action) => action_json(
                 browser
                     .perform(action, cancellation)
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Open { url, canvas } => {
@@ -494,6 +454,7 @@ impl BrowserToolService {
                 });
                 let created = browser
                     .create_target(CreateBrowserTargetRequest { url, canvas }, cancellation)
+                    .await
                     .map_err(browser_error)?;
                 json!({ "target_id": created.target_id.0 })
             }
@@ -512,6 +473,7 @@ impl BrowserToolService {
                         },
                         cancellation,
                     )
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Screenshot { target_id } => observation_json(
@@ -525,16 +487,19 @@ impl BrowserToolService {
                         },
                         cancellation,
                     )
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Navigate { target_id, url } => action_json(
                 browser
                     .perform(BrowserAction::Navigate { target_id, url }, cancellation)
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Click { target_id, target } => action_json(
                 browser
                     .perform(BrowserAction::Click { target_id, target }, cancellation)
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::TypeText {
@@ -551,6 +516,7 @@ impl BrowserToolService {
                         },
                         cancellation,
                     )
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Scroll {
@@ -567,21 +533,25 @@ impl BrowserToolService {
                         },
                         cancellation,
                     )
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::GoBack { target_id } => action_json(
                 browser
                     .perform(BrowserAction::GoBack { target_id }, cancellation)
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Reload { target_id } => action_json(
                 browser
                     .perform(BrowserAction::Reload { target_id }, cancellation)
+                    .await
                     .map_err(browser_error)?,
             ),
             BrowserToolRequest::Close { target_id } => {
                 browser
                     .close_target(target_id.clone(), cancellation)
+                    .await
                     .map_err(browser_error)?;
                 json!({ "target_id": target_id.0, "closed": true })
             }
@@ -599,65 +569,69 @@ impl ActionPolicyService for BrowserToolPolicy {
         BROWSER_POLICY_REVISION.into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        if request.action_policy_revision().as_str() != BROWSER_POLICY_REVISION
-            || request.provenance().source() != &ActionSource::BuiltInTool
-            || !matches!(
-                request.action().kind(),
-                ActionKind::BrowserInteraction | ActionKind::NetworkRequest
-            )
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-            || request
-                .action()
-                .required_capabilities()
-                .iter()
-                .filter(|capability| {
-                    capability.kind()
-                        == if request.action().kind() == &ActionKind::NetworkRequest {
-                            &CapabilityKind::Network
-                        } else {
-                            &CapabilityKind::UserInterface
-                        }
-                })
-                .count()
-                != 1
-            || request
-                .action()
-                .required_capabilities()
-                .iter()
-                .any(|capability| {
-                    capability.kind()
-                        != if request.action().kind() == &ActionKind::NetworkRequest {
-                            &CapabilityKind::Network
-                        } else {
-                            &CapabilityKind::UserInterface
-                        }
-                        && !(request.action().kind() == &ActionKind::BrowserInteraction
-                            && request.provenance().source_id() == "browser_cdp"
-                            && capability.kind() == &CapabilityKind::FileRead)
-                        || capability.scope().trim().is_empty()
-                })
-        {
-            return Err(CoreError::Policy(
-                "browser tool policy rejected an action outside its exact review contract".into(),
-            ));
-        }
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            request.action().required_capabilities().clone(),
-            "browser actions operate the visible Electron browser and require one-time approval",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            if request.action_policy_revision().as_str() != BROWSER_POLICY_REVISION
+                || request.provenance().source() != &ActionSource::BuiltInTool
+                || !matches!(
+                    request.action().kind(),
+                    ActionKind::BrowserInteraction | ActionKind::NetworkRequest
+                )
+                || !matches!(request.phase(), ActionReviewPhase::Initial)
+                || !matches!(
+                    request.sandbox(),
+                    SandboxCompatibility::NotApplicable { .. }
+                )
+                || request
+                    .action()
+                    .required_capabilities()
+                    .iter()
+                    .filter(|capability| {
+                        capability.kind()
+                            == if request.action().kind() == &ActionKind::NetworkRequest {
+                                &CapabilityKind::Network
+                            } else {
+                                &CapabilityKind::UserInterface
+                            }
+                    })
+                    .count()
+                    != 1
+                || request
+                    .action()
+                    .required_capabilities()
+                    .iter()
+                    .any(|capability| {
+                        capability.kind()
+                            != if request.action().kind() == &ActionKind::NetworkRequest {
+                                &CapabilityKind::Network
+                            } else {
+                                &CapabilityKind::UserInterface
+                            }
+                            && !(request.action().kind() == &ActionKind::BrowserInteraction
+                                && request.provenance().source_id() == "browser_cdp"
+                                && capability.kind() == &CapabilityKind::FileRead)
+                            || capability.scope().trim().is_empty()
+                    })
+            {
+                return Err(CoreError::Policy(
+                    "browser tool policy rejected an action outside its exact review contract"
+                        .into(),
+                ));
+            }
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "browser actions operate the visible Electron browser and require one-time approval",
+            )))
+        })
     }
 }
 

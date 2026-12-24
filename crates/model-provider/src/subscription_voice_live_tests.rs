@@ -9,7 +9,7 @@ use ash_client::RetryPolicy;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpHeader;
 use ash_http_client::OutboundNetworkSnapshot;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_secrets::MemorySecretStore;
 use ash_websocket_client::WebSocketConnection;
 use ash_websocket_client::WebSocketConnector;
@@ -54,7 +54,9 @@ async fn subscription_voice_transcribes_delegates_and_closes() {
     );
     let home = ash_chatgpt::codex_home().unwrap();
     let auth_before = sha2::Sha256::digest(std::fs::read(home.join("auth.json")).unwrap());
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = Arc::new(AshClient::new(Arc::new(
+        ReqwestHttpClient::with_config(Default::default()).unwrap(),
+    )));
     let auth = ChatGptOAuth::with_client(
         home.clone(),
         Arc::new(MemorySecretStore::default()),
@@ -63,6 +65,7 @@ async fn subscription_voice_transcribes_delegates_and_closes() {
     );
     let target = auth
         .api_target()
+        .await
         .expect("valid read-only Codex login required")
         .into_api_target();
     let mut headers = target.headers().to_vec();
@@ -104,7 +107,10 @@ async fn subscription_voice_transcribes_delegates_and_closes() {
         }})).unwrap(),
         RetryPolicy::never(),
     ).unwrap();
-    let response = client.execute(&request).expect("call transport failed");
+    let response = client
+        .execute(&request)
+        .await
+        .expect("call transport failed");
     assert!(
         response.is_success(),
         "voice creation HTTP {}",

@@ -17,7 +17,7 @@ pub enum SemanticApiEndpoint {
 }
 
 impl SemanticApiEndpoint {
-    pub fn embed_with_client(
+    pub async fn embed_with_client(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -31,25 +31,10 @@ impl SemanticApiEndpoint {
             client,
             &CancellationSource::new().token(),
         )
+        .await
     }
 
-    pub fn embed_with_client_and_cancellation(
-        self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        inputs: &[String],
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<Vec<f32>>, ApiError> {
-        ash_async_utils::block_on(self.embed_with_client_and_cancellation_async(
-            target,
-            model,
-            inputs,
-            client,
-            cancellation,
-        ))
-    }
-    pub async fn embed_with_client_and_cancellation_async(
+    pub async fn embed_with_client_and_cancellation(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -71,7 +56,7 @@ impl SemanticApiEndpoint {
         ordered_vectors(&response, inputs.len())
     }
 
-    pub fn rerank_with_client(
+    pub async fn rerank_with_client(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -87,27 +72,10 @@ impl SemanticApiEndpoint {
             client,
             &CancellationSource::new().token(),
         )
+        .await
     }
 
-    pub fn rerank_with_client_and_cancellation(
-        self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        query: &str,
-        documents: &[String],
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<f32>, ApiError> {
-        ash_async_utils::block_on(self.rerank_with_client_and_cancellation_async(
-            target,
-            model,
-            query,
-            documents,
-            client,
-            cancellation,
-        ))
-    }
-    pub async fn rerank_with_client_and_cancellation_async(
+    pub async fn rerank_with_client_and_cancellation(
         self,
         target: &ResolvedApiTarget,
         model: &str,

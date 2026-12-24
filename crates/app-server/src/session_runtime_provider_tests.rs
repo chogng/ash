@@ -9,13 +9,20 @@ fn no_runtime(
     Err("runtime is unavailable".into())
 }
 
-#[test]
-fn absent_runtime_is_optional_and_unadmitted_targets_cannot_launch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn absent_runtime_is_optional_and_unadmitted_targets_cannot_launch() {
     let profile = tempfile::tempdir().unwrap();
     let policy = Arc::new(
         ash_core_plugins::EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap(),
     );
-    let runtime = SessionRuntimeProvider::open(profile.path(), policy, None, no_runtime).unwrap();
+    let runtime = SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
+        profile.path(),
+        policy,
+        None,
+        no_runtime,
+    )
+    .unwrap();
     assert!(matches!(
         runtime
             .invoke(
@@ -25,6 +32,7 @@ fn absent_runtime_is_optional_and_unadmitted_targets_cannot_launch() {
                 },
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .unwrap(),
         SessionRuntimeResult::Availability { available: false }
     ));
@@ -38,8 +46,8 @@ fn absent_runtime_is_optional_and_unadmitted_targets_cannot_launch() {
     assert!(runtime.targets().is_empty());
 }
 
-#[test]
-fn persisted_provider_targets_are_validated_and_disable_revokes_routes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn persisted_provider_targets_are_validated_and_disable_revokes_routes() {
     let profile = tempfile::tempdir().unwrap();
     let policy = Arc::new(
         ash_core_plugins::EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap(),
@@ -57,8 +65,14 @@ fn persisted_provider_targets_are_validated_and_disable_revokes_routes() {
         .unwrap(),
     )
     .unwrap();
-    let runtime =
-        SessionRuntimeProvider::open(profile.path(), policy.clone(), None, no_runtime).unwrap();
+    let runtime = SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
+        profile.path(),
+        policy.clone(),
+        None,
+        no_runtime,
+    )
+    .unwrap();
     assert!(runtime.is_admitted(&target));
     policy
         .set_built_in_enablement(
@@ -70,5 +84,14 @@ fn persisted_provider_targets_are_validated_and_disable_revokes_routes() {
     assert!(!runtime.is_admitted(&target));
     assert!(runtime.targets().is_empty());
     std::fs::write(profile.path().join("session-runtime-targets.json"), b"[{\"type\":\"provider\",\"providerId\":\"other\",\"workspace\":\"relative\",\"root\":\"/\"}]").unwrap();
-    assert!(SessionRuntimeProvider::open(profile.path(), policy, None, no_runtime).is_err());
+    assert!(
+        SessionRuntimeProvider::open(
+            &tokio::runtime::Handle::current(),
+            profile.path(),
+            policy,
+            None,
+            no_runtime
+        )
+        .is_err()
+    );
 }

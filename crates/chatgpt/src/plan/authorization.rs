@@ -112,7 +112,7 @@ impl Client {
         Self { transport }
     }
 
-    pub(super) fn authorize(
+    pub(super) async fn authorize(
         &self,
         grant: Grant,
         cancellation: &CancellationToken,
@@ -131,29 +131,28 @@ impl Client {
                     let Some((code, client_id)) = callback else {
                         continue;
                     };
-                    let response = self.form(
-                        TOKEN_URL,
-                        &[
-                            ("grant_type", "authorization_code"),
-                            ("client_id", &client_id),
-                            ("code", &code),
-                            ("code_verifier", &grant.verifier),
-                            ("redirect_uri", &grant.redirect_uri),
-                            ("resource", RESOURCE),
-                        ],
-                        cancellation,
-                    )?;
+                    let response = self
+                        .form(
+                            TOKEN_URL,
+                            &[
+                                ("grant_type", "authorization_code"),
+                                ("client_id", &client_id),
+                                ("code", &code),
+                                ("code_verifier", &grant.verifier),
+                                ("redirect_uri", &grant.redirect_uri),
+                                ("resource", RESOURCE),
+                            ],
+                            cancellation,
+                        )
+                        .await?;
                     let mut response = token_response(&response)?;
                     let id_token = response
                         .id_token
                         .as_deref()
                         .ok_or_else(|| failure("ChatGPT omitted the ID token"))?;
-                    let identity = self.verify_identity(
-                        id_token,
-                        &client_id,
-                        Some(&grant.nonce),
-                        cancellation,
-                    )?;
+                    let identity = self
+                        .verify_identity(id_token, &client_id, Some(&grant.nonce), cancellation)
+                        .await?;
                     if let Some(selected) = &grant.selected
                         && identity.sub != selected.subject
                     {
@@ -181,22 +180,27 @@ impl Client {
         }
     }
 
-    pub(super) fn refresh(&self, registration: &mut Registration) -> Result<(), ChatGptError> {
+    pub(super) async fn refresh(
+        &self,
+        registration: &mut Registration,
+    ) -> Result<(), ChatGptError> {
         let tokens = registration
             .tokens
             .as_ref()
             .ok_or_else(|| failure("ChatGPT plan is signed out"))?;
         let cancellation = CancellationSource::new().token();
-        let response = self.form(
-            TOKEN_URL,
-            &[
-                ("grant_type", "refresh_token"),
-                ("client_id", &registration.client_id),
-                ("refresh_token", &tokens.refresh_token),
-                ("resource", RESOURCE),
-            ],
-            &cancellation,
-        )?;
+        let response = self
+            .form(
+                TOKEN_URL,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &registration.client_id),
+                    ("refresh_token", &tokens.refresh_token),
+                    ("resource", RESOURCE),
+                ],
+                &cancellation,
+            )
+            .await?;
         if !response.is_success() {
             let error = serde_json::from_slice::<OAuthError>(response.body()).ok();
             if error.as_ref().is_some_and(|error| {
@@ -220,8 +224,9 @@ impl Client {
         }
         let mut response = token_response(&response)?;
         if let Some(id_token) = &response.id_token {
-            let identity =
-                self.verify_identity(id_token, &registration.client_id, None, &cancellation)?;
+            let identity = self
+                .verify_identity(id_token, &registration.client_id, None, &cancellation)
+                .await?;
             if identity.sub != registration.subject {
                 return Err(failure("ChatGPT refresh returned a different account"));
             }
@@ -232,26 +237,29 @@ impl Client {
         Ok(())
     }
 
-    pub(super) fn revoke(&self, registration: &Registration) -> Result<(), ChatGptError> {
+    pub(super) async fn revoke(&self, registration: &Registration) -> Result<(), ChatGptError> {
         let Some(tokens) = &registration.tokens else {
             return Ok(());
         };
         let cancellation = CancellationSource::new().token();
-        let discovery = self.discovery(&cancellation)?;
+        let discovery = self.discovery(&cancellation).await?;
         let endpoint = discovery.revocation_endpoint.ok_or_else(|| {
             failure("Remote sign-out was not confirmed; disconnect Ash in ChatGPT Settings")
         })?;
         trusted_auth_url(&endpoint)?;
         for attempt in 0..3 {
-            match self.form(
-                &endpoint,
-                &[
-                    ("token", &tokens.refresh_token),
-                    ("token_type_hint", "refresh_token"),
-                    ("client_id", &registration.client_id),
-                ],
-                &cancellation,
-            ) {
+            match self
+                .form(
+                    &endpoint,
+                    &[
+                        ("token", &tokens.refresh_token),
+                        ("token_type_hint", "refresh_token"),
+                        ("client_id", &registration.client_id),
+                    ],
+                    &cancellation,
+                )
+                .await
+            {
                 Ok(response) if response.status() == 200 => return Ok(()),
                 Ok(response) if response.status() < 500 => break,
                 _ if attempt < 2 => std::thread::sleep(Duration::from_millis(100 << attempt)),
@@ -263,7 +271,7 @@ impl Client {
         ))
     }
 
-    fn form(
+    async fn form(
         &self,
         endpoint: &str,
         fields: &[(&str, &str)],
@@ -283,9 +291,10 @@ impl Client {
             body.into_bytes(),
             cancellation,
         )
+        .await
     }
 
-    fn send(
+    async fn send(
         &self,
         method: HttpMethod,
         url: &str,
@@ -298,7 +307,8 @@ impl Client {
             .without_redirects();
         let response = self
             .transport
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|_| failure("ChatGPT authorization service is unavailable"))?;
         if response.body().len() > 1024 * 1024 {
             return Err(failure("ChatGPT authorization response is too large"));
@@ -306,14 +316,16 @@ impl Client {
         Ok(response)
     }
 
-    fn discovery(&self, cancellation: &CancellationToken) -> Result<Discovery, ChatGptError> {
-        let response = self.send(
-            HttpMethod::Get,
-            "https://auth.openai.com/.well-known/openid-configuration",
-            Vec::new(),
-            Vec::new(),
-            cancellation,
-        )?;
+    async fn discovery(&self, cancellation: &CancellationToken) -> Result<Discovery, ChatGptError> {
+        let response = self
+            .send(
+                HttpMethod::Get,
+                "https://auth.openai.com/.well-known/openid-configuration",
+                Vec::new(),
+                Vec::new(),
+                cancellation,
+            )
+            .await?;
         if !response.is_success() {
             return Err(failure("ChatGPT identity discovery is unavailable"));
         }
@@ -326,23 +338,25 @@ impl Client {
         Ok(discovery)
     }
 
-    fn verify_identity(
+    async fn verify_identity(
         &self,
         token: &str,
         client_id: &str,
         nonce: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<Identity, ChatGptError> {
-        let discovery = self.discovery(cancellation)?;
+        let discovery = self.discovery(cancellation).await?;
         // Authorization and refresh are infrequent. Fetch current JWKS for every verification
         // so a new signing key never needs an unsafe decode or a stale-key retry.
-        let response = self.send(
-            HttpMethod::Get,
-            &discovery.jwks_uri,
-            Vec::new(),
-            Vec::new(),
-            cancellation,
-        )?;
+        let response = self
+            .send(
+                HttpMethod::Get,
+                &discovery.jwks_uri,
+                Vec::new(),
+                Vec::new(),
+                cancellation,
+            )
+            .await?;
         if !response.is_success() {
             return Err(failure("ChatGPT signing keys are unavailable"));
         }

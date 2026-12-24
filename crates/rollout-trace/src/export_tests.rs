@@ -17,17 +17,17 @@ struct Source {
 impl TraceExportSource for Source {
     type Error = String;
 
-    fn trace_page(
+    async fn trace_page(
         &mut self,
         _: &SessionId,
         _: BTreeMap<ThreadId, u64>,
     ) -> Result<TracePage, String> {
         Ok(self.traces.pop_front().unwrap())
     }
-    fn diagnostic_page(&mut self, _: &SessionId, _: u64) -> Result<DiagnosticPage, String> {
+    async fn diagnostic_page(&mut self, _: &SessionId, _: u64) -> Result<DiagnosticPage, String> {
         Ok(self.diagnostics.pop_front().unwrap())
     }
-    fn payload(
+    async fn payload(
         &mut self,
         _: &SessionId,
         capture_id: &str,
@@ -99,10 +99,12 @@ fn source(status: PayloadStatus, missing: bool) -> Source {
     }
 }
 
-#[test]
-fn export_embeds_hook_evidence_and_builds_its_graph_from_the_capture() {
+#[tokio::test]
+async fn export_embeds_hook_evidence_and_builds_its_graph_from_the_capture() {
     let mut source = source(PayloadStatus::Saved, false);
-    let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap()).unwrap();
+    let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap())
+        .await
+        .unwrap();
     assert_eq!(source.requested_payloads, ["payload-1"]);
     let diagnostics = trace.diagnostics.unwrap();
     assert_eq!(
@@ -113,8 +115,8 @@ fn export_embeds_hook_evidence_and_builds_its_graph_from_the_capture() {
     assert!(trace.graph.is_some());
 }
 
-#[test]
-fn paginated_export_preserves_backend_performance_values_reasons_and_old_v3_compatibility() {
+#[tokio::test]
+async fn paginated_export_preserves_backend_performance_values_reasons_and_old_v3_compatibility() {
     let mut source = source(PayloadStatus::Saved, false);
     let invocation = |sequence, id: &str, deltas| {
         serde_json::from_value(serde_json::json!({
@@ -147,7 +149,9 @@ fn paginated_export_preserves_backend_performance_values_reasons_and_old_v3_comp
         cursors: BTreeMap::new(),
         has_more: false,
     });
-    let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap()).unwrap();
+    let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap())
+        .await
+        .unwrap();
     assert_eq!(
         trace.performance.as_ref().unwrap().calls,
         [expected_first, expected_second]
@@ -174,14 +178,16 @@ fn paginated_export_preserves_backend_performance_values_reasons_and_old_v3_comp
     );
 }
 
-#[test]
-fn missing_or_omitted_evidence_preserves_events_and_marks_export_incomplete() {
+#[tokio::test]
+async fn missing_or_omitted_evidence_preserves_events_and_marks_export_incomplete() {
     for (status, missing) in [
         (PayloadStatus::Saved, true),
         (PayloadStatus::Omitted, false),
     ] {
         let mut source = source(status, missing);
-        let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap()).unwrap();
+        let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap())
+            .await
+            .unwrap();
         let diagnostics = trace.diagnostics.unwrap();
         assert_eq!(diagnostics.events.len(), 1);
         assert!(diagnostics.payloads.is_empty());
@@ -190,8 +196,8 @@ fn missing_or_omitted_evidence_preserves_events_and_marks_export_incomplete() {
     }
 }
 
-#[test]
-fn export_accumulates_pages_and_fetches_each_payload_once() {
+#[tokio::test]
+async fn export_accumulates_pages_and_fetches_each_payload_once() {
     let mut source = source(PayloadStatus::Saved, false);
     let prefix = history_prefix("earlier");
     let child_prefix = history_prefix("child-prefix");
@@ -217,7 +223,9 @@ fn export_accumulates_pages_and_fetches_each_payload_once() {
         cursor: 2,
         has_more: false,
     });
-    let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap()).unwrap();
+    let trace = export_session_trace(&mut source, &SessionId::new("session").unwrap())
+        .await
+        .unwrap();
     assert_eq!(trace.threads.len(), 2);
     assert_eq!(trace.history_prefixes, [prefix, child_prefix]);
     assert_eq!(trace.diagnostics.unwrap().events.len(), 2);
@@ -252,8 +260,8 @@ fn history_prefix(id: &str) -> ash_history::HistoryPrefix {
     prefix
 }
 
-#[test]
-fn export_rejects_diagnostic_pages_from_a_replacement_capture() {
+#[tokio::test]
+async fn export_rejects_diagnostic_pages_from_a_replacement_capture() {
     let mut source = source(PayloadStatus::Saved, false);
     source.diagnostics[0].has_more = true;
     let mut replacement = source.diagnostics[0].diagnostics.clone();
@@ -264,7 +272,7 @@ fn export_rejects_diagnostic_pages_from_a_replacement_capture() {
         has_more: false,
     });
     assert!(matches!(
-        export_session_trace(&mut source, &SessionId::new("session").unwrap()),
+        export_session_trace(&mut source, &SessionId::new("session").unwrap()).await,
         Err(TraceExportError::CaptureChanged)
     ));
 }

@@ -1,13 +1,14 @@
 use crate::AutomationError;
 use crate::AutomationStore;
+use ash_async_utils::CancellationToken;
+use ash_async_utils::runtime::Worker;
 use ash_protocol::AutomationRun;
 use ash_protocol::UnixMillis;
 use std::sync::Arc;
-use std::sync::mpsc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
+use tokio::runtime::Handle;
 
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
@@ -19,69 +20,61 @@ const SUSPENSION_THRESHOLD_MS: u64 = 60_000;
 /// Host adapter that delivers a stable run identity to the existing execution owner and returns
 /// its observed state. Calls for distinct runs can overlap. Implementations must reconcile
 /// accepted commands before retrying delivery.
+#[async_trait::async_trait]
 pub trait AutomationExecutor: Send + Sync + 'static {
-    fn advance(&self, run: &AutomationRun, now: UnixMillis) -> Result<AutomationRun, String>;
+    async fn advance(&self, run: &AutomationRun, now: UnixMillis) -> Result<AutomationRun, String>;
     fn changed(&self);
     fn report_error(&self, message: &str);
 }
 
 /// One profile scheduler. Dropping it stops new dispatches and joins its workers.
 pub struct AutomationRuntime {
-    workers: Vec<(mpsc::Sender<()>, JoinHandle<()>)>,
+    workers: Vec<Worker>,
 }
 
 impl AutomationRuntime {
     pub fn start(
+        runtime: &Handle,
         store: Arc<AutomationStore>,
         executor: Arc<dyn AutomationExecutor>,
     ) -> Result<Self, std::io::Error> {
-        let mut runtime = Self {
-            workers: Vec::new(),
-        };
         let schedule_store = Arc::clone(&store);
         let schedule_executor = Arc::clone(&executor);
-        runtime.spawn("ash-automation-schedule", move |stop| {
-            if let Err(error) = schedule(&schedule_store, schedule_executor.as_ref(), &stop) {
+        let scheduler = Worker::spawn(runtime, |stop| async move {
+            if let Err(error) = schedule(&schedule_store, schedule_executor.as_ref(), &stop).await {
                 schedule_executor.report_error(&error.to_string());
             }
         })?;
-        // Provider checks can wait on network IO. Give them their own worker so neither
-        // scheduling nor advancing an unrelated run waits for those observations.
-        for (name, kind) in [
-            ("ash-automation-execution", RunKind::Unconditional),
-            ("ash-automation-provider", RunKind::Conditional),
-        ] {
+        // Slow provider observations cannot delay scheduling or unconditional runs.
+        let mut workers = vec![scheduler];
+        for kind in [RunKind::Unconditional, RunKind::Conditional] {
             let store = Arc::clone(&store);
             let executor = Arc::clone(&executor);
-            runtime.spawn(name, move |stop| {
-                execute(&store, executor.as_ref(), kind, &stop);
-            })?;
+            workers.push(Worker::spawn(runtime, |stop| async move {
+                execute(&store, executor.as_ref(), kind, &stop).await;
+            })?);
         }
-        Ok(runtime)
+        Ok(Self { workers })
     }
 
-    fn spawn(
-        &mut self,
-        name: &str,
-        task: impl FnOnce(mpsc::Receiver<()>) + Send + 'static,
-    ) -> Result<(), std::io::Error> {
-        let (stop, receiver) = mpsc::channel();
-        let worker = std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || task(receiver))?;
-        self.workers.push((stop, worker));
-        Ok(())
+    fn stop(&self) {
+        for worker in &self.workers {
+            worker.cancel();
+        }
+    }
+
+    /// Stop polling and let every admitted observation reach the durable store.
+    pub async fn shutdown(mut self) {
+        self.stop();
+        while let Some(worker) = self.workers.pop() {
+            worker.shutdown().await;
+        }
     }
 }
 
 impl Drop for AutomationRuntime {
     fn drop(&mut self) {
-        for (stop, _) in &self.workers {
-            let _ = stop.send(());
-        }
-        for (_, worker) in self.workers.drain(..) {
-            let _ = worker.join();
-        }
+        self.stop();
     }
 }
 
@@ -95,27 +88,37 @@ pub fn now() -> Result<UnixMillis, AutomationError> {
     UnixMillis::new(millis).map_err(|message| AutomationError::Invalid(message.into()))
 }
 
-fn schedule(
+async fn schedule(
     store: &AutomationStore,
     executor: &dyn AutomationExecutor,
-    stop: &mpsc::Receiver<()>,
+    stop: &CancellationToken,
 ) -> Result<(), AutomationError> {
     let mut last_checked = now()?;
     let mut idle_since = last_checked;
-    loop {
-        match now().and_then(|current| poll_due(store, &mut last_checked, idle_since, current)) {
+    while !stop.is_cancelled() {
+        let result = match now() {
+            Ok(current) => poll_due(store, &mut last_checked, idle_since, current).await,
+            Err(error) => Err(error),
+        };
+        match result {
             Ok(true) => executor.changed(),
             Ok(false) => {}
             Err(error) => executor.report_error(&error.to_string()),
         }
         idle_since = now()?;
-        if stop.recv_timeout(POLL_INTERVAL) != Err(mpsc::RecvTimeoutError::Timeout) {
-            return Ok(());
-        }
+        wait_for_poll(stop).await;
+    }
+    Ok(())
+}
+
+async fn wait_for_poll(stop: &CancellationToken) {
+    tokio::select! {
+        _ = stop.cancelled() => {}
+        _ = tokio::time::sleep(POLL_INTERVAL) => {}
     }
 }
 
-fn poll_due(
+async fn poll_due(
     store: &AutomationStore,
     last_checked: &mut UnixMillis,
     idle_since: UnixMillis,
@@ -126,7 +129,7 @@ fn poll_due(
     if current.get().saturating_sub(idle_since.get()) > SUSPENSION_THRESHOLD_MS {
         *last_checked = current;
     }
-    let changed = store.poll(*last_checked, current)?;
+    let changed = store.poll(*last_checked, current).await?;
     *last_checked = current;
     Ok(changed)
 }
@@ -137,45 +140,45 @@ enum RunKind {
     Conditional,
 }
 
-fn execute(
+async fn execute(
     store: &AutomationStore,
     executor: &dyn AutomationExecutor,
     kind: RunKind,
-    stop: &mpsc::Receiver<()>,
+    stop: &CancellationToken,
 ) {
-    loop {
-        match store.active_runs() {
+    while !stop.is_cancelled() {
+        match store.active_runs().await {
             Ok(runs) => {
                 for run in runs.into_iter().filter(|run| {
                     run.definition.condition.is_some() == (kind == RunKind::Conditional)
                 }) {
-                    if stop.try_recv() != Err(mpsc::TryRecvError::Empty) {
+                    if stop.is_cancelled() {
                         return;
                     }
-                    if let Err(error) =
-                        now().and_then(|current| advance(store, executor, &run, current))
-                    {
+                    let result = match now() {
+                        Ok(current) => advance(store, executor, &run, current).await,
+                        Err(error) => Err(error),
+                    };
+                    if let Err(error) = result {
                         executor.report_error(&error.to_string());
                     }
                 }
             }
             Err(error) => executor.report_error(&error.to_string()),
         }
-        if stop.recv_timeout(POLL_INTERVAL) != Err(mpsc::RecvTimeoutError::Timeout) {
-            return;
-        }
+        wait_for_poll(stop).await;
     }
 }
 
-fn advance(
+async fn advance(
     store: &AutomationStore,
     executor: &dyn AutomationExecutor,
     run: &AutomationRun,
     current: UnixMillis,
 ) -> Result<(), AutomationError> {
-    match executor.advance(run, current) {
+    match executor.advance(run, current).await {
         Ok(observed) if observed != *run => {
-            store.observe(&observed)?;
+            store.observe(&observed).await?;
             executor.changed();
         }
         Ok(_) => {}
@@ -183,9 +186,9 @@ fn advance(
         Err(error) if run.message.as_deref() != Some(&error) => {
             // advance may already have durably reserved a provider event. Preserve
             // that reservation and any concurrent stop instead of republishing the old snapshot.
-            let mut observed = store.get_run(&run.id)?;
+            let mut observed = store.get_run(&run.id).await?;
             observed.message = Some(error.clone());
-            store.observe(&observed)?;
+            store.observe(&observed).await?;
             executor.changed();
             executor.report_error(&error);
         }

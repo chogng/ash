@@ -10,7 +10,7 @@ struct Transport {
 }
 
 impl JsonRpcTransport for Transport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: Value = serde_json::from_str(request).unwrap();
         let id = request["id"].clone();
         self.requests.lock().unwrap().push(request);
@@ -18,8 +18,8 @@ impl JsonRpcTransport for Transport {
     }
 }
 
-#[test]
-fn search_consumes_excerpts_and_cursors_without_reading_each_memory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn search_consumes_excerpts_and_cursors_without_reading_each_memory() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut client = AppServerClient::new(Transport {
         requests: requests.clone(),
@@ -39,6 +39,7 @@ fn search_consumes_excerpts_and_cursors_without_reading_each_memory() {
             loaded: 1,
         },
     )
+    .await
     .unwrap();
     let Event::Finished {
         result: Ok(Page::List(list)),
@@ -55,8 +56,8 @@ fn search_consumes_excerpts_and_cursors_without_reading_each_memory() {
     assert_eq!(requests[0]["params"]["query"], "Rust");
 }
 
-#[test]
-fn refreshing_a_loaded_list_follows_fresh_cursors_to_restore_its_length() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refreshing_a_loaded_list_follows_fresh_cursors_to_restore_its_length() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let pages = (0..3).map(|i| json!({
         "catalogRevision": 7,
@@ -77,6 +78,7 @@ fn refreshing_a_loaded_list_follows_fresh_cursors_to_restore_its_length() {
             loaded: 3,
         },
     )
+    .await
     .unwrap();
     let Event::Finished {
         result: Ok(Page::List(list)),

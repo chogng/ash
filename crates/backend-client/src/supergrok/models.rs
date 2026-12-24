@@ -15,15 +15,19 @@ pub struct CatalogModel {
 }
 
 impl Client<'_> {
-    pub fn read_models(
+    pub async fn read_models(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Vec<CatalogModel>, RequestError> {
-        parse_models(self.http.get(
-            self.http.endpoint(["models-v2"])?,
-            &[HttpHeader::new("Accept", "application/json")],
-            cancellation,
-        )?)
+        parse_models(
+            self.http
+                .get(
+                    self.http.endpoint(["models-v2"])?,
+                    &[HttpHeader::new("Accept", "application/json")],
+                    cancellation,
+                )
+                .await?,
+        )
     }
 }
 

@@ -103,6 +103,7 @@ async fn authenticated_executor_syncs_the_full_package_into_an_isolated_cache() 
     let client =
         ExecClient::connect(RemoteEndpoint::new(listener.address(), token).unwrap()).unwrap();
     struct Package;
+    #[async_trait::async_trait]
     impl crate::RuntimeInvocationFence for Package {
         fn package_tool_set(&self) -> Option<&str> {
             Some("review")
@@ -110,7 +111,7 @@ async fn authenticated_executor_syncs_the_full_package_into_an_isolated_cache() 
         fn authorizes(&self) -> bool {
             true
         }
-        fn acquire(&self) -> Option<Box<dyn crate::RuntimeInvocationLease>> {
+        async fn acquire(&self) -> Option<Box<dyn crate::RuntimeInvocationLease>> {
             None
         }
     }

@@ -11,6 +11,8 @@ name = "ash_kimi"
 path = "src/lib.rs"
 
 [dependencies]
+tokio = { workspace = true, features = ["rt", "time", "macros", "sync"] }
+async-trait.workspace = true
 backend-client = { workspace = true }
 base64 = { workspace = true }
 dirs = { workspace = true }
@@ -31,4 +33,5 @@ ash-secrets = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tempfile = { workspace = true }

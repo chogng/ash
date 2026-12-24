@@ -66,14 +66,18 @@ struct Running {
     launcher: Arc<Launcher>,
 }
 impl Running {
-    fn invoke(
+    async fn invoke(
         &self,
         request: ExtensionInvocation,
     ) -> Result<ash_external_ext::InvokeResult, ExtensionHostError> {
         self.host
-            .begin_invoke(request)?
-            .wait_with_client(|operation, _, _| {
-                if let external_ext_protocol::ExtensionClientOperation::ReadConfiguration {
+            .begin_invoke(request)
+            .await?
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        if let external_ext_protocol::ExtensionClientOperation::ReadConfiguration {
                     ..
                 } = operation
                 {
@@ -88,15 +92,14 @@ impl Running {
                         message: "optional capability unavailable".into(),
                     })
                 }
-            })
+                    })
+                },
+            )
+            .await
     }
 }
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.host.shutdown().unwrap();
-    }
-}
-fn start() -> Running {
+
+async fn start() -> Running {
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_ash-markdown-language-features"));
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let launcher = Arc::new(Launcher {
@@ -141,7 +144,7 @@ fn start() -> Running {
         RestartPolicy::default(),
     )
     .unwrap();
-    let snapshot = host.start().unwrap();
+    let snapshot = host.start().await.unwrap();
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
     assert_eq!(snapshot.registrations.len(), 17);
     Running {
@@ -166,41 +169,56 @@ fn snapshot(text: &str) -> Value {
     json!({"uri": "file:///synthetic.md", "version": 7, "text": text,"languageId":"markdown","readOnly":false})
 }
 
-#[test]
-fn real_preview_renders_original_source_and_rejects_invalid_contracts() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_preview_renders_original_source_and_rejects_invalid_contracts() {
+    let running = start().await;
     let text =
         "\u{feff}# 中文😀\r\n\r\n**保真** [引用][id]  \r\n\r\n[id]: <https://example.com>\r\n";
-    let result = running.invoke(invocation(snapshot(text))).unwrap().payload;
+    let result = running
+        .invoke(invocation(snapshot(text)))
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(result["editable"], false);
     let html = result["update"]["html"].as_str().unwrap();
     assert!(html.contains("中文😀"));
     assert!(html.contains("<strong>保真</strong>"));
     assert!(html.contains("https://example.com"));
     let deep = format!("{}deep\n", "> ".repeat(256));
-    let nested = running.invoke(invocation(snapshot(&deep))).unwrap().payload;
+    let nested = running
+        .invoke(invocation(snapshot(&deep)))
+        .await
+        .unwrap()
+        .payload;
     assert!(nested["update"]["html"].as_str().unwrap().contains("deep"));
     let mut invalid = snapshot(text);
     invalid["version"] = json!(0);
     assert!(matches!(
-        running.invoke(invocation(invalid)),
+        running.invoke(invocation(invalid)).await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::InvalidRequest,
             ..
         })
     ));
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn real_parser_is_cancellable_and_remains_usable() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_parser_is_cancellable_and_remains_usable() {
+    let running = start().await;
     let pending = running
         .host
         .begin_invoke(invocation(snapshot(&"# x\n\n".repeat(1_000_000))))
+        .await
         .unwrap();
     pending.cancel(CancelReason::Caller).unwrap();
     assert!(matches!(
-        pending.wait(),
+        pending.wait().await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::Cancelled,
             ..
@@ -209,21 +227,29 @@ fn real_parser_is_cancellable_and_remains_usable() {
     assert!(
         running
             .invoke(invocation(snapshot("# After cancellation")))
+            .await
             .is_ok()
     );
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn product_process_transports_large_wide_and_nested_render_trees() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_process_transports_large_wide_and_nested_render_trees() {
     let source = format!(
         "\u{feff}# 大文件\r\n\r\n{}{}深层中文😀\r\n",
         "中文😀 **加粗** [引用](https://example.com)  \r\n原始转义\\*。\r\n\r\n".repeat(16000),
         "> ".repeat(40)
     );
     assert!(source.len() > 1024 * 1024);
-    let running = start();
+    let running = start().await;
     let result = running
         .invoke(invocation(snapshot(&source)))
+        .await
         .unwrap()
         .payload["update"]
         .clone();
@@ -231,16 +257,23 @@ fn product_process_transports_large_wide_and_nested_render_trees() {
     let html = result["html"].as_str().unwrap();
     assert_eq!(html.matches("<strong>加粗</strong>").count(), 16_000);
     assert!(html.contains("深层中文😀"));
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn four_megabytes_of_prose_fit_the_response_contract_and_leave_the_process_usable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn four_megabytes_of_prose_fit_the_response_contract_and_leave_the_process_usable() {
     let source = "A paragraph with **bold** text, [link](https://example.com) and 中文😀.\n\n"
         .repeat(55_000);
     assert!(source.len() >= 4 * 1024 * 1024);
-    let running = start();
+    let running = start().await;
     let result = running
         .invoke(invocation(snapshot(&source)))
+        .await
         .unwrap()
         .payload;
     let html = result["update"]["html"].as_str().unwrap();
@@ -249,7 +282,9 @@ fn four_megabytes_of_prose_fit_the_response_contract_and_leave_the_process_usabl
     let incarnation = running.host.snapshot().incarnation;
     // Oversized input must leave the process available for the next document.
     assert!(matches!(
-        running.invoke(invocation(snapshot(&source.repeat(5)))),
+        running
+            .invoke(invocation(snapshot(&source.repeat(5))))
+            .await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::InvalidRequest,
             ..
@@ -258,14 +293,21 @@ fn four_megabytes_of_prose_fit_the_response_contract_and_leave_the_process_usabl
     assert!(
         running
             .invoke(invocation(snapshot("# Still alive")))
+            .await
             .is_ok()
     );
     assert_eq!(running.host.snapshot().incarnation, incarnation);
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn revocation_blocks_calls_and_process_crash_recovers_a_new_incarnation() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revocation_blocks_calls_and_process_crash_recovers_a_new_incarnation() {
+    let running = start().await;
     let old = running.host.snapshot().incarnation;
     running
         .launcher
@@ -276,13 +318,24 @@ fn revocation_blocks_calls_and_process_crash_recovers_a_new_incarnation() {
         .unwrap()
         .terminate()
         .unwrap();
-    let restored = running.host.reconcile().unwrap();
+    let restored = running.host.reconcile().await.unwrap();
     assert_eq!(restored.status, ExtensionHostStatus::Ready);
     assert_ne!(old, restored.incarnation);
-    assert!(running.invoke(invocation(snapshot("# Recovered"))).is_ok());
+    assert!(
+        running
+            .invoke(invocation(snapshot("# Recovered")))
+            .await
+            .is_ok()
+    );
     running.authority.0.store(false, Ordering::Release);
     assert!(matches!(
-        running.invoke(invocation(snapshot("# Denied"))),
+        running.invoke(invocation(snapshot("# Denied"))).await,
         Err(ExtensionHostError::AuthorityDenied)
     ));
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }

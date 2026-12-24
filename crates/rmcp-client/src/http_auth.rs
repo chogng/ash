@@ -18,8 +18,9 @@ pub use scope::HttpCredentialScope;
 use sse_stream::Sse;
 
 /// Host-owned authentication. A rejected bearer requests one serialized refresh; errors are sanitized.
+#[async_trait::async_trait]
 pub trait HttpCredentialProvider: Send + Sync {
-    fn bearer(&self, rejected: Option<&str>) -> Result<String, std::io::Error>;
+    async fn bearer(&self, rejected: Option<&str>) -> Result<String, std::io::Error>;
 
     /// A login-bound lifetime; static credentials have no retirement domain.
     fn scope(&self) -> Option<Arc<HttpCredentialScope>> {
@@ -94,8 +95,9 @@ impl AuthenticatedClient {
         let Some(credentials) = self.credentials.clone() else {
             return Ok(fallback);
         };
-        tokio::task::spawn_blocking(move || credentials.bearer(rejected.as_deref()))
-            .await?
+        credentials
+            .bearer(rejected.as_deref())
+            .await
             .map(Some)
             .map_err(StreamableHttpError::Io)
     }

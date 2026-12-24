@@ -33,11 +33,11 @@ fn spec() -> VoiceStartParams {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn voice_input_rejects_malformed_wire_controls_before_touching_media() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let mut host = server.product_host_connection();
-    crate::tests::initialize(&server, &mut host);
+    crate::tests::initialize(&server, &mut host).await;
     for (sequence, control) in [
         (0_u64, json!({"type":"mute","muted":true})),
         (9_007_199_254_740_992, json!({"type":"mute","muted":true})),
@@ -60,11 +60,11 @@ async fn voice_input_rejects_malformed_wire_controls_before_touching_media() {
     assert!(!decoded.muted);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn voice_rpc_rejects_non_product_hosts_and_closed_hosts_before_media_or_model_io() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     for mut connection in [server.connection(), server.browser_connection()] {
-        crate::tests::initialize(&server, &mut connection);
+        crate::tests::initialize(&server, &mut connection).await;
         let result = server
             .voice_processor()
             .voice_operation(&connection, ClientMethod::VoiceOptions, &json!({}))
@@ -81,7 +81,7 @@ async fn voice_rpc_rejects_non_product_hosts_and_closed_hosts_before_media_or_mo
         assert_eq!(result.unwrap_err().code, -32073);
     }
     let host = server.product_host_connection();
-    host.mark_closed();
+    drop(host.mark_closed());
     assert_eq!(
         server
             .voice_processor()
@@ -97,11 +97,11 @@ async fn voice_rpc_rejects_non_product_hosts_and_closed_hosts_before_media_or_mo
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn voice_rpc_validates_wire_identities_and_original_thread_source_before_starting_devices() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let mut host = server.product_host_connection();
-    crate::tests::initialize(&server, &mut host);
+    crate::tests::initialize(&server, &mut host).await;
     for field in ["resourceId", "operationId", "deviceId", "locale"] {
         let mut params = serde_json::to_value(spec()).unwrap();
         params[field] = json!("invalid\nvalue");
@@ -119,7 +119,7 @@ async fn voice_rpc_validates_wire_identities_and_original_thread_source_before_s
         &server,
         &mut host,
         json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"session","title":"Voice","access":"workspace", "executionTarget":null}}),
-    );
+    ).await;
     let mut params = spec();
     params.thread_id = ThreadId::new(
         created["result"]["session"]["threads"][0]["threadId"]
@@ -290,10 +290,12 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
         secrets,
     ));
     let queue = Arc::new(
-        ash_async_utils::block_on(queue::QueueStore::open(&home.path().join("queue.sqlite3")))
+        queue::QueueStore::open(&home.path().join("queue.sqlite3"))
+            .await
             .unwrap(),
     );
     let server = crate::tests::server()
+        .await
         .with_queue_store(queue.clone(), None)
         .unwrap()
         .with_config_store(store)
@@ -305,6 +307,7 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
         VoiceCorePlacement::Profile => None,
         VoiceCorePlacement::Directory => Some(Arc::new(
             crate::tests::server()
+                .await
                 .with_queue_store(queue.clone(), None)
                 .unwrap(),
         )),
@@ -317,14 +320,14 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
     }
     let core = source.as_deref().unwrap_or(&server);
     let mut owner = server.product_host_connection();
-    crate::tests::initialize(&server, &mut owner);
+    crate::tests::initialize(&server, &mut owner).await;
     let mut core_owner = core.product_host_connection();
-    crate::tests::initialize(core, &mut core_owner);
+    crate::tests::initialize(core, &mut core_owner).await;
     let created = crate::tests::call(
         core,
         &mut core_owner,
         json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"session","title":"Voice","access":"workspace", "executionTarget":null}}),
-    );
+    ).await;
     let mut params = spec();
     params.session_id =
         SessionId::new(created["result"]["session"]["sessionId"].as_str().unwrap()).unwrap();
@@ -459,34 +462,36 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
     assert_eq!(snapshot.voice_transcripts.len(), 2);
     assert_eq!(snapshot.voice_transcripts[0].text, "run tests");
     assert_eq!(snapshot.voice_transcripts[1].text, "I will check.");
-    ash_async_utils::block_on(queue.enqueue(&queue::QueueInput {
-        artifact_host: None,
-        window: None,
-        task_command: None,
-        command_interpretation: ash_protocol::CommandInterpretation::Product,
-        command_id: CommandId::new(proposal["commandId"].as_str().unwrap()).unwrap(),
-        session_id: params.session_id.clone(),
-        thread_id: params.thread_id.clone(),
-        directory: Some(home.path().to_string_lossy().into_owned()),
-        input: vec![
-            ash_protocol::UserInput::Context {
-                local_attachment: None,
-                source_url: None,
-                name: "Voice request".into(),
-                content: proposal["transcript"].as_str().unwrap().into(),
-            },
-            ash_protocol::UserInput::Text {
-                text: "Handle the request I just spoke.".into(),
-            },
-        ],
-        model: None,
-        model_routing: None,
-        reasoning_effort: None,
-        tool_mode: ash_protocol::ToolMode::Direct,
-        approval_mode: ash_protocol::ApprovalMode::Manual,
-        steer_turn: None,
-    }))
-    .unwrap();
+    queue
+        .enqueue(&queue::QueueInput {
+            artifact_host: None,
+            window: None,
+            task_command: None,
+            command_interpretation: ash_protocol::CommandInterpretation::Product,
+            command_id: CommandId::new(proposal["commandId"].as_str().unwrap()).unwrap(),
+            session_id: params.session_id.clone(),
+            thread_id: params.thread_id.clone(),
+            directory: Some(home.path().to_string_lossy().into_owned()),
+            input: vec![
+                ash_protocol::UserInput::Context {
+                    local_attachment: None,
+                    source_url: None,
+                    name: "Voice request".into(),
+                    content: proposal["transcript"].as_str().unwrap().into(),
+                },
+                ash_protocol::UserInput::Text {
+                    text: "Handle the request I just spoke.".into(),
+                },
+            ],
+            model: None,
+            model_routing: None,
+            reasoning_effort: None,
+            tool_mode: ash_protocol::ToolMode::Direct,
+            approval_mode: ash_protocol::ApprovalMode::Manual,
+            steer_turn: None,
+        })
+        .await
+        .unwrap();
     assert_eq!(
         received_commentary
             .recv_timeout(Duration::from_secs(15))
@@ -497,7 +502,7 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
         core,
         &mut core_owner,
         json!({"jsonrpc":"2.0","id":3,"method":"session/request","params":{"commandId":proposal["commandId"],"sessionId":params.session_id,"request":{"type":"startTurn","threadId":params.thread_id,"expectedSequence":snapshot.sequence,"input":[{"type":"context","name":"Voice request","content":proposal["transcript"]},{"type":"text","text":"Handle the request I just spoke."}]}}}),
-    );
+    ).await;
     assert!(submitted.get("error").is_none(), "{submitted}");
     let spoken = received_commentary
         .recv_timeout(Duration::from_secs(15))
@@ -568,7 +573,7 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
         .unwrap();
     assert_eq!(restarted["state"], "connected");
     assert_eq!(restarted["usageMilliseconds"], 1000);
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     let deadline = Instant::now() + Duration::from_secs(15);
     while server.calls.has_active_audio() {
         assert!(Instant::now() < deadline);
@@ -583,7 +588,7 @@ async fn exercise_voice_core(placement: VoiceCorePlacement) {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn voice_options_exclude_a_default_connection_until_its_direct_credential_is_ready() {
     use ash_secrets::SecretStore;
     use std::sync::Arc;
@@ -596,6 +601,7 @@ async fn voice_options_exclude_a_default_connection_until_its_direct_credential_
         secrets.clone(),
     ));
     let server = crate::tests::server()
+        .await
         .with_config_store(config)
         .with_provider_runtime(runtime);
     let owner = server.product_host_connection();
@@ -629,13 +635,13 @@ async fn voice_options_exclude_a_default_connection_until_its_direct_credential_
     assert!(!server.calls.has_active_audio());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn voice_start_cancel_retires_a_pending_directory_core_lookup_before_media_or_provider_io() {
     use std::sync::Arc;
     use std::sync::mpsc;
-    use std::thread;
+
     use std::time::Duration;
-    let server = Arc::new(crate::tests::server());
+    let server = Arc::new(crate::tests::server().await);
     let (entered, ready) = mpsc::channel();
     server
         .voice_processor()
@@ -647,9 +653,10 @@ async fn voice_start_cancel_retires_a_pending_directory_core_lookup_before_media
             }
         });
     let mut owner = server.product_host_connection();
-    crate::tests::initialize(&server, &mut owner);
-    thread::scope(|scope| {
-        let dispatcher = super::request_dispatch::RequestDispatcher::start(scope).unwrap();
+    crate::tests::initialize(&server, &mut owner).await;
+    {
+        let dispatcher =
+            super::request_dispatch::RequestDispatcher::start(server.executor()).unwrap();
         let (responses, received) = mpsc::channel();
         let output = responses.clone();
         dispatcher
@@ -657,16 +664,17 @@ async fn voice_start_cancel_retires_a_pending_directory_core_lookup_before_media
                 server.clone(),
                 &owner,
                 json!({"jsonrpc":"2.0","id":2,"method":"voice/start","params":spec()}).to_string(),
-                move |message| {
+                move |message| async move {
                     output
                         .send(serde_json::from_str::<serde_json::Value>(&message).unwrap())
                         .unwrap();
                     Ok(())
                 },
             )
+            .await
             .unwrap();
         ready.recv_timeout(Duration::from_secs(3)).unwrap();
-        dispatcher.dispatch(server.clone(), &owner, json!({"jsonrpc":"2.0","id":3,"method":"voice/start/cancel","params":{"operationId":"start"}}).to_string(), move |message| { responses.send(serde_json::from_str::<serde_json::Value>(&message).unwrap()).unwrap(); Ok(()) }).unwrap();
+        dispatcher.dispatch(server.clone(), &owner, json!({"jsonrpc":"2.0","id":3,"method":"voice/start/cancel","params":{"operationId":"start"}}).to_string(), move |message| async move { responses.send(serde_json::from_str::<serde_json::Value>(&message).unwrap()).unwrap(); Ok(()) }).await.unwrap();
         let mut responses = [
             received.recv_timeout(Duration::from_secs(3)).unwrap(),
             received.recv_timeout(Duration::from_secs(3)).unwrap(),
@@ -675,6 +683,6 @@ async fn voice_start_cancel_retires_a_pending_directory_core_lookup_before_media
         assert_eq!(responses[0]["error"]["code"], -32800, "{:?}", responses);
         assert_eq!(responses[1]["result"], serde_json::Value::Null);
         assert!(server.calls.sessions.lock().unwrap().is_empty());
-        dispatcher.finish().unwrap();
-    });
+        dispatcher.finish().await.unwrap();
+    };
 }

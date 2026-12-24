@@ -52,10 +52,13 @@ impl TurnExecutor {
             (None, None) => HarnessContextScope::Environment,
             (None, Some(_)) => unreachable!("a Turn belongs to its snapshot"),
         };
-        let harness = self.harness_context.snapshot(&HarnessContextRequest {
-            scope: harness_scope,
-            read_paths: &read_paths,
-        })?;
+        let harness = self
+            .harness_context
+            .snapshot(&HarnessContextRequest {
+                scope: harness_scope,
+                read_paths: &read_paths,
+            })
+            .await?;
         let activated_skills = latest
             .map(|turn| turn.activated_skills.as_slice())
             .unwrap_or_default();
@@ -139,7 +142,7 @@ impl TurnExecutor {
             .as_ref()
             .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
         let configured = match request.model {
-            Some(_) => self.model_source.context_budget(selection)?,
+            Some(_) => self.model_source.context_budget(selection).await?,
             None => crate::ContextBudget::ProviderManaged,
         };
         let calibration = snapshot.as_ref().and_then(|snapshot| {

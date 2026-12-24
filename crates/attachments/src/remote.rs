@@ -1,7 +1,6 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use ash_http_client::HttpClient;
 use ash_http_client::HttpClientConfig;
@@ -16,7 +15,6 @@ use ash_http_client::RedirectPolicy;
 use ash_http_client::ReqwestHttpClient;
 use ash_http_client::ResponseBodyLimit;
 use ash_http_client::TransportTimeouts;
-use ash_http_client::UreqHttpClient;
 use url::Url;
 
 use crate::AttachmentError;
@@ -29,8 +27,13 @@ const MAX_REMOTE_URL_BYTES: usize = 8 * 1024;
 ///
 /// Implementations must prevent access to local/private network targets, revalidate every
 /// redirect, avoid ambient credentials, and return bounded bytes without decoding them.
+#[async_trait::async_trait]
 pub trait RemoteImageFetcher: Send + Sync {
-    fn fetch(&self, url: &str) -> Result<Vec<u8>, AttachmentError>;
+    async fn fetch(
+        &self,
+        url: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<u8>, AttachmentError>;
 }
 
 /// Production remote image fetcher with DNS-time public-address enforcement.
@@ -40,7 +43,7 @@ pub struct SafeRemoteImageFetcher {
 
 impl SafeRemoteImageFetcher {
     pub fn production() -> Result<Self, AttachmentError> {
-        let client = UreqHttpClient::with_config(remote_http_config(attachment_limit())?)
+        let client = ReqwestHttpClient::with_config(remote_http_config(attachment_limit())?)
             .map_err(|_| AttachmentError::RemoteFetch)?;
         Ok(Self {
             client: Arc::new(client),
@@ -87,19 +90,25 @@ fn remote_http_config(max_bytes: NonZeroUsize) -> Result<HttpClientConfig, Attac
         .with_response_body_limit(body_limit))
 }
 
+#[async_trait::async_trait]
 impl RemoteImageFetcher for SafeRemoteImageFetcher {
-    fn fetch(&self, url: &str) -> Result<Vec<u8>, AttachmentError> {
+    async fn fetch(
+        &self,
+        url: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<u8>, AttachmentError> {
         self.fetch_with_cancellation(
             url,
             "image/png,image/jpeg,image/webp,image/gif",
-            &CancellationSource::new().token(),
+            cancellation,
         )
+        .await
     }
 }
 
 impl SafeRemoteImageFetcher {
     /// Downloads an anonymous image, applying the same URL checks at each redirect.
-    pub fn fetch_with_cancellation(
+    pub async fn fetch_with_cancellation(
         &self,
         url: &str,
         accept: &str,
@@ -120,7 +129,8 @@ impl SafeRemoteImageFetcher {
             .map_err(|_| AttachmentError::RemoteFetch)?;
             let response = self
                 .client
-                .execute_with_cancellation(&request, cancellation)
+                .send_async(&request, cancellation, None)
+                .await
                 .map_err(|_| AttachmentError::RemoteFetch)?;
             if response.is_success() {
                 return Ok(response.body().to_vec());

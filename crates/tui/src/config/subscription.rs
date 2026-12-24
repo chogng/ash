@@ -505,29 +505,31 @@ fn login_id(login: &AccountLoginStartResult) -> &str {
     }
 }
 
-pub(crate) fn execute<T: JsonRpcTransport>(
+pub(crate) async fn execute<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     provider: SubscriptionProvider,
     command: SubscriptionCommand,
 ) -> SubscriptionEvent {
-    execute_with_browser(client, provider, command, crate::host::browser::open_url)
+    execute_with_browser(client, provider, command, crate::host::browser::open_url).await
 }
 
-fn execute_with_browser<T: JsonRpcTransport>(
+async fn execute_with_browser<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     provider: SubscriptionProvider,
     command: SubscriptionCommand,
     open_browser: impl FnOnce(&str) -> Result<(), String>,
 ) -> SubscriptionEvent {
     let result = match command {
-        SubscriptionCommand::Read => read_account_and_models(client, provider),
+        SubscriptionCommand::Read => read_account_and_models(client, provider).await,
         SubscriptionCommand::SignIn => {
             let method = provider.method();
-            client
+            match client
                 .start_account_login(AccountLoginStartParams { method })
-                .and_then(|started| match started {
+                .await
+            {
+                Ok(started) => match started {
                     AccountLoginStartResult::Connected { .. } => {
-                        read_account_and_models(client, provider)
+                        read_account_and_models(client, provider).await
                     }
                     challenge => {
                         let url = match &challenge {
@@ -544,20 +546,27 @@ fn execute_with_browser<T: JsonRpcTransport>(
                             login: challenge,
                         })
                     }
-                })
+                },
+                Err(error) => Err(error),
+            }
         }
         SubscriptionCommand::Cancel { login_id } => client
             .cancel_account_login(AccountLoginCancelParams {
                 login_id: login_id.clone(),
             })
+            .await
             .map(|_| SubscriptionEvent::Cancelled { login_id }),
-        SubscriptionCommand::SignOut => client
+        SubscriptionCommand::SignOut => match client
             .logout_account(AccountLogoutParams {
                 provider: provider.id().into(),
                 account_id: None,
             })
-            .and_then(|_| client.read_accounts())
-            .map(SubscriptionEvent::SignedOut),
+            .await
+        {
+            Ok(_) => client.read_accounts().await,
+            Err(error) => Err(error),
+        }
+        .map(SubscriptionEvent::SignedOut),
     };
     result.unwrap_or_else(|error| {
         SubscriptionEvent::Failed(match error {
@@ -578,25 +587,32 @@ fn execute_with_browser<T: JsonRpcTransport>(
     })
 }
 
-fn read_account_and_models<T: JsonRpcTransport>(
+async fn read_account_and_models<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     provider: SubscriptionProvider,
 ) -> Result<SubscriptionEvent, ClientError> {
-    let account = client.read_accounts()?;
+    let account = client.read_accounts().await?;
     let ready = account
         .accounts
         .iter()
         .any(|entry| entry.provider == provider.id() && entry.status == AccountStatusDto::Ready);
-    let models = ready.then(|| {
-        client
-            .list_provider_models(provider.id().into())
-            .map(|catalog| match catalog {
-                ProviderModelsListResult::Models { models } => Ok(models),
-                ProviderModelsListResult::Empty => Ok(Vec::new()),
-                ProviderModelsListResult::Failed { failure } => Err(format!("{:?}", failure.code)),
-            })
-            .unwrap_or_else(|error| Err(error.to_string()))
-    });
+    let models = if ready {
+        Some(
+            client
+                .list_provider_models(provider.id().into())
+                .await
+                .map(|catalog| match catalog {
+                    ProviderModelsListResult::Models { models } => Ok(models),
+                    ProviderModelsListResult::Empty => Ok(Vec::new()),
+                    ProviderModelsListResult::Failed { failure } => {
+                        Err(format!("{:?}", failure.code))
+                    }
+                })
+                .unwrap_or_else(|error| Err(error.to_string())),
+        )
+    } else {
+        None
+    };
     Ok(SubscriptionEvent::Read { account, models })
 }
 

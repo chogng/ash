@@ -40,31 +40,37 @@ fn archive(tool: &mut Tool) -> Vec<u8> {
 struct Client(Vec<u8>);
 
 impl HttpClient for Client {
-    fn execute(&self, _: &HttpRequest) -> Result<ash_http_client::HttpResponse, HttpClientError> {
-        panic!("tool repair must stream the response");
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &HttpRequest,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<ash_http_client::HttpResponse, HttpClientError> {
-        assert_eq!(
-            request.url(),
-            format!(
-                "{RELEASES_URL}/download/{}/ash-python-{}.zip",
-                CATALOG.tag,
-                target()
-            )
-        );
-        for chunk in self.0.chunks(7) {
-            sink.emit(chunk)?;
-        }
-        Ok(ash_http_client::HttpResponse::new(
-            200,
-            Vec::new(),
-            Vec::new(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    assert_eq!(
+                        request.url(),
+                        format!(
+                            "{RELEASES_URL}/download/{}/ash-python-{}.zip",
+                            CATALOG.tag,
+                            target()
+                        )
+                    );
+                    for chunk in self.0.chunks(7) {
+                        sink.emit(chunk)?;
+                    }
+                    Ok(ash_http_client::HttpResponse::new(
+                        200,
+                        Vec::new(),
+                        Vec::new(),
+                    ))
+                }
+                None => {
+                    panic!("tool repair must stream the response");
+                }
+            }
+        })
     }
 }
 
@@ -98,46 +104,46 @@ fn bundled_tools_prepare_once_and_respect_disable_even_before_first_use() {
     assert_eq!(tool.status(true).state, State::Ready);
 }
 
-#[test]
-fn repair_verifies_bytes_and_preserves_disabled_state_and_live_leases() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repair_verifies_bytes_and_preserves_disabled_state_and_live_leases() {
     let home = tempfile::tempdir().unwrap();
     let Some(mut tool) = Tool::for_host(home.path(), "python") else {
         return;
     };
     let client = Client(archive(&mut tool));
-    tool.reinstall(&client).unwrap();
+    tool.reinstall(&client).await.unwrap();
     let path = tool.selected().unwrap().unwrap().package_root;
     tool.set_enabled(false).unwrap();
-    tool.reinstall(&client).unwrap();
+    tool.reinstall(&client).await.unwrap();
     assert_eq!(tool.status(true).state, State::Disabled);
     tool.set_enabled(true).unwrap();
     for length in [client.0.len() - 1, client.0.len(), client.0.len() + 1] {
-        assert!(tool.reinstall(&Client(vec![0; length])).is_err());
+        assert!(tool.reinstall(&Client(vec![0; length])).await.is_err());
     }
     assert_eq!(tool.status(true).state, State::Ready);
     let lease = PackageLease::acquire(&path).unwrap();
     fs::write(path.join("lib/fixture.py"), b"changed").unwrap();
     assert_eq!(tool.status(true).state, State::Damaged);
-    assert!(tool.reinstall(&client).is_err());
+    assert!(tool.reinstall(&client).await.is_err());
     drop(lease);
-    tool.reinstall(&client).unwrap();
+    tool.reinstall(&client).await.unwrap();
     assert_eq!(tool.status(true).state, State::Ready);
 }
 
-#[test]
-fn repair_replaces_a_corrupt_selection_only_after_verifying_new_inputs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repair_replaces_a_corrupt_selection_only_after_verifying_new_inputs() {
     let home = tempfile::tempdir().unwrap();
     let Some(mut tool) = Tool::for_host(home.path(), "python") else {
         return;
     };
     let client = Client(archive(&mut tool));
-    tool.reinstall(&client).unwrap();
+    tool.reinstall(&client).await.unwrap();
     let selection = tool.root.join("store/manifests/00000000000000000001.json");
     fs::write(&selection, b"invalid").unwrap();
     assert_eq!(tool.status(false).state, State::Damaged);
-    assert!(tool.reinstall(&Client(vec![])).is_err());
+    assert!(tool.reinstall(&Client(vec![])).await.is_err());
     assert_eq!(fs::read(&selection).unwrap(), b"invalid");
-    tool.reinstall(&client).unwrap();
+    tool.reinstall(&client).await.unwrap();
     assert_eq!(tool.selected().unwrap().unwrap().sequence, 2);
     assert_eq!(tool.status(true).state, State::Ready);
 }

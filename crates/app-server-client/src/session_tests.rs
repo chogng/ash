@@ -1,18 +1,23 @@
 use super::*;
 
-#[test]
-fn closing_session_does_not_block_on_a_full_event_channel() {
-    let (sender, _receiver) = std::sync::mpsc::sync_channel(1);
+#[tokio::test]
+async fn closing_session_does_not_block_on_a_full_event_channel() {
+    let (sender, _receiver) = mpsc::channel(1);
     sender
         .send(AppServerEvent::ConnectionClosed(
             ConnectionCloseReason::DriverStopped,
         ))
+        .await
         .unwrap();
-    let closing = AtomicBool::new(true);
+    let closing = CancellationToken::new();
+    closing.cancel();
 
-    assert!(!send_event(
-        &sender,
-        AppServerEvent::ConnectionClosed(ConnectionCloseReason::Shutdown),
-        &closing,
-    ));
+    assert!(
+        !send_event(
+            &sender,
+            AppServerEvent::ConnectionClosed(ConnectionCloseReason::Shutdown),
+            &closing,
+        )
+        .await
+    );
 }

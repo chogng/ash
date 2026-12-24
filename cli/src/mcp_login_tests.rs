@@ -23,13 +23,13 @@ fn callback_preserves_issuer_and_rejects_duplicate_fields_or_wrong_paths() {
     }
 }
 
-#[test]
-fn cli_sign_in_uses_a_real_loopback_callback_and_completes_through_the_typed_client() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_sign_in_uses_a_real_loopback_callback_and_completes_through_the_typed_client() {
     struct Backend {
         callbacks: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
     }
     impl ash_app_server_client::JsonRpcTransport for Backend {
-        fn round_trip(
+        async fn round_trip(
             &mut self,
             request: &str,
         ) -> Result<String, ash_app_server_client::ClientError> {
@@ -81,7 +81,7 @@ fn cli_sign_in_uses_a_real_loopback_callback_and_completes_through_the_typed_cli
             stream.write_all(b"GET /mcp-oauth/callback?state=state&code=code&iss=https%3A%2F%2Fissuer.test HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
             let mut response=String::new(); stream.read_to_string(&mut response).unwrap(); assert!(response.starts_with("HTTP/1.1 200"));
         }));
-    }).unwrap();
+    }).await.unwrap();
     browser.unwrap().join().unwrap();
     assert_eq!(
         *callback.lock().unwrap(),

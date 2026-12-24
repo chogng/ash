@@ -4,8 +4,6 @@ use ash_api::ContentPart;
 use ash_api::InputItem;
 use ash_api::MessageRole;
 use ash_api::ModelRequest;
-use ash_client::ClientError;
-use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
 use ash_client::ResolvedApiTarget;
@@ -17,14 +15,26 @@ use std::sync::Mutex;
 struct Transport(Mutex<Option<Value>>);
 
 impl OperationClient for Transport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        *self.0.lock().unwrap() = Some(serde_json::from_slice(request.body()).unwrap());
-        let body = json!({"id":"response", "status":"completed", "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"heard"}]}], "choices":[{"message":{"role":"assistant","content":"heard"},"finish_reason":"stop"}]});
-        Ok(ClientResponse::new(
-            200,
-            Vec::new(),
-            serde_json::to_vec(&body).unwrap(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            *self.0.lock().unwrap() = Some(serde_json::from_slice(request.body()).unwrap());
+            let body = json!({"id":"response", "status":"completed", "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"heard"}]}], "choices":[{"message":{"role":"assistant","content":"heard"},"finish_reason":"stop"}]});
+            Ok(ClientResponse::new(
+                200,
+                Vec::new(),
+                serde_json::to_vec(&body).unwrap(),
+            ))
+        })
     }
 }
 
@@ -48,8 +58,8 @@ fn audio_request() -> (ModelRequest, String) {
     (request, url)
 }
 
-#[test]
-fn chat_completions_encodes_audio_between_its_surrounding_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_completions_encodes_audio_between_its_surrounding_text() {
     let transport = Transport::default();
     let (request, url) = audio_request();
     ApiEndpoint::OpenAiChatCompletions
@@ -66,6 +76,7 @@ fn chat_completions_encodes_audio_between_its_surrounding_text() {
             &request,
             &transport,
         )
+        .await
         .unwrap();
     let body = transport.0.lock().unwrap().clone().unwrap();
     assert_eq!(
@@ -78,8 +89,8 @@ fn chat_completions_encodes_audio_between_its_surrounding_text() {
     );
 }
 
-#[test]
-fn chatgpt_responses_encodes_the_validated_audio_data_url() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chatgpt_responses_encodes_the_validated_audio_data_url() {
     let transport = Transport::default();
     let (request, url) = audio_request();
     ApiEndpoint::ChatGptResponses
@@ -96,6 +107,7 @@ fn chatgpt_responses_encodes_the_validated_audio_data_url() {
             &request,
             &transport,
         )
+        .await
         .unwrap();
     let body = transport.0.lock().unwrap().clone().unwrap();
     assert_eq!(
@@ -104,8 +116,8 @@ fn chatgpt_responses_encodes_the_validated_audio_data_url() {
     );
 }
 
-#[test]
-fn unsupported_endpoints_roles_and_invalid_audio_fail_before_transport() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupported_endpoints_roles_and_invalid_audio_fail_before_transport() {
     for (endpoint, role) in [
         (ApiEndpoint::OpenAiResponses, MessageRole::User),
         (ApiEndpoint::AnthropicMessages, MessageRole::User),
@@ -118,19 +130,21 @@ fn unsupported_endpoints_roles_and_invalid_audio_fail_before_transport() {
             unreachable!()
         };
         message.role = role;
-        let result = endpoint.complete_with_client(
-            &ResolvedApiTarget::new(
-                "https://example.test",
-                Vec::new(),
-                ash_client::RequestBinding::new(
-                    ash_client::RequestPurpose::Model,
-                    ash_client::RequestIdentity::Anonymous,
+        let result = endpoint
+            .complete_with_client(
+                &ResolvedApiTarget::new(
+                    "https://example.test",
+                    Vec::new(),
+                    ash_client::RequestBinding::new(
+                        ash_client::RequestPurpose::Model,
+                        ash_client::RequestIdentity::Anonymous,
+                    ),
                 ),
-            ),
-            "model",
-            &request,
-            &transport,
-        );
+                "model",
+                &request,
+                &transport,
+            )
+            .await;
         assert!(
             matches!(result, Err(ApiError::InvalidRequest(_))),
             "{result:?}"
@@ -146,19 +160,21 @@ fn unsupported_endpoints_roles_and_invalid_audio_fail_before_transport() {
         url: "data:audio/wav;base64,AA==".into(),
     };
     assert!(matches!(
-        ApiEndpoint::OpenAiChatCompletions.complete_with_client(
-            &ResolvedApiTarget::new(
-                "https://example.test",
-                Vec::new(),
-                ash_client::RequestBinding::new(
-                    ash_client::RequestPurpose::Model,
-                    ash_client::RequestIdentity::Anonymous
-                )
-            ),
-            "model",
-            &request,
-            &transport
-        ),
+        ApiEndpoint::OpenAiChatCompletions
+            .complete_with_client(
+                &ResolvedApiTarget::new(
+                    "https://example.test",
+                    Vec::new(),
+                    ash_client::RequestBinding::new(
+                        ash_client::RequestPurpose::Model,
+                        ash_client::RequestIdentity::Anonymous
+                    )
+                ),
+                "model",
+                &request,
+                &transport
+            )
+            .await,
         Err(ApiError::InvalidRequest(_))
     ));
     assert!(transport.0.lock().unwrap().is_none());

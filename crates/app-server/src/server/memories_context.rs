@@ -102,6 +102,7 @@ impl AppServer {
             dirs: dirs.clone(),
         }
         .available_scopes(access, &thread.session_id, thread_id)
+        .await
         .map_err(|error| error.to_string())?;
         let mut directory_labels = std::collections::BTreeMap::new();
         if let Some(scope) = dirs
@@ -202,30 +203,32 @@ impl AppServer {
     }
 }
 
+#[async_trait::async_trait]
 impl MemoryScopeProvider for MemoryScopes {
-    fn scopes(
+    async fn scopes(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let access = ash_async_utils::block_on(self.route(session_id))?.access();
+        let access = self.route(session_id).await?.access();
         if !self.memory_enabled(access)? {
             return Ok(Vec::new());
         }
-        self.model_scopes(access, session_id, thread_id)
+        self.model_scopes(access, session_id, thread_id).await
     }
 
-    fn automatic_scopes(
+    async fn automatic_scopes(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let route = ash_async_utils::block_on(self.route(session_id))?;
+        let route = self.route(session_id).await?;
         if !self.memory_enabled(route.access())? {
             return Ok(Vec::new());
         }
         if route.access() == SessionAccess::Profile || route.allows_workspace() {
             self.model_scopes(route.access(), session_id, thread_id)
+                .await
         } else {
             Ok(vec![MemoryScope::Profile])
         }
@@ -262,13 +265,13 @@ impl MemoryScopes {
 
     // Preserve the consent and citation namespace of existing records. Only linked
     // project memories can cross modes, and both model memory switches must be on.
-    fn model_scopes(
+    async fn model_scopes(
         &self,
         access: SessionAccess,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let mut scopes = self.available_scopes(access, session_id, thread_id)?;
+        let mut scopes = self.available_scopes(access, session_id, thread_id).await?;
         let other = match access {
             SessionAccess::Profile => SessionAccess::Workspace,
             SessionAccess::Workspace => SessionAccess::Profile,
@@ -292,7 +295,7 @@ impl MemoryScopes {
         Ok(scopes)
     }
 
-    fn available_scopes(
+    async fn available_scopes(
         &self,
         access: SessionAccess,
         session_id: &SessionId,
@@ -305,6 +308,7 @@ impl MemoryScopes {
         if let Some(projects) = &self.projects
             && let Some(project) = projects
                 .active_for_session(session_id)
+                .await
                 .map_err(|error| MemoryError::Storage(error.to_string()))?
         {
             match access {
@@ -320,9 +324,10 @@ impl MemoryScopes {
             return Ok(scopes);
         }
         if let Some(teams) = &self.teams {
-            if let Some(team_id) =
-                ash_async_utils::block_on(teams.team_for_thread(session_id, thread_id))
-                    .map_err(|error| MemoryError::Storage(error.to_string()))?
+            if let Some(team_id) = teams
+                .team_for_thread(session_id, thread_id)
+                .await
+                .map_err(|error| MemoryError::Storage(error.to_string()))?
             {
                 scopes.push(MemoryScope::Team { team_id });
             }

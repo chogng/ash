@@ -5,8 +5,8 @@ use async_utils::CancellationSource;
 use client::ResolvedApiTarget;
 use http_client::HttpHeader;
 
-#[test]
-fn start_plan_policy_honors_the_servers_explicit_skip_flag() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_plan_policy_honors_the_servers_explicit_skip_flag() {
     for (enabled, skip, expected) in [
         (true, true, true),
         (true, false, false),
@@ -31,7 +31,8 @@ fn start_plan_policy_honors_the_servers_explicit_skip_flag() {
                 &transport,
                 &target,
                 &CancellationSource::new().token()
-            ),
+            )
+            .await,
             Ok(expected)
         );
         let request = transport.requests.lock().unwrap();
@@ -40,8 +41,8 @@ fn start_plan_policy_honors_the_servers_explicit_skip_flag() {
     }
 }
 
-#[test]
-fn start_plan_rejects_business_errors_without_exposing_response_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_plan_rejects_business_errors_without_exposing_response_text() {
     let transport = Transport::response(
         200,
         r#"{"code":3001,"msg":"private detail","data":{"configs":{"captcha":{"enabled":true,"skip_model_request":true}}}}"#,
@@ -55,7 +56,8 @@ fn start_plan_rejects_business_errors_without_exposing_response_text() {
         ),
     );
     assert_eq!(
-        start_plan::model_request_allowed(&transport, &target, &CancellationSource::new().token()),
+        start_plan::model_request_allowed(&transport, &target, &CancellationSource::new().token())
+            .await,
         Err(RequestError::InvalidResponse)
     );
 }

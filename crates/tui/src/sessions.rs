@@ -103,7 +103,7 @@ pub(crate) enum Command {
     },
 }
 
-pub(crate) fn load_selection<T>(
+pub(crate) async fn load_selection<T>(
     client: &mut AppServerClient<T>,
     active_session_id: Option<&str>,
 ) -> Result<SessionChoices, ClientError>
@@ -112,19 +112,20 @@ where
 {
     client
         .list_sessions()
+        .await
         .map(|result| session_choices(&result.sessions, active_session_id))
 }
 
-pub(crate) fn load_catalog<T>(
+pub(crate) async fn load_catalog<T>(
     client: &mut AppServerClient<T>,
 ) -> Result<Vec<ash_protocol::Session>, ClientError>
 where
     T: JsonRpcTransport,
 {
-    client.list_sessions().map(|result| result.sessions)
+    client.list_sessions().await.map(|result| result.sessions)
 }
 
-pub(crate) fn archive<T>(
+pub(crate) async fn archive<T>(
     client: &mut AppServerClient<T>,
     session_ids: Vec<SessionId>,
 ) -> Result<Vec<Session>, ClientError>
@@ -138,20 +139,21 @@ where
                 session_id,
                 request: SessionRequest::Archive,
             })
+            .await
             .and_then(active::expect_session_result)?;
     }
-    load_catalog(client)
+    load_catalog(client).await
 }
 
-pub(crate) fn restore<T: JsonRpcTransport>(
+pub(crate) async fn restore<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: SessionId,
 ) -> Result<Vec<Session>, ClientError> {
-    restore_session(client, session_id)?;
-    load_catalog(client)
+    restore_session(client, session_id).await?;
+    load_catalog(client).await
 }
 
-fn restore_session<T: JsonRpcTransport>(
+async fn restore_session<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: SessionId,
 ) -> Result<Session, ClientError> {
@@ -161,6 +163,7 @@ fn restore_session<T: JsonRpcTransport>(
             session_id: session_id.clone(),
             request: SessionRequest::Restore,
         })
+        .await
         .and_then(active::expect_session_result)?;
     if result.session.session_id != session_id {
         return Err(ClientError::Protocol(
@@ -170,21 +173,23 @@ fn restore_session<T: JsonRpcTransport>(
     Ok(result.session)
 }
 
-pub(crate) fn delete<T: JsonRpcTransport>(
+pub(crate) async fn delete<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: SessionId,
 ) -> Result<Vec<Session>, ClientError> {
-    let result = client.request_session(SessionRequestParams {
-        command_id: crate::client::new_command_id("delete"),
-        session_id: session_id.clone(),
-        request: SessionRequest::Delete,
-    })?;
+    let result = client
+        .request_session(SessionRequestParams {
+            command_id: crate::client::new_command_id("delete"),
+            session_id: session_id.clone(),
+            request: SessionRequest::Delete,
+        })
+        .await?;
     if !matches!(result, SessionRequestResult::Deleted(ref deleted) if deleted == &session_id) {
         return Err(ClientError::Protocol(
             "delete returned an unexpected Session result".into(),
         ));
     }
-    load_catalog(client)
+    load_catalog(client).await
 }
 
 pub(super) fn session_size_label(session: &Session) -> String {

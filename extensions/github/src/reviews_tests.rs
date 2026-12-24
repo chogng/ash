@@ -10,7 +10,7 @@ async fn review_submits_inline_comments_on_the_selected_commit_and_rejects_a_cha
     let http = Arc::new(FakeHttp::default());
     http.push(200, serde_json::to_value(pull_request()).unwrap());
     http.push(200, json!({"id":1,"body":"Review","state":"COMMENTED","html_url":"https://github.com/team/repo/pull/7#review-1","commit_id":"a".repeat(40),"submitted_at":"now"}));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let comments = vec![ReviewCommentInput {
         path: "src/a.rs".into(),
         line: 8,
@@ -64,7 +64,7 @@ async fn file_reads_pin_the_commit_encode_paths_and_classify_binary_and_large_co
         json!({"type":"file","size":1,"encoding":"base64","content":"AA=="}),
     );
     http.push(200, json!({"type":"file","size":1048577}));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert_eq!(
         client
             .file_content(&repository(), &"a".repeat(40), "src/a b#?.rs")
@@ -107,7 +107,7 @@ async fn file_reads_pin_the_commit_encode_paths_and_classify_binary_and_large_co
 async fn thread_mutations_validate_repository_identity_before_writing() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!({"data":{"node":{"pullRequest":{"number":7,"repository":{"name":"other","owner":{"login":"team"}}}}}}));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert!(matches!(
         client
             .reply_review_thread(&repository(), 7, "thread1", "Reply")
@@ -134,6 +134,7 @@ async fn threads_expose_both_thread_and_reply_pagination_without_discarding_curs
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!({"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"thread1","path":"a.rs","line":4,"diffSide":"LEFT","isResolved":false,"isOutdated":true,"viewerCanResolve":true,"comments":{"nodes":[{"id":"comment1","body":"body","url":"https://github.com/team/repo/pull/7","author":null,"createdAt":"2026-10-06T10:00:00Z","updatedAt":"2026-10-06T11:00:00Z","viewerCanUpdate":false,"viewerCanDelete":false}],"pageInfo":{"hasNextPage":true,"endCursor":"replies"}}}],"pageInfo":{"hasNextPage":true,"endCursor":"threads"}}}}}}));
     let result = github(http.clone())
+        .await
         .review_threads(&repository(), 7, Some("previous"))
         .await
         .unwrap();
@@ -172,7 +173,7 @@ async fn review_diff_uses_the_merge_base_and_rejects_a_head_change_during_file_l
         }
         http.push(200, serde_json::to_value(after).unwrap());
     }
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let result = client
         .review_diff(&repository(), 7, &initial.head.sha, 1)
         .await
@@ -210,7 +211,7 @@ async fn reviewer_requests_and_removals_use_users_and_team_slugs_and_verify_the_
         200,
         json!({"number":7,"requested_reviewers":[],"requested_teams":[]}),
     );
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert_eq!(
         client
             .requested_reviewers(&repository(), 7)
@@ -287,7 +288,7 @@ async fn review_comment_edits_and_deletes_validate_parent_and_acknowledgement() 
         200,
         json!({"data":{"deletePullRequestReviewComment":{"clientMutationId":"comment"}}}),
     );
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert_eq!(
         client
             .update_review_comment(&repository(), 7, "comment", "Updated")

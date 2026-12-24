@@ -6,46 +6,49 @@ struct EnvironmentModel {
     initially_offline: bool,
 }
 impl ModelService for EnvironmentModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let output = if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
-            let alias = crate::execution_environments::config_tests::single_alias(request);
-            let instructions = request.instructions.as_deref().unwrap();
-            assert!(instructions.contains(&format!(r#""environmentId":"{alias}""#)));
-            assert!(!instructions.contains(r#""environmentId":"worker""#));
-            assert_eq!(
-                serde_json::to_string(request)
-                    .unwrap()
-                    .contains(&format!("Execution environment {alias} is offline.")),
-                self.initially_offline,
-            );
-            vec![ResponseItem::ToolCall(ToolCall {
-                id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
-                name: ash_protocol::ToolName::new("environment").unwrap(),
-                arguments: serde_json::json!({"environment":alias, "operation":self.operation}),
-            })]
-        } else {
-            vec![ResponseItem::Text("done".into())]
-        };
-        let stop_reason = if matches!(output[0], ResponseItem::ToolCall(_)) {
-            StopReason::ToolUse
-        } else {
-            StopReason::Completed
-        };
-        Ok(ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let output = if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                let alias = crate::execution_environments::config_tests::single_alias(request);
+                let instructions = request.instructions.as_deref().unwrap();
+                assert!(instructions.contains(&format!(r#""environmentId":"{alias}""#)));
+                assert!(!instructions.contains(r#""environmentId":"worker""#));
+                assert_eq!(
+                    serde_json::to_string(request)
+                        .unwrap()
+                        .contains(&format!("Execution environment {alias} is offline.")),
+                    self.initially_offline,
+                );
+                vec![ResponseItem::ToolCall(ToolCall {
+                    id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
+                    name: ash_protocol::ToolName::new("environment").unwrap(),
+                    arguments: serde_json::json!({"environment":alias, "operation":self.operation}),
+                })]
+            } else {
+                vec![ResponseItem::Text("done".into())]
+            };
+            let stop_reason = if matches!(output[0], ResponseItem::ToolCall(_)) {
+                StopReason::ToolUse
+            } else {
+                StopReason::Completed
+            };
+            Ok(ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn execution_environment_turn_waits_for_approval_and_persists_a_large_remote_write() {
     let root = tempfile::tempdir().unwrap();
     let environment = Arc::new(
@@ -99,6 +102,7 @@ async fn run_environment_turn(
         operation,
         initially_offline,
     }))
+    .await
     .with_execution_environments(vec![exec_server::ExecutionEnvironment::Remote(remote)])
     .unwrap();
     let mut connection = server.connection();
@@ -106,8 +110,9 @@ async fn run_environment_turn(
         &server,
         &mut connection,
         serde_json::json!({"agentInteractions":{"version":1,"kinds":["approval"]}}),
-    );
-    let session = create_session(&server, &mut connection, 2, "execution-session");
+    )
+    .await;
+    let session = create_session(&server, &mut connection, 2, "execution-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(
         &server,
@@ -116,7 +121,8 @@ async fn run_environment_turn(
         "execution-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let started = call(
         &server,
@@ -127,7 +133,7 @@ async fn run_environment_turn(
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"write the result in the selected environment"}]}
             }
         }),
-    );
+    ).await;
     let turn_id = started["result"]["value"]["turnId"]
         .as_str()
         .expect("turn starts");
@@ -169,7 +175,7 @@ async fn run_environment_turn(
                 "request":{"type":"resolveInteraction","expectedSequence":sequence,"threadId":thread_id,"turnId":turn_id,"requestId":request_id,"response":{"type":"approval","response":{"decision":"approveOnce"}}}
             }
         }),
-    );
+    ).await;
     assert!(resolved.get("error").is_none(), "{resolved}");
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     server
@@ -180,7 +186,7 @@ async fn run_environment_turn(
         .items
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn execution_environment_offline_is_reported_in_context_and_tool_result() {
     let root = tempfile::tempdir().unwrap();
     let environment = Arc::new(
@@ -220,25 +226,25 @@ async fn execution_environment_offline_is_reported_in_context_and_tool_result() 
     )));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn execution_environment_recovers_a_lost_start_response_without_reexecution() {
     recover_command_response(LostResponse::Start).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn execution_environment_recovers_a_lost_read_response_without_losing_output() {
     recover_command_response(LostResponse::Read).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn execution_environment_observes_a_lost_file_commit_without_republishing() {
     recover_command_response(LostResponse::FileCommit).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn execution_environment_reports_an_interrupted_upload_as_not_published() {
     recover_command_response(LostResponse::FileChunk).await;

@@ -103,22 +103,67 @@ impl<R: BufRead> JsonlReader<R> {
         if read == 0 {
             return Ok(None);
         }
-        if bytes.last() == Some(&b'\n') {
-            bytes.pop();
-        }
-        if bytes.last() == Some(&b'\r') {
-            bytes.pop();
-        }
-        if bytes.len() > self.max_message_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "JSON-RPC message exceeds limit",
-            ));
-        }
-        String::from_utf8(bytes).map(Some).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidData, "JSON-RPC message is not UTF-8")
-        })
+        decode_message(bytes, self.max_message_bytes)
     }
+}
+
+fn decode_message(mut bytes: Vec<u8>, limit: usize) -> io::Result<Option<String>> {
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    if bytes.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "JSON-RPC message exceeds limit",
+        ));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "JSON-RPC message is not UTF-8"))
+}
+
+/// Reads one bounded JSON line from an async pipe. Cancelling a read ends this stream.
+pub async fn read_json_line(
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    limit: usize,
+) -> io::Result<Option<String>> {
+    use tokio::io::AsyncBufReadExt;
+    use tokio::io::AsyncReadExt;
+    let mut bytes = Vec::new();
+    let read = reader
+        .take((limit as u64).saturating_add(2))
+        .read_until(b'\n', &mut bytes)
+        .await?;
+    if read == 0 {
+        return Ok(None);
+    }
+    decode_message(bytes, limit)
+}
+
+/// Writes a single bounded JSON line, including its delimiter, to an async pipe.
+pub async fn write_json_line(
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    message: &str,
+    limit: usize,
+) -> io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    check_size(message, limit)?;
+    writer.write_all(message.as_bytes()).await?;
+    writer.write_all(b"\n").await?;
+    writer.flush().await
+}
+
+fn check_size(message: &str, limit: usize) -> io::Result<()> {
+    if message.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "JSON-RPC message exceeds limit",
+        ));
+    }
+    Ok(())
 }
 
 /// The bounded single-writer half of a JSON Lines transport.
@@ -136,12 +181,7 @@ impl<W: Write> JsonlWriter<W> {
     }
 
     pub fn write_message(&mut self, message: &str) -> io::Result<()> {
-        if message.len() > self.max_message_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "JSON-RPC message exceeds limit",
-            ));
-        }
+        check_size(message, self.max_message_bytes)?;
         self.writer.write_all(message.as_bytes())?;
         self.writer.write_all(b"\n")?;
         self.writer.flush()

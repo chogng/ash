@@ -1,3 +1,4 @@
+use crate::BlockingHttpClient;
 use crate::CertificateBundle;
 use crate::HttpBodySink;
 use crate::HttpClient;
@@ -61,8 +62,8 @@ fn revoked_request_cannot_resume_after_policy_is_relaxed() {
     assert!(policy.acquire("https://api.example.com/v1").is_ok());
 }
 
-#[test]
-fn cancellable_transport_preserves_custom_tls_trust() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_transport_preserves_custom_tls_trust() {
     let server = Server::reply(
         b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_vec(),
     );
@@ -75,12 +76,12 @@ fn cancellable_transport_preserves_custom_tls_trust() {
     .unwrap();
     let client = ReqwestHttpClient::with_network(network).unwrap();
     let request = HttpRequest::new(HttpMethod::Get, server.url(), Vec::new(), Vec::new()).unwrap();
-    assert_eq!(client.execute(&request).unwrap().body(), b"ok");
+    assert_eq!(client.execute(&request).await.unwrap().body(), b"ok");
     assert_eq!(server.request().line, "GET / HTTP/1.1");
 }
 
-#[test]
-fn cancellable_transport_rejects_private_ip_before_connecting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_transport_rejects_private_ip_before_connecting() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let network = OutboundNetworkSnapshot::new(
@@ -98,7 +99,7 @@ fn cancellable_transport_rejects_private_ip_before_connecting() {
     )
     .unwrap();
     assert!(matches!(
-        client.execute(&request),
+        client.execute(&request).await,
         Err(HttpClientError::Transport(_))
     ));
     assert_eq!(
@@ -107,8 +108,8 @@ fn cancellable_transport_rejects_private_ip_before_connecting() {
     );
 }
 
-#[test]
-fn cancellable_transport_rechecks_redirect_target() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_transport_rechecks_redirect_target() {
     let server = Server::reply(b"HTTP/1.1 302 Found\r\nLocation: https://blocked.example.test/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec());
     let policy = OutboundNetworkPolicy::new(hosts(&["127.0.0.1"]));
     let roots = CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap();
@@ -125,15 +126,15 @@ fn cancellable_transport_rechecks_redirect_target() {
     let client = ReqwestHttpClient::with_network(network).unwrap();
     let request = HttpRequest::new(HttpMethod::Get, server.url(), Vec::new(), Vec::new()).unwrap();
     assert!(matches!(
-        client.execute(&request),
+        client.execute(&request).await,
         Err(HttpClientError::InvalidRequest(_))
     ));
     assert_eq!(server.request().line, "GET / HTTP/1.1");
     server.assert_no_more_requests();
 }
 
-#[test]
-fn cancellable_transport_uses_selected_proxy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_transport_uses_selected_proxy() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (request_line, seen) = mpsc::channel();
@@ -167,7 +168,7 @@ fn cancellable_transport_uses_selected_proxy() {
         Vec::new(),
     )
     .unwrap();
-    assert_eq!(client.execute(&request).unwrap().body(), b"ok");
+    assert_eq!(client.execute(&request).await.unwrap().body(), b"ok");
     assert_eq!(
         seen.recv_timeout(Duration::from_secs(2)).unwrap(),
         "GET http://example.test/data HTTP/1.1"
@@ -175,8 +176,8 @@ fn cancellable_transport_uses_selected_proxy() {
     proxy.join().unwrap();
 }
 
-#[test]
-fn revocation_cancels_the_active_http_body_read() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revocation_cancels_the_active_http_body_read() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (accepted, started) = mpsc::channel();
@@ -213,13 +214,16 @@ fn revocation_cancels_the_active_http_body_read() {
     .unwrap();
     let (observed, delivered) = mpsc::channel();
     let (finished, result) = mpsc::channel();
-    let caller = std::thread::spawn(move || {
+    let caller = tokio::spawn(async move {
         let mut sink = RecordingSink {
             bytes: Vec::new(),
             observed,
         };
         finished
-            .send((client.execute_streaming(&request, &mut sink), sink.bytes))
+            .send((
+                client.execute_streaming(&request, &mut sink).await,
+                sink.bytes,
+            ))
             .unwrap();
     });
     started.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -229,12 +233,12 @@ fn revocation_cancels_the_active_http_body_read() {
     let (outcome, bytes) = result.recv_timeout(Duration::from_secs(2)).unwrap();
     assert!(matches!(outcome, Err(HttpClientError::InvalidRequest(_))));
     assert_eq!(bytes, b"first");
-    caller.join().unwrap();
+    caller.await.unwrap();
     server.join().unwrap();
 }
 
-#[test]
-fn caller_cancellation_closes_the_active_http_socket() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn caller_cancellation_closes_the_active_http_socket() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (accepted, started) = mpsc::channel();
@@ -270,9 +274,9 @@ fn caller_cancellation_closes_the_active_http_socket() {
     let cancellation = CancellationSource::new();
     let token = cancellation.token();
     let (finished, result) = mpsc::channel();
-    let caller = std::thread::spawn(move || {
+    let caller = tokio::spawn(async move {
         finished
-            .send(client.execute_with_cancellation(&request, &token))
+            .send(client.send_async(&request, &token, None).await)
             .unwrap();
     });
     started.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -281,7 +285,7 @@ fn caller_cancellation_closes_the_active_http_socket() {
         result.recv_timeout(Duration::from_secs(2)).unwrap(),
         Err(HttpClientError::Transport(_))
     ));
-    caller.join().unwrap();
+    caller.await.unwrap();
     server.join().unwrap();
 }
 
@@ -335,8 +339,8 @@ impl HttpBodySink for RecordingSink {
     }
 }
 
-#[test]
-fn cancellable_transport_reports_a_direct_connection_failure_without_peer_details() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_transport_reports_a_direct_connection_failure_without_peer_details() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!(
         "http://{}/private?key=secret",
@@ -349,7 +353,7 @@ fn cancellable_transport_reports_a_direct_connection_failure_without_peer_detail
     .unwrap();
     let client = ReqwestHttpClient::with_network(network).unwrap();
     let request = HttpRequest::new(HttpMethod::Get, url, Vec::new(), Vec::new()).unwrap();
-    let error = client.execute(&request).unwrap_err();
+    let error = client.execute(&request).await.unwrap_err();
     assert_eq!(
         error,
         crate::HttpClientError::Connection(crate::HttpConnectionFailure::Connect)
@@ -358,8 +362,8 @@ fn cancellable_transport_reports_a_direct_connection_failure_without_peer_detail
     assert!(!error.to_string().contains("127.0.0.1"));
 }
 
-#[test]
-fn cancellable_transport_reports_an_unreachable_selected_proxy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_transport_reports_an_unreachable_selected_proxy() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy = format!("http://user:private-key@{}", listener.local_addr().unwrap());
     drop(listener);
@@ -375,7 +379,7 @@ fn cancellable_transport_reports_an_unreachable_selected_proxy() {
         Vec::new(),
     )
     .unwrap();
-    let error = client.execute(&request).unwrap_err();
+    let error = client.execute(&request).await.unwrap_err();
     assert_eq!(
         error,
         crate::HttpClientError::Connection(crate::HttpConnectionFailure::Proxy)

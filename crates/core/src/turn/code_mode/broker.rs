@@ -60,6 +60,7 @@ pub struct CodeModeBroker {
 }
 
 pub(super) struct CodeModeBrokerInner {
+    pub(super) executor: tokio::runtime::Handle,
     pub(super) threads: Arc<ThreadController>,
     pub(super) sessions: Mutex<BTreeMap<(String, String), CodeModeSession>>,
     host: CodeModeHost,
@@ -116,6 +117,7 @@ impl TurnKey {
 
 impl CodeModeBroker {
     pub(crate) fn new(
+        executor: tokio::runtime::Handle,
         threads: Arc<ThreadController>,
         tools: Arc<dyn ToolService>,
         policy: Arc<dyn ActionPolicyService>,
@@ -124,6 +126,7 @@ impl CodeModeBroker {
             tools,
             policy,
             inner: Arc::new(CodeModeBrokerInner {
+                executor,
                 threads,
                 sessions: Mutex::new(BTreeMap::new()),
                 host: CodeModeHost::default(),
@@ -418,7 +421,10 @@ impl CodeModeBroker {
         };
         // Nested execution validates the original tool-owned definition. Session
         // parameters and model wording only affect the JavaScript declarations.
-        let mut model_catalog = frozen_catalog.clone().for_session(&snapshot.session_id)?;
+        let mut model_catalog = frozen_catalog
+            .clone()
+            .for_session(&snapshot.session_id)
+            .await?;
         if let Some(instructions) = snapshot
             .turns
             .iter()

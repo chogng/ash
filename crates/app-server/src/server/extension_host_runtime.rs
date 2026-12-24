@@ -5,7 +5,6 @@ use std::sync::Mutex;
 use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use ash_core_plugins::ExtensionPackageManager;
@@ -26,6 +25,10 @@ use ash_file_access::Permission;
 use serde_json::Value;
 
 use super::update_broker::UpdateBroker;
+use crate::host_runtime::BackgroundHandle;
+use crate::host_runtime::BackgroundTasks;
+use crate::host_runtime::HostRuntime;
+use crate::host_runtime::blocking;
 
 mod authority;
 mod client;
@@ -53,6 +56,10 @@ const HEALTH_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
 pub(super) struct ExtensionHostRuntime {
+    // Drain client calls before releasing the fleet. A worker may borrow the fleet
+    // through its weak binding but must never own its own shutdown barrier.
+    monitor: Arc<tokio::sync::Mutex<Option<crate::host_runtime::Worker>>>,
+    invocations: Arc<BackgroundTasks>,
     inner: Arc<RuntimeInner>,
 }
 
@@ -64,13 +71,20 @@ impl std::fmt::Debug for ExtensionHostRuntime {
     }
 }
 
-type CredentialHandler = dyn Fn(
-        &str,
-        Option<&str>,
-        &ash_async_utils::CancellationToken,
-    ) -> Result<
-        external_ext_protocol::services::CoreServiceResponse,
-        ash_external_ext::HostFailure,
+type CredentialHandler = dyn for<'a> Fn(
+        &'a str,
+        Option<&'a str>,
+        &'a ash_async_utils::CancellationToken,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        external_ext_protocol::services::CoreServiceResponse,
+                        ash_external_ext::HostFailure,
+                    >,
+                > + Send
+                + 'a,
+        >,
     > + Send
     + Sync;
 
@@ -90,11 +104,10 @@ struct RuntimeInner {
     updates: Arc<UpdateBroker>,
     client_host: Arc<crate::client_host::ClientHost>,
     state: Mutex<FleetState>,
-    reconcile_gate: Mutex<()>,
+    reconcile_gate: tokio::sync::Mutex<()>,
     sessions: Mutex<InvocationSessionStore>,
     next_invocation_id: AtomicU64,
-    shutdown: Mutex<Option<std::sync::mpsc::Sender<()>>>,
-    worker: Mutex<Option<JoinHandle<()>>>,
+    host: HostRuntime,
 }
 
 struct FleetState {
@@ -155,7 +168,7 @@ enum EditorClientScope {
 
 struct RuntimeEntry {
     scope: source::EditorExtensionScope,
-    activation_gate: Arc<Mutex<()>>,
+    activation_gate: Arc<tokio::sync::Mutex<()>>,
     version: String,
     workspace_read: source::WorkspaceReadAccess,
     backend_channels: BTreeMap<String, String>,
@@ -243,7 +256,7 @@ impl ExtensionHostRuntime {
             .insert(provider, handler);
     }
     #[cfg(test)]
-    pub(super) fn start(
+    pub(super) async fn start(
         built_in_extensions: source::BuiltInEditorExtensions,
         plugin_authority: Option<PluginActivationAuthority>,
         plugins_manager: Option<Arc<ExtensionPackageManager>>,
@@ -256,6 +269,7 @@ impl ExtensionHostRuntime {
         environment: Option<BTreeMap<String, Option<String>>>,
     ) -> Result<Self, ExtensionHostError> {
         Self::start_with_debug(
+            HostRuntime::current().map_err(|_| ExtensionHostError::SpawnFailed)?,
             built_in_extensions,
             plugin_authority,
             plugins_manager,
@@ -268,9 +282,11 @@ impl ExtensionHostRuntime {
             environment,
             None,
         )
+        .await
     }
 
-    pub(super) fn start_with_debug(
+    pub(super) async fn start_with_debug(
+        host: HostRuntime,
         built_in_extensions: source::BuiltInEditorExtensions,
         plugin_authority: Option<PluginActivationAuthority>,
         plugins_manager: Option<Arc<ExtensionPackageManager>>,
@@ -298,7 +314,6 @@ impl ExtensionHostRuntime {
         let extension_packages_admission_changes = extension_packages_admission
             .as_ref()
             .and_then(|admission| admission.subscribe());
-        let (shutdown, shutdown_receiver) = std::sync::mpsc::channel();
         let inner = Arc::new(RuntimeInner {
             debug_access,
             secrets: Mutex::new(None),
@@ -324,44 +339,43 @@ impl ExtensionHostRuntime {
                 windows: BTreeMap::new(),
                 window_published: BTreeMap::new(),
             }),
-            reconcile_gate: Mutex::new(()),
+            reconcile_gate: tokio::sync::Mutex::new(()),
             sessions: Mutex::new(InvocationSessionStore::new(
                 MAXIMUM_GLOBAL_INVOCATIONS,
                 MAXIMUM_CONNECTION_INVOCATIONS,
             )),
             next_invocation_id: AtomicU64::new(1),
-            shutdown: Mutex::new(Some(shutdown)),
-            worker: Mutex::new(None),
+            host,
         });
         inner
             .reconcile_authority_locked(true)
+            .await
             .map_err(|_| ExtensionHostError::SpawnFailed)?;
         let weak = Arc::downgrade(&inner);
-        let worker = std::thread::Builder::new()
-            .name("ash-external-exts".into())
-            .spawn(move || {
-                runtime_worker(
-                    weak,
-                    plugin_changes,
-                    extension_packages_changes,
-                    extension_packages_admission_changes,
-                    shutdown_receiver,
-                )
-            })
-            .map_err(|_| ExtensionHostError::SpawnFailed)?;
-        *inner
-            .worker
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(worker);
-        Ok(Self { inner })
+        let invocations = Arc::new(BackgroundTasks::new(inner.host.handle()));
+        let monitor = crate::host_runtime::spawn_worker(inner.host.handle(), move |stop| {
+            runtime_worker(
+                weak,
+                plugin_changes,
+                extension_packages_changes,
+                extension_packages_admission_changes,
+                stop,
+            )
+        });
+        Ok(Self {
+            monitor: Arc::new(tokio::sync::Mutex::new(Some(monitor))),
+            invocations,
+            inner,
+        })
     }
 
     /// A remote window has its own extension processes but shares installation and grant owners.
-    pub(super) fn fork(
+    pub(super) async fn fork(
         &self,
         environment: BTreeMap<String, Option<String>>,
     ) -> Result<Self, ExtensionHostError> {
         let runtime = Self::start_with_debug(
+            self.inner.host.clone(),
             self.inner.built_in_extensions,
             self.inner.plugin_authority.clone(),
             self.inner.plugins_manager.clone(),
@@ -373,7 +387,8 @@ impl ExtensionHostRuntime {
             Arc::clone(&self.inner.client_host),
             Some(environment),
             self.inner.debug_access.clone(),
-        )?;
+        )
+        .await?;
         if let Some(storage) = self
             .inner
             .storage
@@ -402,36 +417,28 @@ impl ExtensionHostRuntime {
         if let Some(authorization) = authorization {
             runtime
                 .bind_dir(authorization)
+                .await
                 .map_err(|_| ExtensionHostError::AuthorityDenied)?;
         }
         Ok(runtime)
     }
 
-    pub(super) fn shutdown(&self) {
-        if let Some(shutdown) = self
-            .inner
-            .shutdown
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-        {
-            let _ = shutdown.send(());
-        }
-        if let Some(worker) = self
-            .inner
-            .worker
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-        {
-            let _ = worker.join();
-        }
-        if let Ok(_gate) = self.inner.reconcile_gate.lock() {
-            let _ = self.inner.retire_current(CancelReason::Shutdown);
+    async fn stop_monitor(&self) {
+        let mut monitor = self.monitor.lock().await;
+        if let Some(worker) = monitor.take() {
+            worker.shutdown().await;
         }
     }
 
-    pub(super) fn bind_dir(
+    pub(super) async fn shutdown(&self) {
+        self.stop_monitor().await;
+        self.invocations.shutdown().await;
+
+        let _gate = self.inner.reconcile_gate.lock().await;
+        let _ = self.inner.retire_current(CancelReason::Shutdown).await;
+    }
+
+    pub(super) async fn bind_dir(
         &self,
         authorization: Authorization,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
@@ -442,25 +449,24 @@ impl ExtensionHostRuntime {
                 ExtensionHostError::AuthorityDenied,
             ));
         }
-        let _gate = self
-            .inner
-            .reconcile_gate
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-        self.inner.retire_current(CancelReason::AuthorityRevoked)?;
+        let _gate = self.inner.reconcile_gate.lock().await;
+        self.inner
+            .retire_current(CancelReason::AuthorityRevoked)
+            .await?;
         self.inner
             .state
             .lock()
             .map_err(|_| ExtensionHostRuntimeError::Internal)?
             .authorization = Some(authorization);
-        self.inner.reconcile_authority_locked(true)
+        self.inner.reconcile_authority_locked(true).await
     }
 
-    pub(super) fn unbind_dir(&self) {
-        let Ok(_gate) = self.inner.reconcile_gate.lock() else {
-            return;
-        };
-        let _ = self.inner.retire_current(CancelReason::AuthorityRevoked);
+    pub(super) async fn unbind_dir(&self) {
+        let _gate = self.inner.reconcile_gate.lock().await;
+        let _ = self
+            .inner
+            .retire_current(CancelReason::AuthorityRevoked)
+            .await;
         {
             let Ok(mut state) = self.inner.state.lock() else {
                 return;
@@ -470,45 +476,44 @@ impl ExtensionHostRuntime {
             // event must never acquire the same generation in a different directory.
             state.source_revision = source::EditorExtensionSourceRevision::default();
         }
-        let _ = self.inner.reconcile_authority_locked(true);
+        let _ = self.inner.reconcile_authority_locked(true).await;
     }
 
-    pub(super) fn reconcile(
+    pub(super) async fn reconcile(
         &self,
         mode: ExtensionHostReconcileMode,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
-        self.reconcile_in_scope(ReconcileScope::All, mode)
+        self.reconcile_in_scope(ReconcileScope::All, mode).await
     }
 
-    pub(super) fn reconcile_for(
+    pub(super) async fn reconcile_for(
         &self,
         owner: u64,
         mode: ExtensionHostReconcileMode,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
-        self.reconcile_in_scope(ReconcileScope::Window(owner), mode)?;
+        self.reconcile_in_scope(ReconcileScope::Window(owner), mode)
+            .await?;
         Ok(self.snapshot_for(owner))
     }
 
-    fn reconcile_in_scope(
+    async fn reconcile_in_scope(
         &self,
         scope: ReconcileScope,
         mode: ExtensionHostReconcileMode,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
-        let _gate = self
-            .inner
-            .reconcile_gate
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
+        let _gate = self.inner.reconcile_gate.lock().await;
         match mode {
             ExtensionHostReconcileMode::Refresh => {
-                self.inner.reconcile_authority_locked(false)?;
-                self.inner.reconcile_health_locked()
+                self.inner.reconcile_authority_locked(false).await?;
+                self.inner.reconcile_health_locked().await
             }
-            ExtensionHostReconcileMode::RestartFailed => self.inner.restart_failed_locked(scope),
+            ExtensionHostReconcileMode::RestartFailed => {
+                self.inner.restart_failed_locked(scope).await
+            }
         }
     }
 
-    pub(super) fn activate_by_event(
+    pub(super) async fn activate_by_event(
         &self,
         owner: u64,
         extension_id: &str,
@@ -517,175 +522,20 @@ impl ExtensionHostRuntime {
         initialization: Option<external_ext_protocol::ExtensionHostInitialization>,
         files: Result<Arc<dyn ash_file_system::FileSystem>, ash_external_ext::HostFailure>,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
-        // Serialize duplicate first-use calls per extension. Holding the fleet gate while
-        // activate awaits editor IO would deadlock commands that activate another extension.
-        let activation_gate = {
-            let _gate = self
-                .inner
-                .reconcile_gate
-                .lock()
-                .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-            self.inner.reconcile_authority_locked(false)?;
-            self.inner
-                .ensure_window_entry(owner, extension_id, generation, &event)?;
-            self.inner
-                .state
-                .lock()
-                .map_err(|_| ExtensionHostRuntimeError::Internal)?
-                .entry(owner, extension_id)
-                .ok_or(ExtensionHostRuntimeError::Stale)?
-                .activation_gate
-                .clone()
-        };
-        let _activation = activation_gate
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-        let gate = self
-            .inner
-            .reconcile_gate
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-        self.inner.reconcile_authority_locked(false)?;
-        let (supervisor, handler) = {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-            let entry = state
-                .entry_mut(owner, extension_id)
-                .ok_or(ExtensionHostRuntimeError::Stale)?;
-            if entry.fallback.activation_generation != generation {
-                return Err(ExtensionHostRuntimeError::Stale);
-            }
-            let Some(plan) = &entry.pending_activation else {
-                // A fresh window instance may fail its authority check before a host starts.
-                // Publish that result before returning, including when no health tick ran yet.
-                let published = self.inner.refresh_generation_locked(&mut state)?;
-                let snapshot = state.snapshot_for(owner);
-                drop(state);
-                drop(gate);
-                self.inner.publish(published);
-                return Ok(snapshot);
-            };
-            if !plan.matches(&event) {
-                return Err(ExtensionHostRuntimeError::Stale);
-            }
-            let supervisor = entry
-                .supervisor
-                .clone()
-                .ok_or_else(|| entry_host_error(entry))?;
-            let handler = match entry.client_scope {
-                EditorClientScope::Pending => {
-                    let client_host = Arc::clone(&self.inner.client_host);
-                    let extension_id = extension_id.to_owned();
-                    let workspace_read = entry.workspace_read;
-                    let binding = EditorClientBinding {
-                        runtime: Arc::downgrade(&self.inner),
-                        activation: Arc::downgrade(&entry.activation_gate),
-                        backend_channels: entry.backend_channels.clone(),
-                        client_host,
-                        owner,
-                        extension_id,
-                        workspace_read,
-                        credential_providers: entry
-                            .deployment
-                            .as_ref()
-                            .map(|deployment| deployment.credential_providers.clone())
-                            .unwrap_or_default(),
-                        credential_services: Arc::clone(&self.inner.credential_services),
-                        files,
-                    };
-                    let handler: Arc<ash_external_ext::ExtensionBackgroundClientHandler> =
-                        Arc::new(move |context, operation, token, timeout| {
-                            binding.request(context, operation, token, timeout)
-                        });
-                    entry.client_scope = EditorClientScope::Bound { owner };
-                    Some(handler)
-                }
-                EditorClientScope::Unsupported => None,
-                EditorClientScope::Bound { .. } => return Err(ExtensionHostRuntimeError::Stale),
-            };
-            entry.pending_activation = None;
-            (supervisor, handler)
-        };
-        drop(gate);
-        let runtime = Arc::downgrade(&self.inner);
-        let registered_extension = extension_id.to_owned();
-        supervisor.set_registration_listener(Arc::new(move |context| {
-            let Some(runtime) = runtime.upgrade() else {
-                return;
-            };
-            let published = {
-                let Ok(mut state) = runtime.state.lock() else {
-                    return;
-                };
-                let current = state
-                    .entry(owner, &registered_extension)
-                    .and_then(|entry| entry.supervisor.as_ref())
-                    .map(ExtensionHostSupervisor::snapshot);
-                if !current.is_some_and(|snapshot| {
-                    snapshot.incarnation == context.incarnation
-                        && snapshot.activation_generation == context.activation_generation
-                }) {
-                    return;
-                }
-                runtime.refresh_generation_locked(&mut state).ok().flatten()
-            };
-            runtime.publish(published);
-        }));
-        let failure = supervisor
-            .start_with_client(initialization, handler)
-            .err()
-            .map(|error| projection::runtime_failure(&error, nonzero_incarnation(&supervisor)));
-        let gate = self
-            .inner
-            .reconcile_gate
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-        let current = self
-            .inner
-            .state
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?
-            .entry(owner, extension_id)
-            .is_some_and(|entry| {
-                entry.fallback.activation_generation == generation
-                    && match entry.client_scope {
-                        EditorClientScope::Unsupported => true,
-                        EditorClientScope::Pending => false,
-                        EditorClientScope::Bound {
-                            owner: bound_owner, ..
-                        } => owner == bound_owner,
-                    }
-            });
-        if !current {
-            drop(gate);
-            let _ = supervisor.shutdown();
-            return Err(ExtensionHostRuntimeError::Stale);
-        }
-        let published = {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-            state
-                .entry_mut(owner, extension_id)
-                .ok_or(ExtensionHostRuntimeError::Stale)?
-                .failure = failure;
-            self.inner.refresh_generation_locked(&mut state)?
-        };
-        self.inner.publish(published);
-        Ok(self.snapshot_for(owner))
+        self.inner
+            .activate_by_event(
+                owner,
+                extension_id,
+                generation,
+                event,
+                initialization,
+                files,
+            )
+            .await
     }
 
     pub(super) fn snapshot_for(&self, owner: u64) -> ExtensionHostFleetSnapshot {
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .snapshot_for(owner)
+        self.inner.snapshot_for(owner)
     }
 
     /// Product runtime identities come from release deployments, never renderer input.
@@ -715,13 +565,15 @@ impl ExtensionHostRuntime {
             .collect()
     }
 
-    pub(super) fn start_invocation(
+    pub(super) async fn start_invocation(
         &self,
         owner: u64,
         request: ExtensionHostInvocationRequest,
         files: Result<Arc<dyn ash_file_system::FileSystem>, ash_external_ext::HostFailure>,
     ) -> Result<(String, Option<Duration>), ExtensionHostRuntimeError> {
-        self.inner.start_invocation(owner, request, files)
+        self.inner
+            .start_invocation(self.invocations.handle(), owner, request, files)
+            .await
     }
 
     pub(super) fn read_invocation(
@@ -749,11 +601,9 @@ impl ExtensionHostRuntime {
             .cancel(owner, id, CancelReason::Caller, retention)
     }
 
-    pub(super) fn close_owner(&self, owner: u64) {
+    pub(super) async fn close_owner(&self, owner: u64) {
         let (entries, handles) = {
-            let Ok(_gate) = self.inner.reconcile_gate.lock() else {
-                return;
-            };
+            let _gate = self.inner.reconcile_gate.lock().await;
             let entries = self
                 .inner
                 .state
@@ -780,7 +630,7 @@ impl ExtensionHostRuntime {
         cancel_handles(handles, CancelReason::Shutdown);
         for entry in entries.into_values() {
             if let Some(supervisor) = entry.supervisor {
-                let _ = supervisor.shutdown();
+                let _ = supervisor.shutdown().await;
             }
         }
         let resolvers = self
@@ -822,47 +672,52 @@ impl ExtensionHostRuntime {
         }
         // Socket resources outlive individual invocations, but never their owning connection.
         // Cleanup stays in the SDK owner and cannot issue client requests after disconnect.
-        let _ = std::thread::Builder::new()
-            .name("ash-extension-connection-cleanup".into())
-            .spawn(move || {
-                for (supervisor, registration_id, incarnation, activation_generation) in resolvers {
-                    let (Some(incarnation), Some(activation_generation)) = (
-                        NonZeroU64::new(incarnation),
-                        NonZeroU64::new(activation_generation),
-                    ) else {
-                        continue;
-                    };
-                    let deadline = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as u64
-                        + 10_000;
-                    let request = ExtensionInvocation {
-                        registration_id,
-                        operation: "remoteReleaseOwner".into(),
-                        payload: serde_json::json!({"__connectionOwner": owner.to_string()}),
-                        deadline_unix_millis: NonZeroU64::new(deadline)
-                            .expect("cleanup deadline is positive"),
-                    };
-                    if let Ok(handle) = supervisor.begin_fenced_invoke(
+        self.invocations.handle().spawn(move |stop| async move {
+            let stop = stop.token();
+            for (supervisor, registration_id, incarnation, activation_generation) in resolvers {
+                if stop.is_cancelled() {
+                    break;
+                }
+                let (Some(incarnation), Some(activation_generation)) = (
+                    NonZeroU64::new(incarnation),
+                    NonZeroU64::new(activation_generation),
+                ) else {
+                    continue;
+                };
+                let deadline = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64
+                    + 10_000;
+                let request = ExtensionInvocation {
+                    registration_id,
+                    operation: "remoteReleaseOwner".into(),
+                    payload: serde_json::json!({"__connectionOwner": owner.to_string()}),
+                    deadline_unix_millis: NonZeroU64::new(deadline)
+                        .expect("cleanup deadline is positive"),
+                };
+                if let Ok(handle) = supervisor
+                    .begin_fenced_invoke(
                         ExtensionInvocationTarget {
                             registration_generation: None,
                             incarnation,
                             activation_generation,
                         },
                         request,
-                    ) {
-                        let _ = handle.wait();
-                    }
+                    )
+                    .await
+                {
+                    let _ = handle.wait_while(|| !stop.is_cancelled()).await;
                 }
-            });
+            }
+        });
     }
 }
 
 struct EditorClientBinding {
     runtime: Weak<RuntimeInner>,
     // The entry identity fences replacement supervisors whose local counters may repeat.
-    activation: Weak<Mutex<()>>,
+    activation: Weak<tokio::sync::Mutex<()>>,
     backend_channels: BTreeMap<String, String>,
     credential_providers: Vec<String>,
     credential_services: Arc<Mutex<BTreeMap<String, Arc<CredentialHandler>>>>,
@@ -876,7 +731,7 @@ struct EditorClientBinding {
 impl EditorClientBinding {
     /// A product grant binds a channel to one exact provider deployment. A package
     /// cannot replace a disabled provider by registering the same channel name.
-    fn request_channel(
+    async fn request_channel(
         &self,
         channel: &str,
         payload: Value,
@@ -954,23 +809,22 @@ impl EditorClientBinding {
                 .map(|_| entry.fallback.activation_generation)
         };
         if let Some(generation) = activation {
-            ExtensionHostRuntime {
-                inner: Arc::clone(&runtime),
-            }
-            .activate_by_event(
-                self.owner,
-                provider,
-                generation,
-                source::ActivationEvent::Capability(channel.into()),
-                None,
-                self.files.clone(),
-            )
-            .map_err(|_| {
-                failure(
-                    HostErrorCode::RegistrationNotFound,
-                    "capability activation failed",
+            runtime
+                .activate_by_event(
+                    self.owner,
+                    provider,
+                    generation,
+                    source::ActivationEvent::Capability(channel.into()),
+                    None,
+                    self.files.clone(),
                 )
-            })?;
+                .await
+                .map_err(|_| {
+                    failure(
+                        HostErrorCode::RegistrationNotFound,
+                        "capability activation failed",
+                    )
+                })?;
             token
                 .check()
                 .map_err(|_| failure(HostErrorCode::Cancelled, "capability request cancelled"))?;
@@ -1046,35 +900,16 @@ impl EditorClientBinding {
                         })?,
                 },
             )
+            .await
             .map_err(&host_failure)?;
-        let result = std::thread::scope(|scope| {
-            let (done, completion) = std::sync::mpsc::channel();
-            let handle_ref = &handle;
-            scope.spawn(move || {
-                while completion.recv_timeout(Duration::from_millis(10))
-                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                {
-                    if token.is_cancelled() {
-                        let _ = handle_ref.cancel(CancelReason::Caller);
-                        break;
-                    }
-                }
-            });
-            let result = handle.wait_with_client(|operation, token, remaining| {
-                binding.request(
-                    ash_external_ext::HostEventContext::new(
-                        snapshot.incarnation,
-                        snapshot.activation_generation,
-                    ),
-                    operation,
-                    token,
-                    remaining,
-                )
-            });
-            let _ = done.send(());
-            result
-        })
-        .map_err(host_failure)?;
+        let context = ash_external_ext::HostEventContext::new(
+            snapshot.incarnation,
+            snapshot.activation_generation,
+        );
+        let result = binding
+            .wait_for_invocation(&handle, context, token, CancelReason::Caller)
+            .await
+            .map_err(host_failure)?;
         token
             .check()
             .map_err(|_| failure(HostErrorCode::Cancelled, "capability request cancelled"))?;
@@ -1083,100 +918,129 @@ impl EditorClientBinding {
         })
     }
 
-    fn request(
-        &self,
+    /// A nested data channel can itself request editor services. Box at the
+    /// recursion boundary, and keep draining the parent's response after cancel.
+    fn wait_for_invocation<'a>(
+        &'a self,
+        handle: &'a ash_external_ext::ExtensionInvocationHandle,
+        context: ash_external_ext::HostEventContext,
+        stop: &'a ash_async_utils::CancellationToken,
+        reason: CancelReason,
+    ) -> futures::future::BoxFuture<'a, Result<ash_external_ext::InvokeResult, ExtensionHostError>>
+    {
+        Box::pin(handle.wait_with_client_cancellable(
+            stop,
+            reason,
+            move |operation, token, remaining| async move {
+                self.request_async(context, operation, &token, remaining)
+                    .await
+            },
+        ))
+    }
+
+    fn request_async<'a>(
+        &'a self,
         context: ash_external_ext::HostEventContext,
         operation: external_ext_protocol::ExtensionClientOperation,
-        token: &ash_async_utils::CancellationToken,
+        token: &'a ash_async_utils::CancellationToken,
         timeout: Duration,
-    ) -> Result<external_ext_protocol::ExtensionClientResult, ash_external_ext::HostFailure> {
-        if let external_ext_protocol::ExtensionClientOperation::BackendRequest {
-            capability,
-            method,
-            params,
-            progress: None,
-        } = &operation
-            && method == "receiveData"
-        {
-            return self.request_channel(capability, params.clone(), token, timeout);
-        }
-        if let external_ext_protocol::ExtensionClientOperation::ReadWorkspaceFile { path } =
-            &operation
-        {
-            return client::read_workspace_file(self.workspace_read, &self.files, path, token);
-        }
-        if matches!(
-            operation,
-            external_ext_protocol::ExtensionClientOperation::ReadResourceFile { .. }
-                | external_ext_protocol::ExtensionClientOperation::StatResource { .. }
-                | external_ext_protocol::ExtensionClientOperation::ReadResourceDirectory { .. }
-        ) && self.workspace_read == source::WorkspaceReadAccess::Denied
-        {
-            return Err(external_ext_protocol::HostFailure {
-                code: external_ext_protocol::HostErrorCode::PermissionDenied,
-                message: "extension has no directory read permission".into(),
-            });
-        }
-        if let external_ext_protocol::ExtensionClientOperation::CoreService { request } = &operation
-        {
-            if matches!(
-                request,
-                external_ext_protocol::services::CoreServiceRequest::StorageGet { .. }
-                    | external_ext_protocol::services::CoreServiceRequest::StorageSet { .. }
-                    | external_ext_protocol::services::CoreServiceRequest::StorageDelete { .. }
-            ) {
-                return self.storage(context, request, token, timeout);
+    ) -> futures::future::BoxFuture<
+        'a,
+        Result<external_ext_protocol::ExtensionClientResult, ash_external_ext::HostFailure>,
+    > {
+        Box::pin(async move {
+            if let external_ext_protocol::ExtensionClientOperation::BackendRequest {
+                capability,
+                method,
+                params,
+                progress: None,
+            } = &operation
+                && method == "receiveData"
+            {
+                return self
+                    .request_channel(capability, params.clone(), token, timeout)
+                    .await;
+            }
+            if let external_ext_protocol::ExtensionClientOperation::ReadWorkspaceFile { path } =
+                &operation
+            {
+                return blocking(|| {
+                    client::read_workspace_file(self.workspace_read, &self.files, path, token)
+                });
             }
             if matches!(
-                request,
-                external_ext_protocol::services::CoreServiceRequest::SecretLoad { .. }
-                    | external_ext_protocol::services::CoreServiceRequest::SecretStore { .. }
-                    | external_ext_protocol::services::CoreServiceRequest::SecretDelete { .. }
-            ) {
-                return self.secrets(context, request, token, timeout);
-            }
-            let denied = || external_ext_protocol::HostFailure {
-                code: external_ext_protocol::HostErrorCode::PermissionDenied,
-                message: "credential service is not granted to this package".into(),
-            };
-            let external_ext_protocol::services::CoreServiceRequest::CredentialGet {
-                provider_id,
-                host,
-                account_id,
-            } = request
-            else {
-                return Err(denied());
-            };
-            if !self.credential_providers.contains(provider_id)
-                || host.is_empty()
-                || host.len() > 253
-                || host.chars().any(char::is_control)
-                || account_id.as_ref().is_some_and(|id| id.len() > 1024)
+                operation,
+                external_ext_protocol::ExtensionClientOperation::ReadResourceFile { .. }
+                    | external_ext_protocol::ExtensionClientOperation::StatResource { .. }
+                    | external_ext_protocol::ExtensionClientOperation::ReadResourceDirectory { .. }
+            ) && self.workspace_read == source::WorkspaceReadAccess::Denied
             {
-                return Err(denied());
+                return Err(external_ext_protocol::HostFailure {
+                    code: external_ext_protocol::HostErrorCode::PermissionDenied,
+                    message: "extension has no directory read permission".into(),
+                });
             }
-            let parsed = url::Url::parse(&format!("https://{host}/")).map_err(|_| denied())?;
-            if parsed.host_str() != Some(host)
-                || parsed.port().is_some()
-                || !parsed.username().is_empty()
-                || parsed.password().is_some()
+            if let external_ext_protocol::ExtensionClientOperation::CoreService { request } =
+                &operation
             {
-                return Err(denied());
+                if matches!(
+                    request,
+                    external_ext_protocol::services::CoreServiceRequest::StorageGet { .. }
+                        | external_ext_protocol::services::CoreServiceRequest::StorageSet { .. }
+                        | external_ext_protocol::services::CoreServiceRequest::StorageDelete { .. }
+                ) {
+                    return self.storage(context, request, token, timeout).await;
+                }
+                if matches!(
+                    request,
+                    external_ext_protocol::services::CoreServiceRequest::SecretLoad { .. }
+                        | external_ext_protocol::services::CoreServiceRequest::SecretStore { .. }
+                        | external_ext_protocol::services::CoreServiceRequest::SecretDelete { .. }
+                ) {
+                    return blocking(|| self.secrets(context, request, token, timeout));
+                }
+                let denied = || external_ext_protocol::HostFailure {
+                    code: external_ext_protocol::HostErrorCode::PermissionDenied,
+                    message: "credential service is not granted to this package".into(),
+                };
+                let external_ext_protocol::services::CoreServiceRequest::CredentialGet {
+                    provider_id,
+                    host,
+                    account_id,
+                } = request
+                else {
+                    return Err(denied());
+                };
+                if !self.credential_providers.contains(provider_id)
+                    || host.is_empty()
+                    || host.len() > 253
+                    || host.chars().any(char::is_control)
+                    || account_id.as_ref().is_some_and(|id| id.len() > 1024)
+                {
+                    return Err(denied());
+                }
+                let parsed = url::Url::parse(&format!("https://{host}/")).map_err(|_| denied())?;
+                if parsed.host_str() != Some(host)
+                    || parsed.port().is_some()
+                    || !parsed.username().is_empty()
+                    || parsed.password().is_some()
+                {
+                    return Err(denied());
+                }
+                token.check().map_err(|_| denied())?;
+                let handler = self
+                    .credential_services
+                    .lock()
+                    .map_err(|_| denied())?
+                    .get(provider_id)
+                    .cloned()
+                    .ok_or_else(denied)?;
+                let response = handler(host, account_id.as_deref(), token).await?;
+                token.check().map_err(|_| denied())?;
+                return Ok(external_ext_protocol::ExtensionClientResult::CoreService { response });
             }
-            token.check().map_err(|_| denied())?;
-            let handler = self
-                .credential_services
-                .lock()
-                .map_err(|_| denied())?
-                .get(provider_id)
-                .cloned()
-                .ok_or_else(denied)?;
-            let response = handler(host, account_id.as_deref(), token)?;
-            token.check().map_err(|_| denied())?;
-            return Ok(external_ext_protocol::ExtensionClientResult::CoreService { response });
-        }
-        self.client_host
-            .request_with_timeout(
+            self.client_host
+            .request_with_timeout_async(
                 self.owner,
                 ash_app_server_protocol::protocol::registry::host_requests::ExtensionClientRequest,
                 &ash_app_server_protocol::protocol::extension_host::ExtensionClientRequestParams {
@@ -1188,6 +1052,7 @@ impl EditorClientBinding {
                 token,
                 timeout,
             )
+            .await
             .map_err(|error| {
                 use crate::client_host::ClientHostError;
                 let code = match error {
@@ -1202,20 +1067,187 @@ impl EditorClientBinding {
                     message: "editor service request failed".into(),
                 }
             })
+        })
     }
 }
 
 impl RuntimeInner {
-    fn start_invocation(
+    async fn activate_by_event(
         self: &Arc<Self>,
+        owner: u64,
+        extension_id: &str,
+        generation: u64,
+        event: source::ActivationEvent,
+        initialization: Option<external_ext_protocol::ExtensionHostInitialization>,
+        files: Result<Arc<dyn ash_file_system::FileSystem>, ash_external_ext::HostFailure>,
+    ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
+        // Serialize duplicate first-use calls per extension. Holding the fleet gate while
+        // activate awaits editor IO would deadlock commands that activate another extension.
+        let activation_gate = {
+            let _gate = self.reconcile_gate.lock().await;
+            self.reconcile_authority_locked(false).await?;
+            self.ensure_window_entry(owner, extension_id, generation, &event)
+                .await?;
+            self.state
+                .lock()
+                .map_err(|_| ExtensionHostRuntimeError::Internal)?
+                .entry(owner, extension_id)
+                .ok_or(ExtensionHostRuntimeError::Stale)?
+                .activation_gate
+                .clone()
+        };
+        let _activation = activation_gate.lock().await;
+        let gate = self.reconcile_gate.lock().await;
+        self.reconcile_authority_locked(false).await?;
+        let (supervisor, handler) = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| ExtensionHostRuntimeError::Internal)?;
+            let entry = state
+                .entry_mut(owner, extension_id)
+                .ok_or(ExtensionHostRuntimeError::Stale)?;
+            if entry.fallback.activation_generation != generation {
+                return Err(ExtensionHostRuntimeError::Stale);
+            }
+            let Some(plan) = &entry.pending_activation else {
+                // A fresh window instance may fail its authority check before a host starts.
+                // Publish that result before returning, including when no health tick ran yet.
+                let published = self.refresh_generation_locked(&mut state)?;
+                let snapshot = state.snapshot_for(owner);
+                drop(state);
+                drop(gate);
+                self.publish(published);
+                return Ok(snapshot);
+            };
+            if !plan.matches(&event) {
+                return Err(ExtensionHostRuntimeError::Stale);
+            }
+            let supervisor = entry
+                .supervisor
+                .clone()
+                .ok_or_else(|| entry_host_error(entry))?;
+            let handler = match entry.client_scope {
+                EditorClientScope::Pending => {
+                    let client_host = Arc::clone(&self.client_host);
+                    let extension_id = extension_id.to_owned();
+                    let workspace_read = entry.workspace_read;
+                    let binding = EditorClientBinding {
+                        runtime: Arc::downgrade(self),
+                        activation: Arc::downgrade(&entry.activation_gate),
+                        backend_channels: entry.backend_channels.clone(),
+                        client_host,
+                        owner,
+                        extension_id,
+                        workspace_read,
+                        credential_providers: entry
+                            .deployment
+                            .as_ref()
+                            .map(|deployment| deployment.credential_providers.clone())
+                            .unwrap_or_default(),
+                        credential_services: Arc::clone(&self.credential_services),
+                        files,
+                    };
+                    let binding = Arc::new(binding);
+                    let handler: Arc<ash_external_ext::ExtensionBackgroundClientHandler> =
+                        Arc::new(move |context, operation, token, timeout| {
+                            let binding = binding.clone();
+                            Box::pin(async move {
+                                binding
+                                    .request_async(context, operation, &token, timeout)
+                                    .await
+                            })
+                        });
+                    entry.client_scope = EditorClientScope::Bound { owner };
+                    Some(handler)
+                }
+                EditorClientScope::Unsupported => None,
+                EditorClientScope::Bound { .. } => return Err(ExtensionHostRuntimeError::Stale),
+            };
+            entry.pending_activation = None;
+            (supervisor, handler)
+        };
+        drop(gate);
+        let runtime = Arc::downgrade(self);
+        let registered_extension = extension_id.to_owned();
+        supervisor.set_registration_listener(Arc::new(move |context| {
+            let Some(runtime) = runtime.upgrade() else {
+                return;
+            };
+            let published = {
+                let Ok(mut state) = runtime.state.lock() else {
+                    return;
+                };
+                let current = state
+                    .entry(owner, &registered_extension)
+                    .and_then(|entry| entry.supervisor.as_ref())
+                    .map(ExtensionHostSupervisor::snapshot);
+                if !current.is_some_and(|snapshot| {
+                    snapshot.incarnation == context.incarnation
+                        && snapshot.activation_generation == context.activation_generation
+                }) {
+                    return;
+                }
+                runtime.refresh_generation_locked(&mut state).ok().flatten()
+            };
+            runtime.publish(published);
+        }));
+        let failure = supervisor
+            .start_with_client(initialization, handler)
+            .await
+            .err()
+            .map(|error| projection::runtime_failure(&error, nonzero_incarnation(&supervisor)));
+        let gate = self.reconcile_gate.lock().await;
+        let current = self
+            .state
+            .lock()
+            .map_err(|_| ExtensionHostRuntimeError::Internal)?
+            .entry(owner, extension_id)
+            .is_some_and(|entry| {
+                entry.fallback.activation_generation == generation
+                    && match entry.client_scope {
+                        EditorClientScope::Unsupported => true,
+                        EditorClientScope::Pending => false,
+                        EditorClientScope::Bound {
+                            owner: bound_owner, ..
+                        } => owner == bound_owner,
+                    }
+            });
+        if !current {
+            drop(gate);
+            let _ = supervisor.shutdown().await;
+            return Err(ExtensionHostRuntimeError::Stale);
+        }
+        let published = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| ExtensionHostRuntimeError::Internal)?;
+            state
+                .entry_mut(owner, extension_id)
+                .ok_or(ExtensionHostRuntimeError::Stale)?
+                .failure = failure;
+            self.refresh_generation_locked(&mut state)?
+        };
+        self.publish(published);
+        Ok(self.snapshot_for(owner))
+    }
+
+    fn snapshot_for(&self, owner: u64) -> ExtensionHostFleetSnapshot {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot_for(owner)
+    }
+
+    async fn start_invocation(
+        self: &Arc<Self>,
+        invocations: &BackgroundHandle,
         owner: u64,
         mut request: ExtensionHostInvocationRequest,
         files: Result<Arc<dyn ash_file_system::FileSystem>, ash_external_ext::HostFailure>,
     ) -> Result<(String, Option<Duration>), ExtensionHostRuntimeError> {
-        let _gate = self
-            .reconcile_gate
-            .lock()
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
+        let _gate = self.reconcile_gate.lock().await;
         let (supervisor, activation, workspace_read, credential_providers) = {
             let state = self
                 .state
@@ -1316,16 +1348,19 @@ impl RuntimeInner {
         // This operation is admitted only on a terminal profile factory. Its
         // returned resource stays with the invocation until successful first resource IO.
         let result_cleanup = (request.operation == "createTerminalProfile")
-            .then(|| ProfileResultCleanup::new(supervisor.clone(), target));
-        let handle = match supervisor.begin_fenced_invoke(
-            target,
-            ExtensionInvocation {
-                registration_id: request.registration_id,
-                operation: request.operation,
-                payload: request.payload,
-                deadline_unix_millis: deadline,
-            },
-        ) {
+            .then(|| ProfileResultCleanup::new(supervisor.clone(), target, invocations.clone()));
+        let handle = match supervisor
+            .begin_fenced_invoke(
+                target,
+                ExtensionInvocation {
+                    registration_id: request.registration_id,
+                    operation: request.operation,
+                    payload: request.payload,
+                    deadline_unix_millis: deadline,
+                },
+            )
+            .await
+        {
             Ok(handle) => Arc::new(handle),
             Err(error) => {
                 self.sessions
@@ -1368,29 +1403,18 @@ impl RuntimeInner {
             credential_services: Arc::clone(&self.credential_services),
             files,
         };
-        if std::thread::Builder::new()
-            .name("ash-extension-invocation".into())
-            .spawn(move || {
-                let result = handle.wait_with_client(|operation, token, remaining| {
-                    binding.request(
-                        ash_external_ext::HostEventContext::new(incarnation, activation_generation),
-                        operation,
-                        token,
-                        remaining,
-                    )
-                });
-                if let Some(runtime) = weak.upgrade() {
-                    runtime.complete_invocation(owner, &invocation_id, result);
-                }
-            })
-            .is_err()
-        {
-            self.sessions
-                .lock()
-                .map_err(|_| ExtensionHostRuntimeError::Internal)?
-                .release(&id);
-            return Err(ExtensionHostRuntimeError::Internal);
-        }
+        invocations.spawn(move |stop| async move {
+            let context =
+                ash_external_ext::HostEventContext::new(incarnation, activation_generation);
+            let result = binding
+                .wait_for_invocation(&handle, context, &stop.token(), CancelReason::Shutdown)
+                .await;
+            if let Some(runtime) = weak.upgrade() {
+                runtime
+                    .complete_invocation(owner, &invocation_id, result)
+                    .await;
+            }
+        });
         if let Some(adoption) = adoption {
             adoption.adopt();
         }
@@ -1405,7 +1429,7 @@ impl RuntimeInner {
         Ok((id, pause_budget))
     }
 
-    fn complete_invocation(
+    async fn complete_invocation(
         &self,
         owner: u64,
         id: &str,
@@ -1418,10 +1442,8 @@ impl RuntimeInner {
             self.updates
                 .publish_extension_host_invocation_completed(owner, id);
         }
-        let Ok(_gate) = self.reconcile_gate.lock() else {
-            return;
-        };
-        let _ = self.reconcile_health_locked();
+        let _gate = self.reconcile_gate.lock().await;
+        let _ = self.reconcile_health_locked().await;
     }
 
     fn allocate_invocation_id(&self, owner: u64) -> Result<String, ExtensionHostRuntimeError> {
@@ -1436,23 +1458,6 @@ impl RuntimeInner {
 
 impl Drop for RuntimeInner {
     fn drop(&mut self) {
-        if let Some(shutdown) = self
-            .shutdown
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-        {
-            let _ = shutdown.send(());
-        }
-        if let Some(worker) = self
-            .worker
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            && worker.thread().id() != std::thread::current().id()
-        {
-            let _ = worker.join();
-        }
         let entries = self
             .state
             .get_mut()
@@ -1470,7 +1475,9 @@ impl Drop for RuntimeInner {
             .unwrap_or_default();
         for entry in entries {
             if let Some(supervisor) = entry.supervisor {
-                let _ = supervisor.shutdown();
+                self.host.handle().spawn(async move {
+                    let _ = supervisor.shutdown().await;
+                });
             }
         }
     }
@@ -1600,27 +1607,27 @@ fn language_operation_name(operation: LanguageProviderOperation) -> &'static str
     }
 }
 
-fn runtime_worker(
+async fn runtime_worker(
     runtime: Weak<RuntimeInner>,
-    plugin_changes: Option<ash_core_plugins::PluginAuthoritySubscription>,
+    mut plugin_changes: Option<ash_core_plugins::PluginAuthoritySubscription>,
     extension_packages_changes: Option<std::sync::mpsc::Receiver<u64>>,
     extension_packages_admission_changes: Option<std::sync::mpsc::Receiver<u64>>,
-    shutdown: std::sync::mpsc::Receiver<()>,
+    shutdown: ash_async_utils::CancellationToken,
 ) {
     loop {
-        if shutdown.try_recv().is_ok() {
-            break;
-        }
-        let plugin_changed = match plugin_changes.as_ref() {
-            Some(changes) => match changes.recv_timeout(HEALTH_INTERVAL) {
-                Ok(_) => true,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => false,
+        let plugin_changed = tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => break,
+            _ = tokio::time::sleep(HEALTH_INTERVAL) => false,
+            next = async {
+                match plugin_changes.as_mut() {
+                    Some(changes) => changes.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if next.is_none() { plugin_changes = None; }
+                next.is_some()
             },
-            None => {
-                std::thread::sleep(HEALTH_INTERVAL);
-                false
-            }
         };
         let extension_packages_changed = extension_packages_changes
             .as_ref()
@@ -1636,13 +1643,11 @@ fn runtime_worker(
         if let Ok(mut sessions) = runtime.sessions.lock() {
             sessions.sweep_expired(std::time::Instant::now());
         }
-        let Ok(_gate) = runtime.reconcile_gate.lock() else {
-            break;
-        };
+        let _gate = runtime.reconcile_gate.lock().await;
         let result = if changed {
-            runtime.reconcile_authority_locked(false)
+            runtime.reconcile_authority_locked(false).await
         } else {
-            runtime.reconcile_health_locked()
+            runtime.reconcile_health_locked().await
         };
         if let Err(error) = result {
             log::warn!(

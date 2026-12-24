@@ -89,32 +89,25 @@ impl ModelCatalogSource for GlmCatalogSource {
                 let identity = self.identity.clone();
                 let source = ash_async_utils::CancellationSource::new();
                 let cancel_on_drop = source.cancel_on_drop();
-                let usage = tokio::task::spawn_blocking(move || {
-                    auth.read_start_plan(&identity, &source.token())
-                })
-                .await
-                .map_err(|_| {
-                    CatalogSourceError::new(
-                        CatalogSourceErrorKind::Unreachable,
-                        "Start Plan discovery worker failed",
-                    )
-                })?
-                .map_err(|error| {
-                    let kind = match error {
-                        ash_glm::GlmUsageError::AccountChanged
-                        | ash_glm::GlmUsageError::AuthenticationRequired => {
-                            CatalogSourceErrorKind::Authentication
-                        }
-                        ash_glm::GlmUsageError::Cancelled => CatalogSourceErrorKind::Cancelled,
-                        ash_glm::GlmUsageError::Unavailable => {
-                            CatalogSourceErrorKind::ProviderUnavailable
-                        }
-                        ash_glm::GlmUsageError::RequestFailed => {
-                            CatalogSourceErrorKind::Unreachable
-                        }
-                    };
-                    CatalogSourceError::new(kind, "Start Plan entitlement discovery failed")
-                })?;
+                let usage = auth
+                    .read_start_plan(&identity, &source.token())
+                    .await
+                    .map_err(|error| {
+                        let kind = match error {
+                            ash_glm::GlmUsageError::AccountChanged
+                            | ash_glm::GlmUsageError::AuthenticationRequired => {
+                                CatalogSourceErrorKind::Authentication
+                            }
+                            ash_glm::GlmUsageError::Cancelled => CatalogSourceErrorKind::Cancelled,
+                            ash_glm::GlmUsageError::Unavailable => {
+                                CatalogSourceErrorKind::ProviderUnavailable
+                            }
+                            ash_glm::GlmUsageError::RequestFailed => {
+                                CatalogSourceErrorKind::Unreachable
+                            }
+                        };
+                        CatalogSourceError::new(kind, "Start Plan entitlement discovery failed")
+                    })?;
                 drop(cancel_on_drop);
                 usage
                     .models()

@@ -67,13 +67,13 @@ async fn task(server: &crate::AppServer, name: &str) -> (ThreadId, TurnId) {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
     for (alias, allowed, denied) in [
         ("upload.txt", "allowed.txt", ".env"),
         ("alias/file.txt", "allowed", ".env"),
     ] {
-        let mut server = crate::tests::server();
+        let mut server = crate::tests::server().await;
         let root = tempfile::tempdir().unwrap();
         let root_path = root.path().canonicalize().unwrap();
         let leaf = Path::new(alias).file_name().unwrap();
@@ -145,9 +145,9 @@ async fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_upload_denies_hard_link_replacement_before_snapshot() {
-    let mut server = crate::tests::server();
+    let mut server = crate::tests::server().await;
     let root = tempfile::tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
     let path = root_path.join("upload.txt");
@@ -194,10 +194,10 @@ async fn browser_upload_denies_hard_link_replacement_before_snapshot() {
     assert!(result.is_err(), "uploaded a multiply linked replacement");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_and_revocation()
  {
-    let mut server = crate::tests::server();
+    let mut server = crate::tests::server().await;
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
@@ -300,9 +300,9 @@ async fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancellation() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
     std::fs::write(first.path().join("file"), "first").unwrap();
@@ -336,9 +336,9 @@ async fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancel
     assert!(read_path(&first.path().join("file")).await.is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_upload_observes_live_profile_rules_and_batch_limits() {
-    let mut server = crate::tests::server();
+    let mut server = crate::tests::server().await;
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("file.txt");
     std::fs::write(&path, "allowed").unwrap();
@@ -388,12 +388,12 @@ async fn browser_upload_observes_live_profile_rules_and_batch_limits() {
     assert!(read_paths(&paths).await.is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_upload_authorizes_before_host_dispatch_and_transports_only_approved_file_bytes() {
     use ash_app_server_protocol::protocol::common::BrowserCapability as HostCapability;
     use core_api::BrowserCapability;
     use serde_json::json;
-    let mut server = crate::tests::server();
+    let mut server = crate::tests::server().await;
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("file.txt"), "approved").unwrap();
@@ -427,6 +427,7 @@ async fn browser_upload_authorizes_before_host_dispatch_and_transports_only_appr
                 })
             },
         )
+        .await
         .unwrap();
     server
         .browser_host
@@ -439,26 +440,31 @@ async fn browser_upload_authorizes_before_host_dispatch_and_transports_only_appr
         )
         .unwrap();
     let host = server.browser_host.for_turn(&thread, &turn).unwrap();
-    std::thread::scope(|scope| {
-        let create = scope.spawn(|| {
-            host.create_target(
-                core_api::CreateBrowserTargetRequest {
-                    canvas: None,
-                    url: "about:blank".into(),
-                },
-                &CancellationSource::new().token(),
-            )
-        });
-        assert!(outbound.listener().wait());
-        let request = outbound.listener().drain().remove(0);
-        server
-            .client_host
-            .handle_response(
-                7,
-                json!({"jsonrpc":"2.0","id":request["id"],"result":{"targetId":"page"}}),
-            )
-            .unwrap();
-        create.join().unwrap().unwrap();
+    {
+        let (create, ()) = tokio::join!(
+            async {
+                host.create_target(
+                    core_api::CreateBrowserTargetRequest {
+                        canvas: None,
+                        url: "about:blank".into(),
+                    },
+                    &CancellationSource::new().token(),
+                )
+                .await
+            },
+            async {
+                assert!(outbound.listener().wait().await);
+                let request = outbound.listener().drain().remove(0);
+                server
+                    .client_host
+                    .handle_response(
+                        7,
+                        json!({"jsonrpc":"2.0","id":request["id"],"result":{"targetId":"page"}}),
+                    )
+                    .unwrap();
+            }
+        );
+        create.unwrap();
         let action = |path: &Path| core_api::BrowserAction::Cdp {
             target_id: core_api::BrowserTargetId("page".into()),
             operation: core_api::BrowserCdpOperation::Command {
@@ -471,22 +477,30 @@ async fn browser_upload_authorizes_before_host_dispatch_and_transports_only_appr
             },
         };
         let allowed = action(&root.path().join("file.txt"));
-        let send = scope.spawn(|| host.perform(allowed, &CancellationSource::new().token()));
-        assert!(outbound.listener().wait());
-        let request = outbound.listener().drain().remove(0);
-        assert_eq!(
-            request["params"]["uploads"],
-            json!([{"name":"file.txt","dataBase64":"YXBwcm92ZWQ="}])
+        let (send, ()) = tokio::join!(
+            async {
+                host.perform(allowed, &CancellationSource::new().token())
+                    .await
+            },
+            async {
+                assert!(outbound.listener().wait().await);
+                let request = outbound.listener().drain().remove(0);
+                assert_eq!(
+                    request["params"]["uploads"],
+                    json!([{"name":"file.txt","dataBase64":"YXBwcm92ZWQ="}])
+                );
+                server.client_host.handle_response(7, json!({"jsonrpc":"2.0","id":request["id"],"result":{"targetId":"page","output":"{}"}})).unwrap();
+            }
         );
-        server.client_host.handle_response(7, json!({"jsonrpc":"2.0","id":request["id"],"result":{"targetId":"page","output":"{}"}})).unwrap();
-        send.join().unwrap().unwrap();
+        send.unwrap();
         assert!(
             host.perform(
                 action(&outside.path().join("secret")),
                 &CancellationSource::new().token()
             )
+            .await
             .is_err()
         );
         assert!(outbound.listener().drain().is_empty());
-    });
+    };
 }

@@ -18,6 +18,9 @@ use std::io::BufRead;
 use std::io::BufReader;
 use std::io::Write;
 use std::net::Shutdown;
+use std::sync::Condvar;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 #[test]
@@ -61,9 +64,9 @@ fn runtime_provisioning_uses_bounded_io_and_cancellation_keeps_control_priority(
     );
 }
 
-#[test]
-fn stalled_extension_packages_queries_leave_state_changes_available() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stalled_extension_packages_queries_leave_state_changes_available() {
+    let server = Arc::new(server().await);
     let mut connection = server.connection();
     let initialized = server.handle_json(
         &mut connection,
@@ -71,10 +74,10 @@ fn stalled_extension_packages_queries_leave_state_changes_available() {
             "clientInfo":{"name":"extension_packages-dispatch-test", "version":"1"}, "capabilities":{},
         }})
         .to_string(),
-    );
+    ).await;
     assert!(serde_json::from_str::<Value>(&initialized).unwrap()["result"].is_object());
-    thread::scope(|scope| {
-        let requests = RequestDispatcher::start(scope).unwrap();
+    {
+        let requests = RequestDispatcher::start(server.executor()).unwrap();
         let release = Arc::new((Mutex::new(false), Condvar::new()));
         let unblock = ReleaseCatalog(Arc::clone(&release));
         let (started, entered) = mpsc::channel();
@@ -93,6 +96,7 @@ fn stalled_extension_packages_queries_leave_state_changes_available() {
                     &json!({"jsonrpc":"2.0", "id":index + 2, "method":method, "params":params})
                         .to_string(),
                 )
+                .await
                 .unwrap();
             let handle = requests.handle();
             let ticket = handle.reserve(lane).unwrap();
@@ -105,16 +109,18 @@ fn stalled_extension_packages_queries_leave_state_changes_available() {
                 prepared.scope,
                 cancellation.token(),
                 lane,
-                PendingJob::Blocking(Box::new(move |_| {
+                Box::new(move |_| {
                     Box::pin(async move {
                         started.send(()).unwrap();
-                        let mut released = release.0.lock().unwrap();
-                        while !*released {
-                            released = release.1.wait(released).unwrap();
-                        }
+                        tokio::task::block_in_place(|| {
+                            let mut released = release.0.lock().unwrap();
+                            while !*released {
+                                released = release.1.wait(released).unwrap();
+                            }
+                        });
                         Ok(())
                     })
-                })),
+                }),
             );
         }
         entered.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -126,31 +132,33 @@ fn stalled_extension_packages_queries_leave_state_changes_available() {
                 json!({"jsonrpc":"2.0", "id":4, "method":"session/create", "params":{
                     "commandId":"catalog-independent-session", "title":"ready", "access":"workspace", "executionTarget":null,
                 }}).to_string(),
-                move |response| {
+                move |response| async move {
                     completed.send(response).unwrap();
                     Ok(())
                 },
-            )
+            ).await
             .unwrap();
         let response = received.recv_timeout(Duration::from_secs(3));
         drop(unblock);
-        requests.finish().unwrap();
+        requests.finish().await.unwrap();
         assert!(serde_json::from_str::<Value>(&response.unwrap()).unwrap()["result"].is_object());
-    });
-    server.close_connection(connection);
+    };
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
+    let server = Arc::new(server().await);
     let mut connection = server.connection();
-    let initialized = server.handle_json(
-        &mut connection,
-        &json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
-            "clientInfo":{"name":"language-dispatch-test", "version":"1"}, "capabilities":{},
-        }})
-        .to_string(),
-    );
+    let initialized = server
+        .handle_json(
+            &mut connection,
+            &json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
+                "clientInfo":{"name":"language-dispatch-test", "version":"1"}, "capabilities":{},
+            }})
+            .to_string(),
+        )
+        .await;
     assert!(serde_json::from_str::<Value>(&initialized).unwrap()["result"].is_object());
     let opened = server.handle_json(
         &mut connection,
@@ -158,7 +166,7 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
             "documentId":"document", "language":"javascript", "revision":1, "text":"const value = 1;",
         }})
         .to_string(),
-    );
+    ).await;
     assert!(
         serde_json::from_str::<Value>(&opened)
             .unwrap()
@@ -166,8 +174,8 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
             .is_some()
     );
 
-    thread::scope(|scope| {
-        let requests = RequestDispatcher::start(scope).unwrap();
+    {
+        let requests = RequestDispatcher::start(server.executor()).unwrap();
         let release = Arc::new((Mutex::new(false), Condvar::new()));
         let unblock = ReleaseCatalog(Arc::clone(&release));
         let (started, entered) = mpsc::channel();
@@ -184,16 +192,18 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
                 None,
                 cancellation.token(),
                 lane,
-                PendingJob::Blocking(Box::new(move |_| {
+                Box::new(move |_| {
                     Box::pin(async move {
                         started.send(()).unwrap();
-                        let _released = release
-                            .1
-                            .wait_while(release.0.lock().unwrap(), |state| !*state)
-                            .unwrap();
+                        tokio::task::block_in_place(|| {
+                            let _released = release
+                                .1
+                                .wait_while(release.0.lock().unwrap(), |state| !*state)
+                                .unwrap();
+                        });
                         Ok(())
                     })
-                })),
+                }),
             );
         }
         for _ in 0..2 {
@@ -228,11 +238,12 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
                         &connection,
                         json!({"jsonrpc":"2.0", "id":request_id, "method":method, "params":params})
                             .to_string(),
-                        move |response| {
+                        move |response| async move {
                             let _ = completed.send(response);
                             Ok(())
                         },
                     )
+                    .await
                     .unwrap();
             }
         }
@@ -240,7 +251,7 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
             .map(|_| received.recv_timeout(Duration::from_secs(3)))
             .collect::<Result<Vec<_>, _>>();
         drop(unblock);
-        requests.finish().unwrap();
+        requests.finish().await.unwrap();
 
         let replies = responses
             .unwrap()
@@ -259,12 +270,12 @@ fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
                     .any(|token| token["name"] == capture)
             );
         }
-    });
-    server.close_connection(connection);
+    };
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn check_ignore_dispatch_queries_authorized_paths_and_rejects_directory_escape() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn check_ignore_dispatch_queries_authorized_paths_and_rejects_directory_escape() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -287,11 +298,13 @@ fn check_ignore_dispatch_queries_authorized_paths_and_rejects_directory_escape()
     )
     .authorize(Permission::InspectRepository)
     .unwrap();
-    let server = Arc::new(server().with_git_root(authorization).unwrap());
+    let server = Arc::new(server().await.with_git_root(authorization).await.unwrap());
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served = thread::spawn(move || {
-        serving.serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+    let served = tokio::spawn(async move {
+        serving
+            .serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+            .await
     });
     client.initialize();
     for (id, paths, expected) in [
@@ -329,6 +342,7 @@ fn check_ignore_dispatch_queries_authorized_paths_and_rejects_directory_escape()
                     .git_runtime_service()
                     .unwrap()
                     .common_dir_for(None)
+                    .await
                     .unwrap(),
                 access: SerializationAccess::Exclusive,
             },
@@ -375,11 +389,11 @@ fn check_ignore_dispatch_queries_authorized_paths_and_rejects_directory_escape()
         }
     }
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-#[test]
-fn repository_admission_preserves_alias_order_without_blocking_other_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repository_admission_preserves_alias_order_without_blocking_other_requests() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -407,7 +421,7 @@ fn repository_admission_preserves_alias_order_without_blocking_other_requests() 
     )
     .authorize(Permission::MutateRepository)
     .unwrap();
-    let server = Arc::new(server().with_git_root(authorization).unwrap());
+    let server = Arc::new(server().await.with_git_root(authorization).await.unwrap());
     let git = server.git_runtime_service().unwrap();
     let repositories = git.repositories().repositories;
     let root_id = repositories
@@ -427,15 +441,17 @@ fn repository_admission_preserves_alias_order_without_blocking_other_requests() 
         .acquire(
             99,
             RequestSerializationScope::Repository {
-                common_dir: git.common_dir_for(None).unwrap(),
+                common_dir: git.common_dir_for(None).await.unwrap(),
                 access: SerializationAccess::Exclusive,
             },
         )
         .unwrap();
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served = thread::spawn(move || {
-        serving.serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+    let served = tokio::spawn(async move {
+        serving
+            .serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+            .await
     });
     client.initialize();
     client.send(2, "git/status", json!({}));
@@ -465,10 +481,10 @@ fn repository_admission_preserves_alias_order_without_blocking_other_requests() 
     released.sort();
     assert_eq!(released, [2, 3]);
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-pub(crate) fn server() -> AppServer {
+pub(crate) async fn server() -> AppServer {
     AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
@@ -478,11 +494,13 @@ pub(crate) fn server() -> AppServer {
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
 }
 
-#[test]
-fn stalled_git_clone_leaves_queries_and_control_requests_available() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stalled_git_clone_leaves_queries_and_control_requests_available() {
     use std::io::Read;
     use std::net::TcpListener;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -502,12 +520,14 @@ fn stalled_git_clone_leaves_queries_and_control_requests_available() {
         }
     });
     let destination = tempfile::tempdir().unwrap();
-    let server = Arc::new(server());
+    let server = Arc::new(server().await);
     let serving = Arc::clone(&server);
     let (mut client, host) = Client::pair();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, writer) = ash_app_server_transport::LocalStream::pair(host).unwrap();
-        serving.serve_product_host_stream(BufReader::new(reader), writer)
+        serving
+            .serve_product_host_stream(BufReader::new(reader), writer)
+            .await
     });
     client.initialize();
     client.send(
@@ -543,7 +563,7 @@ fn stalled_git_clone_leaves_queries_and_control_requests_available() {
     assert_eq!(failure["error"]["code"], -32061);
     assert_eq!(destination.path().read_dir().unwrap().count(), 0);
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
 pub(crate) struct Client {
@@ -606,15 +626,16 @@ struct BlockingCatalog {
     release: Arc<(Mutex<bool>, Condvar)>,
 }
 
+#[async_trait::async_trait]
 impl ModelCatalog for BlockingCatalog {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("this catalog fixture does not accept preference writes")
     }
 
-    fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
+    async fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
         self.started.send(()).unwrap();
         let mut released = self.release.0.lock().unwrap();
         while !*released {
@@ -623,11 +644,11 @@ impl ModelCatalog for BlockingCatalog {
         Ok(Vec::new())
     }
 
-    fn current_access(&self, _: &ModelRef) -> Result<ModelAccess, CoreError> {
+    async fn current_access(&self, _: &ModelRef) -> Result<ModelAccess, CoreError> {
         Ok(ModelAccess::Unknown)
     }
 
-    fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
         Ok(None)
     }
 }
@@ -660,10 +681,12 @@ impl DynamicExtensionSourceProvider for BlockingExtensionSource {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jsonl_binds_workspace_directories_while_extension_inventory_is_blocked() {
     let server = server()
+        .await
         .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .await
         .unwrap();
     let (started, entered) = mpsc::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));
@@ -674,8 +697,11 @@ async fn jsonl_binds_workspace_directories_while_extension_inventory_is_blocked(
         .unwrap()
         .bind_dynamic_sources(Arc::new(BlockingExtensionSource { started, release }));
     let (mut client, host) = Client::pair();
-    let served =
-        thread::spawn(move || server.serve_jsonl(BufReader::new(host.try_clone().unwrap()), host));
+    let served = tokio::spawn(async move {
+        Arc::new(server)
+            .serve_jsonl(BufReader::new(host.try_clone().unwrap()), host)
+            .await
+    });
     client.initialize();
 
     client.send(2, "extensions/list", json!({}));
@@ -696,26 +722,30 @@ async fn jsonl_binds_workspace_directories_while_extension_inventory_is_blocked(
     assert_eq!(inventory["id"], 2);
     assert!(inventory["result"].is_object(), "{inventory}");
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-pub(crate) fn blocking_catalog_server() -> (Arc<AppServer>, mpsc::Receiver<()>, ReleaseCatalog) {
+pub(crate) async fn blocking_catalog_server() -> (Arc<AppServer>, mpsc::Receiver<()>, ReleaseCatalog)
+{
     let (started, entered) = mpsc::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));
-    let server = server().with_model_catalog(Arc::new(BlockingCatalog {
+    let server = server().await.with_model_catalog(Arc::new(BlockingCatalog {
         started,
         release: Arc::clone(&release),
     }));
     (Arc::new(server), entered, ReleaseCatalog(release))
 }
 
-#[test]
-fn jsonl_delivers_notifications_and_other_requests_during_a_slow_request() {
-    let (server, entered, release) = blocking_catalog_server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsonl_delivers_notifications_and_other_requests_during_a_slow_request() {
+    let (server, entered, release) = blocking_catalog_server().await;
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served =
-        thread::spawn(move || serving.serve_jsonl(BufReader::new(host.try_clone().unwrap()), host));
+    let served = tokio::spawn(async move {
+        serving
+            .serve_jsonl(BufReader::new(host.try_clone().unwrap()), host)
+            .await
+    });
     client.initialize();
     client.send(2, "model/list", json!({}));
     entered.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -743,16 +773,19 @@ fn jsonl_delivers_notifications_and_other_requests_during_a_slow_request() {
     drop(release);
     assert_eq!(client.read()["id"], 2);
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-#[test]
-fn jsonl_keeps_a_mutation_response_before_its_causal_notifications() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsonl_keeps_a_mutation_response_before_its_causal_notifications() {
+    let server = Arc::new(server().await);
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served =
-        thread::spawn(move || serving.serve_jsonl(BufReader::new(host.try_clone().unwrap()), host));
+    let served = tokio::spawn(async move {
+        serving
+            .serve_jsonl(BufReader::new(host.try_clone().unwrap()), host)
+            .await
+    });
     client.initialize();
     client.send(2, "session/catalog/subscribe", json!({}));
     assert_eq!(client.read()["id"], 2);
@@ -771,16 +804,19 @@ fn jsonl_keeps_a_mutation_response_before_its_causal_notifications() {
         response["result"]["session"]["sessionId"]
     );
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-#[test]
-fn queued_resource_requests_leave_execution_and_control_capacity_available() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_resource_requests_leave_execution_and_control_capacity_available() {
+    let server = Arc::new(server().await);
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served =
-        thread::spawn(move || serving.serve_jsonl(BufReader::new(host.try_clone().unwrap()), host));
+    let served = tokio::spawn(async move {
+        serving
+            .serve_jsonl(BufReader::new(host.try_clone().unwrap()), host)
+            .await
+    });
     client.initialize();
     let held = server
         .request_scheduler
@@ -840,72 +876,81 @@ fn queued_resource_requests_leave_execution_and_control_capacity_available() {
         assert!(client.read()["result"].is_object());
     }
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-#[test]
-fn response_backpressure_releases_resources_used_by_other_connections() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn response_backpressure_releases_resources_used_by_other_connections() {
+    let server = Arc::new(server().await);
     let mut connection = server.connection();
     let initialize = json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params": {
         "clientInfo":{"name":"backpressure-test", "version":"1"}, "capabilities":{},
     }})
     .to_string();
-    assert!(serde_json::from_str::<Value>(&server.handle_json(&mut connection, &initialize)).unwrap()["result"].is_object());
+    assert!(
+        serde_json::from_str::<Value>(&server.handle_json(&mut connection, &initialize).await)
+            .unwrap()["result"]
+            .is_object()
+    );
     let (started, delivered) = mpsc::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));
     let unblock = ReleaseCatalog(Arc::clone(&release));
     let serving = Arc::clone(&server);
-    let served = thread::spawn(move || {
-        thread::scope(|scope| {
-            let requests = RequestDispatcher::start(scope).unwrap();
+    let served = tokio::spawn(async move {
+        {
+            let requests = RequestDispatcher::start(serving.executor()).unwrap();
             requests.dispatch(Arc::clone(&serving), &connection,
                 json!({"jsonrpc":"2.0", "id":2, "method":"session/create", "params":{
                     "commandId":"slow-writer-session", "title":"slow writer", "access":"workspace", "executionTarget":null,
                 }}).to_string(),
-            move |response| {
+            move |response| async move {
                 started.send(serde_json::from_str::<Value>(&response).unwrap()).unwrap();
-                let mut ready = release.0.lock().unwrap();
-                while !*ready { ready = release.1.wait(ready).unwrap(); }
+                tokio::task::block_in_place(|| { let mut ready = release.0.lock().unwrap();
+                while !*ready { ready = release.1.wait(ready).unwrap(); } });
                 Ok(())
             },
-        ).unwrap();
-            requests.finish().unwrap();
-            serving.close_connection(connection);
-        })
+        ).await.unwrap();
+            requests.finish().await.unwrap();
+            serving.close_connection(connection).await;
+        }
     });
     assert!(delivered.recv_timeout(Duration::from_secs(3)).unwrap()["result"].is_object());
     let (finished, received) = mpsc::channel();
     let querying = Arc::clone(&server);
-    let queried = thread::spawn(move || {
+    let queried = tokio::spawn(async move {
         let mut connection = querying.connection();
-        let initialized = querying.handle_json(&mut connection, &initialize);
+        let initialized = querying.handle_json(&mut connection, &initialize).await;
         assert!(serde_json::from_str::<Value>(&initialized).unwrap()["result"].is_object());
-        let response = querying.handle_json(
-            &mut connection,
-            &json!({
-                "jsonrpc":"2.0", "id":2, "method":"session/list", "params":{},
-            })
-            .to_string(),
-        );
+        let response = querying
+            .handle_json(
+                &mut connection,
+                &json!({
+                    "jsonrpc":"2.0", "id":2, "method":"session/list", "params":{},
+                })
+                .to_string(),
+            )
+            .await;
         finished
             .send(serde_json::from_str::<Value>(&response).unwrap())
             .unwrap();
-        querying.close_connection(connection);
+        querying.close_connection(connection).await;
     });
     assert!(received.recv_timeout(Duration::from_secs(3)).unwrap()["result"].is_object());
-    queried.join().unwrap();
+    queried.await.unwrap();
     drop(unblock);
-    served.join().unwrap();
+    served.await.unwrap();
 }
 
-#[test]
-fn language_requests_do_not_wait_for_unrelated_global_mutations() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn language_requests_do_not_wait_for_unrelated_global_mutations() {
+    let server = Arc::new(server().await);
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served =
-        thread::spawn(move || serving.serve_jsonl(BufReader::new(host.try_clone().unwrap()), host));
+    let served = tokio::spawn(async move {
+        serving
+            .serve_jsonl(BufReader::new(host.try_clone().unwrap()), host)
+            .await
+    });
     client.initialize();
     let held = server
         .request_scheduler
@@ -933,18 +978,19 @@ fn language_requests_do_not_wait_for_unrelated_global_mutations() {
     assert!(cancellation["result"].is_object());
     drop(held);
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-#[test]
-fn socket_eof_cancels_waiting_requests_before_joining_workers() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn socket_eof_cancels_waiting_requests_before_joining_workers() {
+    let server = Arc::new(server().await);
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
     let (done, completed) = mpsc::channel();
-    let served = thread::spawn(move || {
-        let result =
-            serving.serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host);
+    let served = tokio::spawn(async move {
+        let result = serving
+            .serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+            .await;
         done.send(result).unwrap();
     });
     client.initialize();
@@ -965,12 +1011,12 @@ fn socket_eof_cancels_waiting_requests_before_joining_workers() {
     let result = completed.recv_timeout(Duration::from_secs(3));
     drop(held);
     result.unwrap().unwrap();
-    served.join().unwrap();
+    served.await.unwrap();
 }
 
-#[test]
-fn socket_initialization_does_not_wait_for_unrelated_domain_mutations() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn socket_initialization_does_not_wait_for_unrelated_domain_mutations() {
+    let server = Arc::new(server().await);
     let held = server
         .request_scheduler
         .acquire(
@@ -982,29 +1028,33 @@ fn socket_initialization_does_not_wait_for_unrelated_domain_mutations() {
         .unwrap();
     let (mut client, host) = Client::pair();
     let serving = Arc::clone(&server);
-    let served = thread::spawn(move || {
-        serving.serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+    let served = tokio::spawn(async move {
+        serving
+            .serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+            .await
     });
     client.initialize();
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
     drop(held);
 }
 
-#[test]
-fn request_byte_saturation_rejects_work_but_keeps_control_and_releases_on_completion() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn request_byte_saturation_rejects_work_but_keeps_control_and_releases_on_completion() {
     for (cancel_method, expected_result) in [
         ("language/cancel", json!({"status":"requested"})),
         ("fs/writeFileElevated/cancel", Value::Null),
         ("file/search/fuzzy/cancel", Value::Null),
     ] {
         use crate::server::message_queue::MessageBudget;
-        let server = Arc::new(server());
+        let server = Arc::new(server().await);
         let mut connection = server.product_host_connection();
         let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"bytes-test","version":"1"},"capabilities":{}}});
         assert!(
             serde_json::from_str::<Value>(
-                &server.handle_json(&mut connection, &initialize.to_string())
+                &server
+                    .handle_json(&mut connection, &initialize.to_string())
+                    .await
             )
             .unwrap()["result"]
                 .is_object()
@@ -1022,8 +1072,8 @@ fn request_byte_saturation_rejects_work_but_keeps_control_and_releases_on_comple
                 },
             )
             .unwrap();
-        thread::scope(|scope| {
-            let mut dispatch = RequestDispatcher::start(scope).unwrap();
+        {
+            let mut dispatch = RequestDispatcher::start(server.executor()).unwrap();
             dispatch.handle.budgets.ordinary = budget.clone();
             dispatch.handle.budgets.control = MessageBudget::new(control.len());
             let (responses, received) = mpsc::channel();
@@ -1034,12 +1084,18 @@ fn request_byte_saturation_rejects_work_but_keeps_control_and_releases_on_comple
             ] {
                 let responses = responses.clone();
                 dispatch
-                    .dispatch(Arc::clone(&server), &connection, raw, move |response| {
-                        responses
-                            .send(serde_json::from_str::<Value>(&response).unwrap())
-                            .unwrap();
-                        Ok(())
-                    })
+                    .dispatch(
+                        Arc::clone(&server),
+                        &connection,
+                        raw,
+                        move |response| async move {
+                            responses
+                                .send(serde_json::from_str::<Value>(&response).unwrap())
+                                .unwrap();
+                            Ok(())
+                        },
+                    )
+                    .await
                     .unwrap();
             }
             let rejected = received.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -1058,14 +1114,14 @@ fn request_byte_saturation_rejects_work_but_keeps_control_and_releases_on_comple
                 received.recv_timeout(Duration::from_secs(3)).unwrap()["id"],
                 2
             );
-            dispatch.finish().unwrap();
-        });
+            dispatch.finish().await.unwrap();
+        };
         assert!(budget.try_reserve(ordinary.len()).is_some());
     }
 }
 
-#[test]
-fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_reply() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_reply() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -1078,7 +1134,7 @@ fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_re
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
-        let mut backend = server();
+        let mut backend = server().await;
         if method != "git/clone" {
             for args in [
                 vec!["init", "--initial-branch=main"],
@@ -1129,16 +1185,20 @@ fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_re
             )
             .authorize(Permission::MutateRepository)
             .unwrap();
-            backend = backend.with_git_root(authorization).unwrap();
+            backend = backend.with_git_root(authorization).await.unwrap();
         }
         let backend = Arc::new(backend);
         let serving = Arc::clone(&backend);
         let (mut client, host) = Client::pair();
         let (done, completed) = mpsc::channel();
-        let served = thread::spawn(move || {
+        let served = tokio::spawn(async move {
             let (reader, writer) = ash_app_server_transport::LocalStream::pair(host).unwrap();
-            done.send(serving.serve_product_host_stream(BufReader::new(reader), writer))
-                .unwrap();
+            done.send(
+                serving
+                    .serve_product_host_stream(BufReader::new(reader), writer)
+                    .await,
+            )
+            .unwrap();
         });
         client.initialize();
         let accepting = thread::spawn(move || {
@@ -1184,7 +1244,7 @@ fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_re
             )),
             "{method}: {stopped:?}"
         );
-        served.join().unwrap();
+        served.await.unwrap();
         // Killing Git's process closes its socket; Windows may reset the TCP
         // connection instead of delivering an orderly EOF.
         match remote.read(&mut bytes) {
@@ -1202,8 +1262,10 @@ fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_re
             }
         }
         let (mut other, host) = Client::pair();
-        let served = thread::spawn(move || {
-            backend.serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+        let served = tokio::spawn(async move {
+            backend
+                .serve_product_host_stream(BufReader::new(host.try_clone().unwrap()), host)
+                .await
         });
         other.initialize();
         other.send(2, "model/list", json!({}));
@@ -1217,51 +1279,24 @@ fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_re
             assert!(message["method"].is_string(), "{message}");
         }
         other.close();
-        served.join().unwrap().unwrap();
+        served.await.unwrap().unwrap();
     }
 }
 
-#[test]
-fn cancelling_git_lock_wait_does_not_wait_for_background_repository_work() {
-    use ash_async_utils::CancellationSource;
-    let operation = Arc::new(Mutex::new(()));
-    let held = operation.lock().unwrap();
-    let waiting = Arc::clone(&operation);
-    let cancellation = CancellationSource::new();
-    let token = cancellation.token();
-    let (done, completed) = mpsc::channel();
-    let waiter = thread::spawn(move || {
-        done.send(matches!(
-            crate::git_service::lock_for_request(&waiting, &token),
-            Err(crate::git_service::GitServiceError::Cancelled)
-        ))
-        .unwrap();
-    });
-    cancellation.cancel();
-    assert!(completed.recv_timeout(Duration::from_secs(3)).unwrap());
-    drop(held);
-    waiter.join().unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_idle_dispatcher_closes_admission() {
+    let dispatcher = RequestDispatcher::start(&tokio::runtime::Handle::current()).unwrap();
+    let handle = dispatcher.handle();
+    drop(dispatcher);
+    assert!(handle.reserve(RequestLane::Interactive).is_err());
 }
 
-#[test]
-fn dropping_idle_dispatcher_releases_scoped_workers() {
-    let (send, receive) = mpsc::channel();
-    let owner = thread::spawn(move || {
-        thread::scope(|scope| {
-            drop(RequestDispatcher::start(scope).unwrap());
-        });
-        send.send(()).unwrap();
-    });
-    receive.recv_timeout(Duration::from_secs(3)).unwrap();
-    owner.join().unwrap();
-}
-
-#[test]
-fn network_requests_require_connection_initialization() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_requests_require_connection_initialization() {
+    let server = Arc::new(server().await);
     let connection = server.connection();
-    thread::scope(|scope| {
-        let requests = RequestDispatcher::start(scope).unwrap();
+    {
+        let requests = RequestDispatcher::start(server.executor()).unwrap();
         let (send, receive) = mpsc::channel();
         requests
             .dispatch(
@@ -1269,31 +1304,31 @@ fn network_requests_require_connection_initialization() {
                 &connection,
                 json!({"jsonrpc":"2.0","id":1,"method":"github/labels/list","params":{"operationId":"before-initialize"}})
                     .to_string(),
-                move |response| {
+                move |response| async move {
                     send.send(serde_json::from_str::<Value>(&response).unwrap())
                         .unwrap();
                     Ok(())
                 },
-            )
+            ).await
             .unwrap();
         assert_eq!(
             receive.recv_timeout(Duration::from_secs(3)).unwrap()["error"]["message"],
             "NotInitialized"
         );
-        requests.finish().unwrap();
-    });
-    server.close_connection(connection);
+        requests.finish().await.unwrap();
+    };
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn host_capacity_spans_connections_and_keeps_control_available() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn host_capacity_spans_connections_and_keeps_control_available() {
     use crate::server::message_queue::HostInputBudgets;
     use crate::server::message_queue::MessageBudget;
-    let server = Arc::new(server());
+    let server = Arc::new(server().await);
     let mut first = server.product_host_connection();
     let mut second = server.product_host_connection();
     for connection in [&mut first, &mut second] {
-        crate::tests::initialize(&server, connection);
+        crate::tests::initialize(&server, connection).await;
     }
     let held = server
         .request_scheduler
@@ -1308,10 +1343,10 @@ fn host_capacity_spans_connections_and_keeps_control_available() {
         requests: MessageBudget::new(1),
         ..HostInputBudgets::default()
     });
-    thread::scope(|scope| {
+    {
         let held = held;
-        let mut first_dispatch = RequestDispatcher::start(scope).unwrap();
-        let mut second_dispatch = RequestDispatcher::start(scope).unwrap();
+        let mut first_dispatch = RequestDispatcher::start(server.executor()).unwrap();
+        let mut second_dispatch = RequestDispatcher::start(server.executor()).unwrap();
         first_dispatch.handle.budgets.host = Arc::clone(&host);
         second_dispatch.handle.budgets.host = Arc::clone(&host);
         let (send, receive) = mpsc::channel();
@@ -1332,12 +1367,13 @@ fn host_capacity_spans_connections_and_keeps_control_available() {
                     Arc::clone(&server),
                     connection,
                     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-                    move |response| {
+                    move |response| async move {
                         send.send(serde_json::from_str::<Value>(&response).unwrap())
                             .unwrap();
                         Ok(())
                     },
                 )
+                .await
                 .unwrap();
         }
         let rejected = receive.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -1352,26 +1388,27 @@ fn host_capacity_spans_connections_and_keeps_control_available() {
             receive.recv_timeout(Duration::from_secs(3)).unwrap()["id"],
             2
         );
-        first_dispatch.finish().unwrap();
+        first_dispatch.finish().await.unwrap();
         let send = send.clone();
         second_dispatch
             .dispatch(
                 Arc::clone(&server),
                 &second,
                 json!({"jsonrpc":"2.0","id":5,"method":"model/list","params":{}}).to_string(),
-                move |response| {
+                move |response| async move {
                     send.send(serde_json::from_str::<Value>(&response).unwrap())
                         .unwrap();
                     Ok(())
                 },
             )
+            .await
             .unwrap();
         assert!(receive.recv_timeout(Duration::from_secs(3)).unwrap()["result"].is_object());
-        second_dispatch.finish().unwrap();
-    });
+        second_dispatch.finish().await.unwrap();
+    };
     assert!(host.requests.try_reserve(1).is_some());
-    server.close_connection(first);
-    server.close_connection(second);
+    server.close_connection(first).await;
+    server.close_connection(second).await;
 }
 
 #[test]
@@ -1457,8 +1494,8 @@ fn dictation_upload_and_cleanup_cannot_occupy_their_cancellation_lane() {
     );
 }
 
-#[test]
-fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -1481,10 +1518,10 @@ fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
     )
     .authorize(Permission::MutateRepository)
     .unwrap();
-    let server = Arc::new(server().with_git_root(authorization).unwrap());
+    let server = Arc::new(server().await.with_git_root(authorization).await.unwrap());
     let mut connection = server.connection();
     let initialized = server.handle_json(&mut connection, &json!({"jsonrpc":"2.0", "id":1,
-        "method":"initialize", "params":{"clientInfo":{"name":"git-observation-test","version":"1"},"capabilities":{}}}).to_string());
+        "method":"initialize", "params":{"clientInfo":{"name":"git-observation-test","version":"1"},"capabilities":{}}}).to_string()).await;
     assert!(serde_json::from_str::<Value>(&initialized).unwrap()["result"].is_object());
     let git = server.git_runtime_service().unwrap();
     let repository_id = git.repositories().repositories[0].id.clone();
@@ -1493,27 +1530,28 @@ fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
         .acquire(
             99,
             RequestSerializationScope::Repository {
-                common_dir: git.common_dir_for(None).unwrap(),
+                common_dir: git.common_dir_for(None).await.unwrap(),
                 access: SerializationAccess::SharedRead,
             },
         )
         .unwrap();
-    thread::scope(|scope| {
-        let requests = RequestDispatcher::start(scope).unwrap();
+    {
+        let requests = RequestDispatcher::start(server.executor()).unwrap();
         let (sent, received) = mpsc::channel();
-        let dispatch = |id, method, params| {
+        let dispatch = async |id, method, params| {
             let sent = sent.clone();
             requests
                 .dispatch(
                     Arc::clone(&server),
                     &connection,
                     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-                    move |response| {
+                    move |response| async move {
                         sent.send(serde_json::from_str::<Value>(&response).unwrap())
                             .unwrap();
                         Ok(())
                     },
                 )
+                .await
                 .unwrap();
         };
         // Omitted and explicit repository IDs resolve to the same admission resource.
@@ -1521,37 +1559,40 @@ fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
             2,
             "git/changesSummary",
             json!({"repositoryId":repository_id}),
-        );
+        )
+        .await;
         dispatch(
             3,
             "git/changeFile",
             json!({"path":"fresh.txt","comparison":"unstaged"}),
-        );
+        )
+        .await;
         dispatch(
             4,
             "git/checkIgnore",
             json!({"repositoryId":repository_id,"operationId":"ignore-first","paths":["ignored.log","fresh.txt"]}),
-        );
+        ).await;
         let observations = [(); 3].map(|_| received.recv_timeout(Duration::from_secs(3)));
         // Record before releasing, but release on the failure path before joining workers.
         let shared_completed = observations.iter().all(Result::is_ok);
         if shared_completed {
-            dispatch(5, "git/stage", json!({"paths":["fresh.txt"]}));
+            dispatch(5, "git/stage", json!({"paths":["fresh.txt"]})).await;
             let deadline = Instant::now() + Duration::from_secs(3);
             while server.request_scheduler.waiting_count() != 1 && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(5));
             }
-            dispatch(6, "git/changesSummary", json!({}));
+            dispatch(6, "git/changesSummary", json!({})).await;
             dispatch(
                 7,
                 "git/checkIgnore",
                 json!({"operationId":"ignore-after-stage","paths":["ignored.log"]}),
-            );
+            )
+            .await;
         }
         let overtook_write = received.recv_timeout(Duration::from_millis(100)).is_ok();
         drop(held);
         let completed = [(); 3].map(|_| received.recv_timeout(Duration::from_secs(3)));
-        requests.finish().unwrap();
+        requests.finish().await.unwrap();
         assert!(
             shared_completed,
             "observations queued behind another shared observation"
@@ -1582,12 +1623,12 @@ fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
             .unwrap();
         assert!(staged.status.success());
         assert_eq!(staged.stdout, b"fresh\n");
-    });
-    server.close_connection(connection);
+    };
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn immutable_git_history_bypasses_repository_write_admission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn immutable_git_history_bypasses_repository_write_admission() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -1627,10 +1668,10 @@ fn immutable_git_history_bypasses_repository_write_admission() {
     )
     .authorize(Permission::MutateRepository)
     .unwrap();
-    let server = Arc::new(server().with_git_root(authorization).unwrap());
+    let server = Arc::new(server().await.with_git_root(authorization).await.unwrap());
     let mut connection = server.connection();
     let initialized = server.handle_json(&mut connection, &json!({"jsonrpc":"2.0", "id":1,
-        "method":"initialize", "params":{"clientInfo":{"name":"git-history-test","version":"1"},"capabilities":{}}}).to_string());
+        "method":"initialize", "params":{"clientInfo":{"name":"git-history-test","version":"1"},"capabilities":{}}}).to_string()).await;
     assert!(serde_json::from_str::<Value>(&initialized).unwrap()["result"].is_object());
     let git = server.git_runtime_service().unwrap();
     let repository_id = git.repositories().repositories[0].id.clone();
@@ -1639,13 +1680,13 @@ fn immutable_git_history_bypasses_repository_write_admission() {
         .acquire(
             99,
             RequestSerializationScope::Repository {
-                common_dir: git.common_dir_for(None).unwrap(),
+                common_dir: git.common_dir_for(None).await.unwrap(),
                 access: SerializationAccess::Exclusive,
             },
         )
         .unwrap();
-    thread::scope(|scope| {
-        let requests = RequestDispatcher::start(scope).unwrap();
+    {
+        let requests = RequestDispatcher::start(server.executor()).unwrap();
         let (sent, received) = mpsc::channel();
         for (id, method, params) in [
             (
@@ -1683,12 +1724,13 @@ fn immutable_git_history_bypasses_repository_write_admission() {
                     Arc::clone(&server),
                     &connection,
                     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-                    move |response| {
+                    move |response| async move {
                         sent.send(serde_json::from_str::<Value>(&response).unwrap())
                             .unwrap();
                         Ok(())
                     },
                 )
+                .await
                 .unwrap();
         }
         let mut responses = Vec::new();
@@ -1701,7 +1743,7 @@ fn immutable_git_history_bypasses_repository_write_admission() {
         let completed_while_held = responses.len() == 7;
         // Release before joining so a regression reports a failure without hanging.
         drop(held);
-        requests.finish().unwrap();
+        requests.finish().await.unwrap();
         assert!(
             completed_while_held,
             "history waited behind a repository mutation: {responses:?}"
@@ -1725,6 +1767,6 @@ fn immutable_git_history_bypasses_repository_write_admission() {
         for response in &responses[5..] {
             assert_eq!(response["error"]["code"], -32602, "{response}");
         }
-    });
-    server.close_connection(connection);
+    };
+    server.close_connection(connection).await;
 }

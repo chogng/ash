@@ -24,6 +24,7 @@ impl ContextContributor for ProjectContext {
         let Some(project) = self
             .0
             .active_for_session(request.session_id)
+            .await
             .map_err(|error| ExtensionError::new(error.to_string()))?
         else {
             return Ok(Vec::new());

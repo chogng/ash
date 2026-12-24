@@ -11,14 +11,13 @@ name = "ash_client"
 path = "src/lib.rs"
 
 [dependencies]
-tokio = { workspace = true, features = ["sync"] }
 ash-async-utils = { workspace = true, features = ["wait"] }
 ash-http-client = { workspace = true }
-opentelemetry = { workspace = true, features = ["trace"] }
 sha2 = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 http-test-support = { package = "ash-http-test-support", path = "../http-test-support" }
 
 [lints]

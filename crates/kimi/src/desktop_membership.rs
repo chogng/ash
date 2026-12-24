@@ -149,7 +149,7 @@ impl Tokens {
         )
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
@@ -176,7 +176,8 @@ impl Tokens {
         .map_err(|_| unavailable())?
         .without_redirects();
         let response = client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|_| {
                 if cancellation.is_cancelled() {
                     cancelled()
@@ -279,8 +280,12 @@ impl KimiDesktop {
             .map_err(|_| unavailable())
     }
 
-    pub fn set_membership_renewal(&self, scope: &str, enabled: bool) -> Result<(), KimiError> {
-        let _guard = self.renewal.lock().map_err(|_| unavailable())?;
+    pub async fn set_membership_renewal(
+        &self,
+        scope: &str,
+        enabled: bool,
+    ) -> Result<(), KimiError> {
+        let _guard = self.renewal.lock().await;
         let session = self.membership(&self.credential()?)?.ok_or_else(changed)?;
         if session.scope != scope {
             return Err(changed());
@@ -300,7 +305,7 @@ impl KimiDesktop {
         self.save_membership(&session)
     }
 
-    fn membership_target(
+    async fn membership_target(
         &self,
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
@@ -309,7 +314,7 @@ impl KimiDesktop {
     ) -> Result<ResolvedApiTarget, KimiError> {
         // Serialize rotations with opt-out and disconnect. Concurrent readers
         // reload the saved pair after the first refresh has committed.
-        let _guard = self.renewal.lock().map_err(|_| unavailable())?;
+        let _guard = self.renewal.lock().await;
         self.check_session(&session.scope)?;
         let mut stored = self.stored_membership()?;
         if stored
@@ -339,7 +344,7 @@ impl KimiDesktop {
             return Err(changed());
         }
         if claims.exp <= now_epoch_seconds().saturating_add(RENEW_BEFORE_SECONDS) {
-            let next = pair.tokens.refresh(client, cancellation)?;
+            let next = pair.tokens.refresh(client, cancellation).await?;
             self.check_session(&session.scope)?;
             if !self.stored_membership()?.is_some_and(|current| {
                 current.scope == pair.scope
@@ -353,18 +358,21 @@ impl KimiDesktop {
         Ok(pair.tokens.target())
     }
 
-    fn read_membership(
+    async fn read_membership(
         &self,
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
         session: &Session,
         usage: &mut DesktopUsage,
     ) -> Result<(), KimiError> {
-        let target = self.membership_target(client, cancellation, session, usage)?;
+        let target = self
+            .membership_target(client, cancellation, session, usage)
+            .await?;
         let api = Client::new(client, &target).map_err(kimi_request_error)?;
         // A partial outage may still leave one independently useful answer.
         match api
             .read_subscription(cancellation)
+            .await
             .map_err(kimi_request_error)
         {
             Ok(plan) => usage.plan = plan,
@@ -375,11 +383,12 @@ impl KimiDesktop {
         }
         usage.monthly = api
             .read_subscription_stats(cancellation)
+            .await
             .map_err(kimi_request_error)?;
         Ok(())
     }
 
-    pub fn read_usage(
+    pub async fn read_usage(
         &self,
         client: &dyn OperationClient,
         cancellation: &CancellationToken,
@@ -394,7 +403,9 @@ impl KimiDesktop {
             None
         });
         if let Some(session) = &session
-            && let Err(error) = self.read_membership(client, cancellation, session, &mut usage)
+            && let Err(error) = self
+                .read_membership(client, cancellation, session, &mut usage)
+                .await
         {
             match error.kind() {
                 KimiErrorKind::Cancelled | KimiErrorKind::AccountChanged => return Err(error),
@@ -403,9 +414,13 @@ impl KimiDesktop {
         }
         if usage.monthly.is_none() {
             let target = work.target(RequestPurpose::Account);
-            match Client::new(client, &target)
-                .and_then(|api| api.read_desktop_usage(cancellation))
-                .map_err(kimi_request_error)
+            match async {
+                Client::new(client, &target)?
+                    .read_desktop_usage(cancellation)
+                    .await
+            }
+            .await
+            .map_err(kimi_request_error)
             {
                 Ok(total) => usage.total = total,
                 Err(error)

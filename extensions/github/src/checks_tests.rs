@@ -25,6 +25,7 @@ async fn annotations_keep_locations_and_pagination_without_following_external_ur
     context(&http, "https://github.com/team/repo/actions/runs/7/job/45");
     http.push(200, json!([{"path":"src/main.rs","start_line":3,"end_line":4,"annotation_level":"failure","message":"Compiler error","title":null}]));
     let details = github(http.clone())
+        .await
         .check_details(&repository(), 7, &"a".repeat(40), 9, 2)
         .await
         .unwrap();
@@ -49,6 +50,7 @@ async fn rerun_posts_only_to_the_verified_actions_job_and_accepts_an_empty_creat
         .unwrap()
         .push_back(Ok(HttpResponse::new(201, vec![], vec![])));
     github(http.clone())
+        .await
         .rerun_check(&repository(), 7, &"a".repeat(40), 9)
         .await
         .unwrap();
@@ -88,6 +90,7 @@ async fn moved_heads_foreign_jobs_and_external_hosts_never_dispatch_a_mutation()
         }
         assert!(
             github(http.clone())
+                .await
                 .rerun_check(&repository(), 7, &"a".repeat(40), 9)
                 .await
                 .is_err()
@@ -131,6 +134,7 @@ async fn log_links_are_short_lived_https_capabilities_without_cross_host_bearer_
                 vec![],
             )));
         let result = github(http.clone())
+            .await
             .check_log(&repository(), 7, &"a".repeat(40), 9)
             .await;
         assert_eq!(result.is_ok(), valid);
@@ -154,6 +158,7 @@ async fn rerun_refusal_and_lost_reply_keep_distinct_outcomes_without_retry() {
         http.push(status, json!({"message":"private server response"}));
         assert_eq!(
             github(http.clone())
+                .await
                 .rerun_check(&repository(), 7, &"a".repeat(40), 9)
                 .await,
             Err(expected)
@@ -170,6 +175,7 @@ async fn a_full_final_annotation_page_reports_the_limit_without_inventing_page_1
     http.push(200, json!(vec![annotation; 100]));
     assert!(matches!(
         github(http)
+            .await
             .check_details(&repository(), 7, &"a".repeat(40), 9, 100)
             .await,
         Err(Error::InvalidResponse(_))

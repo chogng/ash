@@ -51,7 +51,7 @@ use super::result;
 /// Coordinates the existing owners needed by the extension hosts adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait ExtensionHostRequestProcessorContext: Send + Sync {
-    fn file_system_service_for(
+    async fn file_system_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError>;
@@ -82,19 +82,19 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
 impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
     ExtensionHostRequestProcessor<'ctx, C>
 {
-    pub(super) fn connection_closed(&self, connection: &ConnectionState) {
+    pub(super) async fn connection_closed(&self, connection: &ConnectionState) {
         // Take the per-window runtime before waiting for any extension process to exit.
         let window_hosts = super::connection_state(connection).extension_hosts.take();
         if let Some(hosts) = window_hosts {
-            hosts.close_owner(connection.connection_id);
-            hosts.shutdown();
+            hosts.close_owner(connection.connection_id).await;
+            hosts.shutdown().await;
         }
         if let Some(hosts) = self.extension_hosts {
-            hosts.close_owner(connection.connection_id);
+            hosts.close_owner(connection.connection_id).await;
         }
     }
 
-    pub(super) fn extension_host_start(
+    pub(super) async fn extension_host_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -111,9 +111,11 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
         params
             .environment
             .retain(|key, _| !exec_server::terminal::is_private_process_environment_key(key));
-        let mut state = super::connection_state(connection);
-        if state.closed || state.extension_hosts.is_some() {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        {
+            let state = super::connection_state(connection);
+            if state.closed || state.extension_hosts.is_some() {
+                return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+            }
         }
         let source = self
             .extension_hosts
@@ -121,8 +123,13 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
             .ok_or_else(|| RpcError::new(-32070, AppServerErrorName::ExtensionHostUnavailable))?;
         let runtime = source
             .fork(params.environment)
+            .await
             .map_err(|error| runtime_rpc_error(ExtensionHostRuntimeError::Host(error)))?;
         let response = result(&fleet_dto(runtime.snapshot_for(connection.connection_id)))?;
+        let mut state = super::connection_state(connection);
+        if state.closed || state.extension_hosts.is_some() {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
         state.extension_hosts = Some(runtime);
         Ok(response)
     }
@@ -135,7 +142,7 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
         result(&fleet_dto(runtime.snapshot_for(connection.connection_id)))
     }
 
-    pub(super) fn extension_host_activate(
+    pub(super) async fn extension_host_activate(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -239,18 +246,20 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
                     params.activation_generation,
                     event,
                     params.initialization,
-                    self.context.file_system_service_for(None).map_err(|_| {
-                        ash_external_ext::HostFailure {
+                    self.context
+                        .file_system_service_for(None)
+                        .await
+                        .map_err(|_| ash_external_ext::HostFailure {
                             code: ash_external_ext::HostErrorCode::OperationNotSupported,
                             message: "workspace filesystem is unavailable".into(),
-                        }
-                    }),
+                        }),
                 )
+                .await
                 .map_err(runtime_rpc_error)?,
         ))
     }
 
-    pub(super) fn extension_host_reconcile(
+    pub(super) async fn extension_host_reconcile(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -265,11 +274,12 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
         let snapshot = self
             .extension_host_runtime(connection)?
             .reconcile_for(connection.connection_id, mode)
+            .await
             .map_err(runtime_rpc_error)?;
         result(&fleet_dto(snapshot))
     }
 
-    pub(super) fn extension_host_invoke_start(
+    pub(super) async fn extension_host_invoke_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -291,13 +301,15 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
                 },
                 // Capture the initiating workspace service once. A later workspace selection
                 // must never change the authority of an in-flight extension command.
-                self.context.file_system_service_for(None).map_err(|_| {
-                    ash_external_ext::HostFailure {
+                self.context
+                    .file_system_service_for(None)
+                    .await
+                    .map_err(|_| ash_external_ext::HostFailure {
                         code: ash_external_ext::HostErrorCode::OperationNotSupported,
                         message: "workspace filesystem is unavailable".into(),
-                    }
-                }),
+                    }),
             )
+            .await
             .map_err(runtime_rpc_error)?;
         result(&ExtensionHostInvokeStartResult {
             invocation_id,

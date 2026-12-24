@@ -7,13 +7,13 @@ use ash_state::SqliteThreadStore;
 use core_api::{AgentRuntime, StartThreadRequest};
 use std::sync::Arc;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("team.sqlite3");
     let server = open_server(&path).await;
     let mut connection = server.product_host_connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let create = serde_json::json!({
         "commandId": "create-team",
@@ -32,14 +32,14 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
     });
     let _: ash_app_server_protocol::protocol::teams::TeamCommandParams =
         serde_json::from_value(create.clone()).unwrap();
-    let created = call(&server, &mut connection, 2, "team/command", create.clone());
+    let created = call(&server, &mut connection, 2, "team/command", create.clone()).await;
     assert_eq!(created["result"]["team"]["revision"], 1, "{created}");
     assert_eq!(
-        call(&server, &mut connection, 3, "team/command", create)["result"]["replayed"],
+        call(&server, &mut connection, 3, "team/command", create).await["result"]["replayed"],
         true
     );
     let mut browser = server.browser_connection();
-    initialize(&server, &mut browser);
+    initialize(&server, &mut browser).await;
     assert_eq!(
         call(
             &server,
@@ -47,14 +47,15 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             25,
             "team/list",
             serde_json::json!({})
-        )["result"]["teams"]
+        )
+        .await["result"]["teams"]
             .as_array()
             .unwrap()
             .len(),
         1
     );
     let mut untrusted = server.connection();
-    initialize(&server, &mut untrusted);
+    initialize(&server, &mut untrusted).await;
     assert_eq!(
         call(
             &server,
@@ -62,7 +63,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             26,
             "team/list",
             serde_json::json!({})
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "PermissionRequired"
     );
 
@@ -80,7 +82,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
                 "expectedTeamRevision": 1,
                 "objective": format!("Build feature {index}")
             }),
-        );
+        )
+        .await;
         assert!(started.get("result").is_some(), "{started}");
         runs.push(started["result"]["run"].clone());
     }
@@ -126,6 +129,7 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             title: "Existing workflow task".into(),
             agent: server
                 .resolve_root_agent(&ash_protocol::AgentRoleSelection::Default)
+                .await
                 .unwrap(),
             branch_name: None,
             worktree_start: None,
@@ -143,7 +147,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         18,
         "team/run/attach",
         attach.clone(),
-    );
+    )
+    .await;
     assert_eq!(
         attached["result"]["run"]["sessionId"],
         existing.session_id.to_string(),
@@ -156,7 +161,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             19,
             "team/run/attach",
             attach.clone()
-        )["result"]["replayed"],
+        )
+        .await["result"]["replayed"],
         true
     );
     let mut conflicting_attach = attach;
@@ -168,7 +174,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             27,
             "team/run/attach",
             conflicting_attach
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "CommandConflict"
     );
     let memory = call(
@@ -181,7 +188,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "scope": {"type": "team", "teamId": "team-a"},
             "title": "Protocol decision", "body": "Use the shared protocol"
         }),
-    );
+    )
+    .await;
     assert!(memory.get("result").is_some(), "{memory}");
 
     let replayed = call(
@@ -193,7 +201,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "commandId": "start-1", "runId": "run-1", "teamId": "team-a",
             "expectedTeamRevision": 1, "objective": "Build feature 1"
         }),
-    );
+    )
+    .await;
     assert_eq!(replayed["result"]["replayed"], true, "{replayed}");
     assert_eq!(
         server
@@ -215,7 +224,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "messageId": "decision-1", "teamId": "team-a", "runId": "run-1",
             "senderId": "lead-a", "receiverId": null, "text": "Use the shared protocol"
         }),
-    );
+    )
+    .await;
     assert!(posted.get("result").is_some(), "{posted}");
     let posted_again = call(
         &server,
@@ -226,7 +236,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "messageId": "decision-1", "teamId": "team-a", "runId": "run-1",
             "senderId": "lead-a", "receiverId": null, "text": "Use the shared protocol"
         }),
-    );
+    )
+    .await;
     assert_eq!(
         posted_again["result"]["message"],
         posted["result"]["message"]
@@ -240,7 +251,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "messageId": "private-review", "teamId": "team-a", "runId": "run-1",
             "senderId": "reviewer-a", "receiverId": "reviewer-a", "text": "Private review note"
         }),
-    );
+    )
+    .await;
     assert!(private.get("result").is_some(), "{private}");
     let lead_messages = call(
         &server,
@@ -248,7 +260,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         23,
         "team/message/list",
         serde_json::json!({"teamId": "team-a", "readerId": "lead-a"}),
-    );
+    )
+    .await;
     assert_eq!(
         lead_messages["result"]["messages"]
             .as_array()
@@ -262,7 +275,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         24,
         "team/message/list",
         serde_json::json!({"teamId": "team-a", "readerId": "reviewer-a"}),
-    );
+    )
+    .await;
     assert_eq!(
         reviewer_messages["result"]["messages"]
             .as_array()
@@ -279,7 +293,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "commandId": "remove-reviewer", "teamId": "team-a", "expectedRevision": 1,
             "command": {"type": "removeMember", "agentId": "reviewer-a"}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         changed["result"]["team"]["members"]
             .as_array()
@@ -294,7 +309,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         8,
         "team/run/read",
         serde_json::json!({"runId": "run-1"}),
-    );
+    )
+    .await;
     assert_eq!(
         prior["result"]["run"]["members"].as_array().unwrap().len(),
         2
@@ -321,7 +337,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
             "commandId": "start-3", "runId": "run-3", "teamId": "team-a",
             "expectedTeamRevision": 2, "objective": "Build feature 3"
         }),
-    );
+    )
+    .await;
     assert_eq!(
         after_removal["result"]["run"]["members"]
             .as_array()
@@ -334,14 +351,15 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
 
     let reopened = open_server(&path).await;
     let mut connection = reopened.product_host_connection();
-    initialize(&reopened, &mut connection);
+    initialize(&reopened, &mut connection).await;
     let listed = call(
         &reopened,
         &mut connection,
         9,
         "team/run/list",
         serde_json::json!({"teamId": "team-a"}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["runs"].as_array().unwrap().len(),
         4,
@@ -353,7 +371,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         10,
         "team/message/list",
         serde_json::json!({"teamId": "team-a", "readerId": "lead-a"}),
-    );
+    )
+    .await;
     assert_eq!(
         messages["result"]["messages"][0]["text"], "Use the shared protocol",
         "{messages}"
@@ -366,7 +385,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         serde_json::json!({
             "memoryId": "protocol-decision", "scope": {"type": "team", "teamId": "team-a"}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         remembered["result"]["body"], "Use the shared protocol",
         "{remembered}"
@@ -377,7 +397,8 @@ async fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
         11,
         "team/message/list",
         serde_json::json!({"teamId": "team-a", "readerId": "reviewer-a"}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "TeamMemberUnauthorized");
 }
 
@@ -390,24 +411,28 @@ async fn open_server(path: &std::path::Path) -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_local_teams(path)
+    .await
     .unwrap()
     .with_local_memories(path)
+    .await
     .unwrap()
 }
 
-fn initialize(server: &AppServer, connection: &mut ConnectionState) {
+async fn initialize(server: &AppServer, connection: &mut ConnectionState) {
     let response = call(
         server,
         connection,
         1,
         "initialize",
         serde_json::json!({"clientInfo": {"name": "team-test", "version": "1"}, "capabilities": {}}),
-    );
+    ).await;
     assert!(response.get("result").is_some(), "{response}");
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut ConnectionState,
     id: u64,
@@ -419,7 +444,7 @@ fn call(
             connection,
             &serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
                 .to_string(),
-        ),
+        ).await,
     )
     .unwrap()
 }

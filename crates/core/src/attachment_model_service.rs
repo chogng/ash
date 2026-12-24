@@ -5,12 +5,10 @@ use ash_attachments::Attachments;
 use ash_protocol::ContentPart;
 use ash_protocol::InputItem;
 use ash_protocol::ModelRequest;
-use ash_protocol::ModelResponse;
 use ash_protocol::ReasoningConfig;
 
 use crate::ContextBudget;
 use crate::ContextTokenMeasurementCapability;
-use crate::ContextTokenMeasurementOutcome;
 use crate::CoreError;
 use crate::ModelSelection;
 use crate::ModelService;
@@ -26,24 +24,13 @@ impl AttachmentModelService {
         Self { inner, attachments }
     }
 
-    fn materialize(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-    ) -> Result<ModelRequest, CoreError> {
-        ash_async_utils::block_on(self.materialize_async(
-            selection,
-            request,
-            &ash_async_utils::CancellationSource::new().token(),
-        ))
-    }
     async fn materialize_async(
         &self,
         selection: ModelSelection<'_>,
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ModelRequest, CoreError> {
-        let policy = self.inner.image_input_policy(selection)?;
+        let policy = self.inner.image_input_policy(selection).await?;
         let mut materialized = request.clone();
         for item in &mut materialized.input {
             let content = match item {
@@ -132,10 +119,8 @@ fn is_data_url(url: &str) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"))
 }
 
+#[async_trait::async_trait]
 impl ModelService for AttachmentModelService {
-    fn supports_async(&self) -> bool {
-        self.inner.supports_async()
-    }
     fn execute_async<'a>(
         &'a self,
         selection: ModelSelection<'a>,
@@ -160,65 +145,71 @@ impl ModelService for AttachmentModelService {
         })
     }
 
-    fn approval_review_model(
+    async fn approval_review_model(
         &self,
     ) -> Result<Option<(ash_protocol::ModelRef, Arc<dyn ModelService>)>, CoreError> {
-        self.inner.approval_review_model()
+        self.inner.approval_review_model().await
     }
 
-    fn snapshot(
+    async fn snapshot(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
-        Ok(self.inner.snapshot(selection)?.map(|inner| {
+        Ok(self.inner.snapshot(selection).await?.map(|inner| {
             Arc::new(Self::new(inner, Arc::clone(&self.attachments))) as Arc<dyn ModelService>
         }))
     }
 
-    fn snapshot_for_turn(
+    async fn snapshot_for_turn(
         &self,
         selection: ModelSelection<'_>,
         directory: Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
         Ok(self
             .inner
-            .snapshot_for_turn(selection, directory)?
+            .snapshot_for_turn(selection, directory)
+            .await?
             .map(|inner| {
                 Arc::new(Self::new(inner, Arc::clone(&self.attachments))) as Arc<dyn ModelService>
             }))
     }
 
-    fn billing_scope(
+    async fn billing_scope(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<ash_protocol::ModelBillingScope, CoreError> {
-        self.inner.billing_scope(selection)
+        self.inner.billing_scope(selection).await
     }
 
-    fn context_budget(&self, selection: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
-        self.inner.context_budget(selection)
+    async fn context_budget(
+        &self,
+        selection: ModelSelection<'_>,
+    ) -> Result<ContextBudget, CoreError> {
+        self.inner.context_budget(selection).await
     }
 
-    fn image_input_policy(
+    async fn image_input_policy(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<crate::PromptImageDetailLimits, CoreError> {
-        self.inner.image_input_policy(selection)
+        self.inner.image_input_policy(selection).await
     }
 
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
-        self.inner.input_token_measurement_capability(selection)
+        self.inner
+            .input_token_measurement_capability(selection)
+            .await
     }
 
-    fn reasoning_config(
+    async fn reasoning_config(
         &self,
         selection: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<Option<ReasoningConfig>, CoreError> {
-        self.inner.reasoning_config(selection, requested)
+        self.inner.reasoning_config(selection, requested).await
     }
 
     fn measure_input_async<'a>(
@@ -235,43 +226,6 @@ impl ModelService for AttachmentModelService {
                 .measure_input_async(selection, &request, cancellation)
                 .await
         })
-    }
-    fn measure_input(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        self.inner.measure_input(
-            selection,
-            &self.materialize(selection, request)?,
-            cancellation,
-        )
-    }
-
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.inner.invoke(
-            selection,
-            &self.materialize(selection, request)?,
-            cancellation,
-        )
-    }
-
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        let request = self.materialize(selection, request)?;
-        sink.request_prepared(&request);
-        self.inner.stream(selection, &request, cancellation, sink)
     }
 }
 

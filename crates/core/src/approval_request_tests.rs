@@ -37,10 +37,10 @@ struct AskClassifier;
 impl ActionClassifier for AskClassifier {
     type Error = ClassifierError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         Ok(ClassifierAssessment::new(
             AssessmentId::new("ask-assessment"),
@@ -70,8 +70,8 @@ fn review_request() -> ActionReviewRequest {
     )
 }
 
-#[test]
-fn approval_request_keeps_ask_user_non_authoritative_and_builds_bound_payload() {
+#[tokio::test]
+async fn approval_request_keeps_ask_user_non_authoritative_and_builds_bound_payload() {
     let request = review_request();
     let engine = ActionPolicyEngine::with_no_exec_rules(
         ActionPolicyRevision::new("policy-1"),
@@ -81,7 +81,8 @@ fn approval_request_keeps_ask_user_non_authoritative_and_builds_bound_payload() 
     let engine = EnginePolicy(engine);
     let service: &dyn ActionPolicyService = &engine;
     let decision = service
-        .decide(&request, &CancellationSource::new().token())
+        .decide_async(None, &request, &CancellationSource::new().token())
+        .await
         .unwrap();
     let ExecutionDecision::AskUser(approval) = decision else {
         panic!("classifier advice must become a user approval request");
@@ -99,16 +100,16 @@ fn approval_request_keeps_ask_user_non_authoritative_and_builds_bound_payload() 
     assert_eq!(durable.risk_assessment, None);
 }
 
-#[test]
-fn durable_approval_retains_the_bound_advisory_risk_and_explanation() {
+#[tokio::test]
+async fn durable_approval_retains_the_bound_advisory_risk_and_explanation() {
     struct RiskClassifier;
     impl ActionClassifier for RiskClassifier {
         type Error = ClassifierError;
 
-        fn classify(
-            &self,
-            request: &ActionReviewRequest,
-            _: &CancellationToken,
+        async fn classify_async<'a>(
+            &'a self,
+            request: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
         ) -> Result<ClassifierAssessment, Self::Error> {
             Ok(ClassifierAssessment::new(
                 AssessmentId::new("risk-assessment"),
@@ -132,6 +133,7 @@ fn durable_approval_retains_the_bound_advisory_risk_and_explanation() {
     );
     let ExecutionDecision::AskUser(approval) = engine
         .decide(&request, &CancellationSource::new().token())
+        .await
         .unwrap()
     else {
         panic!("risk assessment cannot authorize this action");
@@ -166,8 +168,8 @@ fn durable_approval_rejects_a_capability_set_from_another_action() {
     );
 }
 
-#[test]
-fn permission_bypass_replaces_only_a_bound_ask_user_decision() {
+#[tokio::test]
+async fn permission_bypass_replaces_only_a_bound_ask_user_decision() {
     let request = review_request();
     let engine = ActionPolicyEngine::with_no_exec_rules(
         ActionPolicyRevision::new("policy-1"),
@@ -184,6 +186,7 @@ fn permission_bypass_replaces_only_a_bound_ask_user_decision() {
         &request,
         &CancellationSource::new().token(),
     )
+    .await
     .unwrap();
     let ExecutionDecision::RunWithPermissionBypass(grant) = decision else {
         panic!("permission bypass should replace the interactive approval");
@@ -195,8 +198,8 @@ fn permission_bypass_replaces_only_a_bound_ask_user_decision() {
     ));
 }
 
-#[test]
-fn ask_permissions_keeps_the_same_action_interactive() {
+#[tokio::test]
+async fn ask_permissions_keeps_the_same_action_interactive() {
     let request = review_request();
     let engine = ActionPolicyEngine::with_no_exec_rules(
         ActionPolicyRevision::new("policy-1"),
@@ -214,6 +217,7 @@ fn ask_permissions_keeps_the_same_action_interactive() {
             &request,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
@@ -227,13 +231,17 @@ impl<C: ActionClassifier> ActionPolicyService for EnginePolicy<C> {
         self.0.revision().as_str().to_owned()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        self.0
-            .decide(request, cancellation)
-            .map_err(|error| CoreError::Policy(error.to_string()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            self.0
+                .decide(request, cancellation)
+                .await
+                .map_err(|error| CoreError::Policy(error.to_string()))
+        })
     }
 }

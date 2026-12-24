@@ -103,28 +103,31 @@ fn instruction_links_do_not_expose_or_replace_other_profile_files() {
     );
 }
 
-#[test]
-fn instruction_rpc_admits_only_the_product_host_and_fixed_kinds() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn instruction_rpc_admits_only_the_product_host_and_fixed_kinds() {
     let root = tempfile::tempdir().unwrap();
-    let server = crate::tests::server().with_home(std::sync::Arc::new(ash_home::AshHome::new(
-        ash_utils_absolute_path::AbsolutePathBuf::from_absolute(root.path()).unwrap(),
-    )));
+    let server =
+        crate::tests::server()
+            .await
+            .with_home(std::sync::Arc::new(ash_home::AshHome::new(
+                ash_utils_absolute_path::AbsolutePathBuf::from_absolute(root.path()).unwrap(),
+            )));
     for mut connection in [server.connection(), server.browser_connection()] {
-        crate::tests::initialize(&server, &mut connection);
+        crate::tests::initialize(&server, &mut connection).await;
         let result = crate::tests::call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":2,"method":"speech/instructions/read","params":{"kind":"voice"}}),
-        );
+        ).await;
         assert_eq!(result["error"]["code"], -32073);
     }
     let mut host = server.product_host_connection();
-    crate::tests::initialize(&server, &mut host);
+    crate::tests::initialize(&server, &mut host).await;
     let missing = crate::tests::call(
         &server,
         &mut host,
         json!({"jsonrpc":"2.0","id":2,"method":"speech/instructions/read","params":{"kind":"voice"}}),
-    );
+    ).await;
     assert_eq!(missing["result"]["revision"], "missing");
     for (params, code) in [
         (json!({"kind":"../config.toml"}), -32602),
@@ -134,20 +137,21 @@ fn instruction_rpc_admits_only_the_product_host_and_fixed_kinds() {
             &server,
             &mut host,
             json!({"jsonrpc":"2.0","id":3,"method":"speech/instructions/read","params":params}),
-        );
+        )
+        .await;
         assert_eq!(invalid["error"]["code"], code);
     }
     let saved = crate::tests::call(
         &server,
         &mut host,
         json!({"jsonrpc":"2.0","id":4,"method":"speech/instructions/write","params":{"kind":"voice","text":"Use concise answers.","expectedRevision":"missing"}}),
-    );
+    ).await;
     assert!(saved["result"]["revision"].as_str().is_some());
     let conflict = crate::tests::call(
         &server,
         &mut host,
         json!({"jsonrpc":"2.0","id":5,"method":"speech/instructions/write","params":{"kind":"voice","text":"Stale edit","expectedRevision":"missing"}}),
-    );
+    ).await;
     assert_eq!(
         conflict["error"]["data"]["kind"],
         "FileSystemRevisionConflict"

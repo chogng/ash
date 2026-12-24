@@ -112,28 +112,31 @@ struct Model {
     advance: bool,
 }
 impl ModelService for Model {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let mut requests = self.requests.lock().unwrap();
-        requests.push(request.clone());
-        let output = if self.advance && requests.len() == 1 {
-            vec![ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("advance-time").unwrap(),
-                name: ToolName::new("advance").unwrap(),
-                arguments: json!({}),
-            })]
-        } else {
-            vec![ResponseItem::Text("done".into())]
-        };
-        Ok(ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(request.clone());
+            let output = if self.advance && requests.len() == 1 {
+                vec![ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("advance-time").unwrap(),
+                    name: ToolName::new("advance").unwrap(),
+                    arguments: json!({}),
+                })]
+            } else {
+                vec![ResponseItem::Text("done".into())]
+            };
+            Ok(ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -148,29 +151,40 @@ impl ToolService for Advance {
             strict: true,
         }]
     }
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::SystemOperation,
-                "advance test time",
-                CapabilitySet::default(),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "advance"),
-            SandboxCompatibility::NotApplicable {
-                reason: "test clock".into(),
-            },
-            ActionPolicyRevision::new("time-tests"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::SystemOperation,
+                    "advance test time",
+                    CapabilitySet::default(),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "advance"),
+                SandboxCompatibility::NotApplicable {
+                    reason: "test clock".into(),
+                },
+                ActionPolicyRevision::new("time-tests"),
+            ))
+        })
     }
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        *self.0.0.lock().unwrap() = Some(time(AFTER, TimeContextMode::Date));
-        Ok(ToolExecutionOutput::Success("completed".into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            *self.0.0.lock().unwrap() = Some(time(AFTER, TimeContextMode::Date));
+            Ok(ToolExecutionOutput::Success("completed".into()))
+        })
     }
 }
 struct Policy;
@@ -178,13 +192,16 @@ impl ActionPolicyService for Policy {
     fn revision(&self) -> String {
         "time-tests".into()
     }
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: GrantId::new("test"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::RunUnsandboxed {
+                grant_id: GrantId::new("test"),
+            })
         })
     }
 }

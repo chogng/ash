@@ -9,7 +9,7 @@ publish.workspace = true
 name = "external_ext_sdk"
 
 [dependencies]
-async-io.workspace = true
+tokio = {workspace=true,features=["rt-multi-thread","macros","time","sync"]}
 event-listener.workspace = true
 external-ext-protocol = { workspace = true }
 serde = { workspace = true }

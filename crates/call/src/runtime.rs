@@ -66,8 +66,8 @@ pub trait Media: Send {
     fn next_event(&mut self) -> Operation<'_, Option<MediaEvent>>;
     fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, ()>;
     fn render(&mut self, samples: usize, now: Instant) -> Result<Vec<i16>, Failure>;
-    fn mute(&mut self) -> Result<(), Failure>;
-    fn unmute(&mut self) -> Result<(), Failure>;
+    fn mute(&mut self) -> Operation<'_, ()>;
+    fn unmute(&mut self) -> Operation<'_, ()>;
     fn clear_track(&mut self, track: &str);
     fn remove_track(&mut self, track: &str);
     fn remove_participant(&mut self, participant: &str);
@@ -158,11 +158,7 @@ impl SessionRuntime {
             let mut delay = Duration::from_millis(250);
             loop {
                 let client = client.clone();
-                let snapshot =
-                    match tokio::task::spawn_blocking(move || client.watch(revision)).await {
-                        Ok(snapshot) => snapshot,
-                        Err(_) => Err(crate::CallError::Transport),
-                    };
+                let snapshot = client.watch(revision).await;
                 if let Ok(snapshot) = &snapshot {
                     revision = snapshot.revision;
                 }
@@ -311,7 +307,7 @@ impl SessionRuntime {
                 self.devices.mute().await?;
                 self.status.muted = true;
                 if self.status.microphone_allowed {
-                    self.media.mute()?;
+                    self.media.mute().await?;
                 }
             }
             CallControl::Unmute => {
@@ -322,7 +318,7 @@ impl SessionRuntime {
                     return Err("This device does not have microphone permission".into());
                 }
                 self.devices.unmute().await?;
-                if let Err(error) = self.media.unmute() {
+                if let Err(error) = self.media.unmute().await {
                     self.devices.mute().await?;
                     return Err(error);
                 }
@@ -346,12 +342,10 @@ impl SessionRuntime {
             } => {
                 let client = self.client.clone();
                 let device = self.device.clone();
-                tokio::task::spawn_blocking(move || {
-                    client.select_device(&operation_id, revision, &device)
-                })
-                .await
-                .map_err(|_| "Call authority stopped")?
-                .map_err(|e| e.to_string())?;
+                client
+                    .select_device(&operation_id, revision, &device)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 self.rejoin().await?;
             }
         }
@@ -370,15 +364,11 @@ impl SessionRuntime {
             loop {
                 let client = self.client.clone();
                 let device = self.device.clone();
-                let outcome = tokio::task::spawn_blocking(move || client.join(&device))
-                    .await
-                    .map_err(|_| "Call authority stopped".to_owned())?;
+                let outcome = client.join(&device).await;
                 match outcome {
                     Err(crate::CallError::NotReady) => {
                         let client = self.client.clone();
-                        let snapshot = tokio::task::spawn_blocking(move || client.read())
-                            .await
-                            .map_err(|_| "Call authority stopped".to_owned())?;
+                        let snapshot = client.read().await;
                         match snapshot {
                             Ok(snapshot)
                                 if matches!(
@@ -404,7 +394,7 @@ impl SessionRuntime {
         .map_err(|_| "Call authorization timed out")??;
         self.media.rejoin(&joined).await?;
         if joined.microphone && self.status.muted {
-            self.media.mute()?;
+            self.media.mute().await?;
         }
         self.status.microphone_allowed = joined.microphone;
         self.status.call = joined.call;

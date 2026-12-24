@@ -124,7 +124,7 @@ impl ThreadTitleRequest {
             .into_iter()
             .next()
         {
-            updates.publish(update);
+            updates.publish_committed(update).await;
         }
         Ok(())
     }

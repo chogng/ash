@@ -4,7 +4,7 @@ use ash_http_client::HttpHeader;
 use ash_http_client::HttpMethod;
 use ash_http_client::HttpRequest;
 use ash_http_client::ProxyPolicy;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use call::CallClient;
 use call::CallError;
 use call::LocalDeployment;
@@ -35,12 +35,12 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
     )
     .unwrap();
     let http = Arc::new(
-        UreqHttpClient::with_config(
+        ReqwestHttpClient::with_config(
             HttpClientConfig::default().with_proxy_policy(ProxyPolicy::Direct),
         )
         .unwrap(),
     );
-    let request = |path: &str, credential: &str, body: Value, status| {
+    let request = async |path: &str, credential: &str, body: Value, status| {
         let response = http
             .execute(
                 &HttpRequest::new(
@@ -54,6 +54,7 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
                 )
                 .unwrap(),
             )
+            .await
             .unwrap();
         assert_eq!(response.status(), status, "{path}");
         serde_json::from_slice::<Value>(response.body()).unwrap()
@@ -65,32 +66,35 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
         deployment.administrator(),
         json!({"name":"Live audio", "memberName":"Alice", "credential":owner_key.expose()}),
         200,
-    );
+    )
+    .await;
     let space = request(
         "/v1/channels/edit",
         owner_key.expose(),
         json!({"spaceId":space["id"], "revision":space["revision"], "change":{"type":"create", "name":"engineering"}}),
         200,
-    );
+    ).await;
     let space = request(
         "/v1/channels/invite",
         owner_key.expose(),
         json!({"params":{"spaceId":space["id"], "revision":space["revision"], "name":"Bob", "role":"editor"}, "credential":peer_key.expose()}),
         200,
-    );
+    ).await;
     let resource = json!({"spaceId":space["id"], "channelId":space["channels"][0]["id"]});
     let owner_access = request(
         "/v1/channels/call",
         owner_key.expose(),
         resource.clone(),
         200,
-    );
+    )
+    .await;
     let peer_access = request(
         "/v1/channels/call",
         peer_key.expose(),
         resource.clone(),
         200,
-    );
+    )
+    .await;
     assert_eq!(owner_access["resourceId"], peer_access["resourceId"]);
     let client = |access: &Value| {
         CallClient::new(
@@ -102,8 +106,8 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
     };
     let owner = client(&owner_access);
     let peer = client(&peer_access);
-    let first_owner = owner.join("alice-desktop").unwrap();
-    let first_peer = peer.join("bob-desktop").unwrap();
+    let first_owner = owner.join("alice-desktop").await.unwrap();
+    let first_peer = peer.join("bob-desktop").await.unwrap();
     assert_eq!(first_owner.call, first_peer.call);
     assert_eq!(
         first_owner.call.channel_id.as_deref(),
@@ -127,7 +131,7 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
         .await;
     }
 
-    alice.mute().unwrap();
+    alice.mute().await.unwrap();
     let mut clock = tokio::time::interval(Duration::from_millis(10));
     let mut heard_bob = 0;
     for frame in 0..150 {
@@ -149,7 +153,7 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
         }
     }
     assert!(heard_bob >= 20, "muting Alice interrupted Bob");
-    alice.unmute().unwrap();
+    alice.unmute().await.unwrap();
     exchange(&mut alice, &mut bob, &first_owner, &first_peer, 960).await;
     eprintln!("channel: mute stops only the muted source; unmute restores decoded audio");
 
@@ -165,14 +169,14 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
         owner_key.expose(),
         json!({"spaceId":space["id"], "revision":space["revision"], "change":{"type":"setRole", "memberId":peer_member, "role":"viewer"}}),
         200,
-    );
+    ).await;
     // Do not read/join to trigger reconciliation: the server's background recovery
     // must tear down both old media connections even if the revoked peer is idle.
     tokio::join!(disconnected(&mut alice), disconnected(&mut bob));
     alice.close().await.unwrap();
     bob.close().await.unwrap();
-    let second_owner = owner.join("alice-desktop").unwrap();
-    let second_peer = peer.join("bob-desktop").unwrap();
+    let second_owner = owner.join("alice-desktop").await.unwrap();
+    let second_peer = peer.join("bob-desktop").await.unwrap();
     assert!(second_owner.call.media_epoch > first_owner.call.media_epoch);
     assert_ne!(second_owner.call.media_room, first_peer.call.media_room);
     assert!(!second_peer.microphone);
@@ -204,14 +208,17 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
         owner_key.expose(),
         json!({"spaceId":space["id"], "revision":space["revision"], "change":{"type":"removeMember", "memberId":peer_member}}),
         200,
-    );
+    ).await;
     tokio::join!(disconnected(&mut alice), disconnected(&mut bob));
     alice.close().await.unwrap();
     bob.close().await.unwrap();
-    assert!(matches!(peer.join("bob-desktop"), Err(CallError::Denied)));
-    assert!(matches!(peer.read(), Err(CallError::Denied)));
-    request("/v1/channels/call", peer_key.expose(), resource, 403);
-    let third_owner = owner.join("alice-desktop").unwrap();
+    assert!(matches!(
+        peer.join("bob-desktop").await,
+        Err(CallError::Denied)
+    ));
+    assert!(matches!(peer.read().await, Err(CallError::Denied)));
+    request("/v1/channels/call", peer_key.expose(), resource, 403).await;
+    let third_owner = owner.join("alice-desktop").await.unwrap();
     assert!(third_owner.call.media_epoch > second_owner.call.media_epoch);
     let alice = connect(&third_owner, AudioPublication::Microphone).await;
     let mut stale = connect(&second_peer, AudioPublication::SubscribeOnly).await;
@@ -228,7 +235,10 @@ async fn channel_members_exchange_audio_and_revoke_live_and_cached_access() {
     }
     stale.close().await.unwrap();
     alice.close().await.unwrap();
-    let ended = owner.end("end", owner.read().unwrap().revision).unwrap();
+    let ended = owner
+        .end("end", owner.read().await.unwrap().revision)
+        .await
+        .unwrap();
     assert_eq!(ended.media_state, call::MediaState::Closed);
     eprintln!(
         "channel: removal disconnects live clients, denies new grants and isolates cached listener ticket; call ended"

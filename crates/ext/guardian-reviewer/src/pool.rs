@@ -12,10 +12,9 @@ use async_utils::WaitOutcome;
 use protocol::ClassifierAssessment;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 
@@ -36,6 +35,7 @@ impl Default for ReviewLimits {
 
 /// Reuses an isolated reviewer model while bounding concurrent review tasks.
 pub struct ReviewerPool<M> {
+    executor: Handle,
     model: Arc<M>,
     capacity: Arc<Semaphore>,
     cooldown: Arc<Mutex<Option<Instant>>>,
@@ -46,6 +46,7 @@ pub struct ReviewerPool<M> {
 impl<M: ReviewModel + 'static> ReviewerPool<M> {
     pub fn new(model: M) -> Self {
         Self {
+            executor: Handle::current(),
             model: Arc::new(model),
             capacity: Arc::new(Semaphore::new(ReviewLimits::default().concurrent)),
             cooldown: Arc::new(Mutex::new(None)),
@@ -64,6 +65,7 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
             ));
         }
         Ok(Self {
+            executor: Handle::current(),
             model: Arc::new(model),
             capacity: Arc::new(Semaphore::new(limits.concurrent)),
             cooldown: Arc::new(Mutex::new(None)),
@@ -72,6 +74,12 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
             metric_tags: Vec::new(),
         })
     }
+    /// Use the host's task executor for admission, deadlines and model inference.
+    pub fn with_executor(mut self, executor: Handle) -> Self {
+        self.executor = executor;
+        self
+    }
+
     /// Injects the host meter and frozen model metadata; request text is never a label.
     pub fn with_metrics(
         mut self,
@@ -146,20 +154,6 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
         if cancellation.is_cancelled() {
             return Err(AutoReviewError::Cancelled);
         }
-        // Standalone synchronous clients can submit work before they start
-        // waiting. The pool must continue driving its own deadlines meanwhile.
-        static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
-        let runtime = RUNTIME
-            .get_or_init(|| {
-                tokio::runtime::Builder::new_multi_thread()
-                    .worker_threads(1)
-                    .thread_name("ash-guardian")
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())
-            })
-            .as_ref()
-            .map_err(|error| AutoReviewError::Model(error.clone()))?;
         let deadline = Instant::now() + self.limits.timeout;
         let source = cancellation.child_source();
         let owner = source.clone();
@@ -167,7 +161,7 @@ impl<M: ReviewModel + 'static> ReviewerPool<M> {
         let cooldown = self.cooldown.clone();
         let classifier = LlmActionClassifier::shared(self.model.clone(), execution);
         let worker_metric = metric.clone();
-        let worker = runtime.spawn(async move {
+        let worker = self.executor.spawn(async move {
             let token = owner.token();
             let job = async {
                 let _permit = capacity
@@ -252,13 +246,7 @@ async fn wait_before_attempt(
 
 impl<M: ReviewModel + 'static> ActionClassifier for ReviewerPool<M> {
     type Error = AutoReviewError;
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClassifierAssessment, Self::Error> {
-        self.submit(request.clone(), cancellation)?.wait()
-    }
+
     async fn classify_async<'a>(
         &'a self,
         request: &'a ActionReviewRequest,
@@ -279,10 +267,6 @@ pub struct ReviewTask {
 }
 
 impl ReviewTask {
-    pub fn wait(self) -> Result<ClassifierAssessment, AutoReviewError> {
-        async_utils::block_on(self.wait_async())
-    }
-
     pub async fn wait_async(mut self) -> Result<ClassifierAssessment, AutoReviewError> {
         let result = (&mut self.worker)
             .await

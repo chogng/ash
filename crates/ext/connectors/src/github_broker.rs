@@ -56,11 +56,11 @@ impl GitHubBrokeredOAuthProvider {
         })
     }
 
-    fn token_request(
+    async fn token_request(
         &self,
         fields: &[(&str, &str)],
     ) -> Result<BrokerTokenResponse, ConnectorOAuthError> {
-        let response = self.post_form(self.token_url.as_str(), fields)?;
+        let response = self.post_form(self.token_url.as_str(), fields).await?;
         if !response.is_success() {
             return Err(provider_failure());
         }
@@ -75,7 +75,7 @@ impl GitHubBrokeredOAuthProvider {
         Ok(response)
     }
 
-    fn post_form(
+    async fn post_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -94,7 +94,10 @@ impl GitHubBrokeredOAuthProvider {
             body,
         )
         .map_err(|_| provider_failure())?;
-        self.http.execute(&request).map_err(|_| provider_failure())
+        self.http
+            .execute(&request)
+            .await
+            .map_err(|_| provider_failure())
     }
 
     fn credential(
@@ -120,8 +123,9 @@ impl GitHubBrokeredOAuthProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
@@ -138,7 +142,7 @@ impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
         Ok(url.into())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthExchangeRequest<'_>,
@@ -146,18 +150,20 @@ impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
         let mut code = std::str::from_utf8(request.authorization_code.expose())
             .map_err(|_| provider_failure())?
             .to_owned();
-        let response = self.token_request(&[
-            ("client_id", &self.config.client_id),
-            ("code", &code),
-            ("redirect_uri", request.redirect_uri),
-            ("code_verifier", request.pkce_verifier),
-            ("grant_type", "authorization_code"),
-        ]);
+        let response = self
+            .token_request(&[
+                ("client_id", &self.config.client_id),
+                ("code", &code),
+                ("redirect_uri", request.redirect_uri),
+                ("code_verifier", request.pkce_verifier),
+                ("grant_type", "authorization_code"),
+            ])
+            .await;
         code.zeroize();
         self.credential(response?)
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
@@ -169,11 +175,13 @@ impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
                 "GitHub broker credential does not contain a refresh token",
             )
         })?;
-        let response = self.token_request(&[
-            ("client_id", &self.config.client_id),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", &refresh_token),
-        ]);
+        let response = self
+            .token_request(&[
+                ("client_id", &self.config.client_id),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &refresh_token),
+            ])
+            .await;
         refresh_token.zeroize();
         let response = response?;
         let runtime_secret = SecretValue::new(response.access_token.as_bytes().to_vec());
@@ -190,19 +198,21 @@ impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRevokeRequest,
     ) -> Result<(), ConnectorOAuthError> {
         let mut bundle = decode_bundle(request.credential)?;
-        let response = self.post_form(
-            self.revoke_url.as_str(),
-            &[
-                ("client_id", &self.config.client_id),
-                ("access_token", &bundle.access_token),
-            ],
-        );
+        let response = self
+            .post_form(
+                self.revoke_url.as_str(),
+                &[
+                    ("client_id", &self.config.client_id),
+                    ("access_token", &bundle.access_token),
+                ],
+            )
+            .await;
         bundle.zeroize();
         let response = response?;
         if response.is_success() || response.status() == 404 {

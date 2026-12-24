@@ -1,9 +1,9 @@
 use super::*;
-use ash_http_client::HttpClientError;
 use ash_http_client::HttpResponse;
 use ash_login::LoginService;
 use ash_secrets::MemorySecretStore;
 use std::collections::VecDeque;
+use std::thread;
 
 #[derive(Default)]
 struct FakeHttp {
@@ -22,17 +22,29 @@ impl FakeHttp {
 }
 
 impl HttpClient for FakeHttp {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push((
-            request.url().into(),
-            String::from_utf8_lossy(request.body()).into_owned(),
-        ));
-        Ok(self
-            .responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("unexpected GitHub request"))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push((
+                request.url().into(),
+                String::from_utf8_lossy(request.body()).into_owned(),
+            ));
+            Ok(self
+                .responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected GitHub request"))
+        })
     }
 }
 
@@ -49,8 +61,8 @@ fn driver() -> (Arc<GitHubOAuth>, Arc<FakeHttp>, Arc<MemorySecretStore>) {
     (driver, http, secrets)
 }
 
-#[test]
-fn browser_authorization_uses_pkce_and_stores_only_the_account_projection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_authorization_uses_pkce_and_stores_only_the_account_projection() {
     let (driver, http, _) = driver();
     let grant = driver.authorize("github.com").unwrap();
     let authorization_url = Url::parse(&grant.authorization_url).unwrap();
@@ -73,8 +85,10 @@ fn browser_authorization_uses_pkce_and_stores_only_the_account_projection() {
     let address = grant.listener.local_addr().unwrap();
     let path = grant.path.clone();
     let driver_for_thread = driver.clone();
-    let result = thread::spawn(move || {
-        driver_for_thread.await_authorization(grant, &AtomicBool::new(false))
+    let result = tokio::spawn(async move {
+        driver_for_thread
+            .await_authorization(grant, &AtomicBool::new(false))
+            .await
     });
     let mut stream = TcpStream::connect(address).unwrap();
     stream
@@ -88,9 +102,9 @@ fn browser_authorization_uses_pkce_and_stores_only_the_account_projection() {
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     assert!(response.starts_with("HTTP/1.1 200 OK"));
-    let credential = result.join().unwrap().unwrap();
+    let credential = result.await.unwrap().unwrap();
     driver.store_credential(&credential).unwrap();
-    let account = driver.read_account().unwrap().unwrap();
+    let account = driver.read_account().await.unwrap().unwrap();
     assert_eq!(account.account.account_id, "42");
     assert_eq!(account.display_name.as_deref(), Some("octocat"));
     assert!(!format!("{account:?}").contains("private-access"));
@@ -100,8 +114,8 @@ fn browser_authorization_uses_pkce_and_stores_only_the_account_projection() {
     assert!(requests[0].1.contains("code_verifier="));
 }
 
-#[test]
-fn expired_access_token_refreshes_and_logout_removes_the_credential() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expired_access_token_refreshes_and_logout_removes_the_credential() {
     let (driver, http, _) = driver();
     driver
         .store_credential(&Credential {
@@ -119,22 +133,22 @@ fn expired_access_token_refreshes_and_logout_removes_the_credential() {
         .unwrap();
     http.push(r#"{"access_token":"new-access","refresh_token":"new-refresh","expires_in":28800,"refresh_token_expires_in":15724800,"token_type":"bearer"}"#);
     http.push(r#"{"id":42,"login":"octocat"}"#);
-    let account = driver.read_account().unwrap().unwrap();
+    let account = driver.read_account().await.unwrap().unwrap();
     assert_eq!(account.credential_revision, 2);
     assert!(
         http.requests.lock().unwrap()[0]
             .1
             .contains("refresh_token=old-refresh")
     );
-    driver.logout(&account.account).unwrap();
-    assert!(driver.read_account().unwrap().is_none());
+    driver.logout(&account.account).await.unwrap();
+    assert!(driver.read_account().await.unwrap().is_none());
 }
 
-#[test]
-fn repository_authorization_requires_a_live_ash_grant_and_does_not_survive_relogin() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repository_authorization_requires_a_live_ash_grant_and_does_not_survive_relogin() {
     let (driver, _, _) = driver();
     assert_eq!(
-        driver.authorization().unwrap_err().kind(),
+        driver.authorization().await.unwrap_err().kind(),
         LoginErrorKind::ExternalLoginRequired
     );
     let mut credential = Credential {
@@ -150,33 +164,33 @@ fn repository_authorization_requires_a_live_ash_grant_and_does_not_survive_relog
         grant_nonce: String::new(),
     };
     driver.store_credential(&credential).unwrap();
-    let authorization = driver.authorization().unwrap();
+    let authorization = driver.authorization().await.unwrap();
     assert_eq!(
-        driver.token(&authorization).unwrap().expose(),
+        driver.token(&authorization).await.unwrap().expose(),
         b"first-access"
     );
     assert!(!format!("{authorization:?}").contains("first-access"));
     let mut foreign = authorization.clone();
     foreign.host = "github.enterprise.example".into();
     assert_eq!(
-        driver.token(&foreign).unwrap_err().kind(),
+        driver.token(&foreign).await.unwrap_err().kind(),
         LoginErrorKind::ExternalLoginRequired
     );
-    driver.logout(&credential.snapshot().account).unwrap();
+    driver.logout(&credential.snapshot().account).await.unwrap();
     assert_eq!(
-        driver.token(&authorization).unwrap_err().kind(),
+        driver.token(&authorization).await.unwrap_err().kind(),
         LoginErrorKind::ExternalLoginRequired
     );
     credential.access_token = "second-access".into();
     driver.store_credential(&credential).unwrap();
-    let replacement = driver.authorization().unwrap();
+    let replacement = driver.authorization().await.unwrap();
     assert_ne!(authorization.grant_id, replacement.grant_id);
     assert_eq!(
-        driver.token(&authorization).unwrap_err().kind(),
+        driver.token(&authorization).await.unwrap_err().kind(),
         LoginErrorKind::ExternalLoginRequired
     );
     assert_eq!(
-        driver.token(&replacement).unwrap().expose(),
+        driver.token(&replacement).await.unwrap().expose(),
         b"second-access"
     );
 }
@@ -207,8 +221,8 @@ fn callback_reads_complete_headers_from_an_accepted_nonblocking_socket() {
     assert_eq!(reader.join().unwrap().unwrap().as_deref(), Some("valid"));
 }
 
-#[test]
-fn callback_requires_matching_state_and_cancellation_stops_exchange() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn callback_requires_matching_state_and_cancellation_stops_exchange() {
     let (driver, http, _) = driver();
     let grant = driver.authorize("github.com").unwrap();
     let mut stream = TcpStream::connect(grant.listener.local_addr().unwrap()).unwrap();
@@ -231,12 +245,12 @@ fn callback_requires_matching_state_and_cancellation_stops_exchange() {
             .is_none()
     );
     let cancelled = AtomicBool::new(true);
-    assert!(driver.await_authorization(grant, &cancelled).is_err());
+    assert!(driver.await_authorization(grant, &cancelled).await.is_err());
     assert!(http.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn login_service_receives_the_completed_github_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn login_service_receives_the_completed_github_account() {
     for (host, method, account_id) in [
         ("github.com", LoginMethod::GitHubBrowser, "42"),
         (
@@ -262,7 +276,7 @@ fn login_service_receives_the_completed_github_account() {
         http.push(r#"{"id":42,"login":"octocat"}"#);
         let service = Arc::new(LoginService::deferred(driver.clone()));
         driver.install_events(&(service.clone() as Arc<dyn AuthenticationEvents>));
-        let started = service.begin(method).unwrap();
+        let started = service.begin(method).await.unwrap();
         let BeginLogin::Browser {
             authorization_url, ..
         } = started
@@ -317,8 +331,8 @@ fn login_service_receives_the_completed_github_account() {
     }
 }
 
-#[test]
-fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_exact() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_exact() {
     let (driver, http, _) = driver();
     let service = Arc::new(LoginService::deferred(driver.clone()));
     driver.install_events(&(service.clone() as Arc<dyn AuthenticationEvents>));
@@ -330,8 +344,9 @@ fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_e
             SecretValue::new(b"cloud-secret".to_vec()),
             &cancellation,
         )
+        .await
         .unwrap();
-    let cloud_grant = driver.authorization_for(&cloud.id).unwrap();
+    let cloud_grant = driver.authorization_for(&cloud.id).await.unwrap();
     http.push(r#"{"id":42,"login":"enterprise-user"}"#);
     let enterprise = driver
         .connect_token(
@@ -339,6 +354,7 @@ fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_e
             SecretValue::new(b"enterprise-secret".to_vec()),
             &cancellation,
         )
+        .await
         .unwrap();
     assert_eq!(enterprise.id, "ghe.example/42");
     assert_eq!(
@@ -346,16 +362,16 @@ fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_e
         "https://ghe.example/api/v3/user"
     );
     assert_eq!(
-        driver.token(&cloud_grant).unwrap().expose(),
+        driver.token(&cloud_grant).await.unwrap().expose(),
         b"cloud-secret"
     );
-    let enterprise_grant = driver.authorization_for(&enterprise.id).unwrap();
+    let enterprise_grant = driver.authorization_for(&enterprise.id).await.unwrap();
     assert_eq!(
-        driver.token(&enterprise_grant).unwrap().expose(),
+        driver.token(&enterprise_grant).await.unwrap().expose(),
         b"enterprise-secret"
     );
     assert_eq!(service.read().unwrap().accounts.len(), 2);
-    assert!(!format!("{:?}", driver.accounts().unwrap()).contains("secret"));
+    assert!(!format!("{:?}", driver.accounts().await.unwrap()).contains("secret"));
     http.push(r#"{"id":42,"login":"enterprise-user"}"#);
     let renewed = driver
         .connect_token(
@@ -363,6 +379,7 @@ fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_e
             SecretValue::new(b"rotated-secret".to_vec()),
             &cancellation,
         )
+        .await
         .unwrap();
     assert_eq!(renewed.credential_revision, 2);
     assert_eq!(
@@ -376,9 +393,9 @@ fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_e
             .credential_revision,
         2
     );
-    assert!(driver.token(&enterprise_grant).is_err());
+    assert!(driver.token(&enterprise_grant).await.is_err());
     assert_eq!(
-        driver.token(&cloud_grant).unwrap().expose(),
+        driver.token(&cloud_grant).await.unwrap().expose(),
         b"cloud-secret"
     );
     service
@@ -386,18 +403,19 @@ fn account_catalog_keeps_cloud_and_enterprise_grants_independent_and_logout_is_e
             provider: GITHUB_PROVIDER_ID.into(),
             account_id: cloud.id,
         })
+        .await
         .unwrap();
-    assert!(driver.token(&cloud_grant).is_err());
+    assert!(driver.token(&cloud_grant).await.is_err());
     assert_eq!(service.read().unwrap().accounts.len(), 1);
-    assert_eq!(driver.accounts().unwrap()[0].id, enterprise.id);
-    service.refresh().unwrap();
+    assert_eq!(driver.accounts().await.unwrap()[0].id, enterprise.id);
+    service.refresh().await.unwrap();
     assert_eq!(service.read().unwrap().accounts.len(), 1);
-    service.logout_provider(GITHUB_PROVIDER_ID).unwrap();
-    assert!(driver.accounts().unwrap().is_empty());
+    service.logout_provider(GITHUB_PROVIDER_ID).await.unwrap();
+    assert!(driver.accounts().await.unwrap().is_empty());
 }
 
-#[test]
-fn legacy_credential_migrates_once_and_a_connected_account_can_start_another_browser_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn legacy_credential_migrates_once_and_a_connected_account_can_start_another_browser_login() {
     let (driver, http, secrets) = driver();
     let credential = Credential::new(
         Token {
@@ -418,7 +436,7 @@ fn legacy_credential_migrates_once_and_a_connected_account_can_start_another_bro
             &SecretValue::new(serde_json::to_vec(&credential).unwrap()),
         )
         .unwrap();
-    assert_eq!(driver.accounts().unwrap()[0].id, "42");
+    assert_eq!(driver.accounts().await.unwrap()[0].id, "42");
     assert!(
         secrets
             .load(&GitHubOAuth::credential_key())
@@ -438,17 +456,19 @@ fn legacy_credential_migrates_once_and_a_connected_account_can_start_another_bro
             SecretValue::new(b"another-secret".to_vec()),
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
-    assert_eq!(driver.read_accounts().unwrap().len(), 2);
-    let service = LoginService::new(driver.clone()).unwrap();
-    let started = service.begin(LoginMethod::GitHubBrowser).unwrap();
+    assert_eq!(driver.read_accounts().await.unwrap().len(), 2);
+    let service = LoginService::new(driver.clone()).await.unwrap();
+    let started = service.begin(LoginMethod::GitHubBrowser).await.unwrap();
     assert!(matches!(started, BeginLogin::Browser { .. }));
-    service.cancel(started.login_id()).unwrap();
-    assert_eq!(driver.accounts().unwrap().len(), 2);
+    service.cancel(started.login_id()).await.unwrap();
+    assert_eq!(driver.accounts().await.unwrap().len(), 2);
 }
 
-#[test]
-fn token_connection_rejects_invalid_hosts_and_cancelled_requests_before_storing_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn token_connection_rejects_invalid_hosts_and_cancelled_requests_before_storing_credentials()
+{
     let (driver, http, _) = driver();
     for host in [
         "https://ghe.example",
@@ -462,6 +482,7 @@ fn token_connection_rejects_invalid_hosts_and_cancelled_requests_before_storing_
                     SecretValue::new(b"secret".to_vec()),
                     &ash_async_utils::CancellationSource::new().token()
                 )
+                .await
                 .is_err()
         );
     }
@@ -476,13 +497,14 @@ fn token_connection_rejects_invalid_hosts_and_cancelled_requests_before_storing_
                 SecretValue::new(b"secret".to_vec()),
                 &cancelled
             )
+            .await
             .is_err()
     );
-    assert!(driver.accounts().unwrap().is_empty());
+    assert!(driver.accounts().await.unwrap().is_empty());
 }
 
-#[test]
-fn token_accounts_work_without_browser_configuration_and_primary_catalog_matches_the_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn token_accounts_work_without_browser_configuration_and_primary_catalog_matches_the_grant() {
     let http = Arc::new(FakeHttp::default());
     let secrets = Arc::new(MemorySecretStore::default());
     let driver = GitHubOAuth::tokens(http.clone(), secrets.clone());
@@ -499,26 +521,28 @@ fn token_accounts_work_without_browser_configuration_and_primary_catalog_matches
                 SecretValue::new(format!("secret-{id}").into_bytes()),
                 &cancellation,
             )
+            .await
             .unwrap();
     }
-    assert_eq!(driver.authorization().unwrap().account_id, "8");
-    assert_eq!(driver.accounts().unwrap()[0].id, "8");
+    assert_eq!(driver.authorization().await.unwrap().account_id, "8");
+    assert_eq!(driver.accounts().await.unwrap()[0].id, "8");
     assert!(driver.authorize("github.com").is_err());
     driver
         .logout(&AccountRef {
             provider: GITHUB_PROVIDER_ID.into(),
             account_id: "8".into(),
         })
+        .await
         .unwrap();
-    assert_eq!(driver.authorization().unwrap().account_id, "9");
-    assert_eq!(driver.accounts().unwrap()[0].id, "9");
+    assert_eq!(driver.authorization().await.unwrap().account_id, "9");
+    assert_eq!(driver.accounts().await.unwrap()[0].id, "9");
     let reopened = GitHubOAuth::tokens(http, secrets);
-    assert_eq!(reopened.accounts().unwrap().len(), 2);
-    assert_eq!(reopened.authorization().unwrap().account_id, "9");
+    assert_eq!(reopened.accounts().await.unwrap().len(), 2);
+    assert_eq!(reopened.authorization().await.unwrap().account_id, "9");
 }
 
-#[test]
-fn logout_and_reconnecting_with_the_same_token_never_revives_an_old_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logout_and_reconnecting_with_the_same_token_never_revives_an_old_grant() {
     let (driver, http, _) = driver();
     let cancellation = ash_async_utils::CancellationSource::new().token();
     http.push(r#"{"id":42,"login":"same-user"}"#);
@@ -528,13 +552,15 @@ fn logout_and_reconnecting_with_the_same_token_never_revives_an_old_grant() {
             SecretValue::new(b"same-token".to_vec()),
             &cancellation,
         )
+        .await
         .unwrap();
-    let before = driver.authorization().unwrap();
+    let before = driver.authorization().await.unwrap();
     driver
         .logout(&AccountRef {
             provider: GITHUB_PROVIDER_ID.into(),
             account_id: account.id,
         })
+        .await
         .unwrap();
     http.push(r#"{"id":42,"login":"same-user"}"#);
     driver
@@ -543,13 +569,17 @@ fn logout_and_reconnecting_with_the_same_token_never_revives_an_old_grant() {
             SecretValue::new(b"same-token".to_vec()),
             &cancellation,
         )
+        .await
         .unwrap();
-    assert_ne!(before.grant_id, driver.authorization().unwrap().grant_id);
-    assert!(driver.token(&before).is_err());
+    assert_ne!(
+        before.grant_id,
+        driver.authorization().await.unwrap().grant_id
+    );
+    assert!(driver.token(&before).await.is_err());
 }
 
-#[test]
-fn enterprise_browser_login_uses_host_broker_identity_and_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enterprise_browser_login_uses_host_broker_identity_and_refresh() {
     let http = Arc::new(FakeHttp::default());
     let secrets = Arc::new(MemorySecretStore::default());
     let driver = GitHubOAuth::configured(
@@ -576,8 +606,10 @@ fn enterprise_browser_login_uses_host_broker_identity_and_refresh() {
     let address = grant.listener.local_addr().unwrap();
     let path = grant.path.clone();
     let driver_for_thread = driver.clone();
-    let result = thread::spawn(move || {
-        driver_for_thread.await_authorization(grant, &AtomicBool::new(false))
+    let result = tokio::spawn(async move {
+        driver_for_thread
+            .await_authorization(grant, &AtomicBool::new(false))
+            .await
     });
     let mut stream = TcpStream::connect(address).unwrap();
     stream
@@ -588,15 +620,18 @@ fn enterprise_browser_login_uses_host_broker_identity_and_refresh() {
         .unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
-    let credential = result.join().unwrap().unwrap();
+    let credential = result.await.unwrap().unwrap();
     assert_eq!(credential.identity(), "git.example.com/42");
     driver.store_credential(&credential).unwrap();
     http.push(r#"{"access_token":"refreshed-enterprise","refresh_token":"enterprise-refresh","expires_in":28800,"token_type":"bearer"}"#);
     http.push(r#"{"id":42,"login":"alice"}"#);
-    let authorization = driver.authorization_for("git.example.com/42").unwrap();
+    let authorization = driver
+        .authorization_for("git.example.com/42")
+        .await
+        .unwrap();
     assert_eq!(authorization.host, "git.example.com");
     assert_eq!(
-        driver.token(&authorization).unwrap().expose(),
+        driver.token(&authorization).await.unwrap().expose(),
         b"refreshed-enterprise"
     );
     let requests = http.requests.lock().unwrap();

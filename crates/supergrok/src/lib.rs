@@ -8,7 +8,7 @@ use ash_client::OperationClient;
 use ash_client::ResolvedApiTarget;
 use ash_client::RetryPolicy;
 use ash_http_client::HttpHeader;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_login::AccountMetadataRefresher;
 use ash_login::AccountRef;
 use ash_login::AccountSnapshot;
@@ -39,7 +39,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
-use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -135,7 +134,7 @@ pub struct SuperGrokOAuth {
     self_weak: Weak<Self>,
     login_service: Mutex<Weak<LoginService>>,
     active: Mutex<BTreeMap<LoginId, CancellationSource>>,
-    refresh: Mutex<()>,
+    refresh: tokio::sync::Mutex<()>,
     account_reads: AtomicU64,
     // Grok owns its credential file; keep fetched account data only for the matching token.
     borrowed_account: Mutex<Option<BorrowedAccount>>,
@@ -150,7 +149,7 @@ impl SuperGrokOAuth {
         secrets: Arc<dyn SecretStore>,
         lock_path: std::path::PathBuf,
     ) -> Result<Arc<Self>, SuperGrokError> {
-        let transport = UreqHttpClient::new()
+        let transport = ReqwestHttpClient::with_config(Default::default())
             .map_err(|_| SuperGrokError::new("Xai HTTPS transport is unavailable"))?;
         Ok(Self::with_host_grok_auth(
             secrets,
@@ -221,7 +220,7 @@ impl SuperGrokOAuth {
             self_weak: self_weak.clone(),
             login_service: Mutex::new(Weak::new()),
             active: Mutex::new(BTreeMap::new()),
-            refresh: Mutex::new(()),
+            refresh: tokio::sync::Mutex::new(()),
             account_reads: AtomicU64::new(0),
             borrowed_account: Mutex::new(None),
             lock_path,
@@ -238,15 +237,15 @@ impl SuperGrokOAuth {
     }
 
     /// Resolves a fresh bearer target for one xAI subscription invocation.
-    pub fn api_target(&self) -> Result<SuperGrokApiTarget, SuperGrokError> {
-        self.resolve_target(ash_client::RequestPurpose::Model)
+    pub async fn api_target(&self) -> Result<SuperGrokApiTarget, SuperGrokError> {
+        self.resolve_target(ash_client::RequestPurpose::Model).await
     }
 
-    fn resolve_target(
+    async fn resolve_target(
         &self,
         purpose: ash_client::RequestPurpose,
     ) -> Result<SuperGrokApiTarget, SuperGrokError> {
-        let _refresh = self.lock_credentials()?;
+        let _refresh = self.lock_credentials().await?;
         let mut credential = self.active_credential()?.ok_or_else(|| {
             SuperGrokError::with_kind(
                 SuperGrokErrorKind::Authentication,
@@ -266,7 +265,7 @@ impl SuperGrokOAuth {
                     "xAI Subscription sign-in has expired",
                 ));
             }
-            credential = self.renew_credential(credential)?;
+            credential = self.renew_credential(credential).await?;
         }
         Ok(SuperGrokApiTarget {
             target: ResolvedApiTarget::new(
@@ -301,7 +300,7 @@ impl SuperGrokOAuth {
     }
 
     /// Refreshes a rejected credential at most once, without crossing a login boundary.
-    pub fn recover_unauthorized(
+    pub async fn recover_unauthorized(
         &self,
         rejected: &SuperGrokApiTarget,
     ) -> Result<Option<SuperGrokApiTarget>, SuperGrokError> {
@@ -332,7 +331,7 @@ impl SuperGrokOAuth {
                 credential_revision: credential.credential_revision,
             }));
         }
-        let _refresh = self.lock_credentials()?;
+        let _refresh = self.lock_credentials().await?;
         let Some(mut credential) = self.load_credential()? else {
             return Ok(None);
         };
@@ -343,7 +342,7 @@ impl SuperGrokOAuth {
             if credential.refresh_token.is_empty() {
                 return Ok(None);
             }
-            credential = self.renew_credential(credential)?;
+            credential = self.renew_credential(credential).await?;
         }
         Ok(Some(SuperGrokApiTarget {
             target: ResolvedApiTarget::new(
@@ -363,7 +362,7 @@ impl SuperGrokOAuth {
         }))
     }
 
-    fn renew_credential(
+    async fn renew_credential(
         &self,
         mut credential: TokenCredential,
     ) -> Result<TokenCredential, SuperGrokError> {
@@ -378,6 +377,7 @@ impl SuperGrokOAuth {
         self.store_credential(&consumed)?;
         let mut refreshed = self
             .refresh_token(&credential)
+            .await
             .inspect_err(|_| self.publish_account_update(&consumed))?;
         if refreshed.refresh_token.is_empty() {
             refreshed.refresh_token = std::mem::take(&mut credential.refresh_token);
@@ -391,13 +391,10 @@ impl SuperGrokOAuth {
         Ok(refreshed)
     }
 
-    fn lock_credentials(
+    async fn lock_credentials(
         &self,
-    ) -> Result<(std::sync::MutexGuard<'_, ()>, std::fs::File), SuperGrokError> {
-        let guard = self
-            .refresh
-            .lock()
-            .map_err(|_| SuperGrokError::new("xAI credential state is unavailable"))?;
+    ) -> Result<(tokio::sync::MutexGuard<'_, ()>, std::fs::File), SuperGrokError> {
+        let guard = self.refresh.lock().await;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -413,7 +410,7 @@ impl SuperGrokOAuth {
                     if error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
                         && std::time::Instant::now() < deadline =>
                 {
-                    thread::sleep(CANCELLATION_POLL_INTERVAL)
+                    tokio::time::sleep(CANCELLATION_POLL_INTERVAL).await
                 }
                 Err(_) => {
                     return Err(SuperGrokError::new(
@@ -424,14 +421,14 @@ impl SuperGrokOAuth {
         }
     }
 
-    pub fn note_rejected(&self, rejected: &SuperGrokApiTarget) {
+    pub async fn note_rejected(&self, rejected: &SuperGrokApiTarget) {
         if is_grok_account(&rejected.account_id) {
             if let Ok(mut current) = self.rejected_grok.lock() {
                 *current = Some((rejected.account_id.clone(), rejected.credential_revision));
             }
             return;
         }
-        let Ok(_lock) = self.lock_credentials() else {
+        let Ok(_lock) = self.lock_credentials().await else {
             return;
         };
         let Ok(Some(mut credential)) = self.load_credential() else {
@@ -449,20 +446,22 @@ impl SuperGrokOAuth {
         }
     }
 
-    fn request_device_code(&self) -> Result<DeviceAuthorizationResponse, SuperGrokError> {
+    async fn request_device_code(&self) -> Result<DeviceAuthorizationResponse, SuperGrokError> {
         let cancellation = CancellationSource::new();
-        let response = self.post_form(
-            DEVICE_AUTHORIZATION_URL,
-            &[
-                ("client_id", CLIENT_ID),
-                (
-                    "scope",
-                    "openid profile email offline_access grok-cli:access api:access",
-                ),
-                ("referrer", "ash"),
-            ],
-            &cancellation.token(),
-        )?;
+        let response = self
+            .post_form(
+                DEVICE_AUTHORIZATION_URL,
+                &[
+                    ("client_id", CLIENT_ID),
+                    (
+                        "scope",
+                        "openid profile email offline_access grok-cli:access api:access",
+                    ),
+                    ("referrer", "ash"),
+                ],
+                &cancellation.token(),
+            )
+            .await?;
         if !response.is_success() {
             return Err(SuperGrokError::new(format!(
                 "Xai device authorization failed with HTTP {}",
@@ -490,7 +489,7 @@ impl SuperGrokOAuth {
         Ok(response)
     }
 
-    fn poll_for_token(
+    async fn poll_for_token(
         &self,
         device: &DeviceAuthorizationResponse,
         account_id: &str,
@@ -503,19 +502,21 @@ impl SuperGrokOAuth {
                 .min(MAX_POLL_DURATION);
         let deadline = SystemTime::now() + lifetime;
         loop {
-            wait_with_cancellation(interval, cancellation)?;
+            wait_with_cancellation(interval, cancellation).await?;
             if SystemTime::now() >= deadline {
                 return Err(SuperGrokError::new("Xai device authorization expired"));
             }
-            let response = self.post_form(
-                TOKEN_URL,
-                &[
-                    ("client_id", CLIENT_ID),
-                    ("device_code", device.device_code.as_str()),
-                    ("grant_type", DEVICE_GRANT_TYPE),
-                ],
-                cancellation,
-            )?;
+            let response = self
+                .post_form(
+                    TOKEN_URL,
+                    &[
+                        ("client_id", CLIENT_ID),
+                        ("device_code", device.device_code.as_str()),
+                        ("grant_type", DEVICE_GRANT_TYPE),
+                    ],
+                    cancellation,
+                )
+                .await?;
             let status = response.status();
             let response: TokenResponse = serde_json::from_slice(response.body())
                 .map_err(|_| SuperGrokError::new("Xai returned an invalid token response"))?;
@@ -544,20 +545,22 @@ impl SuperGrokOAuth {
         }
     }
 
-    fn refresh_token(
+    async fn refresh_token(
         &self,
         credential: &TokenCredential,
     ) -> Result<TokenCredential, SuperGrokError> {
         let cancellation = CancellationSource::new();
-        let response = self.post_form(
-            TOKEN_URL,
-            &[
-                ("client_id", CLIENT_ID),
-                ("grant_type", "refresh_token"),
-                ("refresh_token", credential.refresh_token.as_str()),
-            ],
-            &cancellation.token(),
-        )?;
+        let response = self
+            .post_form(
+                TOKEN_URL,
+                &[
+                    ("client_id", CLIENT_ID),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", credential.refresh_token.as_str()),
+                ],
+                &cancellation.token(),
+            )
+            .await?;
         let status = response.status();
         let response: TokenResponse = serde_json::from_slice(response.body())
             .map_err(|_| SuperGrokError::new("xAI returned an invalid token refresh response"))?;
@@ -578,7 +581,7 @@ impl SuperGrokOAuth {
         )
     }
 
-    fn post_form(
+    async fn post_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -600,7 +603,8 @@ impl SuperGrokOAuth {
             .map_err(|_| SuperGrokError::new("Xai OAuth request could not be constructed"))?
             .without_redirects();
         self.client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|_| SuperGrokError::new("Xai OAuth service is unavailable"))
     }
 
@@ -800,26 +804,26 @@ impl SuperGrokOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for SuperGrokOAuth {
     fn provider_id(&self) -> &'static str {
         SUPERGROK_SUBSCRIPTION_PROVIDER_ID
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         self.active_credential()
             .map(|credential| credential.map(|credential| self.account_snapshot(&credential)))
             .map_err(login_driver_error)
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         if request.method != LoginMethod::XaiDeviceCode {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
                 "Xai login supports only the device-code method",
             ));
         }
-        let mut active = self.active.lock().map_err(login_lock_error)?;
-        if !active.is_empty() {
+        if !self.active.lock().map_err(login_lock_error)?.is_empty() {
             return Err(LoginError::new(
                 LoginErrorKind::Conflict,
                 "a Xai login is already active",
@@ -841,20 +845,32 @@ impl InteractiveLoginDriver for SuperGrokOAuth {
             }
         }
         let account_id = random_account_id().map_err(login_driver_error)?;
-        let device = self.request_device_code().map_err(login_driver_error)?;
+        let device = self
+            .request_device_code()
+            .await
+            .map_err(login_driver_error)?;
         let cancellation = CancellationSource::new();
-        active.insert(request.login_id.clone(), cancellation.clone());
-        drop(active);
+        {
+            let mut active = self.active.lock().map_err(login_lock_error)?;
+            if !active.is_empty() {
+                return Err(LoginError::new(
+                    LoginErrorKind::Conflict,
+                    "a Xai login is already active",
+                ));
+            }
+            active.insert(request.login_id.clone(), cancellation.clone());
+        }
         let weak = self.self_weak.clone();
         let login_id = request.login_id.clone();
         let worker_device = device.clone();
-        thread::spawn(move || {
+        tokio::spawn(async move {
             let Some(runtime) = weak.upgrade() else {
                 return;
             };
-            let outcome =
-                runtime.poll_for_token(&worker_device, &account_id, &cancellation.token());
-            let _refresh = runtime.lock_credentials();
+            let outcome = runtime
+                .poll_for_token(&worker_device, &account_id, &cancellation.token())
+                .await;
+            let _refresh = runtime.lock_credentials().await;
             let outcome = match &_refresh {
                 Ok(_) => outcome,
                 Err(error) => Err(error.clone()),
@@ -890,7 +906,7 @@ impl InteractiveLoginDriver for SuperGrokOAuth {
         })
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let source = self
             .active
             .lock()
@@ -903,14 +919,14 @@ impl InteractiveLoginDriver for SuperGrokOAuth {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         if account.provider != SUPERGROK_SUBSCRIPTION_PROVIDER_ID {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
                 "account is not owned by the Xai login driver",
             ));
         }
-        let _refresh = self.lock_credentials().map_err(login_driver_error)?;
+        let _refresh = self.lock_credentials().await.map_err(login_driver_error)?;
         let mut active = self.active.lock().map_err(login_lock_error)?;
         for (_, source) in std::mem::take(&mut *active) {
             source.cancel();
@@ -935,17 +951,19 @@ impl InteractiveLoginDriver for SuperGrokOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl AccountMetadataRefresher for SuperGrokOAuth {
     fn provider_id(&self) -> &'static str {
         SUPERGROK_SUBSCRIPTION_PROVIDER_ID
     }
 
-    fn refresh_account(
+    async fn refresh_account(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<(), LoginError> {
         SuperGrokOAuth::refresh_account(self, account_id, cancellation)
+            .await
             .map(|_| ())
             .map_err(login_driver_error)
     }
@@ -1209,7 +1227,7 @@ impl Drop for TokenCredential {
     }
 }
 
-fn wait_with_cancellation(
+async fn wait_with_cancellation(
     duration: Duration,
     cancellation: &CancellationToken,
 ) -> Result<(), SuperGrokError> {
@@ -1221,7 +1239,7 @@ fn wait_with_cancellation(
             ));
         }
         let slice = remaining.min(CANCELLATION_POLL_INTERVAL);
-        thread::sleep(slice);
+        tokio::time::sleep(slice).await;
         remaining = remaining.saturating_sub(slice);
     }
     cancellation

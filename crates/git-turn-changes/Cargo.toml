@@ -17,13 +17,12 @@ serde = { workspace = true, features = ["derive"] }
 sha2 = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 ash-file-watcher = { workspace = true }
 ash-git = { workspace = true }
 ash-protocol = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 

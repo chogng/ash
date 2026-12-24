@@ -219,7 +219,7 @@ impl MultiAgentToolService {
                                 .ok_or_else(|| {
                                     CoreError::Execution("Session members are unavailable".into())
                                 })?;
-                            let member = resolver.member(identity.session_id(), member_id)?;
+                            let member = resolver.member(identity.session_id(), member_id).await?;
                             arguments.agent = member.role.clone();
                             Some(member)
                         }
@@ -606,56 +606,42 @@ impl ToolService for MultiAgentToolService {
         self.definitions.clone()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        if !self
-            .definitions
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            return Err(CoreError::Policy(format!(
-                "tool is not available: {}",
-                call.name
-            )));
-        }
-        let canonical = serde_json::to_vec(&json!({
-            "tool": call.name,
-            "arguments": call.arguments,
-        }))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                format!("coordinate child Agent through {}", call.name),
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
-            SandboxCompatibility::NotApplicable {
-                reason: "Agent coordination only mutates durable Ash Session/Thread state".into(),
-            },
-            self.action_policy_revision.clone(),
-        ))
-    }
-
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "Agent coordination tool requires durable execution facts".into(),
-        ))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        async_utils::block_on(self.execute_with_context(call, cancellation, facts))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if !self
+                .definitions
+                .iter()
+                .any(|definition| definition.name == call.name)
+            {
+                return Err(CoreError::Policy(format!(
+                    "tool is not available: {}",
+                    call.name
+                )));
+            }
+            let canonical = serde_json::to_vec(&json!({
+                "tool": call.name,
+                "arguments": call.arguments,
+            }))
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::SystemOperation,
+                    format!("coordinate child Agent through {}", call.name),
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
+                SandboxCompatibility::NotApplicable {
+                    reason: "Agent coordination only mutates durable Ash Session/Thread state"
+                        .into(),
+                },
+                self.action_policy_revision.clone(),
+            ))
+        })
     }
 
     fn execute_async<'a>(
@@ -668,17 +654,6 @@ impl ToolService for MultiAgentToolService {
         _sink: &'a mut dyn ToolOutputSink,
     ) -> ash_core::ToolServiceFuture<'a> {
         Box::pin(self.execute_with_context(call, cancellation, facts))
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
     }
 }
 

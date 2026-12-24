@@ -1,7 +1,8 @@
 use ash_app_server_runtime::AppServerOptions;
 use ash_app_server_runtime::open_app_server;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(result) = arg0::dispatch(std::env::args_os().skip(1)) {
         return result.map_err(Into::into);
     }
@@ -23,8 +24,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             diff: |_| unreachable!("export does not request diffs"),
             install_item_tools: sleep::install,
         },
-    )?;
+    )
+    .await?;
     let definitions = server.tool_catalog_for_export();
+    server.shutdown().await;
     if markdown {
         println!(
             "# Ash 内置工具目录\n\n共 {} 个工具，包含按宿主或模式启用的定义。\n",

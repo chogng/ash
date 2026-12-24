@@ -6,6 +6,7 @@ license-file.workspace = true
 publish.workspace = true
 
 [features]
+test-support = []
 code-mode = ["dep:ash-code-mode", "dep:ash-code-mode-protocol", "dep:ash-tools"]
 
 [lib]
@@ -27,7 +28,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 uuid = { workspace = true, features = ["v8"] }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime"] }
 ash-attachments = { workspace = true }
 ash-context-engine = { workspace = true }
 ash-context-fragments = { workspace = true }

@@ -129,7 +129,7 @@ impl ConnectorRequestProcessor {
         })
     }
 
-    pub(super) fn connector_oauth_start(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn connector_oauth_start(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ConnectorOAuthStartParams = decode(params)?;
         let oauth = self.connector_oauth_service()?;
         let authorization = oauth
@@ -144,6 +144,7 @@ impl ConnectorRequestProcessor {
                 ),
                 redirect_uri: params.redirect_uri,
             })
+            .await
             .map_err(connector_oauth_error)?;
         result(&ConnectorOAuthStartResult {
             flow_id: authorization.flow_id.as_str().to_owned(),
@@ -151,7 +152,7 @@ impl ConnectorRequestProcessor {
         })
     }
 
-    pub(super) fn connector_oauth_complete(&self, params: Value) -> Result<Value, RpcError> {
+    pub(super) async fn connector_oauth_complete(&self, params: Value) -> Result<Value, RpcError> {
         let Value::Object(mut params) = params else {
             return Err(invalid_params());
         };
@@ -174,6 +175,7 @@ impl ConnectorRequestProcessor {
                 state: SecretValue::new(state.into_bytes()),
                 authorization_code: SecretValue::new(authorization_code.into_bytes()),
             })
+            .await
             .map_err(connector_oauth_error)?;
         result(&command_result_dto(outcome))
     }
@@ -187,7 +189,10 @@ impl ConnectorRequestProcessor {
         result(&command_result_dto(result_value))
     }
 
-    pub(super) fn connector_device_oauth_start(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn connector_device_oauth_start(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: ConnectorDeviceOAuthStartParams = decode(params)?;
         let authorization = self
             .connector_device_oauth_service()?
@@ -201,6 +206,7 @@ impl ConnectorRequestProcessor {
                     params.connection_generation,
                 ),
             })
+            .await
             .map_err(connector_oauth_error)?;
         result(&ConnectorDeviceOAuthStartResult {
             flow_id: authorization.flow_id.as_str().to_owned(),
@@ -211,11 +217,15 @@ impl ConnectorRequestProcessor {
         })
     }
 
-    pub(super) fn connector_device_oauth_poll(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn connector_device_oauth_poll(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: ConnectorDeviceOAuthPollParams = decode(params)?;
         let outcome = self
             .connector_device_oauth_service()?
             .poll(&ConnectorOAuthFlowId::new(params.flow_id).map_err(|_| invalid_params())?)
+            .await
             .map_err(connector_oauth_error)?;
         result(&match outcome {
             RuntimeDeviceOAuthPollResult::Pending {
@@ -240,7 +250,7 @@ impl ConnectorRequestProcessor {
         result(&command_result_dto(outcome))
     }
 
-    pub(super) fn connector_oauth_refresh(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn connector_oauth_refresh(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ConnectorOAuthRefreshParams = decode(params)?;
         let connector_id = ConnectorId::new(params.connector_id).map_err(|_| invalid_params())?;
         if self
@@ -250,16 +260,18 @@ impl ConnectorRequestProcessor {
         {
             self.connector_oauth_service()?
                 .refresh(&connector_id)
+                .await
                 .map_err(connector_oauth_error)?;
         } else {
             self.connector_device_oauth_service()?
                 .refresh(&connector_id)
+                .await
                 .map_err(connector_oauth_error)?;
         }
         result(&())
     }
 
-    pub(super) fn connector_oauth_revoke(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn connector_oauth_revoke(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ConnectorDisconnectParams = decode(params)?;
         let connector_id = ConnectorId::new(params.connector_id).map_err(|_| invalid_params())?;
         let command_id =
@@ -270,14 +282,13 @@ impl ConnectorRequestProcessor {
             .as_deref()
             .is_some_and(|oauth| oauth.supports_connection(&connector_id))
         {
-            self.connector_oauth_service()?.revoke_and_disconnect(
-                command_id,
-                expected_generation,
-                connector_id,
-            )
+            self.connector_oauth_service()?
+                .revoke_and_disconnect(command_id, expected_generation, connector_id)
+                .await
         } else {
             self.connector_device_oauth_service()?
                 .revoke_and_disconnect(command_id, expected_generation, connector_id)
+                .await
         }
         .map_err(connector_oauth_error)?;
         result(&ConnectorDisconnectResultDto {

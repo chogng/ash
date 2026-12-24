@@ -24,7 +24,6 @@ use ash_http_client::ReqwestHttpClient;
 use ash_http_client::Timeout;
 use ash_http_client::TlsPolicy;
 use ash_http_client::TransportTimeouts;
-use ash_http_client::UreqHttpClient;
 use http_test_support::CA_DER;
 use http_test_support::Server;
 use http_test_support::response;
@@ -51,7 +50,7 @@ fn client() -> AshClient {
             Timeout::After(WAIT),
             Timeout::After(WAIT),
         ));
-    AshClient::new(Arc::new(UreqHttpClient::with_config(config).unwrap()))
+    AshClient::new(Arc::new(ReqwestHttpClient::with_config(config).unwrap()))
 }
 
 fn write_request(server: &Server) -> ClientRequest {
@@ -64,8 +63,8 @@ fn write_request(server: &Server) -> ClientRequest {
     .unwrap()
 }
 
-#[test]
-fn idempotent_request_retries_a_retryable_http_status() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idempotent_request_retries_a_retryable_http_status() {
     let mut replies = [response(503, "retry"), response(200, "ok")].into_iter();
     let server = Server::start(move |stream| {
         stream
@@ -84,7 +83,7 @@ fn idempotent_request_retries_a_retryable_http_status() {
         ),
     )
     .unwrap();
-    let result = client().execute(&request).unwrap();
+    let result = client().execute(&request).await.unwrap();
     assert_eq!(result.status(), 200);
     assert_eq!(result.body(), b"ok");
     for _ in 0..2 {
@@ -102,11 +101,11 @@ fn cancellation_stops_waiting_for_a_dispatched_write_before_the_server_finishes(
     let transport = client();
     let request = write_request(&server);
     let source = CancellationSource::new();
-    thread::scope(|scope| {
+    {
         let (done, completed) = mpsc::channel();
         let token = source.token();
-        scope.spawn(move || {
-            done.send(transport.execute_with_cancellation(&request, &token))
+        tokio::spawn(async move {
+            done.send(transport.execute_async(&request, &token, None).await)
                 .unwrap();
         });
         assert_eq!(server.request().body, b"payload");
@@ -114,12 +113,12 @@ fn cancellation_stops_waiting_for_a_dispatched_write_before_the_server_finishes(
         let result = completed.recv_timeout(Duration::from_secs(2));
         release.send(()).unwrap();
         assert!(matches!(result.unwrap(), Err(ClientError::Cancelled(_))));
-    });
+    }
     server.assert_no_more_requests();
 }
 
-#[test]
-fn cancellation_stops_the_model_http_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_stops_the_model_http_connection() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (began, started) = mpsc::channel();
@@ -155,24 +154,18 @@ fn cancellation_stops_the_model_http_connection() {
     .unwrap();
     let cancellation = CancellationSource::new();
     let token = cancellation.token();
-    let mut response = client.execute_async(&request, &token, None);
-    assert!(
-        response
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
-            .is_pending()
-    );
+    let response = tokio::spawn(async move { client.execute_async(&request, &token, None).await });
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     cancellation.cancel();
     assert!(matches!(
-        ash_async_utils::block_on(response),
+        response.await.unwrap(),
         Err(ClientError::Cancelled(_))
     ));
     server.join().unwrap();
 }
 
-#[test]
-fn policy_revocation_stops_model_http_and_does_not_retry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn policy_revocation_stops_model_http_and_does_not_retry() {
     let (release, released) = mpsc::channel();
     let (began, started) = mpsc::channel();
     let server = Server::start(move |stream| {
@@ -208,19 +201,19 @@ fn policy_revocation_stops_model_http_and_does_not_retry() {
     )
     .unwrap();
     let (done, completed) = mpsc::channel();
-    let caller = thread::spawn(move || done.send(client.execute(&request)).unwrap());
+    let caller = tokio::spawn(async move { done.send(client.execute(&request).await).unwrap() });
     assert_eq!(server.request().line, "GET /model HTTP/1.1");
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     policy.update(NetworkAccess::Hosts(BTreeSet::new()));
     let result = completed.recv_timeout(Duration::from_secs(2)).unwrap();
     release.send(()).unwrap();
     assert!(matches!(result, Err(ClientError::InvalidRequest(_))));
-    caller.join().unwrap();
+    caller.await.unwrap();
     server.assert_no_more_requests();
 }
 
-#[test]
-fn already_cancelled_operations_never_open_a_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn already_cancelled_operations_never_open_a_connection() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let request = ClientRequest::post(
@@ -233,7 +226,9 @@ fn already_cancelled_operations_never_open_a_connection() {
     let source = CancellationSource::new();
     source.cancel();
     assert!(matches!(
-        client().execute_with_cancellation(&request, &source.token()),
+        client()
+            .execute_async(&request, &source.token(), None)
+            .await,
         Err(ClientError::Cancelled(_))
     ));
     assert_eq!(
@@ -242,13 +237,14 @@ fn already_cancelled_operations_never_open_a_connection() {
     );
 }
 
-#[test]
-fn never_policy_does_not_replay_failed_https_writes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn never_policy_does_not_replay_failed_https_writes() {
     for status in [429, 503] {
         let server = Server::reply(response(status, "busy"));
         let request = write_request(&server);
         let result = client()
-            .execute_with_cancellation(&request, &CancellationSource::new().token())
+            .execute_async(&request, &CancellationSource::new().token(), None)
+            .await
             .unwrap();
         assert_eq!(result.status(), status);
         assert_eq!(server.request().body, b"payload");
@@ -256,8 +252,8 @@ fn never_policy_does_not_replay_failed_https_writes() {
     }
 }
 
-#[test]
-fn credential_bound_operation_preserves_redirect_without_contacting_another_origin() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credential_bound_operation_preserves_redirect_without_contacting_another_origin() {
     let destination = Server::reply(response(200, "destination"));
     let server = Server::reply(format!("HTTP/1.1 303 See Other\r\nLocation: {}/private\r\nContent-Length: 8\r\nConnection: close\r\n\r\nredirect", destination.url()).into_bytes());
     let roots = CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap();
@@ -293,7 +289,8 @@ fn credential_bound_operation_preserves_redirect_without_contacting_another_orig
         )
         .unwrap();
     let result = client
-        .execute_with_cancellation(&request, &CancellationSource::new().token())
+        .execute_async(&request, &CancellationSource::new().token(), None)
+        .await
         .unwrap();
     assert_eq!(
         (result.status(), result.body()),
@@ -306,8 +303,8 @@ fn credential_bound_operation_preserves_redirect_without_contacting_another_orig
     destination.assert_no_more_requests();
 }
 
-#[test]
-fn rejected_stream_chunk_closes_the_socket_without_cancelling_its_parent() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_stream_chunk_closes_the_socket_without_cancelling_its_parent() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
@@ -355,7 +352,9 @@ fn rejected_stream_chunk_closes_the_socket_without_cancelling_its_parent() {
     .unwrap();
     let source = CancellationSource::new();
     let mut sink = RejectingStreamSink { bytes: Vec::new() };
-    let result = client.execute_streaming_with_cancellation(&request, &source.token(), &mut sink);
+    let result = client
+        .execute_async(&request, &source.token(), Some(&mut sink))
+        .await;
     let closed = server.join().unwrap();
     let parent_cancelled = source.token().is_cancelled();
     source.cancel();
@@ -382,8 +381,8 @@ impl OperationStreamSink for RejectingStreamSink {
     }
 }
 
-#[test]
-fn permanent_response_failures_are_not_retried() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn permanent_response_failures_are_not_retried() {
     for streaming in [false, true] {
         for (reply, expected_requests) in [
             (response(503, "private-response"), 1),
@@ -424,13 +423,9 @@ fn permanent_response_failures_are_not_retried() {
             .unwrap();
             let source = CancellationSource::new();
             let result = if streaming {
-                client.execute_streaming_with_cancellation(
-                    &request,
-                    &source.token(),
-                    &mut RejectingStreamSink { bytes: vec![] },
-                )
+                client.execute_async(&request,&source.token(),Some(&mut RejectingStreamSink { bytes: vec![] })).await
             } else {
-                client.execute_with_cancellation(&request, &source.token())
+                client.execute_async(&request,&source.token(),None).await
             };
             assert!(matches!(result, Err(ClientError::Transport(_))));
             assert!(!format!("{result:?}").contains("private-response"));

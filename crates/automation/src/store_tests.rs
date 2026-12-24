@@ -30,11 +30,11 @@ fn request(directory: &Path) -> AutomationWrite {
     }
 }
 
-#[test]
-fn task_description_is_optional_and_preserved_in_the_run_snapshot() {
+#[tokio::test]
+async fn task_description_is_optional_and_preserved_in_the_run_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
-    let store = AutomationStore::open(&path).unwrap();
+    let store = AutomationStore::open(&path).await.unwrap();
     let mut plan = request(dir.path());
     assert!(
         serde_json::to_value(&plan.definition)
@@ -45,45 +45,51 @@ fn task_description_is_optional_and_preserved_in_the_run_snapshot() {
     plan.definition.description = Some("x".repeat(1_001));
     assert!(validate_definition(&plan.definition).is_err());
     plan.definition.description = Some("Daily build report".into());
-    store.write(&plan, time(0)).unwrap();
-    assert!(store.poll(time(59_000), time(60_000)).unwrap());
+    store.write(&plan, time(0)).await.unwrap();
+    assert!(store.poll(time(59_000), time(60_000)).await.unwrap());
     drop(store);
-    let reopened = AutomationStore::open(&path).unwrap();
-    assert_eq!(reopened.list().unwrap()[0].definition, plan.definition);
+    let reopened = AutomationStore::open(&path).await.unwrap();
     assert_eq!(
-        reopened.active_runs().unwrap()[0].definition,
+        reopened.list().await.unwrap()[0].definition,
+        plan.definition
+    );
+    assert_eq!(
+        reopened.active_runs().await.unwrap()[0].definition,
         plan.definition
     );
 }
 
-#[test]
-fn scheduled_effort_requires_a_model_and_survives_reopening_in_the_run_snapshot() {
+#[tokio::test]
+async fn scheduled_effort_requires_a_model_and_survives_reopening_in_the_run_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
-    let store = AutomationStore::open(&path).unwrap();
+    let store = AutomationStore::open(&path).await.unwrap();
     let mut plan = request(dir.path());
     plan.definition.reasoning_effort = Some(ash_protocol::ReasoningEffort::ExtraHigh);
     assert!(matches!(
-        store.write(&plan, time(0)),
+        store.write(&plan, time(0)).await,
         Err(AutomationError::Invalid(_))
     ));
     plan.definition.model = Some(ash_protocol::ModelRef::new(
         ash_protocol::ProviderId::new("fixture").unwrap(),
         ash_protocol::ModelId::new("review").unwrap(),
     ));
-    store.write(&plan, time(0)).unwrap();
-    assert!(store.poll(time(59_000), time(60_000)).unwrap());
+    store.write(&plan, time(0)).await.unwrap();
+    assert!(store.poll(time(59_000), time(60_000)).await.unwrap());
     drop(store);
-    let reopened = AutomationStore::open(&path).unwrap();
-    assert_eq!(reopened.list().unwrap()[0].definition, plan.definition);
+    let reopened = AutomationStore::open(&path).await.unwrap();
     assert_eq!(
-        reopened.active_runs().unwrap()[0].definition,
+        reopened.list().await.unwrap()[0].definition,
+        plan.definition
+    );
+    assert_eq!(
+        reopened.active_runs().await.unwrap()[0].definition,
         plan.definition
     );
 }
 
-#[test]
-fn new_sessions_can_run_with_or_without_a_project() {
+#[tokio::test]
+async fn new_sessions_can_run_with_or_without_a_project() {
     let directory = tempfile::tempdir().unwrap();
     let mut definition = request(directory.path()).definition;
     definition.directory.clear();
@@ -106,17 +112,17 @@ fn new_sessions_can_run_with_or_without_a_project() {
     validate_definition(&definition).unwrap();
 }
 
-#[test]
-fn concurrent_open_adopts_legacy_automation_plans_and_receipts() {
+#[tokio::test]
+async fn concurrent_open_adopts_legacy_automation_plans_and_receipts() {
     let directory = tempfile::tempdir().unwrap();
     for legacy in [false, true] {
         let path = directory.path().join(format!("state-{legacy}.sqlite3"));
         let request = request(directory.path());
-        let expected = legacy.then(|| {
-            let store = AutomationStore::open(&path).unwrap();
-            let plan = store.write(&request, time(0)).unwrap();
+        let expected = if legacy {
+            let store = AutomationStore::open(&path).await.unwrap();
+            let plan = store.write(&request, time(0)).await.unwrap();
             drop(store);
-            ash_async_utils::block_on(async {
+            {
                 let db = ash_sqlite::Database::open(&path, ash_sqlite::SqliteDurability::Durable)
                     .await
                     .unwrap();
@@ -124,94 +130,111 @@ fn concurrent_open_adopts_legacy_automation_plans_and_receipts() {
                     .execute(&mut *db.lock().await)
                     .await
                     .unwrap();
-            });
-            plan
-        });
+            }
+            Some(plan)
+        } else {
+            None
+        };
         let barrier = std::sync::Barrier::new(4);
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
-                    barrier.wait();
-                    let store = AutomationStore::open(&path).unwrap();
-                    assert_eq!(store.list().unwrap().as_slice(), expected.as_slice());
-                    if let Some(plan) = &expected {
-                        assert_eq!(&store.write(&request, time(50_000)).unwrap(), plan);
-                    }
+                    ash_async_utils::block_on(async {
+                        barrier.wait();
+                        let store = AutomationStore::open(&path).await.unwrap();
+                        assert_eq!(store.list().await.unwrap().as_slice(), expected.as_slice());
+                        if let Some(plan) = &expected {
+                            assert_eq!(&store.write(&request, time(50_000)).await.unwrap(), plan);
+                        }
+                    })
                 });
             }
         });
     }
 }
 
-#[test]
-fn writes_replay_exactly_and_reject_conflicting_commands_and_revisions() {
+#[tokio::test]
+async fn writes_replay_exactly_and_reject_conflicting_commands_and_revisions() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
     let mut request = request(dir.path());
-    let original = store.write(&request, time(0)).unwrap();
-    assert_eq!(store.write(&request, time(50_000)).unwrap(), original);
+    let original = store.write(&request, time(0)).await.unwrap();
+    assert_eq!(store.write(&request, time(50_000)).await.unwrap(), original);
     request.definition.title = "Changed".into();
     assert!(matches!(
-        store.write(&request, time(0)),
+        store.write(&request, time(0)).await,
         Err(AutomationError::CommandConflict)
     ));
     request.command_id = "edit".into();
     assert!(matches!(
-        store.write(&request, time(0)),
+        store.write(&request, time(0)).await,
         Err(AutomationError::Conflict)
     ));
     request.expected_revision = original.revision;
-    assert_eq!(store.write(&request, time(0)).unwrap().revision, 2);
+    assert_eq!(store.write(&request, time(0)).await.unwrap().revision, 2);
 }
 
-#[test]
-fn due_run_and_next_occurrence_survive_reopening_without_duplicate_dispatch() {
+#[tokio::test]
+async fn due_run_and_next_occurrence_survive_reopening_without_duplicate_dispatch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
-    let store = AutomationStore::open(&path).unwrap();
-    store.write(&request(dir.path()), time(0)).unwrap();
-    assert!(store.poll(time(59_000), time(60_000)).unwrap());
-    let runs = store.active_runs().unwrap();
+    let store = AutomationStore::open(&path).await.unwrap();
+    store.write(&request(dir.path()), time(0)).await.unwrap();
+    assert!(store.poll(time(59_000), time(60_000)).await.unwrap());
+    let runs = store.active_runs().await.unwrap();
     assert_eq!(runs.len(), 1);
-    assert_eq!(store.list().unwrap()[0].next_run_at, Some(time(120_000)));
+    assert_eq!(
+        store.list().await.unwrap()[0].next_run_at,
+        Some(time(120_000))
+    );
     drop(store);
-    let reopened = AutomationStore::open(&path).unwrap();
-    assert!(!reopened.poll(time(60_000), time(60_000)).unwrap());
-    assert_eq!(reopened.active_runs().unwrap(), runs);
-    assert_eq!(reopened.runs("daily", 100).unwrap().len(), 1);
+    let reopened = AutomationStore::open(&path).await.unwrap();
+    assert!(!reopened.poll(time(60_000), time(60_000)).await.unwrap());
+    assert_eq!(reopened.active_runs().await.unwrap(), runs);
+    assert_eq!(reopened.runs("daily", 100).await.unwrap().len(), 1);
 }
 
-#[test]
-fn overlapping_and_missed_repetitions_are_recorded_without_starting_more_runs() {
+#[tokio::test]
+async fn overlapping_and_missed_repetitions_are_recorded_without_starting_more_runs() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
-    store.write(&request(dir.path()), time(0)).unwrap();
-    store.poll(time(59_000), time(60_000)).unwrap();
-    store.poll(time(119_000), time(120_000)).unwrap();
-    assert_eq!(store.active_runs().unwrap().len(), 1);
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
+    store.write(&request(dir.path()), time(0)).await.unwrap();
+    store.poll(time(59_000), time(60_000)).await.unwrap();
+    store.poll(time(119_000), time(120_000)).await.unwrap();
+    assert_eq!(store.active_runs().await.unwrap().len(), 1);
     assert_eq!(
-        store.runs("daily", 100).unwrap()[0].status,
+        store.runs("daily", 100).await.unwrap()[0].status,
         AutomationRunStatus::Skipped
     );
-    let mut run = store.active_runs().unwrap().remove(0);
+    let mut run = store.active_runs().await.unwrap().remove(0);
     run.status = AutomationRunStatus::Completed;
     run.finished_at = Some(time(120_000));
-    store.observe(&run).unwrap();
-    store.poll(time(600_000), time(600_000)).unwrap();
-    assert!(store.active_runs().unwrap().is_empty());
-    assert_eq!(store.list().unwrap()[0].next_run_at, Some(time(660_000)));
+    store.observe(&run).await.unwrap();
+    store.poll(time(600_000), time(600_000)).await.unwrap();
+    assert!(store.active_runs().await.unwrap().is_empty());
+    assert_eq!(
+        store.list().await.unwrap()[0].next_run_at,
+        Some(time(660_000))
+    );
 }
 
-#[test]
-fn active_runs_remain_visible_after_skipped_runs_fill_the_history_page() {
+#[tokio::test]
+async fn active_runs_remain_visible_after_skipped_runs_fill_the_history_page() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
-    store.write(&request(dir.path()), time(0)).unwrap();
-    store.poll(time(59_000), time(60_000)).unwrap();
-    let mut active = store.active_runs().unwrap().remove(0);
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
+    store.write(&request(dir.path()), time(0)).await.unwrap();
+    store.poll(time(59_000), time(60_000)).await.unwrap();
+    let mut active = store.active_runs().await.unwrap().remove(0);
     for minute in 2..=52 {
         store
             .poll(time(minute * 60_000 - 1), time(minute * 60_000))
+            .await
             .unwrap();
     }
     for status in [
@@ -221,8 +244,8 @@ fn active_runs_remain_visible_after_skipped_runs_fill_the_history_page() {
         AutomationRunStatus::Stopping,
     ] {
         active.status = status;
-        store.observe(&active).unwrap();
-        let page = store.runs("daily", 50).unwrap();
+        store.observe(&active).await.unwrap();
+        let page = store.runs("daily", 50).await.unwrap();
         assert_eq!(page.len(), 51);
         assert_eq!(page.last(), Some(&active));
         assert!(
@@ -233,96 +256,116 @@ fn active_runs_remain_visible_after_skipped_runs_fill_the_history_page() {
     }
     active.status = AutomationRunStatus::Stopped;
     active.finished_at = Some(time(53 * 60_000));
-    store.observe(&active).unwrap();
-    let page = store.runs("daily", 50).unwrap();
+    store.observe(&active).await.unwrap();
+    let page = store.runs("daily", 50).await.unwrap();
     assert_eq!(page.len(), 50);
     assert!(page.iter().all(|run| run.id != active.id));
-    assert_eq!(store.get_run(&active.id).unwrap(), active);
-    assert!(store.active_runs().unwrap().is_empty());
+    assert_eq!(store.get_run(&active.id).await.unwrap(), active);
+    assert!(store.active_runs().await.unwrap().is_empty());
     assert!(matches!(
-        store.get_run("missing"),
+        store.get_run("missing").await,
         Err(AutomationError::NotFound)
     ));
 }
 
-#[test]
-fn overdue_once_runs_after_restart_and_does_not_repeat() {
+#[tokio::test]
+async fn overdue_once_runs_after_restart_and_does_not_repeat() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
     let mut request = request(dir.path());
     request.definition.schedule = AutomationSchedule::Once { at: time(60_000) };
-    store.write(&request, time(0)).unwrap();
-    store.poll(time(600_000), time(600_000)).unwrap();
-    assert_eq!(store.active_runs().unwrap().len(), 1);
-    assert_eq!(store.list().unwrap()[0].next_run_at, None);
-    store.poll(time(600_000), time(700_000)).unwrap();
-    assert_eq!(store.runs("daily", 100).unwrap().len(), 1);
+    store.write(&request, time(0)).await.unwrap();
+    store.poll(time(600_000), time(600_000)).await.unwrap();
+    assert_eq!(store.active_runs().await.unwrap().len(), 1);
+    assert_eq!(store.list().await.unwrap()[0].next_run_at, None);
+    store.poll(time(600_000), time(700_000)).await.unwrap();
+    assert_eq!(store.runs("daily", 100).await.unwrap().len(), 1);
 }
 
-#[test]
-fn manual_run_replays_and_keeps_the_schedule_while_stop_survives_observation_races() {
+#[tokio::test]
+async fn manual_run_replays_and_keeps_the_schedule_while_stop_survives_observation_races() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
-    let plan = store.write(&request(dir.path()), time(0)).unwrap();
-    let run = store.run_now(&plan.id, "manual", time(1_000)).unwrap();
-    assert_eq!(store.run_now(&plan.id, "manual", time(2_000)).unwrap(), run);
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
+    let plan = store.write(&request(dir.path()), time(0)).await.unwrap();
+    let run = store
+        .run_now(&plan.id, "manual", time(1_000))
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .run_now(&plan.id, "manual", time(2_000))
+            .await
+            .unwrap(),
+        run
+    );
     assert!(matches!(
-        store.run_now(&plan.id, "another", time(2_000)),
+        store.run_now(&plan.id, "another", time(2_000)).await,
         Err(AutomationError::Busy)
     ));
-    assert_eq!(store.list().unwrap()[0], plan);
-    store.stop_run(&run.id).unwrap();
+    assert_eq!(store.list().await.unwrap()[0], plan);
+    store.stop_run(&run.id).await.unwrap();
     let mut observed = run;
     observed.status = AutomationRunStatus::Running;
-    store.observe(&observed).unwrap();
+    store.observe(&observed).await.unwrap();
     assert_eq!(
-        store.active_runs().unwrap()[0].status,
+        store.active_runs().await.unwrap()[0].status,
         AutomationRunStatus::Stopping
     );
     observed.status = AutomationRunStatus::Stopped;
     observed.finished_at = Some(time(3_000));
-    store.observe(&observed).unwrap();
-    assert!(store.active_runs().unwrap().is_empty());
+    store.observe(&observed).await.unwrap();
+    assert!(store.active_runs().await.unwrap().is_empty());
 }
 
-#[test]
-fn paused_plans_do_not_fire_and_deleted_identities_cannot_be_reused() {
+#[tokio::test]
+async fn paused_plans_do_not_fire_and_deleted_identities_cannot_be_reused() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
     let mut request = request(dir.path());
     request.status = AutomationStatus::Paused;
-    store.write(&request, time(0)).unwrap();
-    store.poll(time(59_000), time(60_000)).unwrap();
-    assert!(!store.needs_host().unwrap());
-    store.delete(&request.id, 1).unwrap();
-    store.delete(&request.id, 1).unwrap();
+    store.write(&request, time(0)).await.unwrap();
+    store.poll(time(59_000), time(60_000)).await.unwrap();
+    assert!(!store.needs_host().await.unwrap());
+    store.delete(&request.id, 1).await.unwrap();
+    store.delete(&request.id, 1).await.unwrap();
     request.command_id = "recreate".into();
     assert!(matches!(
-        store.write(&request, time(0)),
+        store.write(&request, time(0)).await,
         Err(AutomationError::Conflict)
     ));
 }
 
-#[test]
-fn persisted_rules_are_validated_before_they_can_be_dispatched() {
+#[tokio::test]
+async fn persisted_rules_are_validated_before_they_can_be_dispatched() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
-    let plan = store.write(&request(dir.path()), time(0)).unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
+    let plan = store.write(&request(dir.path()), time(0)).await.unwrap();
     let mut record = serde_json::to_value(plan).unwrap();
     record["definition"]["schedule"]["minutes"] = serde_json::json!(0);
-    ash_async_utils::block_on(async {
+    {
         sqlx::query("UPDATE automation_plans SET record = ?1")
             .bind(record.to_string())
             .execute(&mut *store.connection.lock().await)
             .await
             .unwrap();
-    });
-    assert!(matches!(store.list(), Err(AutomationError::Invalid(_))));
+    }
     assert!(matches!(
-        store.poll(time(0), time(60_000)),
+        store.list().await,
         Err(AutomationError::Invalid(_))
     ));
-    assert!(store.active_runs().unwrap().is_empty());
+    assert!(matches!(
+        store.poll(time(0), time(60_000)).await,
+        Err(AutomationError::Invalid(_))
+    ));
+    assert!(store.active_runs().await.unwrap().is_empty());
 }
 
 fn follow_up(directory: &Path) -> AutomationWrite {
@@ -344,38 +387,46 @@ fn follow_up(directory: &Path) -> AutomationWrite {
     request
 }
 
-#[test]
-fn provider_events_survive_restart_and_deduplicate_across_plans_and_revisions() {
+#[tokio::test]
+async fn provider_events_survive_restart_and_deduplicate_across_plans_and_revisions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("automation.db");
     let event = ash_protocol::AutomationEvent {
         key: "pr-head-a".into(),
         context: "diagnostics".into(),
     };
-    let store = AutomationStore::open(&path).unwrap();
+    let store = AutomationStore::open(&path).await.unwrap();
     let mut request = follow_up(directory.path());
-    let plan = store.write(&request, time(0)).unwrap();
-    let run = store.run_now(&plan.id, "first", time(1)).unwrap();
-    assert!(store.claim_event(&run.id, event.clone()).unwrap());
+    let plan = store.write(&request, time(0)).await.unwrap();
+    let run = store.run_now(&plan.id, "first", time(1)).await.unwrap();
+    assert!(store.claim_event(&run.id, event.clone()).await.unwrap());
     drop(store);
-    let store = AutomationStore::open(&path).unwrap();
-    assert_eq!(store.get_run(&run.id).unwrap().event, Some(event.clone()));
-    assert!(store.claim_event(&run.id, event.clone()).unwrap());
-    let mut settled = store.get_run(&run.id).unwrap();
+    let store = AutomationStore::open(&path).await.unwrap();
+    assert_eq!(
+        store.get_run(&run.id).await.unwrap().event,
+        Some(event.clone())
+    );
+    assert!(store.claim_event(&run.id, event.clone()).await.unwrap());
+    let mut settled = store.get_run(&run.id).await.unwrap();
     settled.status = AutomationRunStatus::Completed;
     settled.finished_at = Some(time(2));
-    store.observe(&settled).unwrap();
+    store.observe(&settled).await.unwrap();
     request.command_id = "second-plan".into();
     request.id = "other-window".into();
-    store.write(&request, time(3)).unwrap();
-    let duplicate = store.run_now(&request.id, "second", time(3)).unwrap();
-    assert!(!store.claim_event(&duplicate.id, event.clone()).unwrap());
+    store.write(&request, time(3)).await.unwrap();
+    let duplicate = store.run_now(&request.id, "second", time(3)).await.unwrap();
+    assert!(
+        !store
+            .claim_event(&duplicate.id, event.clone())
+            .await
+            .unwrap()
+    );
     request.id = plan.id.clone();
     request.command_id = "edit-plan".into();
     request.expected_revision = plan.revision;
-    store.write(&request, time(3)).unwrap();
-    let edited = store.run_now(&plan.id, "edited", time(4)).unwrap();
-    assert!(!store.claim_event(&edited.id, event).unwrap());
+    store.write(&request, time(3)).await.unwrap();
+    let edited = store.run_now(&plan.id, "edited", time(4)).await.unwrap();
+    assert!(!store.claim_event(&edited.id, event).await.unwrap());
     assert!(
         store
             .claim_event(
@@ -385,18 +436,21 @@ fn provider_events_survive_restart_and_deduplicate_across_plans_and_revisions() 
                     context: "new diagnostics".into(),
                 }
             )
+            .await
             .unwrap()
     );
 }
 
-#[test]
-fn stopping_or_pausing_fences_dispatch_even_after_an_event_was_reserved() {
+#[tokio::test]
+async fn stopping_or_pausing_fences_dispatch_even_after_an_event_was_reserved() {
     for pause in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let store = AutomationStore::open(&directory.path().join("automation.db")).unwrap();
+        let store = AutomationStore::open(&directory.path().join("automation.db"))
+            .await
+            .unwrap();
         let mut request = follow_up(directory.path());
-        let plan = store.write(&request, time(0)).unwrap();
-        let run = store.run_now(&plan.id, "run", time(1)).unwrap();
+        let plan = store.write(&request, time(0)).await.unwrap();
+        let run = store.run_now(&plan.id, "run", time(1)).await.unwrap();
         assert!(
             store
                 .claim_event(
@@ -406,25 +460,26 @@ fn stopping_or_pausing_fences_dispatch_even_after_an_event_was_reserved() {
                         context: "diagnostics".into(),
                     }
                 )
+                .await
                 .unwrap()
         );
         if pause {
             request.expected_revision = plan.revision;
             request.command_id = "pause".into();
             request.status = AutomationStatus::Paused;
-            store.write(&request, time(2)).unwrap();
+            store.write(&request, time(2)).await.unwrap();
         } else {
-            store.stop_run(&run.id).unwrap();
+            store.stop_run(&run.id).await.unwrap();
         }
         assert_eq!(
-            store.get_run(&run.id).unwrap().status,
+            store.get_run(&run.id).await.unwrap().status,
             AutomationRunStatus::Stopping
         );
         assert_eq!(
-            ash_async_utils::block_on(
-                store.dispatch_if_current(&run.id, async || panic!("revoked dispatch"))
-            )
-            .unwrap(),
+            store
+                .dispatch_if_current(&run.id, async || panic!("revoked dispatch"))
+                .await
+                .unwrap(),
             None::<()>
         );
         assert!(
@@ -436,44 +491,54 @@ fn stopping_or_pausing_fences_dispatch_even_after_an_event_was_reserved() {
                         context: "late observation".into(),
                     }
                 )
+                .await
                 .unwrap()
         );
     }
 }
 
-#[test]
-fn older_clients_cannot_turn_a_conditional_plan_into_an_unconditional_schedule() {
+#[tokio::test]
+async fn older_clients_cannot_turn_a_conditional_plan_into_an_unconditional_schedule() {
     let directory = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&directory.path().join("automation.db")).unwrap();
+    let store = AutomationStore::open(&directory.path().join("automation.db"))
+        .await
+        .unwrap();
     let mut request = follow_up(directory.path());
-    let plan = store.write(&request, time(0)).unwrap();
+    let plan = store.write(&request, time(0)).await.unwrap();
     request.command_id = "old-client-edit".into();
     request.expected_revision = plan.revision;
     request.definition.condition = None;
     assert!(matches!(
-        store.write(&request, time(1)),
+        store.write(&request, time(1)).await,
         Err(AutomationError::Invalid(_))
     ));
-    assert_eq!(store.list().unwrap(), [plan]);
+    assert_eq!(store.list().await.unwrap(), [plan]);
 }
 
-#[test]
-fn manual_plans_only_run_on_request() {
+#[tokio::test]
+async fn manual_plans_only_run_on_request() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
     let mut request = request(dir.path());
     request.definition.schedule = AutomationSchedule::Manual;
-    let plan = store.write(&request, time(0)).unwrap();
+    let plan = store.write(&request, time(0)).await.unwrap();
     assert_eq!(plan.next_run_at, None);
-    assert!(!store.poll(time(0), time(100_000)).unwrap());
-    store.run_now(&plan.id, "manual", time(100_001)).unwrap();
-    assert_eq!(store.active_runs().unwrap().len(), 1);
+    assert!(!store.poll(time(0), time(100_000)).await.unwrap());
+    store
+        .run_now(&plan.id, "manual", time(100_001))
+        .await
+        .unwrap();
+    assert_eq!(store.active_runs().await.unwrap().len(), 1);
 }
 
-#[test]
-fn late_poll_skips_a_trigger_outside_its_range() {
+#[tokio::test]
+async fn late_poll_skips_a_trigger_outside_its_range() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
     let mut request = request(dir.path());
     request.definition.schedule = AutomationSchedule::Interval {
         anchor: time(86_399_000),
@@ -484,11 +549,16 @@ fn late_poll_skips_a_trigger_outside_its_range() {
             ends_on: Some("1970-01-01".into()),
         }),
     };
-    let plan = store.write(&request, time(0)).unwrap();
-    assert!(store.poll(time(86_398_000), time(86_400_000)).unwrap());
+    let plan = store.write(&request, time(0)).await.unwrap();
+    assert!(
+        store
+            .poll(time(86_398_000), time(86_400_000))
+            .await
+            .unwrap()
+    );
     assert_eq!(
-        store.runs(&plan.id, 1).unwrap()[0].status,
+        store.runs(&plan.id, 1).await.unwrap()[0].status,
         AutomationRunStatus::Skipped
     );
-    assert_eq!(store.list().unwrap()[0].next_run_at, None);
+    assert_eq!(store.list().await.unwrap()[0].next_run_at, None);
 }

@@ -80,9 +80,9 @@ fn lldb_product_provider_is_dormant_until_its_exact_debugger_is_requested() {
     assert_eq!(activation.events, deployment.params.activation_events);
 }
 
-#[test]
-fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellation_and_revocation()
-{
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellation_and_revocation()
+ {
     use ash_external_ext::ActivationAuthority;
     use ash_external_ext::ActivationLease;
     use ash_external_ext::ExtensionHostLimits;
@@ -124,6 +124,7 @@ fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellat
         Arc::new(crate::client_host::ClientHost::default()),
         None,
     )
+    .await
     .unwrap();
     let enabled = Arc::new(AtomicBool::new(true));
     let mut deployment =
@@ -131,7 +132,8 @@ fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellat
     deployment.authority = Arc::new(Switch(enabled.clone()));
     let entry = runtime
         .inner
-        .build_entry(None, &deployment, NonZeroU64::new(1).unwrap());
+        .build_entry(None, &deployment, NonZeroU64::new(1).unwrap())
+        .await;
     runtime
         .inner
         .state
@@ -162,16 +164,18 @@ fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellat
         progress: None,
     };
     let source = ash_async_utils::CancellationSource::new();
-    let invoke = |binding: &super::EditorClientBinding| {
-        binding.request(
-            HostEventContext::new(1, 1),
-            operation(),
-            &source.token(),
-            Duration::from_secs(10),
-        )
+    let invoke = async |binding: &super::EditorClientBinding| {
+        binding
+            .request_async(
+                HostEventContext::new(1, 1),
+                operation(),
+                &source.token(),
+                Duration::from_secs(10),
+            )
+            .await
     };
     assert_eq!(
-        invoke(&binding).unwrap_err().code,
+        invoke(&binding).await.unwrap_err().code,
         HostErrorCode::PermissionDenied
     );
     assert!(
@@ -182,7 +186,7 @@ fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellat
     binding
         .backend_channels
         .insert("math.render.v2".into(), deployment.id.clone());
-    let result = invoke(&binding).unwrap();
+    let result = invoke(&binding).await.unwrap();
     assert!(
         matches!(result, ExtensionClientResult::Value { value } if value["results"][0]["html"].as_str().unwrap().contains("katex-display"))
     );
@@ -197,13 +201,16 @@ fn declared_capability_calls_activate_the_exact_real_provider_and_obey_cancellat
     );
     enabled.store(false, Ordering::Release);
     assert!(matches!(
-        invoke(&binding).unwrap_err().code,
+        invoke(&binding).await.unwrap_err().code,
         HostErrorCode::PermissionDenied | HostErrorCode::RegistrationNotFound
     ));
     enabled.store(true, Ordering::Release);
     source.cancel();
-    assert_eq!(invoke(&binding).unwrap_err().code, HostErrorCode::Cancelled);
-    runtime.shutdown();
+    assert_eq!(
+        invoke(&binding).await.unwrap_err().code,
+        HostErrorCode::Cancelled
+    );
+    runtime.shutdown().await;
 }
 
 #[path = "extension_host_window_tests.rs"]
@@ -602,8 +609,8 @@ fn cancellation_with_retained_results_keeps_the_existing_polling_contract() {
         .unwrap();
 }
 
-#[test]
-fn discarded_pending_invocations_release_quota_when_the_real_host_completes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discarded_pending_invocations_release_quota_when_the_real_host_completes() {
     use ash_external_ext::ExtensionActivationSpec;
     use ash_external_ext::ExtensionHostSupervisor;
     use ash_external_ext::ExtensionInvocation;
@@ -662,7 +669,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         ash_external_ext::RestartPolicy::default(),
     )
     .unwrap();
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let handle = Arc::new(
         supervisor
             .begin_invoke(ExtensionInvocation {
@@ -671,6 +678,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
                 payload: json!({}),
                 deadline_unix_millis: std::num::NonZeroU64::new(1_900_000_000_000).unwrap(),
             })
+            .await
             .unwrap(),
     );
     let mut sessions = InvocationSessionStore::new(1, 1);
@@ -694,7 +702,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         sessions.reserve("blocked".into(), 7, 1, "test.extension".into()),
         Err(ExtensionHostRuntimeError::QuotaExceeded)
     ));
-    sessions.complete("one", handle.wait());
+    sessions.complete("one", handle.wait().await);
     sessions
         .reserve("replacement".into(), 7, 1, "test.extension".into())
         .unwrap();
@@ -707,12 +715,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
                 payload: json!({}),
                 deadline_unix_millis: std::num::NonZeroU64::new(1_900_000_000_000).unwrap(),
             })
+            .await
             .unwrap(),
     );
     sessions
         .install("replacement", handle.clone(), None)
         .unwrap();
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
     assert!(
         sessions
             .cancel(
@@ -727,7 +736,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         sessions.read(7, "replacement"),
         Err(ExtensionHostRuntimeError::InvocationNotFound)
     ));
-    sessions.complete("replacement", handle.wait());
+    sessions.complete("replacement", handle.wait().await);
     sessions
         .reserve("after-exit".into(), 7, 1, "test.extension".into())
         .unwrap();
@@ -899,8 +908,8 @@ impl ash_external_ext::ExtensionHostLauncher for CountingLauncher {
     }
 }
 
-#[test]
-fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
     use std::sync::Arc;
     use std::sync::atomic::AtomicU64;
     use std::sync::atomic::Ordering;
@@ -938,6 +947,7 @@ fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
         Arc::new(crate::client_host::ClientHost::default()),
         Default::default(),
     )
+    .await
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let grant = ash_file_access::Grant::for_environment(
@@ -951,17 +961,21 @@ fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
                 .authorize(ash_file_access::Permission::DiscoverPlugins)
                 .unwrap(),
         )
+        .await
         .unwrap();
     let (mut git_generation, shared_gate, window_gate) = {
         let mut state = runtime.inner.state.lock().unwrap();
         let git_generation = state.entries["ash.git"].fallback.activation_generation;
         let shared_gate = state.entries["ash.markdown-math"].activation_gate.clone();
         let base = &state.entries["ash.markdown-language-features"];
-        let mut window = runtime.inner.build_entry(
-            None,
-            base.deployment.as_ref().unwrap(),
-            std::num::NonZeroU64::new(base.fallback.activation_generation).unwrap(),
-        );
+        let mut window = runtime
+            .inner
+            .build_entry(
+                None,
+                base.deployment.as_ref().unwrap(),
+                std::num::NonZeroU64::new(base.fallback.activation_generation).unwrap(),
+            )
+            .await;
         window.deployment = None;
         let window_gate = window.activation_gate.clone();
         state
@@ -975,6 +989,7 @@ fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
         policy.0.store(revision, Ordering::Release);
         runtime
             .reconcile(super::ExtensionHostReconcileMode::Refresh)
+            .await
             .unwrap();
         let state = runtime.inner.state.lock().unwrap();
         assert!(Arc::ptr_eq(
@@ -996,11 +1011,11 @@ fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
             assert!(git.pending_activation.is_some());
         }
     }
-    runtime.shutdown();
+    runtime.shutdown().await;
 }
 
-#[test]
-fn product_ssh_is_available_without_a_directory_and_is_rebound_after_unbind() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_ssh_is_available_without_a_directory_and_is_rebound_after_unbind() {
     use ash_external_ext::ExtensionHostLimits;
     use ash_external_ext::RestartPolicy;
     use ash_file_access::Dir;
@@ -1049,6 +1064,7 @@ fn product_ssh_is_available_without_a_directory_and_is_rebound_after_unbind() {
         Arc::new(crate::client_host::ClientHost::default()),
         Default::default(),
     )
+    .await
     .unwrap();
     let product_states = runtime.product_extension_states();
     for id in ["ash.markdown-language-features", "ash.markdown-math"] {
@@ -1079,6 +1095,7 @@ fn product_ssh_is_available_without_a_directory_and_is_rebound_after_unbind() {
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
     let attempts = RestartPolicy::default().maximum_restarts + 1;
     assert_eq!(launcher.0.0.load(Ordering::SeqCst), attempts);
@@ -1090,8 +1107,9 @@ fn product_ssh_is_available_without_a_directory_and_is_rebound_after_unbind() {
     );
     runtime
         .bind_dir(grant.authorize(Permission::DiscoverPlugins).unwrap())
+        .await
         .unwrap();
-    runtime.unbind_dir();
+    runtime.unbind_dir().await;
     let after = runtime.inner.snapshot();
     let after_ssh = after
         .extensions
@@ -1106,8 +1124,8 @@ fn product_ssh_is_available_without_a_directory_and_is_rebound_after_unbind() {
     assert_eq!(launcher.0.0.load(Ordering::SeqCst), attempts);
 }
 
-#[test]
-fn lazy_activation_checks_generation_and_event_and_health_never_launches_dormant_entries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lazy_activation_checks_generation_and_event_and_health_never_launches_dormant_entries() {
     use super::source::ActivationEvent;
     use super::source::DebugActivationPhase;
     for event in [
@@ -1127,11 +1145,11 @@ fn lazy_activation_checks_generation_and_event_and_health_never_launches_dormant
             debug_type: Some("node".into()),
         },
     ] {
-        assert_lazy_activation_fence(event);
+        assert_lazy_activation_fence(event).await;
     }
 }
 
-fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
+async fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
     use ash_external_ext::{
         ExtensionHostLimits, ExtensionHostSupervisor, ExtensionLaunchCommand, RestartPolicy,
     };
@@ -1157,8 +1175,9 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
         Arc::new(crate::client_host::ClientHost::default()),
         Default::default(),
     )
+    .await
     .unwrap();
-    runtime.bind_dir(authorization).unwrap();
+    runtime.bind_dir(authorization).await.unwrap();
     let command = ExtensionLaunchCommand::javascript(
         std::env::current_exe().unwrap(),
         Vec::<String>::new(),
@@ -1203,7 +1222,7 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
             super::RuntimeEntry {
                 scope: super::source::EditorExtensionScope::Workspace,
                 backend_channels: std::collections::BTreeMap::new(),
-                activation_gate: Arc::new(std::sync::Mutex::new(())),
+                activation_gate: Arc::new(tokio::sync::Mutex::new(())),
                 client_scope: super::EditorClientScope::Unsupported,
                 deployment: None,
                 version: "1".into(),
@@ -1242,7 +1261,7 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
         super::ExtensionHostReconcileMode::Refresh,
         super::ExtensionHostReconcileMode::RestartFailed,
     ] {
-        let snapshot = runtime.reconcile(mode).unwrap();
+        let snapshot = runtime.reconcile(mode).await.unwrap();
         assert_eq!(
             snapshot.extensions[0].lifecycle,
             super::projection::ExtensionHostLifecycle::Dormant
@@ -1256,32 +1275,22 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
         (7, super::source::ActivationEvent::Language("rust".into())),
     ] {
         assert!(matches!(
-            runtime.activate_by_event(
-                1,
-                "lazy",
-                generation,
-                event,
-                None,
-                Err(test_files_unavailable())
-            ),
-            Err(ExtensionHostRuntimeError::Stale)
-        ));
-    }
-    assert_eq!(launcher.0.load(Ordering::SeqCst), 0);
-    let activated = std::thread::scope(|scope| {
-        let first = scope.spawn(|| {
             runtime
                 .activate_by_event(
                     1,
                     "lazy",
-                    7,
-                    event.clone(),
+                    generation,
+                    event,
                     None,
-                    Err(test_files_unavailable()),
+                    Err(test_files_unavailable())
                 )
-                .unwrap()
-        });
-        let second = runtime
+                .await,
+            Err(ExtensionHostRuntimeError::Stale)
+        ));
+    }
+    assert_eq!(launcher.0.load(Ordering::SeqCst), 0);
+    let activate = async || {
+        runtime
             .activate_by_event(
                 1,
                 "lazy",
@@ -1290,10 +1299,11 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
                 None,
                 Err(test_files_unavailable()),
             )
-            .unwrap();
-        assert_eq!(first.join().unwrap(), second);
-        second
-    });
+            .await
+            .unwrap()
+    };
+    let (activated, second) = tokio::join!(activate(), activate());
+    assert_eq!(activated, second);
     assert_eq!(
         launcher.0.load(Ordering::SeqCst),
         RestartPolicy::default().maximum_restarts + 1
@@ -1312,6 +1322,7 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
     assert_eq!(
         launcher.0.load(Ordering::SeqCst),
@@ -1328,6 +1339,7 @@ fn assert_lazy_activation_fence(event: super::source::ActivationEvent) {
                 None,
                 Err(test_files_unavailable())
             )
+            .await
             .is_err()
     );
 }
@@ -1344,8 +1356,8 @@ impl ash_external_ext::ActivationAuthority for AllowedActivation {
     }
 }
 
-#[test]
-fn directory_changes_do_not_reuse_extension_activation_generations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_changes_do_not_reuse_extension_activation_generations() {
     use ash_external_ext::{ExtensionHostLimits, RestartPolicy};
     use ash_file_access::{Dir, Grant, GrantSource, Permission, Permissions};
     use std::sync::Arc;
@@ -1363,8 +1375,9 @@ fn directory_changes_do_not_reuse_extension_activation_generations() {
         Arc::new(crate::client_host::ClientHost::default()),
         Default::default(),
     )
+    .await
     .unwrap();
-    let bind = |path| {
+    let bind = async |path| {
         let grant = Grant::for_environment(
             Dir::open_local(path).unwrap(),
             GrantSource::ExplicitUser,
@@ -1372,34 +1385,38 @@ fn directory_changes_do_not_reuse_extension_activation_generations() {
         );
         runtime
             .bind_dir(grant.authorize(Permission::DiscoverPlugins).unwrap())
+            .await
             .unwrap();
         grant
     };
-    let first_grant = bind(first.path());
+    let first_grant = bind(first.path()).await;
     let first_generation = runtime.inner.state.lock().unwrap().authority_generation;
-    runtime.unbind_dir();
-    let second_grant = bind(second.path());
+    runtime.unbind_dir().await;
+    let second_grant = bind(second.path()).await;
     assert!(runtime.inner.state.lock().unwrap().authority_generation > first_generation);
     assert!(matches!(
-        runtime.activate_by_event(
-            1,
-            "lazy",
-            first_generation,
-            super::source::ActivationEvent::Command("lazy.run".into()),
-            None,
-            Err(test_files_unavailable()),
-        ),
+        runtime
+            .activate_by_event(
+                1,
+                "lazy",
+                first_generation,
+                super::source::ActivationEvent::Command("lazy.run".into()),
+                None,
+                Err(test_files_unavailable()),
+            )
+            .await,
         Err(ExtensionHostRuntimeError::Stale)
     ));
     first_grant.revoke();
     second_grant.revoke();
 }
 
-#[test]
-fn extension_activation_accepts_authenticated_editor_transports_without_promoting_rpc_clients() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_activation_accepts_authenticated_editor_transports_without_promoting_rpc_clients()
+ {
     use crate::server::ConnectionAuthority;
     use crate::tests::{call, initialize, server};
-    let server = server();
+    let server = server().await;
     for (mut connection, expected) in [
         (server.connection(), "ResourceNotOwner"),
         (server.browser_connection(), "ExtensionHostUnavailable"),
@@ -1409,7 +1426,7 @@ fn extension_activation_accepts_authenticated_editor_transports_without_promotin
             "ExtensionHostUnavailable",
         ),
     ] {
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let response = call(
             &server,
             &mut connection,
@@ -1418,7 +1435,8 @@ fn extension_activation_accepts_authenticated_editor_transports_without_promotin
                 "params": { "extensionId": "acme/test:tasks", "activationGeneration": 1,
                     "event": { "type": "taskType", "taskType": "build" } }
             }),
-        );
+        )
+        .await;
         assert_eq!(response["error"]["message"], expected);
         assert_eq!(
             connection.allows_product_host_capabilities(),
@@ -1437,10 +1455,10 @@ fn test_files_unavailable() -> ash_external_ext::HostFailure {
     }
 }
 
-#[test]
-fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet() {
     use std::sync::Arc;
-    let mut server = crate::tests::server();
+    let mut server = crate::tests::server().await;
     server.extension_hosts = Some(
         super::ExtensionHostRuntime::start(
             super::source::BuiltInEditorExtensions::Product,
@@ -1454,6 +1472,7 @@ fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet()
             Arc::clone(&server.client_host),
             Default::default(),
         )
+        .await
         .unwrap(),
     );
     let first = server.open_connection(crate::server::ConnectionAuthority::RemoteHost);
@@ -1463,12 +1482,14 @@ fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet()
         server
             .extension_host_processor()
             .extension_host_start(&untrusted, &json!({"environment":{"SET":"one"}}))
+            .await
             .is_err()
     );
     assert!(
         server
             .extension_host_processor()
             .extension_host_start(&first, &json!({"environment":{"bad-name":"one"}}))
+            .await
             .is_err()
     );
     assert!(
@@ -1486,15 +1507,18 @@ fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet()
                 "OPENAI_IDENTITY_TOKEN_FILE":null
             }}),
         )
+        .await
         .unwrap();
     server
         .extension_host_processor()
         .extension_host_start(&second, &json!({"environment":{"SET":"two"}}))
+        .await
         .unwrap();
     assert!(
         server
             .extension_host_processor()
             .extension_host_start(&first, &json!({"environment":{}}))
+            .await
             .is_err()
     );
     let one = super::super::connection_state(&first)
@@ -1525,10 +1549,10 @@ fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet()
             .environment
             .is_none()
     );
-    server.close_connection(first);
+    server.close_connection(first).await;
     assert!(one.snapshot_for(0).extensions.is_empty());
     assert!(!two.snapshot_for(0).extensions.is_empty());
-    server.close_connection(second);
+    server.close_connection(second).await;
     assert!(two.snapshot_for(0).extensions.is_empty());
     assert!(
         !server
@@ -1541,8 +1565,8 @@ fn remote_extension_start_is_connection_owned_and_close_retires_only_its_fleet()
     );
 }
 
-#[test]
-fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_renderer() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_renderer() {
     use external_ext_protocol::ExtensionClientOperation;
     use external_ext_protocol::ExtensionClientResult;
     use external_ext_protocol::HostErrorCode;
@@ -1561,16 +1585,19 @@ fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_render
     let calls = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&calls);
     let handler: Arc<super::CredentialHandler> = Arc::new(move |host, account, _| {
-        count.fetch_add(1, Ordering::Relaxed);
-        if host != "github.com" || account.is_some_and(|id| id != "approved") {
-            return Err(ash_external_ext::HostFailure {
-                code: HostErrorCode::PermissionDenied,
-                message: "account not authorized".into(),
-            });
-        }
-        Ok(CoreServiceResponse::Credential {
-            username: "test-user".into(),
-            password: b"test-secret".to_vec(),
+        let count = count.clone();
+        Box::pin(async move {
+            count.fetch_add(1, Ordering::Relaxed);
+            if host != "github.com" || account.is_some_and(|id| id != "approved") {
+                return Err(ash_external_ext::HostFailure {
+                    code: HostErrorCode::PermissionDenied,
+                    message: "account not authorized".into(),
+                });
+            }
+            Ok(CoreServiceResponse::Credential {
+                username: "test-user".into(),
+                password: b"test-secret".to_vec(),
+            })
         })
     });
     let mut binding = super::EditorClientBinding {
@@ -1596,16 +1623,19 @@ fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_render
             account_id: account.map(str::to_owned),
         },
     };
-    let invoke = |binding: &super::EditorClientBinding, operation| {
-        binding.request(
-            HostEventContext::new(1, 1),
-            operation,
-            &source.token(),
-            Duration::from_millis(10),
-        )
+    let invoke = async |binding: &super::EditorClientBinding, operation| {
+        binding
+            .request_async(
+                HostEventContext::new(1, 1),
+                operation,
+                &source.token(),
+                Duration::from_millis(10),
+            )
+            .await
     };
     assert_eq!(
         invoke(&binding, request("github.com", None))
+            .await
             .unwrap_err()
             .code,
         HostErrorCode::PermissionDenied
@@ -1619,12 +1649,22 @@ fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_render
         "GITHUB.COM",
         "",
     ] {
-        assert!(invoke(&binding, request(host, None)).is_err());
+        assert!(invoke(&binding, request(host, None)).await.is_err());
     }
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    assert!(invoke(&binding, request("example.com", None)).is_err());
-    assert!(invoke(&binding, request("github.com", Some("revoked"))).is_err());
-    let result = invoke(&binding, request("github.com", Some("approved"))).unwrap();
+    assert!(
+        invoke(&binding, request("example.com", None))
+            .await
+            .is_err()
+    );
+    assert!(
+        invoke(&binding, request("github.com", Some("revoked")))
+            .await
+            .is_err()
+    );
+    let result = invoke(&binding, request("github.com", Some("approved")))
+        .await
+        .unwrap();
     assert!(
         matches!(&result,ExtensionClientResult::CoreService{response:CoreServiceResponse::Credential{username,password}} if username=="test-user" && password==b"test-secret")
     );
@@ -1632,26 +1672,27 @@ fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_render
     assert!(queue.drain().is_empty());
     source.cancel();
     let calls_before = calls.load(Ordering::Relaxed);
-    assert!(invoke(&binding, request("github.com", None)).is_err());
+    assert!(invoke(&binding, request("github.com", None)).await.is_err());
     assert_eq!(calls.load(Ordering::Relaxed), calls_before);
     binding.credential_providers.clear();
-    assert!(invoke(&binding, request("github.com", None)).is_err());
+    assert!(invoke(&binding, request("github.com", None)).await.is_err());
     assert!(queue.drain().is_empty());
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a signed SDK note example"]
-fn signed_note_example_uses_product_launcher_and_exact_revocable_consent() {
+async fn signed_note_example_uses_product_launcher_and_exact_revocable_consent() {
     signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
         "ASH_NOTE_DISTRIBUTION",
         "ASH_NOTE_TRUSTED_ROOT",
         "note",
         "editor.client.v1",
         [("en", "Note"), ("zh-CN", "笔记")],
-    );
+    )
+    .await;
 }
 
-fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
+async fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
     distribution_env: &str,
     trusted_root_env: &str,
     name: &str,
@@ -1775,6 +1816,7 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
         Arc::new(crate::client_host::ClientHost::default()),
         None,
     )
+    .await
     .unwrap();
     let rejected = runtime.snapshot_for(1);
     assert_eq!(rejected.extensions.len(), 1);
@@ -1792,6 +1834,7 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
         .unwrap();
     let granted = runtime
         .reconcile(super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap();
     let generation = granted.extensions[0].activation_generation;
     let activated = runtime
@@ -1803,6 +1846,7 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
     assert_eq!(
         activated.extensions[0].lifecycle,
@@ -1820,8 +1864,10 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
                 json!({"operation":"describe", "language":language}),
                 Duration::from_secs(10),
             )
+            .await
             .unwrap()
             .wait()
+            .await
             .unwrap();
         assert_eq!(result.payload["editors"][0]["displayName"], expected);
         assert_eq!(result.payload["clientModule"], "dist/editor.js");
@@ -1837,6 +1883,7 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
         .unwrap();
     runtime
         .reconcile(super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap();
     assert!(!supervisor.is_running());
     assert_eq!(
@@ -1856,6 +1903,7 @@ fn signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
     assert!(
         runtime
             .reconcile(super::ExtensionHostReconcileMode::Refresh)
+            .await
             .unwrap()
             .extensions
             .is_empty()

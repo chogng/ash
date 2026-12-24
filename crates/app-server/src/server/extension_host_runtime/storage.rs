@@ -10,7 +10,7 @@ use external_ext_protocol::services::CoreServiceResponse;
 use std::time::Duration;
 
 impl EditorClientBinding {
-    pub(super) fn storage(
+    pub(super) async fn storage(
         &self,
         context: HostEventContext,
         request: &CoreServiceRequest,
@@ -43,38 +43,36 @@ impl EditorClientBinding {
             }
             ash_state::ExtensionStateError::Storage(_) => unavailable(),
         };
-        let response = ash_async_utils::block_on(async {
-            Ok(match request {
-                CoreServiceRequest::StorageGet { key } => {
-                    let value = store.get(&access.namespace, key).await.map_err(map_error)?;
-                    CoreServiceResponse::StorageValue {
-                        found: value.is_some(),
-                        value: value.unwrap_or(serde_json::Value::Null),
-                    }
+        let response = match request {
+            CoreServiceRequest::StorageGet { key } => {
+                let value = store.get(&access.namespace, key).await.map_err(map_error)?;
+                CoreServiceResponse::StorageValue {
+                    found: value.is_some(),
+                    value: value.unwrap_or(serde_json::Value::Null),
                 }
-                CoreServiceRequest::StorageSet { key, value } => {
-                    store
-                        .update(&access.namespace, key, Some(value), || {
-                            access.check().is_ok()
-                        })
-                        .await
-                        .map_err(map_error)?;
-                    CoreServiceResponse::StorageUpdated
-                }
-                CoreServiceRequest::StorageDelete { key } => {
-                    store
-                        .update(&access.namespace, key, None, || access.check().is_ok())
-                        .await
-                        .map_err(map_error)?;
-                    CoreServiceResponse::StorageUpdated
-                }
-                CoreServiceRequest::CredentialGet { .. }
-                | CoreServiceRequest::SecretLoad { .. }
-                | CoreServiceRequest::SecretStore { .. }
-                | CoreServiceRequest::SecretDelete { .. }
-                | CoreServiceRequest::HttpExecute { .. } => return Err(unavailable()),
-            })
-        })?;
+            }
+            CoreServiceRequest::StorageSet { key, value } => {
+                store
+                    .update(&access.namespace, key, Some(value), || {
+                        access.check().is_ok()
+                    })
+                    .await
+                    .map_err(map_error)?;
+                CoreServiceResponse::StorageUpdated
+            }
+            CoreServiceRequest::StorageDelete { key } => {
+                store
+                    .update(&access.namespace, key, None, || access.check().is_ok())
+                    .await
+                    .map_err(map_error)?;
+                CoreServiceResponse::StorageUpdated
+            }
+            CoreServiceRequest::CredentialGet { .. }
+            | CoreServiceRequest::SecretLoad { .. }
+            | CoreServiceRequest::SecretStore { .. }
+            | CoreServiceRequest::SecretDelete { .. }
+            | CoreServiceRequest::HttpExecute { .. } => return Err(unavailable()),
+        };
         // Never replay a committed write whose reply was lost to cancellation or retirement.
         access.check()?;
         Ok(ExtensionClientResult::CoreService { response })

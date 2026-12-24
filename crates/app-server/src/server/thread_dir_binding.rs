@@ -14,7 +14,6 @@ use git_turn_changes::TurnChangeStore;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
-use tokio_util::context::RuntimeExt as _;
 use worktree::ManagedDirBinding;
 use worktree::ManagedDirKind;
 use worktree::ManagedDirOwner;
@@ -60,8 +59,8 @@ impl GitTurnChangesRuntime {
         };
         let binding = self
             .dirs
-            .runtime
-            .wrap(self.dirs.worktrees.bind_source_directory(&source, &owner))
+            .worktrees
+            .bind_source_directory(&source, &owner)
             .await
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
         self.bind_prepared_directory(thread, binding).await
@@ -159,8 +158,8 @@ impl GitTurnChangesRuntime {
         self.dirs.unbind_services(thread_id);
         if let Err(error) = self
             .dirs
-            .runtime
-            .wrap(self.dirs.manager_for(binding).cleanup(binding, eligibility))
+            .manager_for(binding)
+            .cleanup(binding, eligibility)
             .await
         {
             self.bind_thread_services(thread_id, binding)
@@ -280,61 +279,60 @@ impl GitTurnChangesRuntime {
         let binding = self
             .binding(thread_id)
             .ok_or_else(|| format!("Thread {thread_id} has no dir binding"))?;
-        self.dirs
-            .runtime
-            .wrap(async {
-                if binding.kind() != ManagedDirKind::Git {
-                    return Err("non-Git Threads do not have Git ChangeSets".into());
-                }
-                let git = ash_git::GitClient::system();
-                for repository_binding in binding.repositories() {
-                    let repository = git
-                        .open_repository(repository_binding.worktree_root())
+        async {
+            if binding.kind() != ManagedDirKind::Git {
+                return Err("non-Git Threads do not have Git ChangeSets".into());
+            }
+            let git = ash_git::GitClient::system();
+            for repository_binding in binding.repositories() {
+                let repository = git
+                    .open_repository(repository_binding.worktree_root())
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let mut desired =
+                    ash_git::GitTreeId::new(repository_binding.baseline_tree().to_string())
+                        .map_err(|error| error.to_string())?;
+                for record in records.iter().filter(|record| {
+                    record.repository_id == repository_binding.repository_id()
+                        && record.worktree_root == repository_binding.worktree_root()
+                        && !record.committed_paths.is_empty()
+                }) {
+                    let before = ash_git::GitTreeId::new(record.before_tree.clone())
+                        .map_err(|error| error.to_string())?;
+                    let after =
+                        ash_git::GitTreeId::new(record.after_tree.clone().ok_or_else(|| {
+                            "committed ChangeSet omitted its after tree".to_string()
+                        })?)
+                        .map_err(|error| error.to_string())?;
+                    let selected = git
+                        .select_tree_changes(
+                            &repository,
+                            &before,
+                            &after,
+                            &record.committed_paths.iter().cloned().collect::<Vec<_>>(),
+                        )
                         .await
                         .map_err(|error| error.to_string())?;
-                    let mut desired =
-                        ash_git::GitTreeId::new(repository_binding.baseline_tree().to_string())
-                            .map_err(|error| error.to_string())?;
-                    for record in records.iter().filter(|record| {
-                        record.repository_id == repository_binding.repository_id()
-                            && record.worktree_root == repository_binding.worktree_root()
-                            && !record.committed_paths.is_empty()
-                    }) {
-                        let before = ash_git::GitTreeId::new(record.before_tree.clone())
-                            .map_err(|error| error.to_string())?;
-                        let after = ash_git::GitTreeId::new(record.after_tree.clone().ok_or_else(
-                            || "committed ChangeSet omitted its after tree".to_string(),
-                        )?)
-                        .map_err(|error| error.to_string())?;
-                        let selected = git
-                            .select_tree_changes(
-                                &repository,
-                                &before,
-                                &after,
-                                &record.committed_paths.iter().cloned().collect::<Vec<_>>(),
-                            )
-                            .await
-                            .map_err(|error| error.to_string())?;
-                        desired = match git
-                            .replay_tree_delta(&repository, &before, &desired, &selected)
-                            .await
-                            .map_err(|error| error.to_string())?
-                        {
-                            ash_git::GitTreeReplayResult::Clean(tree) => tree,
-                            ash_git::GitTreeReplayResult::Conflict { paths } => {
-                                return Err(format!(
-                                    "committed changes cannot reconstruct Thread: {paths:?}"
-                                ));
-                            }
-                        };
-                    }
-                    git.replace_managed_worktree_tree(&repository, &desired)
+                    desired = match git
+                        .replay_tree_delta(&repository, &before, &desired, &selected)
                         .await
-                        .map_err(|error| error.to_string())?;
+                        .map_err(|error| error.to_string())?
+                    {
+                        ash_git::GitTreeReplayResult::Clean(tree) => tree,
+                        ash_git::GitTreeReplayResult::Conflict { paths } => {
+                            return Err(format!(
+                                "committed changes cannot reconstruct Thread: {paths:?}"
+                            ));
+                        }
+                    };
                 }
-                Ok(())
-            })
-            .await
+                git.replace_managed_worktree_tree(&repository, &desired)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        }
+        .await
     }
 
     async fn source_for(
@@ -841,8 +839,8 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                 && matches!(request.origin, ThreadOrigin::Root)
             {
                 self.dirs
-                    .runtime
-                    .wrap(self.dirs.worktrees.fetch_before_create(&self.dirs.root))
+                    .worktrees
+                    .fetch_before_create(&self.dirs.root)
                     .await
                     .map_err(|error| {
                         CoreError::InvalidInput(format!(
@@ -861,32 +859,29 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                             "a pinned worktree requires a new root branch".into(),
                         )
                     })?;
-                let (source, repository_targets) = self
-                    .dirs
-                    .runtime
-                    .wrap(async {
-                        let git = ash_git::GitClient::system();
-                        let repository = git.open_repository(&self.dirs.root).await?;
-                        let tree = git
-                            .fetch_remote_tree(
-                                &repository,
-                                &start.remote,
-                                &start.remote_identity,
-                                &start.reference,
-                                &start.commit,
-                            )
-                            .await?;
-                        self.dirs
-                            .worktrees
-                            .resolve_commit_source(&self.dirs.root, tree)
-                            .await
-                    })
-                    .await
-                    .map_err(|error| {
-                        CoreError::InvalidInput(format!(
-                            "cannot fetch the selected worktree commit: {error}"
-                        ))
-                    })?;
+                let (source, repository_targets) = async {
+                    let git = ash_git::GitClient::system();
+                    let repository = git.open_repository(&self.dirs.root).await?;
+                    let tree = git
+                        .fetch_remote_tree(
+                            &repository,
+                            &start.remote,
+                            &start.remote_identity,
+                            &start.reference,
+                            &start.commit,
+                        )
+                        .await?;
+                    self.dirs
+                        .worktrees
+                        .resolve_commit_source(&self.dirs.root, tree)
+                        .await
+                }
+                .await
+                .map_err(|error| {
+                    CoreError::InvalidInput(format!(
+                        "cannot fetch the selected worktree commit: {error}"
+                    ))
+                })?;
                 return self
                     .provision_source(
                         request,
@@ -899,7 +894,7 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                     )
                     .await;
             }
-            let (source, mut target) = ash_async_utils::block_on(self.source_for(request))?;
+            let (source, mut target) = self.source_for(request).await?;
             if let Some(name) = &request.branch_name {
                 let base_object_id = match (&request.origin, &source, target) {
                     (ThreadOrigin::Root, _, _) => None,
@@ -962,22 +957,18 @@ impl GitTurnChangesRuntime {
             .worktree_creation_preferences()
             .map_err(CoreError::InvalidInput)?;
         self.dirs
-            .runtime
-            .wrap(
-                self.dirs
-                    .switched_worktrees
-                    .provision(&ManagedDirProvisionRequest {
-                        source: ManagedDirSource::CurrentDirectory {
-                            source_directory: self.dirs.root.clone(),
-                        },
-                        target: ManagedDirTarget::SourceHead,
-                        repository_targets: BTreeMap::new(),
-                        source_dir_id: self.dirs.id.to_string(),
-                        owner: ManagedDirOwner::Thread {
-                            thread_id: thread.to_string(),
-                        },
-                    }),
-            )
+            .switched_worktrees
+            .provision(&ManagedDirProvisionRequest {
+                source: ManagedDirSource::CurrentDirectory {
+                    source_directory: self.dirs.root.clone(),
+                },
+                target: ManagedDirTarget::SourceHead,
+                repository_targets: BTreeMap::new(),
+                source_dir_id: self.dirs.id.to_string(),
+                owner: ManagedDirOwner::Thread {
+                    thread_id: thread.to_string(),
+                },
+            })
             .await
             .map_err(|error| {
                 worktree_provision_error("cannot prepare destination directory", error.as_ref())
@@ -999,8 +990,8 @@ impl GitTurnChangesRuntime {
             Some(binding) => binding,
             None => self
                 .dirs
-                .runtime
-                .wrap(self.dirs.switched_worktrees.recover_owner(&owner))
+                .switched_worktrees
+                .recover_owner(&owner)
                 .await
                 .map_err(|error| {
                     CoreError::Journal(format!("cannot recover destination directory: {error}"))
@@ -1014,8 +1005,8 @@ impl GitTurnChangesRuntime {
             thread_id: thread.to_string(),
         };
         self.dirs
-            .runtime
-            .wrap(self.dirs.worktrees.recover_owner(&owner))
+            .worktrees
+            .recover_owner(&owner)
             .await
             .ok()
             .filter(|binding| binding.source_dir_id() == self.dirs.id.as_str())
@@ -1048,8 +1039,8 @@ impl GitTurnChangesRuntime {
         }
         let binding = self
             .dirs
-            .runtime
-            .wrap(self.dirs.worktrees.provision(&ManagedDirProvisionRequest {
+            .worktrees
+            .provision(&ManagedDirProvisionRequest {
                 source,
                 target,
                 repository_targets,
@@ -1057,7 +1048,7 @@ impl GitTurnChangesRuntime {
                 owner: ManagedDirOwner::Thread {
                     thread_id: request.thread_id.to_string(),
                 },
-            }))
+            })
             .await
             .map_err(|error| {
                 worktree_provision_error("cannot provision Thread dir", error.as_ref())
@@ -1077,11 +1068,11 @@ impl GitTurnChangesRuntime {
                 });
             if !complete {
                 self.dirs
-                    .runtime
-                    .wrap(self.dirs.worktrees.cleanup(
+                    .worktrees
+                    .cleanup(
                         &binding,
                         worktree::ManagedDirCleanupEligibility::AllChangeSetsSettled,
-                    ))
+                    )
                     .await
                     .map_err(|error| {
                         CoreError::Journal(format!(
@@ -1113,27 +1104,25 @@ impl GitTurnChangesRuntime {
         thread_id: &ash_protocol::ThreadId,
         binding: &ManagedDirBinding,
     ) -> Result<(), String> {
-        self.dirs
-            .runtime
-            .wrap(async {
-                let git = ash_git::GitClient::system();
-                for repository in binding.repositories() {
-                    let opened = git
-                        .open_repository(repository.source_repository_root())
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    git_turn_changes::relocate_capture_objects(
-                        self.store.as_ref(),
-                        thread_id,
-                        repository.repository_id(),
-                        opened.common_dir(),
-                    )
+        async {
+            let git = ash_git::GitClient::system();
+            for repository in binding.repositories() {
+                let opened = git
+                    .open_repository(repository.source_repository_root())
                     .await
                     .map_err(|error| error.to_string())?;
-                }
-                Ok(())
-            })
-            .await
+                git_turn_changes::relocate_capture_objects(
+                    self.store.as_ref(),
+                    thread_id,
+                    repository.repository_id(),
+                    opened.common_dir(),
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        }
+        .await
     }
 
     async fn bind_thread_services(

@@ -67,6 +67,7 @@ pub struct InstalledToolOwner {
 }
 
 /// Runtime-neutral fence checked before review and acquired immediately before MCP dispatch.
+#[async_trait::async_trait]
 pub trait RuntimeInvocationFence: Send + Sync {
     /// Package provenance comes from the package loader, never from server-supplied metadata.
     fn package_tool_set(&self) -> Option<&str> {
@@ -94,7 +95,7 @@ pub trait RuntimeInvocationFence: Send + Sync {
 
     fn authorizes(&self) -> bool;
 
-    fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>>;
+    async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>>;
 }
 
 /// Held authority lease whose drop marks one admitted runtime invocation as drained.
@@ -381,6 +382,7 @@ impl ConnectorMcpRuntimeProvider for BuiltInProvider {
 
 // The connector authority owns in-flight leases. Check the extension switch as well,
 // including the interval before the directory watcher has rebuilt the tool catalog.
+#[async_trait::async_trait]
 impl RuntimeInvocationFence for BuiltInHttpConnector {
     fn built_in_connector(&self) -> Option<BuiltInToolOwner<'_>> {
         Some(BuiltInToolOwner {
@@ -394,7 +396,7 @@ impl RuntimeInvocationFence for BuiltInHttpConnector {
         self.policy.is_extension_enabled(self.extension_id)
     }
 
-    fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+    async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
         self.authorizes()
             .then(|| Box::new(BuiltInAdmission) as Box<dyn RuntimeInvocationLease>)
     }

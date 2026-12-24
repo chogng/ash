@@ -4,11 +4,11 @@ use super::server;
 use serde_json::json;
 use std::sync::Arc;
 
-#[test]
-fn backup_rpc_preserves_content_across_connections_and_profile_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn backup_rpc_preserves_content_across_connections_and_profile_restart() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let open = || {
+    let open = async || {
         crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
                 .with_dir_root(directory.path())
@@ -17,11 +17,12 @@ fn backup_rpc_preserves_content_across_connections_and_profile_restart() {
                 ))),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open();
+    let first = open().await;
     let mut connection = first.product_host_connection();
-    initialize_product(&first, &mut connection);
+    initialize_product(&first, &mut connection).await;
     let write = call(
         &first,
         &mut connection,
@@ -29,18 +30,18 @@ fn backup_rpc_preserves_content_across_connections_and_profile_restart() {
             "clientId":"editor", "workspace":{"id":"empty", "folders":[], "configuration":null},
             "content":{"resource":"untitled:/note", "format":"text.v1", "content":"unsaved\n内容"}, "expectedRevision":null,
         }}),
-    );
+    ).await;
     assert!(write.get("result").is_some(), "{write}");
-    first.close_connection(connection);
+    first.close_connection(connection).await;
     drop(first);
-    let restarted = open();
+    let restarted = open().await;
     let mut connection = restarted.product_host_connection();
-    initialize_product(&restarted, &mut connection);
+    initialize_product(&restarted, &mut connection).await;
     let list = call(
         &restarted,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":3, "method":"backup/list", "params":{"clientId":"editor", "workspaceId":"empty"}}),
-    );
+    ).await;
     assert_eq!(list["result"]["backups"], json!([write["result"]]));
     for (resource, workspace, expected) in [
         ("untitled:/note", "empty", write["result"].clone()),
@@ -53,36 +54,37 @@ fn backup_rpc_preserves_content_across_connections_and_profile_restart() {
             json!({"jsonrpc":"2.0", "id":8, "method":"backup/read", "params":{
                 "clientId":"editor", "workspaceId":workspace, "resource":resource,
             }}),
-        );
+        )
+        .await;
         assert_eq!(response["result"]["backup"], expected, "{response}");
     }
     let workspaces = call(
         &restarted,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":4, "method":"backup/workspaces", "params":{"clientId":"editor"}}),
-    );
+    ).await;
     assert_eq!(
         workspaces["result"]["workspaces"],
         json!([{"id":"empty", "folders":[], "configuration":null, "remoteAuthority":null}])
     );
-    restarted.close_connection(connection);
+    restarted.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn backup_rpc_rejects_untrusted_readers_invalid_uris_and_stale_deletes() {
     let directory = tempfile::tempdir().unwrap();
-    let server = server().with_backup_store(Arc::new(
+    let server = server().await.with_backup_store(Arc::new(
         ash_state::SqliteBackupStore::open(&directory.path().join("state.db"))
             .await
             .unwrap(),
     ));
     let mut untrusted = server.connection();
-    initialize(&server, &mut untrusted);
+    initialize(&server, &mut untrusted).await;
     let denied = call(
         &server,
         &mut untrusted,
         json!({"jsonrpc":"2.0", "id":2, "method":"backup/list", "params":{"clientId":"editor", "workspaceId":"empty"}}),
-    );
+    ).await;
     assert_eq!(denied["error"]["data"]["kind"], "PermissionRequired");
     let denied = call(
         &server,
@@ -90,55 +92,56 @@ async fn backup_rpc_rejects_untrusted_readers_invalid_uris_and_stale_deletes() {
         json!({"jsonrpc":"2.0", "id":8, "method":"backup/read", "params":{
             "clientId":"editor", "workspaceId":"empty", "resource":"untitled:/note",
         }}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["data"]["kind"], "PermissionRequired");
     let mut trusted = server.product_host_connection();
-    initialize(&server, &mut trusted);
+    initialize(&server, &mut trusted).await;
     let mut request = json!({"jsonrpc":"2.0", "id":3, "method":"backup/write", "params":{
         "clientId":"editor", "workspace":{"id":"empty", "folders":[], "configuration":null},
         "content":{"resource":"invalid URI", "format":"text.v1", "content":"draft"}, "expectedRevision":null,
     }});
     assert_eq!(
-        call(&server, &mut trusted, request.clone())["error"]["data"]["kind"],
+        call(&server, &mut trusted, request.clone()).await["error"]["data"]["kind"],
         "InvalidParams"
     );
     request["params"]["content"]["resource"] = json!("untitled:/note");
     request["id"] = json!(4);
-    let response = call(&server, &mut trusted, request.clone());
+    let response = call(&server, &mut trusted, request.clone()).await;
     assert!(response.get("result").is_some(), "{response}");
     let initial = response["result"].clone();
     request["params"]["expectedRevision"] = initial["revision"].clone();
     request["params"]["content"]["content"] = json!("newer");
     request["id"] = json!(5);
-    let latest = call(&server, &mut trusted, request)["result"].clone();
+    let latest = call(&server, &mut trusted, request).await["result"].clone();
     let stale = call(
         &server,
         &mut trusted,
         json!({"jsonrpc":"2.0", "id":6, "method":"backup/discard", "params":{
             "clientId":"editor", "workspaceId":"empty", "resource":"untitled:/note", "expectedRevision":initial["revision"],
         }}),
-    );
+    ).await;
     assert_eq!(stale["error"]["data"]["kind"], "BackupRevisionConflict");
     let list = call(
         &server,
         &mut trusted,
         json!({"jsonrpc":"2.0", "id":7, "method":"backup/list", "params":{"clientId":"editor", "workspaceId":"empty"}}),
-    );
+    ).await;
     assert_eq!(list["result"]["backups"], json!([latest]));
-    server.close_connection(trusted);
-    server.close_connection(untrusted);
+    server.close_connection(trusted).await;
+    server.close_connection(untrusted).await;
 }
 
-fn initialize_product(server: &crate::AppServer, connection: &mut crate::ConnectionState) {
+async fn initialize_product(server: &crate::AppServer, connection: &mut crate::ConnectionState) {
     let response = call(
         server,
         connection,
         json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"backup-test", "version":"1"}, "capabilities":{}}}),
-    );
+    ).await;
     assert!(response.get("result").is_some(), "{response}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -168,17 +171,17 @@ async fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
             .await
             .unwrap();
     }
-    let server = server().with_backup_store(store);
+    let server = server().await.with_backup_store(store);
     let mut untrusted = server.connection();
-    initialize(&server, &mut untrusted);
+    initialize(&server, &mut untrusted).await;
     let mut request = json!({"jsonrpc":"2.0", "id":2, "method":"backup/listPage", "params":{"clientId":"editor", "workspaceId":"workspace", "afterResource":null}});
-    let denied = call(&server, &mut untrusted, request.clone());
+    let denied = call(&server, &mut untrusted, request.clone()).await;
     assert_eq!(denied["error"]["data"]["kind"], "PermissionRequired");
     let mut trusted = server.product_host_connection();
-    initialize_product(&server, &mut trusted);
+    initialize_product(&server, &mut trusted).await;
     let mut types = Vec::new();
     loop {
-        let response = call(&server, &mut trusted, request.clone());
+        let response = call(&server, &mut trusted, request.clone()).await;
         assert!(response.get("error").is_none(), "{response}");
         assert!(serde_json::to_vec(&response).unwrap().len() < 50 * 1024 * 1024);
         let backups = response["result"]["backups"].as_array().unwrap();
@@ -201,29 +204,29 @@ async fn backup_rpc_pages_recovery_and_keeps_the_product_host_boundary() {
             json!("example.format-2")
         ]
     );
-    server.close_connection(trusted);
-    server.close_connection(untrusted);
+    server.close_connection(trusted).await;
+    server.close_connection(untrusted).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn backup_rpc_move_routes_only_product_hosts_and_retires_the_old_catalog() {
     let directory = tempfile::tempdir().unwrap();
-    let server = server().with_backup_store(Arc::new(
+    let server = server().await.with_backup_store(Arc::new(
         ash_state::SqliteBackupStore::open(&directory.path().join("state.db"))
             .await
             .unwrap(),
     ));
     let mut trusted = server.product_host_connection();
-    initialize(&server, &mut trusted);
-    let record = call(&server, &mut trusted, json!({"jsonrpc":"2.0","id":2,"method":"backup/write","params":{"clientId":"editor","workspace":{"id":"old","folders":[],"configuration":null},"content":{"resource":"untitled:/note","format":"text.v1","content":"draft"},"expectedRevision":null}}))["result"].clone();
+    initialize(&server, &mut trusted).await;
+    let record = call(&server, &mut trusted, json!({"jsonrpc":"2.0","id":2,"method":"backup/write","params":{"clientId":"editor","workspace":{"id":"old","folders":[],"configuration":null},"content":{"resource":"untitled:/note","format":"text.v1","content":"draft"},"expectedRevision":null}})).await["result"].clone();
     let request = json!({"jsonrpc":"2.0","id":3,"method":"backup/move","params":{"clientId":"editor","sourceWorkspaceId":"old","workspace":{"id":"new","folders":[],"configuration":null},"backups":[{"resource":"untitled:/note","revision":record["revision"]}]}});
     let mut untrusted = server.connection();
-    initialize(&server, &mut untrusted);
+    initialize(&server, &mut untrusted).await;
     assert_eq!(
-        call(&server, &mut untrusted, request.clone())["error"]["data"]["kind"],
+        call(&server, &mut untrusted, request.clone()).await["error"]["data"]["kind"],
         "PermissionRequired"
     );
-    let moved = call(&server, &mut trusted, request);
+    let moved = call(&server, &mut trusted, request).await;
     assert_eq!(
         moved["result"]["backups"],
         json!([{"resource":"untitled:/note","revision":record["revision"]}])
@@ -232,11 +235,12 @@ async fn backup_rpc_move_routes_only_product_hosts_and_retires_the_old_catalog()
         &server,
         &mut trusted,
         json!({"jsonrpc":"2.0","id":4,"method":"backup/workspaces","params":{"clientId":"editor"}}),
-    );
+    )
+    .await;
     assert_eq!(
         catalog["result"]["workspaces"],
         json!([{"id":"new","folders":[],"configuration":null,"remoteAuthority":null}])
     );
-    server.close_connection(trusted);
-    server.close_connection(untrusted);
+    server.close_connection(trusted).await;
+    server.close_connection(untrusted).await;
 }

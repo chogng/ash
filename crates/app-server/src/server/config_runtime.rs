@@ -45,16 +45,19 @@ impl ConfigWatcher {
         let language = Arc::new(RwLock::new(None::<LanguageConfigurationTarget>));
         let current_language = Arc::clone(&language);
         let subscription = ConfigSubscription::start(config, move |change| {
-            if let Some(target) = current_language
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone()
-                && let Some(owner) = target.runtime.upgrade()
-                && let Ok(snapshot) = target.config.read_snapshot()
-                && let Ok(mut runtime) = owner.lock()
-            {
-                runtime.reconcile_configuration(&snapshot.values.language_servers);
-            }
+            let current_language = Arc::clone(&current_language);
+            crate::host_runtime::blocking(|| {
+                if let Some(target) = current_language
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+                    && let Some(owner) = target.runtime.upgrade()
+                    && let Ok(snapshot) = target.config.read_snapshot()
+                    && let Ok(mut runtime) = owner.lock()
+                {
+                    runtime.reconcile_configuration(&snapshot.values.language_servers);
+                }
+            });
             let extensions = current_extensions
                 .read()
                 .expect("extension registry lock poisoned")
@@ -67,18 +70,23 @@ impl ConfigWatcher {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            if let Some(hooks) = hooks {
-                let cancellation = CancellationSource::new();
-                if let Err(error) = hooks.event(
-                    &HookEventRequest {
-                        event: HookEvent::ConfigChange,
-                        scope: HookEventScope::User,
-                        subject: None,
-                        tool_name: None,
-                    },
-                    &cancellation.token(),
-                ) {
-                    log::warn!("ConfigChange Hook failed: {error}");
+            async move {
+                if let Some(hooks) = hooks {
+                    let cancellation = CancellationSource::new();
+                    if let Err(error) = hooks
+                        .event(
+                            &HookEventRequest {
+                                event: HookEvent::ConfigChange,
+                                scope: HookEventScope::User,
+                                subject: None,
+                                tool_name: None,
+                            },
+                            &cancellation.token(),
+                        )
+                        .await
+                    {
+                        log::warn!("ConfigChange Hook failed: {error}");
+                    }
                 }
             }
         });
@@ -90,6 +98,9 @@ impl ConfigWatcher {
         }
     }
 
+    pub(super) async fn shutdown(&self) {
+        self._subscription._worker.shutdown().await;
+    }
     pub(super) fn bind_language(
         &self,
         config: Arc<ConfigStore>,
@@ -126,19 +137,15 @@ pub(crate) struct ConfigSubscription {
 }
 
 impl ConfigSubscription {
-    pub(crate) fn start(
+    pub(crate) fn start<F: Future<Output = ()> + Send + 'static>(
         config: &ConfigStore,
-        on_change: impl Fn(ConfigChange) + Send + 'static,
+        on_change: impl Fn(ConfigChange) -> F + Send + 'static,
     ) -> Self {
         let (changes, unsubscribe) = config.subscribe_changes_cancellable();
         let worker = crate::server::subscription_worker::SubscriptionWorker::start(
-            "ash-config-notifications",
+            changes,
             unsubscribe,
-            move || {
-                for change in changes {
-                    on_change(change);
-                }
-            },
+            on_change,
         );
         Self { _worker: worker }
     }

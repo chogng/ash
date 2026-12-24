@@ -203,10 +203,11 @@ impl CodebaseSemanticService {
                 .iter()
                 .map(|index| code_document(&chunks[*index]))
                 .collect::<Vec<_>>();
+            let request = EmbeddingRequest::new(inputs)?;
             let response = invoke_with_retry(cancellation, 3, &mut retry_count, || {
-                self.embedding
-                    .embed_with_cancellation(&EmbeddingRequest::new(inputs.clone())?, cancellation)
-            })?;
+                self.embedding.embed(&request, cancellation)
+            })
+            .await?;
             if response.vectors().len() != batch.len() {
                 return Err(CodebaseSemanticError::InvalidModelResponse(
                     "embedding count does not match the synchronized chunk count",
@@ -307,9 +308,9 @@ impl CodebaseSemanticService {
         }
         let request = EmbeddingRequest::new(vec![query.text().to_owned()])?;
         let response = invoke_with_retry(cancellation, 1, retry_count, || {
-            self.embedding
-                .embed_with_cancellation(&request, cancellation)
-        })?;
+            self.embedding.embed(&request, cancellation)
+        })
+        .await?;
         let mut vectors = response.into_vectors();
         if vectors.len() != 1 {
             return Err(CodebaseSemanticError::InvalidModelResponse(
@@ -347,8 +348,9 @@ impl CodebaseSemanticService {
                 .collect();
             let request = RerankRequest::new(query.text(), documents)?;
             let response = invoke_with_retry(cancellation, 1, retry_count, || {
-                rerank.rerank_with_cancellation(&request, cancellation)
-            })?;
+                rerank.rerank(&request, cancellation)
+            })
+            .await?;
             if response.scores().len() != candidates.len() {
                 return Err(CodebaseSemanticError::InvalidModelResponse(
                     "rerank score count does not match the recalled candidate count",
@@ -415,16 +417,19 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<(), CodebaseSeman
         .map_err(|_| CodebaseSemanticError::Cancelled)
 }
 
-fn invoke_with_retry<T>(
+async fn invoke_with_retry<
+    T,
+    F: Future<Output = Result<T, ash_semantic_model::SemanticModelError>>,
+>(
     cancellation: &CancellationToken,
     maximum_retries: usize,
     retry_count: &mut usize,
-    mut invoke: impl FnMut() -> Result<T, ash_semantic_model::SemanticModelError>,
+    mut invoke: impl FnMut() -> F,
 ) -> Result<T, CodebaseSemanticError> {
     let mut attempt = 0usize;
     loop {
         check_cancelled(cancellation)?;
-        match invoke() {
+        match invoke().await {
             Ok(value) => return Ok(value),
             Err(ash_semantic_model::SemanticModelError::Cancelled(_)) => {
                 return Err(CodebaseSemanticError::Cancelled);
@@ -438,13 +443,9 @@ fn invoke_with_retry<T>(
                     Instant::now() + Duration::from_millis(50u64.saturating_mul(1 << (attempt - 1)))
                 });
                 let deadline = deadline.min(Instant::now() + Duration::from_secs(60));
-                loop {
-                    check_cancelled(cancellation)?;
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        break;
-                    }
-                    std::thread::sleep(remaining.min(Duration::from_millis(10)));
+                tokio::select! {
+                    _ = cancellation.cancelled() => return Err(CodebaseSemanticError::Cancelled),
+                    _ = tokio::time::sleep_until(deadline.into()) => {}
                 }
             }
             Err(error) => return Err(error.into()),

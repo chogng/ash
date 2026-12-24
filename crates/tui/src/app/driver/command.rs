@@ -31,7 +31,7 @@ use ash_app_server_protocol::protocol::dictation::DictationBackend;
 use std::time::Instant;
 
 impl AppDriver {
-    pub(in crate::app) fn execute(&mut self, scheduled: ScheduledCommand) -> CommandEffect {
+    pub(in crate::app) async fn execute(&mut self, scheduled: ScheduledCommand) -> CommandEffect {
         let ScheduledCommand { command, origin } = scheduled;
         let request_key = request_key(&command);
         match command {
@@ -48,9 +48,10 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-set-english-punctuation",
-                    move || {
+                    async move {
                         let saved = store.write_punctuation(settings)?;
                         let choices = config::request::read_config_choices(&mut client)
+                            .await
                             .map_err(|error| error.to_string())?;
                         Ok::<_, String>(config::Event::PunctuationSaved(saved, choices))
                     },
@@ -64,9 +65,10 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-set-dictation-shortcut",
-                    move || {
+                    async move {
                         let saved = store.write(settings)?;
                         let choices = config::request::read_config_choices(&mut client)
+                            .await
                             .map_err(|error| error.to_string())?;
                         Ok::<_, String>(config::Event::DictationShortcutSaved(saved, choices))
                     },
@@ -79,7 +81,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-dictation-start",
-                    move || {
+                    async move {
                         let error = client
                             .start_dictation(
                                 resource_id.clone(),
@@ -87,6 +89,7 @@ impl AppDriver {
                                     model_id: "paraformer-large-online-ec6a3c64".into(),
                                 },
                             )
+                            .await
                             .err()
                             .map(|error| error.to_string());
                         Ok::<_, String>(crate::app::AppEvent::DictationStarted {
@@ -103,9 +106,10 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-dictation-stop",
-                    move || {
+                    async move {
                         let result = client
                             .stop_dictation(resource_id.clone())
+                            .await
                             .map(|result| result.text)
                             .map_err(|error| error.to_string());
                         Ok::<_, String>(crate::app::AppEvent::DictationStopped {
@@ -126,9 +130,12 @@ impl AppDriver {
                     self.requests.spawn(
                         request_key,
                         "ash-tui-issue-start",
-                        move || Completion::IssueCreated {
-                            generation,
-                            result: crate::issues::start(client, conversation, command, &root),
+                        async move {
+                            Completion::IssueCreated {
+                                generation,
+                                result: crate::issues::start(client, conversation, command, &root)
+                                    .await,
+                            }
                         },
                         &mut self.app,
                         origin,
@@ -137,7 +144,7 @@ impl AppDriver {
                     self.requests.spawn_presentation(
                         request_key,
                         "ash-tui-issues",
-                        move || crate::issues::execute(&mut client, command),
+                        async move { crate::issues::execute(&mut client, command).await },
                         &mut self.app,
                         origin,
                     );
@@ -149,7 +156,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || config::execute(&mut client, command),
+                    async move { config::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -159,7 +166,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-ide",
-                    move || crate::ide::execute(&mut client, command),
+                    async move { crate::ide::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -170,7 +177,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || connectors::execute(&mut client, command),
+                    async move { connectors::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -188,7 +195,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || dirs::execute(&mut client, &session_id, command),
+                    async move { dirs::execute(&mut client, &session_id, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -199,7 +206,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || crate::git::execute(&mut client, command),
+                    async move { crate::git::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -210,7 +217,7 @@ impl AppDriver {
                     self.requests.spawn_presentation(
                         request_key,
                         "ash-tui-diff",
-                        move || Ok(crate::diff::execute(&mut client, command)),
+                        async move { Ok(crate::diff::execute(&mut client, command).await) },
                         &mut self.app,
                         origin,
                     );
@@ -223,7 +230,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || keymap_setup::execute(&mut client, command),
+                    async move { keymap_setup::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -233,7 +240,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-extension_packages",
-                    move || crate::extension_packages::execute(&mut client, command),
+                    async move { crate::extension_packages::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -247,7 +254,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-lsp",
-                    move || crate::lsp::execute(&mut client, session_id.as_ref(), command),
+                    async move {crate::lsp::execute(&mut client, session_id.as_ref(), command).await},
                     &mut self.app,
                     origin,
                 );
@@ -258,7 +265,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || mcp::execute(&mut client, command),
+                    async move { mcp::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -272,7 +279,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-hooks",
-                    move || hooks::execute(&mut client, session_id.as_ref(), command),
+                    async move { hooks::execute(&mut client, session_id.as_ref(), command).await },
                     &mut self.app,
                     origin,
                 );
@@ -298,9 +305,12 @@ impl AppDriver {
                 self.requests.spawn(
                     request_key,
                     name,
-                    move || Completion::ModelUpdated {
-                        result: crate::models::execute(&mut client, command.clone(), &catalog),
-                        command,
+                    async move {
+                        Completion::ModelUpdated {
+                            result: crate::models::execute(&mut client, command.clone(), &catalog)
+                                .await,
+                            command,
+                        }
                     },
                     &mut self.app,
                     origin,
@@ -317,13 +327,14 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || {
+                    async move {
                         crate::projects::execute(
                             &mut client,
                             &workspace,
                             session_id.as_ref(),
                             command,
                         )
+                        .await
                     },
                     &mut self.app,
                     origin,
@@ -341,7 +352,9 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-memories",
-                    move || crate::memories::execute(&mut client, thread_id.as_ref(), command),
+                    async move {
+                        crate::memories::execute(&mut client, thread_id.as_ref(), command).await
+                    },
                     &mut self.app,
                     origin,
                 );
@@ -356,7 +369,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || skills::execute(&mut client, session_id.as_ref(), command),
+                    async move { skills::execute(&mut client, session_id.as_ref(), command).await },
                     &mut self.app,
                     origin,
                 );
@@ -372,14 +385,14 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     "ash-tui-open-usage",
-                    move || {
+                    async move {
                         let scope = scope.as_ref().map(|(session_id, thread_id)| {
                             crate::context::RequestScope {
                                 session_id,
                                 thread_id,
                             }
                         });
-                        Ok(crate::usage::open(&mut client, scope))
+                        Ok(crate::usage::open(&mut client, scope).await)
                     },
                     &mut self.app,
                     origin,
@@ -391,7 +404,7 @@ impl AppDriver {
                     self.requests.spawn_presentation(
                         Some(RequestKey::UsageQuotas(origin.panel_generation)),
                         "ash-tui-read-account-quotas",
-                        move || Ok(crate::usage::read_quotas(&mut client)),
+                        async move { Ok(crate::usage::read_quotas(&mut client).await) },
                         &mut self.app,
                         origin,
                     );
@@ -403,7 +416,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     request_key,
                     name,
-                    move || status_line::execute(&mut client, command),
+                    async move { status_line::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -418,11 +431,11 @@ impl AppDriver {
                 self.requests.spawn(
                     request_key,
                     name,
-                    move || {
+                    async move {
                         let command_line = command.command_line();
                         match (
                             command_line,
-                            theme_feature::execute(&mut client, &theme_resource, command),
+                            theme_feature::execute(&mut client, &theme_resource, command).await,
                         ) {
                             (Some(command), Err(error)) => {
                                 Completion::Presentation(Ok(ThreadEvent::CommandFailed {
@@ -456,7 +469,7 @@ impl AppDriver {
                     // Cancel joins the remaining worker before terminal ownership is
                     // released; queued starts have not acquired server resources yet.
                     if !start_queued
-                        && let Err(error) = self.client.cancel_dictation(resource_id.clone())
+                        && let Err(error) = self.client.cancel_dictation(resource_id.clone()).await
                     {
                         self.app
                             .update(ThreadEvent::FailureReported(error.to_string()));
@@ -518,7 +531,7 @@ impl AppDriver {
         self.requests.spawn_presentation(
             request_key,
             name,
-            move || Ok(operation.execute()),
+            async move { Ok(operation.execute()) },
             &mut self.app,
             origin,
         );
@@ -552,7 +565,7 @@ impl AppDriver {
         self.requests.spawn(
             request_key,
             name,
-            move || Completion::Sessions(request.execute(client, conversation, &root)),
+            async move { Completion::Sessions(request.execute(client, conversation, &root).await) },
             &mut self.app,
             origin,
         );
@@ -606,7 +619,7 @@ impl AppDriver {
                 self.requests.spawn(
                     request_key,
                     name,
-                    move || Completion::Thread(request.execute(client, scope, history)),
+                    async move {Completion::Thread(request.execute(client, scope, history).await)},
                     &mut self.app,
                     origin,
                 );
@@ -641,12 +654,23 @@ impl AppDriver {
         self.requests.spawn(
             request_key,
             "ash-tui-product-command",
-            move || Completion::ProductCommand {
-                command: invocation.display_text(),
-                result: execute_product_command(conversation, &mut client, &workspace, invocation)
-                    .and_then(|output| {
-                        finish_product_command_request(&mut client, subscription, output)
-                    }),
+            async move {
+                Completion::ProductCommand {
+                    command: invocation.display_text(),
+                    result: match execute_product_command(
+                        conversation,
+                        &mut client,
+                        &workspace,
+                        invocation,
+                    )
+                    .await
+                    {
+                        Ok(output) => {
+                            finish_product_command_request(&mut client, subscription, output).await
+                        }
+                        Err(error) => Err(error),
+                    },
+                }
             },
             &mut self.app,
             origin,
@@ -672,20 +696,25 @@ impl AppDriver {
         self.requests.spawn(
             request_key,
             "ash-tui-rewind-thread",
-            move || {
+            async move {
                 Completion::Sessions(SessionCompletion::Changed {
                     command,
-                    result: conversation
+                    result: match conversation
                         .rewind_active_thread(&mut client, before_turn_id, &checkpoint_label)
+                        .await
                         .map_err(|error| error.to_string())
-                        .and_then(|change| {
+                    {
+                        Ok(change) => {
                             finish_conversation_request(
                                 &mut client,
                                 conversation,
                                 Some(subscription),
                                 change,
                             )
-                        }),
+                            .await
+                        }
+                        Err(error) => Err(error),
+                    },
                 })
             },
             &mut self.app,
@@ -712,20 +741,25 @@ impl AppDriver {
         self.requests.spawn(
             request_key,
             "ash-tui-rewind-thread",
-            move || {
+            async move {
                 Completion::Sessions(SessionCompletion::Changed {
                     command,
-                    result: conversation
+                    result: match conversation
                         .restore_message(&mut client, item_id, boundary, &checkpoint_label)
+                        .await
                         .map_err(|error| error.to_string())
-                        .and_then(|change| {
+                    {
+                        Ok(change) => {
                             finish_conversation_request(
                                 &mut client,
                                 conversation,
                                 Some(subscription),
                                 change,
                             )
-                        }),
+                            .await
+                        }
+                        Err(error) => Err(error),
+                    },
                 })
             },
             &mut self.app,

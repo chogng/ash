@@ -6,6 +6,7 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
+tokio-util = {workspace=true, features=["rt"]}
 external-ext-sdk = { package = "ash-external-ext-sdk", path = "../../sdk/rust" }
 serde.workspace = true
 serde_json.workspace = true
@@ -13,7 +14,7 @@ ash-async-utils.workspace = true
 ash-http-client.workspace = true
 ash-debug-adapter.workspace = true
 ash-sandboxing.workspace = true
-tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "macros", "rt-multi-thread", "sync", "time"] }
 dirs.workspace = true
 dunce.workspace = true
 fs2.workspace = true

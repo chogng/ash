@@ -87,7 +87,7 @@ impl ConnectorDeviceOAuthService {
             .is_some_and(|provider| provider.supports_remote_revoke())
     }
 
-    pub fn start(
+    pub async fn start(
         &self,
         request: ConnectorDeviceOAuthStartRequest,
     ) -> Result<ConnectorDeviceOAuthAuthorization, ConnectorOAuthError> {
@@ -102,7 +102,7 @@ impl ConnectorDeviceOAuthService {
             .providers
             .get(&request.connector_id)
             .ok_or_else(provider_unavailable)?;
-        let grant = provider.start(&definition)?;
+        let grant = provider.start(&definition).await?;
         validate_grant(&grant)?;
         let flow_id = ConnectorOAuthFlowId::new(random_base64url()?)?;
         let begin = self.credentials.begin_connect_attempt(
@@ -138,7 +138,7 @@ impl ConnectorDeviceOAuthService {
         Ok(authorization)
     }
 
-    pub fn poll(
+    pub async fn poll(
         &self,
         flow_id: &ConnectorOAuthFlowId,
     ) -> Result<ConnectorDeviceOAuthPollResult, ConnectorOAuthError> {
@@ -174,12 +174,14 @@ impl ConnectorDeviceOAuthService {
                 return Err(provider_unavailable());
             }
         };
-        let outcome = provider.poll(
-            &definition,
-            ConnectorDeviceOAuthPollRequest {
-                device_code: &attempt.device_code,
-            },
-        );
+        let outcome = provider
+            .poll(
+                &definition,
+                ConnectorDeviceOAuthPollRequest {
+                    device_code: &attempt.device_code,
+                },
+            )
+            .await;
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(error) => {
@@ -264,7 +266,7 @@ impl ConnectorDeviceOAuthService {
             .map_err(Into::into)
     }
 
-    pub fn refresh(&self, connector_id: &ConnectorId) -> Result<(), ConnectorOAuthError> {
+    pub async fn refresh(&self, connector_id: &ConnectorId) -> Result<(), ConnectorOAuthError> {
         let snapshot = self.credentials.authority().snapshot();
         let entry = snapshot
             .entry(connector_id)
@@ -280,11 +282,13 @@ impl ConnectorDeviceOAuthService {
                 connector_id,
                 connection_generation,
                 &definition,
-                |credential| {
-                    let replacement = provider.refresh(
-                        &definition,
-                        crate::ConnectorOAuthRefreshRequest { credential },
-                    )?;
+                async |credential| {
+                    let replacement = provider
+                        .refresh(
+                            &definition,
+                            crate::ConnectorOAuthRefreshRequest { credential },
+                        )
+                        .await?;
                     self.credentials.replace_connected_oauth_credential(
                         connector_id,
                         connection_generation,
@@ -294,10 +298,11 @@ impl ConnectorDeviceOAuthService {
                     Ok::<(), ConnectorOAuthError>(())
                 },
             )
+            .await
             .ok_or_else(connection_changed)?
     }
 
-    pub fn revoke_and_disconnect(
+    pub async fn revoke_and_disconnect(
         &self,
         command_id: ConnectorCommandId,
         expected_generation: ConnectorSnapshotGeneration,
@@ -324,13 +329,16 @@ impl ConnectorDeviceOAuthService {
                 &connector_id,
                 connection_generation,
                 &definition,
-                |credential| {
-                    provider.revoke(
-                        &definition,
-                        crate::ConnectorOAuthRevokeRequest { credential },
-                    )
+                async |credential| {
+                    provider
+                        .revoke(
+                            &definition,
+                            crate::ConnectorOAuthRevokeRequest { credential },
+                        )
+                        .await
                 },
             )
+            .await
             .ok_or_else(connection_changed)??;
         self.credentials
             .disconnect(command_id, expected_generation, connector_id)

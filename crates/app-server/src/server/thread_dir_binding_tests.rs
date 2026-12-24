@@ -39,7 +39,7 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_checkout_deletion()
  {
     let profile = tempfile::tempdir().unwrap();
@@ -53,17 +53,18 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
             .with_dir_root(source.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     let mut id = 0;
-    let mut call = |method: &str, params: serde_json::Value| {
+    let mut call = async |method: &str, params: serde_json::Value| {
         id += 1;
         let response: serde_json::Value = serde_json::from_str(
             &server.handle_json(
                 &mut connection,
                 &serde_json::json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
         assert!(response.get("error").is_none(), "{response}");
@@ -72,7 +73,8 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
     call(
         "initialize",
         serde_json::json!({"clientInfo":{"name":"cleanup-test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let runtime_lifetime = Arc::downgrade(runtime);
     let mut copies = Vec::new();
@@ -80,7 +82,7 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
         let result = call(
             "session/create",
             serde_json::json!({"commandId":format!("create-{index}"), "title":"Plain directory", "access":"workspace", "executionTarget":{"type":"local","root":source.path()}}),
-        );
+        ).await;
         let session = result["session"]["sessionId"].as_str().unwrap().to_owned();
         let thread = ThreadId::new(
             result["session"]["threads"][0]["threadId"]
@@ -94,7 +96,7 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
         call(
             "session/request",
             serde_json::json!({"commandId":format!("archive-{index}"), "sessionId":session, "request":{"type":"archive"}}),
-        );
+        ).await;
         copies.push((session, binding, edit));
     }
     for (_, binding, edit) in &copies {
@@ -161,7 +163,7 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
             *edit
         );
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
     assert!(
         runtime_lifetime.upgrade().is_none(),
@@ -169,7 +171,7 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -181,6 +183,7 @@ async fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
             .with_dir_root(directory.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let mut request = ThreadWorktreeBindingRequest {
@@ -209,7 +212,7 @@ async fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() {
     let profile = tempfile::tempdir().unwrap();
     let repository = tempfile::tempdir().unwrap();
@@ -231,15 +234,16 @@ async fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() 
             .with_dir_root(repository.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
-    let mut call = |id, method, params| {
+    let mut call = async |id, method, params| {
         let response: serde_json::Value = serde_json::from_str(
             &server.handle_json(
                 &mut connection,
                 &serde_json::json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
         assert!(response.get("error").is_none(), "{response}");
@@ -249,12 +253,13 @@ async fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() 
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"binding-test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     let result = call(
         2,
         "session/create",
         serde_json::json!({"commandId":"binding-root", "title":"Frozen binding", "access":"workspace", "executionTarget":{"type":"local","root":repository.path()}}),
-    );
+    ).await;
     let session = SessionId::new(result["session"]["sessionId"].as_str().unwrap()).unwrap();
     let root = ThreadId::new(
         result["session"]["threads"][0]["threadId"]
@@ -457,7 +462,7 @@ async fn parallel_spawn_uses_the_durable_frozen_tree_after_the_parent_changes() 
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
     use serde_json::json;
 
@@ -488,13 +493,18 @@ async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktree
             .with_dir_root(root),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
-    let mut call = |id, method, params| {
-        let response: serde_json::Value = serde_json::from_str(&server.handle_json(
-            &mut connection,
-            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-        ))
+    let mut call = async |id, method, params| {
+        let response: serde_json::Value = serde_json::from_str(
+            &server
+                .handle_json(
+                    &mut connection,
+                    &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
+                )
+                .await,
+        )
         .unwrap();
         assert!(response.get("error").is_none(), "{response}");
         response["result"].clone()
@@ -503,13 +513,14 @@ async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktree
         1,
         "initialize",
         json!({"clientInfo":{"name":"comparison-test","version":"1"},"capabilities":{}}),
-    );
-    let roles = call(2, "agent/roles/list", json!({}));
+    )
+    .await;
+    let roles = call(2, "agent/roles/list", json!({})).await;
     let source = call(
         3,
         "session/create",
         json!({"commandId":"comparison-source","title":"Source","access":"workspace", "executionTarget":{"type":"local","root":root}}),
-    );
+    ).await;
     let session = source["session"]["sessionId"].as_str().unwrap();
     let thread = source["session"]["threads"][0]["threadId"]
         .as_str()
@@ -522,7 +533,8 @@ async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktree
         7,
         "git/repositoryContexts",
         json!({"sessionDirectory":{"sessionId":session,"path":source_dir.dir()}}),
-    );
+    )
+    .await;
     assert_eq!(contexts["repositories"][0]["head"]["type"], "detached");
     assert_eq!(contexts["repositories"][0]["targetBranch"], "main");
     std::fs::write(root.join("tracked.txt"), "project changed\n").unwrap();
@@ -545,7 +557,7 @@ async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktree
                 "request":{"type":"forkComparison","parentThreadId":thread,"title":name,
                     "comparison":{"sourceSequence":sequence,"branchName":branch,"agent":{"type":"exact","source":role["source"],"name":name}}}
             }),
-        );
+        ).await;
         let fork_id = ThreadId::new(fork["value"]["threadId"].as_str().unwrap()).unwrap();
         let forked = server.threads.read_thread(&fork_id).await.unwrap();
         assert_ne!(
@@ -584,8 +596,8 @@ async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktree
     );
 }
 
-#[test]
-fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_contents() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_contents() {
     let profile = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -601,6 +613,7 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
             .with_dir_root(repo.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     // Use the host's one index service, including the registration created by warmup.
     let grep = server
@@ -617,12 +630,12 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"managed-worktree-delete-test","version":"1"},"capabilities":{}}}),
-    );
+    ).await;
     let created = crate::tests::call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create-managed","title":"Managed work","access":"workspace", "executionTarget":null}}),
-    );
+    ).await;
     assert!(created.get("error").is_none(), "{created}");
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread_id = created["result"]["session"]["threads"][0]["threadId"]
@@ -675,7 +688,8 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/worktree/list","params":{}}),
-    );
+    )
+    .await;
     assert!(
         inventory["result"]["worktrees"]
             .as_array()
@@ -687,7 +701,7 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"git/worktree/delete","params":{"commandId":"delete-managed","checkoutRoot":checkout,"mode":"sessionAndWorktrees"}}),
-    );
+    ).await;
     assert!(deleted.get("error").is_none(), "{deleted}");
     assert!(!checkout.exists());
     assert!(!marker.exists());
@@ -703,7 +717,8 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert!(
         sessions["result"]["sessions"]
             .as_array()
@@ -714,6 +729,6 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"session/read","params":{"sessionId":session_id}}),
-    );
+    ).await;
     assert!(missing.get("error").is_some(), "{missing}");
 }

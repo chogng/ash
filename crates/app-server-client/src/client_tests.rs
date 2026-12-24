@@ -41,41 +41,44 @@ use std::path::PathBuf;
 struct MockTransport(VecDeque<String>);
 
 impl JsonRpcTransport for MockTransport {
-    fn round_trip(&mut self, _: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, _: &str) -> Result<String, ClientError> {
         self.0
             .pop_front()
             .ok_or_else(|| ClientError::Transport("no response".into()))
     }
 }
 
-#[test]
-fn stopping_initialization_preserves_structured_cause_independently_of_message() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_initialization_preserves_structured_cause_independently_of_message() {
     for message in ["Local App Server daemon is stopping", "diagnostic changed"] {
         let wire = serde_json::json!({"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":message,"data":{"kind":"ServerShuttingDown"}}}).to_string();
         let mut client = AppServerClient::new(MockTransport(VecDeque::from([wire])));
-        let result: Result<serde_json::Value, _> =
-            client.call(ClientMethod::Initialize, serde_json::json!({}));
+        let result: Result<serde_json::Value, _> = client
+            .call(ClientMethod::Initialize, serde_json::json!({}))
+            .await;
         assert_eq!(result, Err(ClientError::ServerShuttingDown));
     }
     let wire = serde_json::json!({"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Local App Server daemon is stopping"}}).to_string();
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([wire])));
-    let result: Result<serde_json::Value, _> =
-        client.call(ClientMethod::Initialize, serde_json::json!({}));
+    let result: Result<serde_json::Value, _> = client
+        .call(ClientMethod::Initialize, serde_json::json!({}))
+        .await;
     assert!(matches!(result, Err(ClientError::Server { .. })));
 }
 
-#[test]
-fn client_rejects_response_for_another_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_rejects_response_for_another_request() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}".into(),
     ])));
-    let result: Result<serde_json::Value, _> =
-        client.call(ClientMethod::Initialize, serde_json::json!({}));
+    let result: Result<serde_json::Value, _> = client
+        .call(ClientMethod::Initialize, serde_json::json!({}))
+        .await;
     assert!(matches!(result, Err(ClientError::Protocol(_))));
 }
 
-#[test]
-fn client_reads_directories_through_the_typed_contract() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_reads_directories_through_the_typed_contract() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         r#"{"jsonrpc":"2.0","id":1,"result":{"entries":[{"name":"src","fileType":"directory"}]}}"#
             .into(),
@@ -87,6 +90,7 @@ fn client_reads_directories_through_the_typed_contract() {
             session_directory: None,
             path: "nested".into(),
         })
+        .await
         .unwrap();
 
     assert_eq!(result.entries.len(), 1);
@@ -94,8 +98,8 @@ fn client_reads_directories_through_the_typed_contract() {
     assert_eq!(result.entries[0].file_type, FsFileType::Directory);
 }
 
-#[test]
-fn client_validates_memory_page_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_validates_memory_page_scope() {
     let response = |scope: &str| {
         format!(
             r#"{{"jsonrpc":"2.0","id":1,"result":{{"catalogRevision":1,"memories":[{{"memoryId":"memory-1","scope":{{"type":"{scope}"}},"revision":1,"title":"title","source":"user","createdAtUnixMs":1,"updatedAtUnixMs":1}}],"nextCursor":null}}}}"#
@@ -108,22 +112,25 @@ fn client_validates_memory_page_scope() {
             cursor: None,
             limit: Some(20),
         })
+        .await
         .unwrap();
     assert_eq!(page.memories[0].memory_id.as_str(), "memory-1");
 
     let mut mismatched = AppServerClient::new(MockTransport(VecDeque::from([response("profile")])));
-    let result = mismatched.list_memories(MemoryListParams {
-        scope: ::memories::MemoryScope::Project {
-            project_id: ash_protocol::ProjectId::new("project-1").unwrap(),
-        },
-        cursor: None,
-        limit: Some(20),
-    });
+    let result = mismatched
+        .list_memories(MemoryListParams {
+            scope: ::memories::MemoryScope::Project {
+                project_id: ash_protocol::ProjectId::new("project-1").unwrap(),
+            },
+            cursor: None,
+            limit: Some(20),
+        })
+        .await;
     assert!(matches!(result, Err(ClientError::Protocol(_))));
 }
 
-#[test]
-fn client_manages_session_dirs_through_typed_contracts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_manages_session_dirs_through_typed_contracts() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         r#"{"jsonrpc":"2.0","id":1,"result":{"revision":0,"dirs":[]}}"#.into(),
         r#"{"jsonrpc":"2.0","id":2,"result":{"path":"/tmp/extra","mutation":"added","revision":1,"dirs":[{"path":"/tmp/extra","permissions":["readFiles","writeFiles"],"contributions":{"skills":[],"mcpServers":[],"hooks":[],"plugins":[],"diagnostics":[]}}]}}"#.into(),
@@ -137,6 +144,7 @@ fn client_manages_session_dirs_through_typed_contracts() {
             .list_session_dirs(SessionDirListParams {
                 session_id: session_id.clone(),
             })
+            .await
             .unwrap()
             .dirs
             .is_empty()
@@ -150,6 +158,7 @@ fn client_manages_session_dirs_through_typed_contracts() {
                 PermissionDto::from(DirectoryCapability::WriteFiles),
             ],
         })
+        .await
         .unwrap();
     assert_eq!(added.path, PathBuf::from("/tmp/extra"));
     assert_eq!(added.mutation, SessionDirMutationDto::Added);
@@ -161,6 +170,7 @@ fn client_manages_session_dirs_through_typed_contracts() {
             expected_revision: 1,
             permissions: vec![PermissionDto::from(DirectoryCapability::ReadFiles)],
         })
+        .await
         .unwrap();
     assert_eq!(updated.mutation, SessionDirMutationDto::Updated);
     assert_eq!(updated.revision, 2);
@@ -169,13 +179,14 @@ fn client_manages_session_dirs_through_typed_contracts() {
             session_id,
             path: "/tmp/extra".into(),
         })
+        .await
         .unwrap();
     assert_eq!(removed.mutation, SessionDirMutationDto::Removed);
     assert!(removed.dirs.is_empty());
 }
 
-#[test]
-fn client_analyzes_syntax_through_the_typed_contract() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_analyzes_syntax_through_the_typed_contract() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         r#"{"jsonrpc":"2.0","id":1,"result":null}"#.into(),
         r#"{"jsonrpc":"2.0","id":2,"result":{"revision":8,"hasErrors":false,"tokens":[],"foldingRanges":[],"symbols":[],"diagnostics":[]}}"#.into(),
@@ -188,33 +199,35 @@ fn client_analyzes_syntax_through_the_typed_contract() {
             revision: 8,
             text: "fn main() {}\n".into(),
         })
+        .await
         .unwrap();
     let result = client
         .analyze_syntax(SyntaxAnalyzeParams {
             document_id: "model-1".into(),
             revision: 8,
         })
+        .await
         .unwrap();
 
     assert_eq!(result.revision, 8);
     assert!(!result.has_errors);
 }
 
-#[test]
-fn client_reads_extension_packages_generation_through_the_typed_contract() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_reads_extension_packages_generation_through_the_typed_contract() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         r#"{"jsonrpc":"2.0","id":1,"result":{"instanceId":"extension_packages-runtime-1","generation":7,"packages":[]}}"#.into(),
     ])));
 
-    let result = client.list_installed_extension_packages().unwrap();
+    let result = client.list_installed_extension_packages().await.unwrap();
 
     assert_eq!(result.generation, 7);
     assert_eq!(result.instance_id, "extension_packages-runtime-1");
     assert!(result.packages.is_empty());
 }
 
-#[test]
-fn client_drives_language_documents_and_requests_through_typed_methods() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_drives_language_documents_and_requests_through_typed_methods() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         r#"{"jsonrpc":"2.0","id":1,"result":null}"#.into(),
         r#"{"jsonrpc":"2.0","id":2,"result":{"revision":7,"contents":"i32","range":null}}"#.into(),
@@ -239,12 +252,14 @@ fn client_drives_language_documents_and_requests_through_typed_methods() {
         .synchronize_language_document(LanguageSynchronizeParams {
             document: document.clone(),
         })
+        .await
         .unwrap();
     let hover = client
         .language_hover(LanguageHoverParams {
             document: document.clone(),
             position,
         })
+        .await
         .unwrap();
     let completions = client
         .language_completions(LanguageCompletionsParams {
@@ -253,6 +268,7 @@ fn client_drives_language_documents_and_requests_through_typed_methods() {
             trigger_kind: LanguageCompletionTriggerKindDto::Invoke,
             trigger_character: None,
         })
+        .await
         .unwrap();
     let locations = client
         .language_locations(LanguageLocationsParams {
@@ -261,6 +277,7 @@ fn client_drives_language_documents_and_requests_through_typed_methods() {
             kind: LanguageLocationKindDto::Definition,
             include_declaration: false,
         })
+        .await
         .unwrap();
     client
         .close_language_document(LanguageCloseParams {
@@ -268,6 +285,7 @@ fn client_drives_language_documents_and_requests_through_typed_methods() {
             session_directory: None,
             path: document.path,
         })
+        .await
         .unwrap();
 
     assert_eq!(hover.contents.as_deref(), Some("i32"));
@@ -275,8 +293,8 @@ fn client_drives_language_documents_and_requests_through_typed_methods() {
     assert!(locations.locations.is_empty());
 }
 
-#[test]
-fn client_drives_terminal_lifecycle_through_typed_methods() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_drives_terminal_lifecycle_through_typed_methods() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         format!(r#"{{"jsonrpc":"2.0","id":1,"result":{{"terminalId":"terminal-1","profile":{{"profileId":"default","title":"Shell","isDefault":true}},"ready":{{"pid":1234,"cwd":"/workspace"}},"reconnect":{{"reconnectToken":"{}","reconnectGracePeriodMillis":30000}}}}}}"#, "a".repeat(64)),
         format!(r#"{{"jsonrpc":"2.0","id":2,"result":{{"terminalId":"terminal-1","ready":{{"pid":1234,"cwd":"/workspace"}},"reconnect":{{"reconnectToken":"{}","reconnectGracePeriodMillis":30000}}}}}}"#, "b".repeat(64)),
@@ -300,6 +318,7 @@ fn client_drives_terminal_lifecycle_through_typed_methods() {
             cwd: None,
             execution: None,
         })
+        .await
         .unwrap();
     assert_eq!(created.terminal_id, "terminal-1");
     let ready = TerminalProcessReady {
@@ -319,6 +338,7 @@ fn client_drives_terminal_lifecycle_through_typed_methods() {
             rows: 24,
             cols: 80,
         })
+        .await
         .unwrap();
     assert_eq!(attached.reconnect.reconnect_token, "b".repeat(64));
     assert_eq!(attached.ready, ready);
@@ -328,6 +348,7 @@ fn client_drives_terminal_lifecycle_through_typed_methods() {
             terminal_id: created.terminal_id.clone(),
             data: "echo ready\n".into(),
         })
+        .await
         .unwrap();
     client
         .terminal_resize(TerminalResizeParams {
@@ -336,6 +357,7 @@ fn client_drives_terminal_lifecycle_through_typed_methods() {
             rows: 30,
             cols: 100,
         })
+        .await
         .unwrap();
     let read = client
         .terminal_read(TerminalReadParams {
@@ -345,6 +367,7 @@ fn client_drives_terminal_lifecycle_through_typed_methods() {
             after_command_sequence: 0,
             max_chunks: 8,
         })
+        .await
         .unwrap();
     assert_eq!(read.terminal_id, "terminal-1");
     client
@@ -354,11 +377,12 @@ fn client_drives_terminal_lifecycle_through_typed_methods() {
                 terminal_id: created.terminal_id,
             },
         )
+        .await
         .unwrap();
 }
 
-#[test]
-fn client_reads_writes_and_versions_files_through_typed_contracts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_reads_writes_and_versions_files_through_typed_contracts() {
     let mut client = AppServerClient::new(MockTransport(VecDeque::from([
         r#"{"jsonrpc":"2.0","id":1,"result":{"content":"fn main() {}\n","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#.into(),
         r#"{"jsonrpc":"2.0","id":2,"result":{"resource":{"resourceId":"resource_0000000000000001","mimeType":"application/octet-stream","size":9,"sha256":"sha256:abc"},"revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#.into(),
@@ -376,6 +400,7 @@ fn client_reads_writes_and_versions_files_through_typed_contracts() {
             auto_guess_encoding: None,
             candidate_guess_encodings: None,
         })
+        .await
         .unwrap();
     let binary = client
         .read_binary_file(FsReadBinaryFileParams {
@@ -386,6 +411,7 @@ fn client_reads_writes_and_versions_files_through_typed_contracts() {
             path: "paper.pdf".into(),
             max_bytes: None,
         })
+        .await
         .unwrap();
     let metadata = client
         .get_file_metadata(FsGetMetadataParams {
@@ -393,6 +419,7 @@ fn client_reads_writes_and_versions_files_through_typed_contracts() {
             session_directory: None,
             path: "src/main.rs".into(),
         })
+        .await
         .unwrap();
     let written = client
         .write_file(FsWriteFileParams {
@@ -404,6 +431,7 @@ fn client_reads_writes_and_versions_files_through_typed_contracts() {
             encoding: None,
             options: None,
         })
+        .await
         .unwrap();
 
     assert_eq!(read.content, "fn main() {}\n");
@@ -422,8 +450,8 @@ fn initialization_snapshot_is_unavailable_before_handshake() {
     ));
 }
 
-#[test]
-fn memory_client_checks_citations_and_policy_mutation_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn memory_client_checks_citations_and_policy_mutation_identity() {
     use ash_app_server_protocol::protocol::memory::MemoryCitationReadParams;
     use ash_app_server_protocol::protocol::memory::MemoryPolicyUpdateParams;
     let citation = ::memories::MemoryCitation {
@@ -449,6 +477,7 @@ fn memory_client_checks_citations_and_policy_mutation_identity() {
             .read_memory_citation(MemoryCitationReadParams {
                 citation: citation.clone()
             })
+            .await
             .unwrap(),
         result
     );
@@ -458,7 +487,9 @@ fn memory_client_checks_citations_and_policy_mutation_identity() {
         serde_json::to_value(wrong).unwrap(),
     )])));
     assert!(matches!(
-        client.read_memory_citation(MemoryCitationReadParams { citation }),
+        client
+            .read_memory_citation(MemoryCitationReadParams { citation })
+            .await,
         Err(ClientError::Protocol(_))
     ));
     for (revision, mode, valid) in [
@@ -479,13 +510,15 @@ fn memory_client_checks_citations_and_policy_mutation_identity() {
         let mut client = AppServerClient::new(MockTransport(VecDeque::from([response(
             serde_json::to_value(&result).unwrap(),
         )])));
-        let actual = client.update_memory_policy(MemoryPolicyUpdateParams {
-            command_id: CommandId::new("set-policy").unwrap(),
-            scope: ::memories::MemoryScope::Profile,
-            expected_revision: 0,
-            automatic_read: ::memories::MemoryReadMode::FirstInvocation,
-            model_write: ::memories::MemoryWriteMode::Disabled,
-        });
+        let actual = client
+            .update_memory_policy(MemoryPolicyUpdateParams {
+                command_id: CommandId::new("set-policy").unwrap(),
+                scope: ::memories::MemoryScope::Profile,
+                expected_revision: 0,
+                automatic_read: ::memories::MemoryReadMode::FirstInvocation,
+                model_write: ::memories::MemoryWriteMode::Disabled,
+            })
+            .await;
         if valid {
             assert_eq!(actual.unwrap(), result);
         } else {

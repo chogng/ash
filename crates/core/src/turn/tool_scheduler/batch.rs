@@ -20,9 +20,6 @@ use ash_protocol::ToolCallCaller;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
-use tokio::runtime::Builder;
-use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::task::JoinError;
 
@@ -130,7 +127,7 @@ impl ToolScheduler {
                 .dispatch(thread_id, turn_id, calls, mode, cancellation)
                 .await
         };
-        spawn_tool_task(work)
+        self.spawn_tool_task(work)
     }
 
     async fn dispatch(
@@ -241,27 +238,17 @@ impl ToolScheduler {
         )
         .await
     }
+
+    // Nested Code Mode calls and ordinary batches always use the same executor.
+    pub(super) fn spawn_tool_task(
+        &self,
+        work: impl Future<Output = Result<ToolSchedulingProgress, CoreError>> + Send + 'static,
+    ) -> Result<ToolTask, CoreError> {
+        Ok(self.executor.spawn(work))
+    }
 }
 
 type ToolTask = tokio::task::JoinHandle<Result<ToolSchedulingProgress, CoreError>>;
-
-// Code Mode also submits work from outside Tokio. Use the same worker pool for both callers.
-pub(super) fn spawn_tool_task(
-    work: impl Future<Output = Result<ToolSchedulingProgress, CoreError>> + Send + 'static,
-) -> Result<ToolTask, CoreError> {
-    static SHARED: OnceLock<Result<Runtime, String>> = OnceLock::new();
-    let runtime = SHARED
-        .get_or_init(|| {
-            Builder::new_multi_thread()
-                .thread_name("ash-tool")
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(|error| CoreError::Execution(error.clone()))?;
-    Ok(runtime.spawn(work))
-}
 
 pub(super) fn task_error(error: JoinError) -> CoreError {
     CoreError::Execution(format!("tool dispatch task failed: {error}"))

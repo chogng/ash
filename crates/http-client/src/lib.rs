@@ -1,8 +1,9 @@
-//! Shared, synchronous outbound HTTP transport for Ash crates.
+//! Shared outbound HTTP transport for Ash crates.
 //!
 //! This crate owns transport configuration and one-attempt request execution.
 //! API clients own protocol encoding, response decoding, and operation retry.
 
+mod client;
 mod config;
 mod error;
 mod header;
@@ -13,6 +14,9 @@ mod reqwest_client;
 mod telemetry;
 mod ureq_client;
 
+pub use ash_async_utils::CancellationToken;
+pub use client::HttpClient;
+pub use client::HttpFuture;
 pub use config::{
     CertificateBundle, ClientIdentity, ClientIdentityPolicy, ConnectionPoolPolicy,
     HttpClientConfig, HttpCompatibilityMode, NetworkTargetPolicy, ProxyBypass, ProxyPolicy,
@@ -32,9 +36,9 @@ pub use telemetry::{
     HttpClientTelemetry, HttpClientTelemetryEvent, HttpStatusClass, HttpTransportOutcome,
     TelemetryHttpClient,
 };
-pub use ureq_client::AsyncHttpClient;
-pub use ureq_client::HttpFuture;
-pub use ureq_client::{HttpBodySink, HttpClient, UreqHttpClient};
+pub use ureq_client::BlockingHttpClient;
+pub use ureq_client::HttpBodySink;
+pub use ureq_client::UreqHttpClient;
 
 #[cfg(test)]
 #[path = "http_client_tests.rs"]

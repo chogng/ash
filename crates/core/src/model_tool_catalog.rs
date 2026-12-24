@@ -1,4 +1,5 @@
 use crate::CoreError;
+use crate::ToolServiceFuture;
 use ash_protocol::SessionId;
 use ash_protocol::ThreadItem;
 use ash_protocol::ToolCall;
@@ -15,8 +16,9 @@ type ModelToolCallBinder =
 
 type SessionVisibility = dyn Fn(&SessionId) -> bool + Send + Sync;
 
-type SessionParameters =
-    dyn Fn(&SessionId, &mut serde_json::Value) -> Result<(), CoreError> + Send + Sync;
+type SessionParameters = dyn for<'a> Fn(&'a SessionId, &'a mut serde_json::Value) -> ToolServiceFuture<'a, ()>
+    + Send
+    + Sync;
 
 /// A durable successful Tool Result and the exact call that produced it.
 pub struct ToolActivationResult<'a> {
@@ -89,7 +91,7 @@ impl ModelToolCatalogSnapshot {
     pub fn bind_session_parameters(
         &mut self,
         name: &str,
-        apply: impl Fn(&SessionId, &mut serde_json::Value) -> Result<(), CoreError>
+        apply: impl for<'a> Fn(&'a SessionId, &'a mut serde_json::Value) -> ToolServiceFuture<'a, ()>
         + Send
         + Sync
         + 'static,
@@ -108,7 +110,7 @@ impl ModelToolCatalogSnapshot {
             .insert(name.to_owned(), Arc::new(visible));
     }
 
-    pub(crate) fn for_session(mut self, session: &SessionId) -> Result<Self, CoreError> {
+    pub(crate) async fn for_session(mut self, session: &SessionId) -> Result<Self, CoreError> {
         if !self.session_visibility.is_empty() {
             Arc::make_mut(&mut self.definitions).retain(|definition| {
                 self.session_visibility
@@ -119,7 +121,7 @@ impl ModelToolCatalogSnapshot {
         if !self.session_parameters.is_empty() {
             for definition in Arc::make_mut(&mut self.definitions) {
                 if let Some(apply) = self.session_parameters.get(definition.name.as_str()) {
-                    apply(session, &mut definition.parameters)?;
+                    apply(session, &mut definition.parameters).await?;
                 }
             }
         }

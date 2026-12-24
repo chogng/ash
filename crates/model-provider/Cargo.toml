@@ -11,6 +11,7 @@ name = "ash_model_provider"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 ash-semantic-model = { workspace = true }
 ash-utils-image = { workspace = true }
 response-debug-context = { workspace = true }
@@ -20,7 +21,7 @@ sha2 = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }
 url = { workspace = true }
 ash-api = { workspace = true }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils.workspace = true
 ash-chatgpt = { workspace = true }
 ash-client = { workspace = true }
 ash-context-engine = { workspace = true }
@@ -42,7 +43,7 @@ base64 = { workspace = true }
 futures = { workspace = true }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["macros", "net"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 tokio-tungstenite = { workspace = true }
 
 [lints]

@@ -10,9 +10,7 @@ use ash_http_client::HttpMethod;
 use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use std::sync::Arc;
-use std::thread;
 use std::time::Instant;
-use tokio::sync::mpsc;
 
 #[cfg(test)]
 #[path = "operation_tests.rs"]
@@ -100,75 +98,36 @@ pub trait OperationStreamSink: Send {
 pub type OperationFuture<'a> =
     std::pin::Pin<Box<dyn Future<Output = Result<ClientResponse, ClientError>> + Send + 'a>>;
 
-/// Executes a provider operation with its selected replay semantics.
-///
-/// Implementations must delegate each attempt to `ash-http-client` and keep
-/// retry ownership here, where the caller has explicitly declared whether the
-/// request can be replayed. Implementations that override
-/// [`OperationClient::execute_with_cancellation`] must stop local waiting promptly when the token
-/// is cancelled and must not begin another retry attempt.
+/// Executes a provider operation with the caller's cancellation token.
+/// Implementations own retries and must stop replaying after the first emitted chunk.
 pub trait OperationClient: Send + Sync {
     fn execute_async<'a>(
         &'a self,
         request: &'a ClientRequest,
         cancellation: &'a CancellationToken,
         sink: Option<&'a mut dyn OperationStreamSink>,
-    ) -> OperationFuture<'a> {
+    ) -> OperationFuture<'a>;
+
+    fn execute<'a>(&'a self, request: &'a ClientRequest) -> OperationFuture<'a> {
         Box::pin(async move {
-            match sink {
-                Some(sink) => self.execute_streaming_with_cancellation(request, cancellation, sink),
-                None => self.execute_with_cancellation(request, cancellation),
-            }
+            self.execute_async(request, &CancellationSource::new().token(), None)
+                .await
         })
     }
 
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError>;
-
-    /// Executes one operation and incrementally emits its successful body.
-    ///
-    /// Clients without incremental execution reject this operation before sending a request.
-    /// Streaming implementations retain non-success bodies for status handling.
-    fn execute_streaming(
-        &self,
-        _: &ClientRequest,
-        _: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        Err(ClientError::InvalidRequest(
-            "operation client does not support streaming".into(),
-        ))
-    }
-
-    /// Executes one operation while observing a caller-owned cancellation scope.
-    ///
-    /// The default preserves compatibility for synchronous implementations by checking before
-    /// and after execution. Implementations that own retry or transport waiting should override
-    /// this method so cancellation also stops backoff and active local waiting.
-    fn execute_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClientResponse, ClientError> {
-        check_cancellation(cancellation)?;
-        let response = self.execute(request)?;
-        check_cancellation(cancellation)?;
-        Ok(response)
-    }
-
-    /// Executes one streaming operation within a caller-owned cancellation scope.
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        check_cancellation(cancellation)?;
-        let response = self.execute_streaming(request, sink)?;
-        check_cancellation(cancellation)?;
-        Ok(response)
+    fn execute_streaming<'a>(
+        &'a self,
+        request: &'a ClientRequest,
+        sink: &'a mut dyn OperationStreamSink,
+    ) -> OperationFuture<'a> {
+        Box::pin(async move {
+            self.execute_async(request, &CancellationSource::new().token(), Some(sink))
+                .await
+        })
     }
 }
 
-/// Applies operation retry policy around a shared raw HTTP transport client.
+/// Applies the request retry policy to a shared HTTP transport.
 pub struct AshClient {
     transport: Arc<dyn HttpClient>,
 }
@@ -180,62 +139,6 @@ impl AshClient {
 }
 
 impl OperationClient for AshClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        let mut attempt = 1;
-        loop {
-            let result = self.transport.execute(request.request());
-            let retry_at = match &result {
-                Ok(response)
-                    if request
-                        .retry_policy()
-                        .should_retry_response(attempt, response.status()) =>
-                {
-                    response.retry_after_deadline().unwrap_or_else(|| {
-                        Instant::now() + request.retry_policy().backoff_delay(attempt)
-                    })
-                }
-                Err(error)
-                    if request
-                        .retry_policy()
-                        .should_retry_transport_error(attempt, error) =>
-                {
-                    Instant::now() + request.retry_policy().backoff_delay(attempt)
-                }
-                _ => return result.map_err(ClientError::from),
-            };
-            attempt += 1;
-            let delay = retry_at.saturating_duration_since(Instant::now());
-            if !delay.is_zero() {
-                thread::sleep(delay);
-            }
-        }
-    }
-
-    fn execute_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClientResponse, ClientError> {
-        ash_async_utils::block_on(self.execute_async(request, cancellation, None))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.execute_streaming_with_cancellation(request, &CancellationSource::new().token(), sink)
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        ash_async_utils::block_on(self.execute_async(request, cancellation, Some(sink)))
-    }
-
     fn execute_async<'a>(
         &'a self,
         request: &'a ClientRequest,
@@ -255,19 +158,16 @@ impl OperationClient for AshClient {
                 let _guard = source.cancel_on_drop();
                 let token = source.token();
                 let streaming = body.sink.is_some();
-                let result = if let Some(transport) = self.transport.async_client() {
-                    transport
-                        .send_async(
-                            request.request(),
-                            &token,
-                            if streaming { Some(&mut body) } else { None },
-                        )
-                        .with_cancellation(token.clone())
-                        .await
-                        .map_err(|signal| ClientError::Cancelled(signal.reason().to_string()))?
-                } else {
-                    self.legacy_attempt(request, &token, &mut body).await?
-                };
+                let result = self
+                    .transport
+                    .send_async(
+                        request.request(),
+                        &token,
+                        if streaming { Some(&mut body) } else { None },
+                    )
+                    .with_cancellation(token.clone())
+                    .await
+                    .map_err(|signal| ClientError::Cancelled(signal.reason().to_string()))?;
                 check_cancellation(cancellation)?;
                 if let Some(error) = body.failure.take() {
                     return Err(error);
@@ -321,79 +221,6 @@ impl HttpBodySink for AttemptBody<'_> {
         }
         self.emitted = true;
         Ok(())
-    }
-}
-
-impl AshClient {
-    // Synchronous third-party transports can ignore cancellation. Bound their
-    // output and let the caller stop waiting even while a read is outstanding.
-    async fn legacy_attempt(
-        &self,
-        request: &ClientRequest,
-        token: &CancellationToken,
-        body: &mut AttemptBody<'_>,
-    ) -> Result<Result<ClientResponse, HttpClientError>, ClientError> {
-        let transport = self.transport.clone();
-        let request = request.request().clone();
-        let cancellation = token.clone();
-        let streaming = body.sink.is_some();
-        let (sender, mut receiver) = mpsc::channel(1);
-        let context = opentelemetry::Context::current();
-        thread::Builder::new()
-            .name("ash-http-legacy".into())
-            .spawn(move || {
-                let _context = context.attach();
-                let response = if streaming {
-                    transport.execute_streaming_with_cancellation(
-                        &request,
-                        &cancellation,
-                        &mut ChannelHttpBodySink {
-                            messages: sender.clone(),
-                        },
-                    )
-                } else {
-                    transport.execute_with_cancellation(&request, &cancellation)
-                };
-                let _ = sender.blocking_send(StreamingAttemptMessage::Complete(response));
-            })
-            .map_err(|_| ClientError::Transport("failed to start HTTP attempt".into()))?;
-        loop {
-            match receiver
-                .recv()
-                .with_cancellation(token.clone())
-                .await
-                .map_err(|signal| ClientError::Cancelled(signal.reason().to_string()))?
-            {
-                Some(StreamingAttemptMessage::Chunk(bytes)) => {
-                    if let Err(error) = body.emit(&bytes) {
-                        return Ok(Err(error));
-                    }
-                }
-                Some(StreamingAttemptMessage::Complete(result)) => return Ok(result),
-                None => {
-                    return Err(ClientError::Transport(
-                        "HTTP attempt ended without a result".into(),
-                    ));
-                }
-            }
-        }
-    }
-}
-
-enum StreamingAttemptMessage {
-    Chunk(Vec<u8>),
-    Complete(Result<ClientResponse, HttpClientError>),
-}
-
-struct ChannelHttpBodySink {
-    messages: mpsc::Sender<StreamingAttemptMessage>,
-}
-
-impl HttpBodySink for ChannelHttpBodySink {
-    fn emit(&mut self, chunk: &[u8]) -> Result<(), HttpClientError> {
-        self.messages
-            .blocking_send(StreamingAttemptMessage::Chunk(chunk.to_vec()))
-            .map_err(|_| HttpClientError::Transport("stream consumer disconnected".into()))
     }
 }
 

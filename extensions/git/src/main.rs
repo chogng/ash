@@ -1,4 +1,5 @@
-fn main() -> Result<(), external_ext_sdk::RuntimeError> {
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() -> Result<(), external_ext_sdk::RuntimeError> {
     if let Some(code) = git_extension::run_helper() {
         std::process::exit(code);
     }
@@ -13,4 +14,5 @@ fn main() -> Result<(), external_ext_sdk::RuntimeError> {
             ..Default::default()
         },
     )
+    .await
 }

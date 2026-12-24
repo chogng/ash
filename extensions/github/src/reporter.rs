@@ -34,7 +34,7 @@ impl GitHubIssueReporter {
         )
     }
 
-    pub fn search(
+    pub async fn search(
         &self,
         title: &str,
         cancellation: &CancellationToken,
@@ -70,7 +70,8 @@ impl GitHubIssueReporter {
             .without_redirects();
         let response = self
             .http
-            .execute_with_cancellation(&request, cancellation)
+            .send_async(&request, cancellation, None)
+            .await
             .map_err(|_| {
                 if cancellation.is_cancelled() {
                     ReporterError::Cancelled
@@ -91,7 +92,7 @@ impl GitHubIssueReporter {
         Ok(search.items.into_iter().take(5).collect())
     }
 
-    pub fn submit(
+    pub async fn submit(
         &self,
         credentials: &dyn GitHubCredentialProvider,
         title: &str,
@@ -106,11 +107,14 @@ impl GitHubIssueReporter {
         {
             return Err(ReporterError::InvalidInput);
         }
-        let authorization = credentials.authorization().map_err(login_error)?;
+        let authorization = credentials.authorization().await.map_err(login_error)?;
         if authorization.host != self.repository.host {
             return Err(ReporterError::AuthenticationRequired);
         }
-        let token = credentials.token(&authorization).map_err(login_error)?;
+        let token = credentials
+            .token(&authorization)
+            .await
+            .map_err(login_error)?;
         let token = std::str::from_utf8(token.expose())
             .map_err(|_| ReporterError::AuthenticationRequired)?;
         let mut headers = headers();
@@ -132,6 +136,7 @@ impl GitHubIssueReporter {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| ReporterError::SubmissionUncertain)?;
         if response.status() >= 500 {
             return Err(ReporterError::SubmissionUncertain);

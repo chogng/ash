@@ -43,18 +43,19 @@ impl AutomationRequestProcessor {
         self.store.is_some()
     }
 
-    pub(super) fn automation_list(&self, scope: AutomationScope) -> Result<Value, RpcError> {
-        let mut automations = self.automation_store()?.list().map_err(error)?;
+    pub(super) async fn automation_list(&self, scope: AutomationScope) -> Result<Value, RpcError> {
+        let mut automations = self.automation_store()?.list().await.map_err(error)?;
         automations.retain(|plan| scope.allows(&plan.definition.session));
         result(&AutomationListResult { automations })
     }
 
-    pub(super) fn automation_view(
+    pub(super) async fn automation_view(
         &self,
         id: &str,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
-        let plan = scoped_plan(self.automation_store()?, id, scope)?
+        let plan = scoped_plan(self.automation_store()?, id, scope)
+            .await?
             .ok_or_else(|| error(AutomationError::NotFound))?;
         result(&plan)
     }
@@ -71,7 +72,7 @@ impl AutomationRequestProcessor {
         })
     }
 
-    pub(super) fn automation_write(
+    pub(super) async fn automation_write(
         &self,
         params: AutomationWriteParams,
         scope: AutomationScope,
@@ -80,7 +81,7 @@ impl AutomationRequestProcessor {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         let store = self.automation_store()?;
-        scoped_plan(store, &params.id, scope)?;
+        scoped_plan(store, &params.id, scope).await?;
         let automation = store
             .write(
                 &AutomationWrite {
@@ -92,29 +93,31 @@ impl AutomationRequestProcessor {
                 },
                 ash_automation::now().map_err(error)?,
             )
+            .await
             .map_err(error)?;
         self.updates.publish_automation_changed();
         result(&automation)
     }
 
-    pub(super) fn automation_delete(
+    pub(super) async fn automation_delete(
         &self,
         params: AutomationDeleteParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
         let store = self.automation_store()?;
-        if scoped_plan(store, &params.id, scope)?.is_none() {
+        if scoped_plan(store, &params.id, scope).await?.is_none() {
             // A missing ID could be created after this lookup. Only delete a plan we authorized.
             return Ok(Value::Null);
         }
         store
             .delete(&params.id, params.expected_revision)
+            .await
             .map_err(error)?;
         self.updates.publish_automation_changed();
         Ok(Value::Null)
     }
 
-    pub(super) fn automation_run(
+    pub(super) async fn automation_run(
         &self,
         params: AutomationRunParams,
         scope: AutomationScope,
@@ -127,45 +130,42 @@ impl AutomationRequestProcessor {
                 ash_automation::now().map_err(error)?,
                 scope,
             )
+            .await
             .map_err(error)?;
         self.updates.publish_automation_changed();
         result(&run)
     }
 
-    pub(super) fn automation_run_read(
+    pub(super) async fn automation_run_read(
         &self,
         params: &Value,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
         let params: AutomationRunReadParams = decode(params)?;
-        result(&read_scoped_run(
-            self.automation_store()?,
-            &params.run_id,
-            scope,
-        )?)
+        result(&read_scoped_run(self.automation_store()?, &params.run_id, scope).await?)
     }
 
-    pub(super) fn automation_runs(
+    pub(super) async fn automation_runs(
         &self,
         params: AutomationRunsParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
         let store = self.automation_store()?;
-        scoped_plan(store, &params.id, scope)?;
-        let mut runs = store.runs(&params.id, params.limit).map_err(error)?;
+        scoped_plan(store, &params.id, scope).await?;
+        let mut runs = store.runs(&params.id, params.limit).await.map_err(error)?;
         // History outlives its plan. Use each run's captured definition for visibility.
         runs.retain(|run| scope.allows(&run.definition.session));
         result(&AutomationRunsResult { runs })
     }
 
-    pub(super) fn automation_stop(
+    pub(super) async fn automation_stop(
         &self,
         params: AutomationStopParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
         let store = self.automation_store()?;
-        read_scoped_run(store, &params.run_id, scope)?;
-        let run = store.stop_run(&params.run_id).map_err(error)?;
+        read_scoped_run(store, &params.run_id, scope).await?;
+        let run = store.stop_run(&params.run_id).await.map_err(error)?;
         self.updates.publish_automation_changed();
         result(&run)
     }
@@ -176,12 +176,12 @@ impl AutomationRequestProcessor {
     }
 }
 
-fn scoped_plan(
+async fn scoped_plan(
     store: &AutomationStore,
     id: &str,
     scope: AutomationScope,
 ) -> Result<Option<ash_protocol::Automation>, RpcError> {
-    let plan = store.get(id).map_err(error)?;
+    let plan = store.get(id).await.map_err(error)?;
     if plan
         .as_ref()
         .is_some_and(|plan| !scope.allows(&plan.definition.session))
@@ -191,12 +191,12 @@ fn scoped_plan(
     Ok(plan)
 }
 
-fn read_scoped_run(
+async fn read_scoped_run(
     store: &AutomationStore,
     id: &str,
     scope: AutomationScope,
 ) -> Result<ash_protocol::AutomationRun, RpcError> {
-    let run = store.get_run(id).map_err(error)?;
+    let run = store.get_run(id).await.map_err(error)?;
     if !scope.allows(&run.definition.session) {
         return Err(error(AutomationError::NotFound));
     }

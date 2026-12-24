@@ -177,6 +177,7 @@ impl Fixture {
         environment.insert("ASH_DEVCONTAINER_CLI".into(), cli.into_os_string());
         let policy = Arc::new(EditorExtensionPolicy::open(root.join("policy.json")).unwrap());
         let runtime = host::SessionRuntimeProvider::open(
+            &tokio::runtime::Handle::current(),
             root,
             policy,
             Some(host::SessionRuntimeInstallation {
@@ -199,17 +200,20 @@ impl Fixture {
     }
 }
 
-#[test]
-fn missing_runtime_bootstraps_from_the_product_catalog_before_target_admission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_runtime_bootstraps_from_the_product_catalog_before_target_admission() {
     let fixture = Fixture::new(Installation::Verified);
     let source = CancellationSource::new();
-    let result = fixture.runtime.invoke(
-        "ash.dev-containers",
-        SessionRuntimeRequest::Prepare {
-            workspace: fixture.workspace.clone(),
-        },
-        &source.token(),
-    );
+    let result = fixture
+        .runtime
+        .invoke(
+            "ash.dev-containers",
+            SessionRuntimeRequest::Prepare {
+                workspace: fixture.workspace.clone(),
+            },
+            &source.token(),
+        )
+        .await;
     let target = match result.unwrap() {
         SessionRuntimeResult::Target { target } => target,
         other => panic!("unexpected result: {other:?}"),
@@ -223,8 +227,8 @@ fn missing_runtime_bootstraps_from_the_product_catalog_before_target_admission()
     assert_eq!(std::fs::read_to_string(&fixture.stage).unwrap().trim(), "5");
 }
 
-#[test]
-fn bootstrap_failures_never_select_a_runtime_or_admit_a_target() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bootstrap_failures_never_select_a_runtime_or_admit_a_target() {
     for installation in [
         Installation::Unauthorized,
         Installation::WrongCatalogDigest,
@@ -234,13 +238,16 @@ fn bootstrap_failures_never_select_a_runtime_or_admit_a_target() {
     ] {
         let fixture = Fixture::new(installation);
         let source = CancellationSource::new();
-        let result = fixture.runtime.invoke(
-            "ash.dev-containers",
-            SessionRuntimeRequest::Prepare {
-                workspace: fixture.workspace.clone(),
-            },
-            &source.token(),
-        );
+        let result = fixture
+            .runtime
+            .invoke(
+                "ash.dev-containers",
+                SessionRuntimeRequest::Prepare {
+                    workspace: fixture.workspace.clone(),
+                },
+                &source.token(),
+            )
+            .await;
         let (stage, error) = match installation {
             Installation::Unauthorized => ("3", "product authorization"),
             Installation::WrongCatalogDigest | Installation::WrongArchiveDigest => {

@@ -24,7 +24,7 @@ async fn notifications_paginate_and_validate_browser_destinations_without_reposi
             ))
             .unwrap(),
         )));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let page = client
         .notifications(NotificationFilter::Participating, 1)
         .await
@@ -93,6 +93,7 @@ async fn notification_pagination_uses_links_instead_of_row_counts() {
                 .unwrap(),
             )));
         let page = github(http.clone())
+            .await
             .notifications(NotificationFilter::All, 2)
             .await
             .unwrap();
@@ -127,6 +128,7 @@ async fn invalid_notification_pagination_is_reported_as_an_invalid_response() {
         assert!(
             matches!(
                 github(http.clone())
+                    .await
                     .notifications(NotificationFilter::Unread, 1)
                     .await,
                 Err(Error::InvalidResponse(_))
@@ -148,7 +150,7 @@ async fn notification_writes_accept_empty_responses_and_reject_thread_path_injec
         .lock()
         .unwrap()
         .push_back(Ok(ash_http_client::HttpResponse::new(205, vec![], vec![])));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     client
         .mark_notification_read("700000000000000001")
         .await
@@ -177,6 +179,7 @@ async fn failed_notification_write_is_not_retried() {
     http.push(503, json!({"message":"private"}));
     assert_eq!(
         github(http.clone())
+            .await
             .mark_notifications_read()
             .await
             .unwrap_err(),

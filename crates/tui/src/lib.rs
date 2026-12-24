@@ -460,8 +460,8 @@ impl From<ShutdownError> for TuiError {
 /// A connection loss returns [`TuiExit::ConnectionLost`] without replaying pending or queued
 /// commands, allowing the CLI host to reconnect and provide the durable recovery identity to a
 /// later invocation. Other exits explicitly shut down the session before returning.
-pub fn run(session: AppServerSession, options: TuiOptions) -> Result<TuiExit, TuiError> {
-    app::run(session, options)
+pub async fn run(session: AppServerSession, options: TuiOptions) -> Result<TuiExit, TuiError> {
+    app::run(session, options).await
 }
 
 #[cfg(test)]

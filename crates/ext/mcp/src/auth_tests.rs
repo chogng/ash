@@ -27,8 +27,9 @@ struct TestProvider {
     exchange_resume: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
+#[async_trait::async_trait]
 impl McpOAuthProvider for TestProvider {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _: &McpOAuthTarget,
         challenge: McpOAuthChallenge<'_>,
@@ -43,7 +44,7 @@ impl McpOAuthProvider for TestProvider {
         Ok(url.to_string())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthExchangeRequest<'_>,
@@ -64,7 +65,7 @@ impl McpOAuthProvider for TestProvider {
         })
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthRefreshRequest<'_>,
@@ -78,7 +79,7 @@ impl McpOAuthProvider for TestProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthRevokeRequest<'_>,
@@ -145,8 +146,8 @@ fn callback_state(authorization_url: &str) -> SecretValue {
     SecretValue::new(state.into_bytes())
 }
 
-#[test]
-fn oauth_pkce_callback_stores_an_envelope_but_projects_only_the_runtime_token() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oauth_pkce_callback_stores_an_envelope_but_projects_only_the_runtime_token() {
     let (oauth, target, secrets, provider) = fixture();
     let authorization = oauth
         .start(McpOAuthStartRequest {
@@ -155,6 +156,7 @@ fn oauth_pkce_callback_stores_an_envelope_but_projects_only_the_runtime_token() 
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     assert_eq!(
         oauth.pending_server_id(&authorization.flow_id),
@@ -170,6 +172,7 @@ fn oauth_pkce_callback_stores_an_envelope_but_projects_only_the_runtime_token() 
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target.clone(),
         })
+        .await
         .unwrap();
 
     let stored = secrets.load(target.credential_key()).unwrap().unwrap();
@@ -184,8 +187,8 @@ fn oauth_pkce_callback_stores_an_envelope_but_projects_only_the_runtime_token() 
     );
 }
 
-#[test]
-fn callback_rejects_a_target_changed_while_the_browser_flow_was_open() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn callback_rejects_a_target_changed_while_the_browser_flow_was_open() {
     let (oauth, target, secrets, _) = fixture();
     let authorization = oauth
         .start(McpOAuthStartRequest {
@@ -194,6 +197,7 @@ fn callback_rejects_a_target_changed_while_the_browser_flow_was_open() {
             target,
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&authorization.authorization_url);
     let changed = McpOAuthTarget::from_config(&config("https://mcp.example.test/changed")).unwrap();
@@ -206,14 +210,15 @@ fn callback_rejects_a_target_changed_while_the_browser_flow_was_open() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: changed.clone(),
         })
+        .await
         .unwrap_err();
 
     assert_eq!(error.kind(), McpOAuthErrorKind::InvalidRequest);
     assert!(secrets.load(changed.credential_key()).unwrap().is_none());
 }
 
-#[test]
-fn refresh_rotates_both_credential_parts_and_revoke_deletes_the_envelope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_rotates_both_credential_parts_and_revoke_deletes_the_envelope() {
     let (oauth, target, secrets, provider) = fixture();
     let authorization = oauth
         .start(McpOAuthStartRequest {
@@ -222,6 +227,7 @@ fn refresh_rotates_both_credential_parts_and_revoke_deletes_the_envelope() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&authorization.authorization_url);
     oauth
@@ -233,9 +239,10 @@ fn refresh_rotates_both_credential_parts_and_revoke_deletes_the_envelope() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target.clone(),
         })
+        .await
         .unwrap();
 
-    oauth.refresh(&target).unwrap();
+    oauth.refresh(&target).await.unwrap();
     let stored = secrets.load(target.credential_key()).unwrap().unwrap();
     assert_eq!(
         project_runtime_credential(stored).unwrap().expose(),
@@ -243,7 +250,10 @@ fn refresh_rotates_both_credential_parts_and_revoke_deletes_the_envelope() {
     );
     assert_eq!(*provider.refreshes.lock().unwrap(), 1);
 
-    assert_eq!(oauth.revoke(&target).unwrap(), DeleteSecretOutcome::Deleted);
+    assert_eq!(
+        oauth.revoke(&target).await.unwrap(),
+        DeleteSecretOutcome::Deleted
+    );
     assert!(secrets.load(target.credential_key()).unwrap().is_none());
     assert_eq!(*provider.revocations.lock().unwrap(), 1);
 }
@@ -257,8 +267,8 @@ fn raw_bearer_credentials_remain_backward_compatible() {
     );
 }
 
-#[test]
-fn failed_remote_revoke_keeps_the_local_lifecycle_credential_for_retry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_remote_revoke_keeps_the_local_lifecycle_credential_for_retry() {
     let (oauth, target, secrets, provider) = fixture();
     let authorization = oauth
         .start(McpOAuthStartRequest {
@@ -267,6 +277,7 @@ fn failed_remote_revoke_keeps_the_local_lifecycle_credential_for_retry() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&authorization.authorization_url);
     oauth
@@ -278,16 +289,17 @@ fn failed_remote_revoke_keeps_the_local_lifecycle_credential_for_retry() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target.clone(),
         })
+        .await
         .unwrap();
     *provider.fail_revocation.lock().unwrap() = true;
 
-    let error = oauth.revoke(&target).unwrap_err();
+    let error = oauth.revoke(&target).await.unwrap_err();
     assert_eq!(error.kind(), McpOAuthErrorKind::ProviderFailure);
     assert!(secrets.load(target.credential_key()).unwrap().is_some());
 }
 
-#[test]
-fn expired_flow_keeps_its_target_available_for_typed_callback_expiry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expired_flow_keeps_its_target_available_for_typed_callback_expiry() {
     let (oauth, target, _, _) = fixture();
     let authorization = oauth
         .start(McpOAuthStartRequest {
@@ -296,6 +308,7 @@ fn expired_flow_keeps_its_target_available_for_typed_callback_expiry() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&authorization.authorization_url);
     oauth
@@ -319,12 +332,13 @@ fn expired_flow_keeps_its_target_available_for_typed_callback_expiry() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target,
         })
+        .await
         .unwrap_err();
     assert_eq!(error.kind(), McpOAuthErrorKind::Expired);
 }
 
-#[test]
-fn pending_oauth_flows_are_bounded() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pending_oauth_flows_are_bounded() {
     let (oauth, target, _, _) = fixture();
     for _ in 0..MAX_PENDING_OAUTH_FLOWS {
         oauth
@@ -334,6 +348,7 @@ fn pending_oauth_flows_are_bounded() {
                 target: target.clone(),
                 redirect_uri: "http://127.0.0.1:49152/callback".into(),
             })
+            .await
             .unwrap();
     }
 
@@ -344,12 +359,13 @@ fn pending_oauth_flows_are_bounded() {
             target,
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap_err();
     assert_eq!(error.kind(), McpOAuthErrorKind::ProviderFailure);
 }
 
-#[test]
-fn logout_invalidates_pending_callbacks_and_old_transports_and_is_idempotent() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logout_invalidates_pending_callbacks_and_old_transports_and_is_idempotent() {
     let (oauth, target, secrets, _) = fixture();
     let oauth = Arc::new(oauth);
     let first = oauth
@@ -359,6 +375,7 @@ fn logout_invalidates_pending_callbacks_and_old_transports_and_is_idempotent() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&first.authorization_url);
     oauth
@@ -370,9 +387,10 @@ fn logout_invalidates_pending_callbacks_and_old_transports_and_is_idempotent() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target.clone(),
         })
+        .await
         .unwrap();
-    let transport = oauth.authorization(target.clone()).unwrap();
-    assert_eq!(transport.bearer(None).unwrap(), "access-token");
+    let transport = oauth.authorization(target.clone()).await.unwrap();
+    assert_eq!(transport.bearer(None).await.unwrap(), "access-token");
     let pending = oauth
         .start(McpOAuthStartRequest {
             owner: 0,
@@ -380,11 +398,12 @@ fn logout_invalidates_pending_callbacks_and_old_transports_and_is_idempotent() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&pending.authorization_url);
-    oauth.logout(&target).unwrap();
-    oauth.logout(&target).unwrap();
-    assert!(transport.bearer(None).is_err());
+    oauth.logout(&target).await.unwrap();
+    oauth.logout(&target).await.unwrap();
+    assert!(transport.bearer(None).await.is_err());
     assert!(
         oauth
             .complete(McpOAuthCompleteRequest {
@@ -395,13 +414,14 @@ fn logout_invalidates_pending_callbacks_and_old_transports_and_is_idempotent() {
                 authorization_code: SecretValue::new(b"authorization-code".to_vec()),
                 current_target: target.clone()
             })
+            .await
             .is_err()
     );
     assert!(secrets.load(target.credential_key()).unwrap().is_none());
 }
 
-#[test]
-fn rejected_bearer_refreshes_once_and_other_requests_adopt_the_winner() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_bearer_refreshes_once_and_other_requests_adopt_the_winner() {
     let (oauth, target, _, provider) = fixture();
     let oauth = Arc::new(oauth);
     let started = oauth
@@ -411,6 +431,7 @@ fn rejected_bearer_refreshes_once_and_other_requests_adopt_the_winner() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&started.authorization_url);
     oauth
@@ -422,24 +443,29 @@ fn rejected_bearer_refreshes_once_and_other_requests_adopt_the_winner() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target.clone(),
         })
+        .await
         .unwrap();
-    let transport = oauth.authorization(target).unwrap();
-    std::thread::scope(|scope| {
+    let transport = oauth.authorization(target).await.unwrap();
+    {
+        let mut refreshes = tokio::task::JoinSet::new();
         for _ in 0..8 {
             let transport = Arc::clone(&transport);
-            scope.spawn(move || {
+            refreshes.spawn(async move {
                 assert_eq!(
-                    transport.bearer(Some("access-token")).unwrap(),
+                    transport.bearer(Some("access-token")).await.unwrap(),
                     "refreshed-access-token"
                 )
             });
         }
-    });
+        while let Some(result) = refreshes.join_next().await {
+            result.unwrap();
+        }
+    }
     assert_eq!(*provider.refreshes.lock().unwrap(), 1);
 }
 
-#[test]
-fn another_runtime_logout_invalidates_a_callback_even_when_its_pending_map_is_separate() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_runtime_logout_invalidates_a_callback_even_when_its_pending_map_is_separate() {
     let (oauth, target, secrets, provider) = fixture();
     let second = McpOAuthService::new(
         secrets.clone(),
@@ -455,9 +481,10 @@ fn another_runtime_logout_invalidates_a_callback_even_when_its_pending_map_is_se
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&started.authorization_url);
-    second.logout(&target).unwrap();
+    second.logout(&target).await.unwrap();
     assert!(
         oauth
             .complete(McpOAuthCompleteRequest {
@@ -468,48 +495,50 @@ fn another_runtime_logout_invalidates_a_callback_even_when_its_pending_map_is_se
                 authorization_code: SecretValue::new(b"authorization-code".to_vec()),
                 current_target: target.clone()
             })
+            .await
             .is_err()
     );
     assert!(secrets.load(target.credential_key()).unwrap().is_none());
 }
 
-#[test]
-fn logout_waits_for_refresh_persistence_then_removes_the_rotated_token() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logout_waits_for_refresh_persistence_then_removes_the_rotated_token() {
     struct BlockingProvider {
         inner: TestProvider,
         entered: std::sync::mpsc::SyncSender<()>,
         resume: Mutex<std::sync::mpsc::Receiver<()>>,
     }
+    #[async_trait::async_trait]
     impl McpOAuthProvider for BlockingProvider {
-        fn authorization_url(
+        async fn authorization_url(
             &self,
             target: &McpOAuthTarget,
             challenge: McpOAuthChallenge<'_>,
         ) -> Result<String, McpOAuthError> {
-            self.inner.authorization_url(target, challenge)
+            self.inner.authorization_url(target, challenge).await
         }
-        fn exchange(
+        async fn exchange(
             &self,
             target: &McpOAuthTarget,
             request: McpOAuthExchangeRequest<'_>,
         ) -> Result<McpOAuthCredential, McpOAuthError> {
-            self.inner.exchange(target, request)
+            self.inner.exchange(target, request).await
         }
-        fn refresh(
+        async fn refresh(
             &self,
             target: &McpOAuthTarget,
             request: McpOAuthRefreshRequest<'_>,
         ) -> Result<McpOAuthCredentialReplacement, McpOAuthError> {
             self.entered.send(()).unwrap();
             self.resume.lock().unwrap().recv().unwrap();
-            self.inner.refresh(target, request)
+            self.inner.refresh(target, request).await
         }
-        fn revoke(
+        async fn revoke(
             &self,
             target: &McpOAuthTarget,
             request: McpOAuthRevokeRequest<'_>,
         ) -> Result<(), McpOAuthError> {
-            self.inner.revoke(target, request)
+            self.inner.revoke(target, request).await
         }
     }
     let (_, target, secrets, _) = fixture();
@@ -534,6 +563,7 @@ fn logout_waits_for_refresh_persistence_then_removes_the_rotated_token() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&started.authorization_url);
     oauth
@@ -545,22 +575,26 @@ fn logout_waits_for_refresh_persistence_then_removes_the_rotated_token() {
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
             current_target: target.clone(),
         })
+        .await
         .unwrap();
-    std::thread::scope(|scope| {
-        let refresh = scope.spawn(|| oauth.refresh(&target).unwrap());
+    {
+        let refreshing = oauth.clone();
+        let next = target.clone();
+        let refresh = tokio::spawn(async move { refreshing.refresh(&next).await.unwrap() });
         entered_receiver
             .recv_timeout(Duration::from_secs(2))
             .unwrap();
-        let logout = scope.spawn(|| oauth.logout(&target).unwrap());
+        let next = target.clone();
+        let logout = tokio::spawn(async move { oauth.logout(&next).await.unwrap() });
         resume.send(()).unwrap();
-        refresh.join().unwrap();
-        logout.join().unwrap();
-    });
+        refresh.await.unwrap();
+        logout.await.unwrap();
+    }
     assert!(secrets.load(target.credential_key()).unwrap().is_none());
 }
 
-#[test]
-fn cancelling_during_code_exchange_prevents_the_late_credential_commit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_during_code_exchange_prevents_the_late_credential_commit() {
     let (oauth, target, secrets, provider) = fixture();
     let (entered, entered_receiver) = std::sync::mpsc::sync_channel(1);
     let (resume, resume_receiver) = std::sync::mpsc::sync_channel(1);
@@ -573,32 +607,38 @@ fn cancelling_during_code_exchange_prevents_the_late_credential_commit() {
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = callback_state(&started.authorization_url);
-    std::thread::scope(|scope| {
+    {
+        let oauth = Arc::new(oauth);
+        let worker = oauth.clone();
+        let current_target = target.clone();
         let flow = started.flow_id.clone();
-        let completing = scope.spawn(|| {
-            oauth.complete(McpOAuthCompleteRequest {
-                owner: 7,
-                issuer: None,
-                flow_id: started.flow_id,
-                state,
-                authorization_code: SecretValue::new(b"authorization-code".to_vec()),
-                current_target: target.clone(),
-            })
+        let completing = tokio::spawn(async move {
+            worker
+                .complete(McpOAuthCompleteRequest {
+                    owner: 7,
+                    issuer: None,
+                    flow_id: started.flow_id,
+                    state,
+                    authorization_code: SecretValue::new(b"authorization-code".to_vec()),
+                    current_target,
+                })
+                .await
         });
         entered_receiver
             .recv_timeout(Duration::from_secs(2))
             .unwrap();
         oauth.cancel(&flow, 7);
         resume.send(()).unwrap();
-        assert!(completing.join().unwrap().is_err());
-    });
+        assert!(completing.await.unwrap().is_err());
+    }
     assert!(secrets.load(target.credential_key()).unwrap().is_none());
 }
 
-#[test]
-fn a_failed_local_delete_keeps_the_credential_closed_after_runtime_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_local_delete_keeps_the_credential_closed_after_runtime_restart() {
     struct DeleteFails(Arc<MemorySecretStore>);
     impl SecretStore for DeleteFails {
         fn load(
@@ -641,17 +681,17 @@ fn a_failed_local_delete_keeps_the_credential_closed_after_runtime_restart() {
         store.clone(),
         [(target.server_id().clone(), provider.clone())],
     ));
-    assert!(oauth.logout(&target).is_err());
+    assert!(oauth.logout(&target).await.is_err());
     assert!(secrets.load(target.credential_key()).unwrap().is_some());
     let restarted = Arc::new(McpOAuthService::new(
         store,
         [(target.server_id().clone(), provider)],
     ));
-    assert!(restarted.authorization(target).is_err());
+    assert!(restarted.authorization(target).await.is_err());
 }
 
-#[test]
-fn failed_login_persistence_does_not_reactivate_an_old_credential_after_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_login_persistence_does_not_reactivate_an_old_credential_after_restart() {
     struct CredentialWriteFails {
         inner: Arc<MemorySecretStore>,
         credential_key: ash_secrets::SecretKey,
@@ -710,6 +750,7 @@ fn failed_login_persistence_does_not_reactivate_an_old_credential_after_restart(
             target: target.clone(),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     assert!(
         oauth
@@ -721,6 +762,7 @@ fn failed_login_persistence_does_not_reactivate_an_old_credential_after_restart(
                 authorization_code: SecretValue::new(b"authorization-code".to_vec()),
                 current_target: target.clone()
             })
+            .await
             .is_err()
     );
     assert_eq!(
@@ -733,11 +775,11 @@ fn failed_login_persistence_does_not_reactivate_an_old_credential_after_restart(
         store,
         [(target.server_id().clone(), provider)],
     ));
-    assert!(restarted.authorization(target).is_err());
+    assert!(restarted.authorization(target).await.is_err());
 }
 
-#[test]
-fn logout_drains_other_directory_transports_without_retiring_a_concurrent_new_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logout_drains_other_directory_transports_without_retiring_a_concurrent_new_login() {
     let (oauth, target, secrets, provider) = fixture();
     let transports = Arc::new(McpOAuthTransports::default());
     let oauth = Arc::new(oauth.with_transports(transports.clone()));
@@ -751,7 +793,7 @@ fn logout_drains_other_directory_transports_without_retiring_a_concurrent_new_lo
         )
         .with_transports(transports),
     );
-    let sign_in = || {
+    let sign_in = async || {
         let started = oauth
             .start(McpOAuthStartRequest {
                 owner: 7,
@@ -759,6 +801,7 @@ fn logout_drains_other_directory_transports_without_retiring_a_concurrent_new_lo
                 target: target.clone(),
                 redirect_uri: "http://127.0.0.1:49152/callback".into(),
             })
+            .await
             .unwrap();
         oauth
             .complete(McpOAuthCompleteRequest {
@@ -769,50 +812,49 @@ fn logout_drains_other_directory_transports_without_retiring_a_concurrent_new_lo
                 authorization_code: SecretValue::new(b"authorization-code".to_vec()),
                 current_target: target.clone(),
             })
+            .await
             .unwrap();
     };
-    sign_in();
-    let credential = other.authorization(target.clone()).unwrap();
+    sign_in().await;
+    let credential = other.authorization(target.clone()).await.unwrap();
     let old = credential.scope().unwrap();
     let lease = old.acquire().unwrap();
-    let (done, received) = std::sync::mpsc::channel();
-    std::thread::scope(|threads| {
-        threads.spawn(|| {
-            done.send(oauth.logout(&target)).unwrap();
-        });
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !old.is_closed() {
-            assert!(
-                Instant::now() < deadline,
-                "logout did not close old transport"
-            );
-            std::thread::yield_now();
-        }
+    let worker = oauth.clone();
+    let logout_target = target.clone();
+    let logout = tokio::spawn(async move { worker.logout(&logout_target).await });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !old.is_closed() {
         assert!(
-            received.try_recv().is_err(),
-            "logout returned before the old invocation drained"
+            Instant::now() < deadline,
+            "logout did not close old transport"
         );
-        assert!(credential.bearer(None).is_err());
-        sign_in();
-        let fresh = oauth.authorization(target.clone()).unwrap();
-        let fresh_scope = fresh.scope().unwrap();
-        assert!(!fresh_scope.is_closed());
-        drop(lease);
-        received
-            .recv_timeout(Duration::from_secs(3))
-            .unwrap()
-            .unwrap();
-        assert!(!fresh_scope.is_closed());
-        assert_eq!(fresh.bearer(None).unwrap(), "access-token");
-        assert!(credential.bearer(Some("access-token")).is_err());
-    });
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !logout.is_finished(),
+        "logout returned before the old invocation drained"
+    );
+    assert!(credential.bearer(None).await.is_err());
+    sign_in().await;
+    let fresh = oauth.authorization(target.clone()).await.unwrap();
+    let fresh_scope = fresh.scope().unwrap();
+    assert!(!fresh_scope.is_closed());
+    drop(lease);
+    tokio::time::timeout(Duration::from_secs(3), logout)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!fresh_scope.is_closed());
+    assert_eq!(fresh.bearer(None).await.unwrap(), "access-token");
+    assert!(credential.bearer(Some("access-token")).await.is_err());
 }
 
-#[test]
-fn remote_revoke_does_not_delete_a_login_completed_while_the_provider_was_waiting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_revoke_does_not_delete_a_login_completed_while_the_provider_was_waiting() {
     let (oauth, target, _, provider) = fixture();
     let oauth = Arc::new(oauth);
-    let sign_in = || {
+    let sign_in = async || {
         let started = oauth
             .start(McpOAuthStartRequest {
                 owner: 7,
@@ -820,6 +862,7 @@ fn remote_revoke_does_not_delete_a_login_completed_while_the_provider_was_waitin
                 target: target.clone(),
                 redirect_uri: "http://127.0.0.1:49152/callback".into(),
             })
+            .await
             .unwrap();
         oauth
             .complete(McpOAuthCompleteRequest {
@@ -830,24 +873,27 @@ fn remote_revoke_does_not_delete_a_login_completed_while_the_provider_was_waitin
                 authorization_code: SecretValue::new(b"authorization-code".to_vec()),
                 current_target: target.clone(),
             })
+            .await
             .unwrap();
     };
-    sign_in();
-    let old = oauth.authorization(target.clone()).unwrap();
+    sign_in().await;
+    let old = oauth.authorization(target.clone()).await.unwrap();
     let (entered, waiting) = std::sync::mpsc::sync_channel(1);
     let (release, resume) = std::sync::mpsc::sync_channel(1);
     *provider.revoke_entered.lock().unwrap() = Some(entered);
     *provider.revoke_resume.lock().unwrap() = Some(resume);
-    std::thread::scope(|threads| {
-        let revoked = threads.spawn(|| oauth.revoke(&target).unwrap());
+    {
+        let worker = oauth.clone();
+        let revoked_target = target.clone();
+        let revoked = tokio::spawn(async move { worker.revoke(&revoked_target).await.unwrap() });
         waiting.recv_timeout(Duration::from_secs(3)).unwrap();
         assert!(old.scope().unwrap().is_closed());
-        sign_in();
-        let fresh = oauth.authorization(target.clone()).unwrap();
+        sign_in().await;
+        let fresh = oauth.authorization(target.clone()).await.unwrap();
         release.send(()).unwrap();
-        assert_eq!(revoked.join().unwrap(), DeleteSecretOutcome::NotFound);
-        assert_eq!(fresh.bearer(None).unwrap(), "access-token");
+        assert_eq!(revoked.await.unwrap(), DeleteSecretOutcome::NotFound);
+        assert_eq!(fresh.bearer(None).await.unwrap(), "access-token");
         assert!(!fresh.scope().unwrap().is_closed());
-        assert!(old.bearer(None).is_err());
-    });
+        assert!(old.bearer(None).await.is_err());
+    }
 }

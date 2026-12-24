@@ -18,8 +18,9 @@ const HEAD_SHA: &str = "0123456789012345678901234567890123456789";
 
 struct Credentials;
 
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for Credentials {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
         Ok(GitHubAuthorization {
             host: HOST.into(),
             account_id: "active-account".into(),
@@ -27,7 +28,7 @@ impl GitHubCredentialProvider for Credentials {
         })
     }
 
-    fn token(&self, _: &GitHubAuthorization) -> Result<ash_secrets::SecretValue, LoginError> {
+    async fn token(&self, _: &GitHubAuthorization) -> Result<ash_secrets::SecretValue, LoginError> {
         panic!("agent tools must not read credentials")
     }
 }
@@ -57,8 +58,8 @@ impl GitHubProvider for Provider {
     }
 }
 
-#[test]
-fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
     let mut builder = ExtensionRegistryBuilder::new();
     install(
         &mut builder,
@@ -89,21 +90,30 @@ fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
         name: ToolName::new("tool_search").unwrap(),
         arguments: json!({"query":"github_pr_read","strategy":"bm25","limit":1}),
     };
-    let review = combined.tools.prepare(&search).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&search, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let ExecutionDecision::RunUnsandboxed { grant_id } = combined
         .policy
-        .decide(&review, &cancellation.token())
+        .decide_async(None, &review, &cancellation.token())
+        .await
         .unwrap()
     else {
         panic!("discovery requires its host grant");
     };
     let ToolExecutionOutput::Success(output) = combined
         .tools
-        .execute(
+        .execute_async(
             &search,
             &ToolAuthorization::UnsandboxedGrant { grant_id },
             &cancellation.token(),
+            &ash_core::ToolExecutionFacts::test_turn(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
         )
+        .await
         .unwrap()
     else {
         panic!("GitHub PR read was not found");
@@ -130,18 +140,23 @@ fn github_tools_are_deferred_and_reviewed_by_the_extension_policy() {
         name,
         arguments: json!({"owner":"ash","repository":"app","account_id":null,"number":12}),
     };
-    let review = combined.tools.prepare(&call).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert!(matches!(
         combined
             .policy
-            .decide(&review, &cancellation.token())
+            .decide_async(None, &review, &cancellation.token())
+            .await
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
 }
 
-#[test]
-fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
     use ash_core_plugins::BuiltInToolPermission;
     use ash_core_plugins::EditorExtensionPolicy;
     use ash_protocol::ApprovalMode;
@@ -173,8 +188,12 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
         arguments: json!({"owner":"ash","repository":"app","account_id":null,"number":12}),
     };
     let token = CancellationSource::new();
-    let review = combined.tools.prepare(&call).unwrap();
-    let decide = |mode| {
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
+    let decide = async |mode| {
         ash_core::decide_turn_action(
             combined.policy.as_ref(),
             &combined.policy.revision(),
@@ -182,6 +201,7 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
             &review,
             &token.token(),
         )
+        .await
         .unwrap()
     };
     for mode in [
@@ -189,12 +209,12 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
         ApprovalMode::Auto,
         ApprovalMode::BypassPermissions,
     ] {
-        assert!(matches!(decide(mode), ExecutionDecision::AskUser(_)));
+        assert!(matches!(decide(mode).await, ExecutionDecision::AskUser(_)));
     }
     policy
         .set_tool_permission(id, &tools, BuiltInToolPermission::Allow, 1)
         .unwrap();
-    let ExecutionDecision::RunUnsandboxed { grant_id } = decide(ApprovalMode::Manual) else {
+    let ExecutionDecision::RunUnsandboxed { grant_id } = decide(ApprovalMode::Manual).await else {
         panic!("missing tool grant")
     };
     let other_grant = ash_action_policy::GrantId::new(format!(
@@ -204,13 +224,17 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
     assert!(
         combined
             .tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: other_grant
                 },
                 &token.token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .is_err()
     );
     let reopened = EditorExtensionPolicy::open(path).unwrap();
@@ -230,17 +254,21 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
         .set_tool_permission(id, &tools, BuiltInToolPermission::Deny, 2)
         .unwrap();
     assert!(matches!(
-        decide(ApprovalMode::BypassPermissions),
+        decide(ApprovalMode::BypassPermissions).await,
         ExecutionDecision::Block(_)
     ));
     assert!(
         combined
             .tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant { grant_id },
-                &token.token()
+                &token.token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .is_err()
     );
     assert!(provider.0.lock().unwrap().is_empty());
@@ -265,8 +293,8 @@ fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
     );
 }
 
-#[test]
-fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
     let provider = Arc::new(Provider::default());
     let tool = GitHubTool {
         operation: Operation::CheckDetails,
@@ -283,13 +311,15 @@ fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
         .unwrap()
     };
     assert!(matches!(
-        ash_async_utils::block_on(tool.invoke(args("old-account"), &cancellation.token())),
+        tool.invoke(args("old-account"), &cancellation.token())
+            .await,
         Err(github::Error::AuthenticationRequired)
     ));
     assert!(provider.0.lock().unwrap().is_empty());
-    let output =
-        ash_async_utils::block_on(tool.invoke(args("active-account"), &cancellation.token()))
-            .unwrap();
+    let output = tool
+        .invoke(args("active-account"), &cancellation.token())
+        .await
+        .unwrap();
     assert_eq!(output["account_id"], "active-account");
     assert_eq!(output["head_sha"], HEAD_SHA);
     assert_eq!(output["next_page"], 2);
@@ -302,8 +332,8 @@ fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
     ));
 }
 
-#[test]
-fn github_issue_role_only_receives_its_own_operations_and_writes_need_no_local_access() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_issue_role_only_receives_its_own_operations_and_writes_need_no_local_access() {
     use ash_protocol::Capability;
     use ash_protocol::CapabilityKind;
     use ash_protocol::CapabilitySet;
@@ -344,7 +374,11 @@ fn github_issue_role_only_receives_its_own_operations_and_writes_need_no_local_a
         name: ToolName::new("github_issue_update").unwrap(),
         arguments: json!({"owner":"ash","repository":"app","account_id":"active-account","number":12,"title":null,"body":null,"state":"closed","labels":null,"assignees":null}),
     };
-    let review = combined.tools.prepare(&call).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert_eq!(
         review.action().kind(),
         &ash_protocol::ActionKind::ExternalServiceMutation
@@ -359,13 +393,22 @@ fn github_issue_role_only_receives_its_own_operations_and_writes_need_no_local_a
     );
     let token = CancellationSource::new();
     assert!(matches!(
-        combined.policy.decide(&review, &token.token()),
+        combined
+            .policy
+            .decide_async(None, &review, &token.token())
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
     call.arguments["number"] = 13.into();
     assert_ne!(
         review.action().digest(),
-        combined.tools.prepare(&call).unwrap().action().digest()
+        combined
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap()
+            .action()
+            .digest()
     );
     assert!(provider.0.lock().unwrap().is_empty());
 }
@@ -416,48 +459,48 @@ impl GitHubProvider for IssueProvider {
     }
 }
 
-#[test]
-fn github_issue_reads_bind_mutations_to_the_account_and_never_replay_uncertain_writes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_issue_reads_bind_mutations_to_the_account_and_never_replay_uncertain_writes() {
     let provider = Arc::new(IssueProvider::default());
     let source = CancellationSource::new();
-    let invoke = |operation: Operation, input: &Value| {
+    let invoke = async |operation: Operation, input: &Value| {
         let tool = GitHubTool {
             operation,
             definition: operation.definition(),
             credentials: Arc::new(Credentials),
             provider: provider.clone(),
         };
-        ash_async_utils::block_on(tool.invoke(operation.parse(input)?, &source.token()))
+        tool.invoke(operation.parse(input)?, &source.token()).await
     };
     let read = json!({"owner":"ash","repository":"app","number":12,"account_id":null});
-    let result = invoke(Operation::Issue, &read).unwrap();
+    let result = invoke(Operation::Issue, &read).await.unwrap();
     assert_eq!(result["account_id"], "active-account");
     assert_eq!(result["assignees"], json!(["contributor"]));
     assert!(!result.to_string().contains("current-grant"));
     let mut update = read.clone();
     update["labels"] = json!([]);
-    assert!(invoke(Operation::Issue, &update).is_err());
-    assert!(invoke(Operation::UpdateIssue, &update).is_err());
+    assert!(invoke(Operation::Issue, &update).await.is_err());
+    assert!(invoke(Operation::UpdateIssue, &update).await.is_err());
     update["account_id"] = json!("other-account");
     assert!(matches!(
-        invoke(Operation::UpdateIssue, &update),
+        invoke(Operation::UpdateIssue, &update).await,
         Err(github::Error::AuthenticationRequired)
     ));
     assert_eq!(provider.calls.lock().unwrap().len(), 1);
     update["account_id"] = result["account_id"].clone();
     assert!(matches!(
-        invoke(Operation::UpdateIssue, &update),
+        invoke(Operation::UpdateIssue, &update).await,
         Err(github::Error::SubmissionUncertain)
     ));
     provider
         .disabled
         .store(true, std::sync::atomic::Ordering::Release);
     assert!(matches!(
-        invoke(Operation::Issue, &read),
+        invoke(Operation::Issue, &read).await,
         Err(github::Error::Unavailable(_))
     ));
     assert!(matches!(
-        invoke(Operation::UpdateIssue, &update),
+        invoke(Operation::UpdateIssue, &update).await,
         Err(github::Error::Unavailable(_))
     ));
     provider
@@ -465,7 +508,7 @@ fn github_issue_reads_bind_mutations_to_the_account_and_never_replay_uncertain_w
         .store(false, std::sync::atomic::Ordering::Release);
     source.cancel();
     assert!(matches!(
-        invoke(Operation::UpdateIssue, &update),
+        invoke(Operation::UpdateIssue, &update).await,
         Err(github::Error::Cancelled)
     ));
     assert_eq!(provider.calls.lock().unwrap().len(), 2);

@@ -56,7 +56,7 @@ impl ProviderInputTokenCounter {
             ));
         }
         self.endpoint
-            .count_with_client_and_cancellation_async(target, model, request, client, cancellation)
+            .count_with_client_and_cancellation(target, model, request, client, cancellation)
             .await
             .map_err(Into::into)
     }

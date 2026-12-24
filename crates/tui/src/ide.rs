@@ -30,11 +30,11 @@ pub(crate) enum Event {
 }
 
 /// Ash integrated terminals attach to their exact owning window before the first message.
-pub(crate) fn attach<T: JsonRpcTransport>(
+pub(crate) async fn attach<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     window_key: String,
 ) -> Result<Event, String> {
-    let result = update_connection(client, IdeRequest::Attach { window_key })?;
+    let result = update_connection(client, IdeRequest::Attach { window_key }).await?;
     // Automatic attachment is shown in the status line, without adding a startup chat notice.
     Ok(match result {
         Event::ConnectionChanged { window, .. } => Event::ConnectionChanged {
@@ -45,19 +45,19 @@ pub(crate) fn attach<T: JsonRpcTransport>(
     })
 }
 
-pub(crate) fn execute<T: JsonRpcTransport>(
+pub(crate) async fn execute<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     command: Command,
 ) -> Result<Event, String> {
     let Command::Connect(window_id) = command;
-    update_connection(client, IdeRequest::Connect { window_id })
+    update_connection(client, IdeRequest::Connect { window_id }).await
 }
 
-fn update_connection<T: JsonRpcTransport>(
+async fn update_connection<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     request: IdeRequest,
 ) -> Result<Event, String> {
-    let response = match client.request_ide(request) {
+    let response = match client.request_ide(request).await {
         Ok(response) => response,
         Err(error) => {
             return Ok(Event::Notice(Text::template(
@@ -75,7 +75,7 @@ fn update_connection<T: JsonRpcTransport>(
     }
 }
 
-pub(crate) fn open_conversation<T: JsonRpcTransport>(
+pub(crate) async fn open_conversation<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: ash_protocol::SessionId,
     thread_id: ash_protocol::ThreadId,
@@ -91,11 +91,14 @@ pub(crate) fn open_conversation<T: JsonRpcTransport>(
         })
         .filter(|contract| contract.version == 1)
         .map(|_| true);
-    let notice = match client.request_ide(IdeRequest::OpenConversation {
-        session_id,
-        thread_id,
-        transfer_running,
-    })? {
+    let notice = match client
+        .request_ide(IdeRequest::OpenConversation {
+            session_id,
+            thread_id,
+            transfer_running,
+        })
+        .await?
+    {
         IdeResult::ConversationOpened {} => {
             "Session opened in Ash desktop. Output appears in both views."
         }
@@ -119,7 +122,7 @@ pub(crate) fn open_conversation<T: JsonRpcTransport>(
 
 /// `/ide` toggles attachment. The normal path connects to the current workspace directly;
 /// a picker is needed only when more than one matching window exists.
-pub(crate) fn toggle<T: JsonRpcTransport>(
+pub(crate) async fn toggle<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     workspace: &Path,
     arguments: &str,
@@ -131,18 +134,20 @@ pub(crate) fn toggle<T: JsonRpcTransport>(
         windows,
         selected,
         preferred,
-    } = client.request_ide(IdeRequest::List {})?
+    } = client.request_ide(IdeRequest::List {}).await?
     else {
         return Err(ClientError::Protocol(
             "Unexpected IDE discovery response".into(),
         ));
     };
     if selected.is_some() {
-        return update_connection(client, IdeRequest::Disconnect {}).map_err(ClientError::Protocol);
+        return update_connection(client, IdeRequest::Disconnect {})
+            .await
+            .map_err(ClientError::Protocol);
     }
     if let Some(origin) = preferred {
         return match origin {
-            IdeOrigin::Available { window } => execute(client, Command::Connect(window.id)).map_err(ClientError::Protocol),
+            IdeOrigin::Available { window } => execute(client, Command::Connect(window.id)).await.map_err(ClientError::Protocol),
             IdeOrigin::Unavailable {} => Ok(Event::ConnectionChanged {
                 window: None,
                 notice: "This terminal's Ash IDE window is unavailable. Reconnect the IDE, then run /ide.".into(),
@@ -161,9 +166,9 @@ pub(crate) fn toggle<T: JsonRpcTransport>(
             window: None,
             notice: "Open this project in Ash IDE, then run /ide to include editor context.".into(),
         }),
-        [window] => {
-            execute(client, Command::Connect(window.id.clone())).map_err(ClientError::Protocol)
-        }
+        [window] => execute(client, Command::Connect(window.id.clone()))
+            .await
+            .map_err(ClientError::Protocol),
         _ => Ok(Event::Opened(choices(&matching))),
     }
 }

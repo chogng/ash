@@ -22,9 +22,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::Weak;
-use std::sync::mpsc::SyncSender;
-use std::thread::JoinHandle;
 use std::time::Duration;
+use tokio::runtime::Handle;
+use tokio::sync::Notify;
 
 const FILE_SYSTEM_WATCH_INITIAL: Duration = Duration::from_millis(8);
 const FILE_SYSTEM_WATCH_MAXIMUM: Duration = Duration::from_millis(75);
@@ -130,122 +130,115 @@ impl PendingIndexRefresh {
 }
 
 struct CodebaseRefreshWorker {
-    cancellation: ash_async_utils::CancellationSource,
     pending: Arc<Mutex<PendingIndexRefresh>>,
-    wake: Option<SyncSender<()>>,
-    thread: Option<JoinHandle<()>>,
+    wake: Arc<Notify>,
+    worker: crate::host_runtime::Worker,
 }
 
 impl CodebaseRefreshWorker {
     fn start(
+        executor: &Handle,
         runtime: Arc<CodebaseRuntime>,
         symbol_index: Arc<SymbolIndexRuntime>,
         semantic: Option<Arc<SemanticIndexJobController>>,
-    ) -> Result<Self, String> {
-        let cancellation = ash_async_utils::CancellationSource::new();
-        let cancelled = cancellation.token();
+    ) -> Self {
         let pending = Arc::new(Mutex::new(PendingIndexRefresh::None));
-        let (wake, receiver) = std::sync::mpsc::sync_channel(1);
-        let worker_runtime = Arc::clone(&runtime);
+        let wake = Arc::new(Notify::new());
+        let worker_wake = Arc::clone(&wake);
         let worker_pending = Arc::clone(&pending);
-        let thread = std::thread::Builder::new()
-            .name("ash-codebase-refresh".into())
-            .spawn(move || {
-                ash_async_utils::block_on(async move {
-                    let mut next_rescan = None;
-                    'refresh: while receiver.recv().is_ok() {
-                        if cancelled.is_cancelled() {
-                            break;
-                        }
-                        let event = loop {
-                            let mut pending = worker_pending
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            let delay = if matches!(*pending, PendingIndexRefresh::Rebuild) {
-                                next_rescan.and_then(|deadline: std::time::Instant| {
-                                    deadline.checked_duration_since(std::time::Instant::now())
-                                })
-                            } else {
-                                None
-                            };
-                            let Some(delay) = delay else {
-                                break pending.take_event();
-                            };
-                            // Keep the invalidation pending during cooldown. Check and take
-                            // under the same lock so a path burst promoted to Rebuild cannot
-                            // race past the limit. Disconnect cancels the wait on shutdown.
-                            drop(pending);
-                            match receiver.recv_timeout(delay) {
-                                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                                    break 'refresh;
-                                }
-                            }
+        let worker = crate::host_runtime::spawn_worker(executor, |stop| async move {
+            let mut next_rescan = None;
+            'refresh: loop {
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    _ = worker_wake.notified() => {}
+                }
+                if stop.is_cancelled() {
+                    break;
+                }
+                let event = loop {
+                    let delay = {
+                        let mut pending = worker_pending
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        // A burst can become a rebuild while waiting. Recheck the cooldown and
+                        // take the pending event under the same lock.
+                        let delay = if matches!(*pending, PendingIndexRefresh::Rebuild) {
+                            next_rescan.and_then(|deadline: tokio::time::Instant| {
+                                deadline.checked_duration_since(tokio::time::Instant::now())
+                            })
+                        } else {
+                            None
                         };
-                        if let Some(event) = event {
-                            let full_rescan =
-                                matches!(event, FileWatcherEvent::RescanRequired { .. });
-                            let previous_generation = worker_runtime
-                                .index()
-                                .snapshot()
-                                .await
-                                .map(|snapshot| snapshot.generation)
-                                .ok();
-                            worker_runtime.apply_watcher_event(&event, &cancelled).await;
-                            if full_rescan {
-                                next_rescan =
-                                    Some(std::time::Instant::now() + INDEX_RESCAN_INTERVAL);
-                            }
-                            if cancelled.is_cancelled() {
-                                break;
-                            }
-                            let current_generation = worker_runtime
-                                .index()
-                                .snapshot()
-                                .await
-                                .map(|snapshot| snapshot.generation)
-                                .ok();
-                            let verified_rescan = full_rescan
-                                && matches!(worker_runtime.state(), CodebaseRuntimeState::Ready(_));
-                            if previous_generation != current_generation || verified_rescan {
-                                if let Err(error) =
-                                    worker_runtime.index().handoff_matching_overlays().await
-                                {
-                                    log::warn!("codebase overlay handoff failed: {error}");
-                                }
-                                if let Err(error) = symbol_index.reconcile().await {
-                                    log::warn!("symbol-index reconcile failed: {error}");
-                                }
-                                if let Err(error) = symbol_index.reconcile_overlay() {
-                                    log::warn!("symbol-index overlay reconcile failed: {error}");
-                                }
-                                if let Some(semantic) = &semantic {
-                                    // A persisted source index can already match a startup rescan,
-                                    // while the selected model still has no matching vectors. Do
-                                    // not cancel a current sync or rebuild ready vectors for a
-                                    // duplicate hint that leaves the source generation unchanged.
-                                    if previous_generation != current_generation
-                                        || matches!(
-                                            semantic.snapshot().state,
-                                            SemanticIndexJobState::Idle
-                                                | SemanticIndexJobState::Stale
-                                        )
-                                    {
-                                        semantic.schedule().await;
-                                    }
-                                }
+                        let Some(delay) = delay else {
+                            break pending.take_event();
+                        };
+                        delay
+                    };
+                    tokio::select! {
+                        biased;
+                        _ = stop.cancelled() => break 'refresh,
+                        _ = tokio::time::sleep(delay) => {},
+                        _ = worker_wake.notified() => {}
+                    }
+                };
+                if let Some(event) = event {
+                    let full_rescan = matches!(event, FileWatcherEvent::RescanRequired { .. });
+                    let previous_generation = runtime
+                        .index()
+                        .snapshot()
+                        .await
+                        .map(|snapshot| snapshot.generation)
+                        .ok();
+                    runtime.apply_watcher_event(&event, &stop).await;
+                    if full_rescan {
+                        next_rescan = Some(tokio::time::Instant::now() + INDEX_RESCAN_INTERVAL);
+                    }
+                    if stop.is_cancelled() {
+                        break;
+                    }
+                    let current_generation = runtime
+                        .index()
+                        .snapshot()
+                        .await
+                        .map(|snapshot| snapshot.generation)
+                        .ok();
+                    let verified_rescan =
+                        full_rescan && matches!(runtime.state(), CodebaseRuntimeState::Ready(_));
+                    if previous_generation != current_generation || verified_rescan {
+                        if let Err(error) = runtime.index().handoff_matching_overlays().await {
+                            log::warn!("codebase overlay handoff failed: {error}");
+                        }
+                        if let Err(error) = symbol_index.reconcile().await {
+                            log::warn!("symbol-index reconcile failed: {error}");
+                        }
+                        if let Err(error) = symbol_index.reconcile_overlay() {
+                            log::warn!("symbol-index overlay reconcile failed: {error}");
+                        }
+                        if let Some(semantic) = &semantic {
+                            // A persisted source index can already match a startup rescan,
+                            // while the selected model still has no matching vectors. Do
+                            // not cancel a current sync or rebuild ready vectors for a
+                            // duplicate hint that leaves the source generation unchanged.
+                            if previous_generation != current_generation
+                                || matches!(
+                                    semantic.snapshot().state,
+                                    SemanticIndexJobState::Idle | SemanticIndexJobState::Stale
+                                )
+                            {
+                                semantic.schedule().await;
                             }
                         }
                     }
-                })
-            })
-            .map_err(|error| format!("failed to initialize codebase refresh worker: {error}"))?;
-        Ok(Self {
-            cancellation,
+                }
+            }
+        });
+        Self {
             pending,
-            wake: Some(wake),
-            thread: Some(thread),
-        })
+            wake,
+            worker,
+        }
     }
 
     fn schedule(&self, event: FileWatcherEvent) {
@@ -255,60 +248,35 @@ impl CodebaseRefreshWorker {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .merge(event);
-        if let Some(wake) = &self.wake {
-            match wake.try_send(()) {
-                Ok(()) | Err(std::sync::mpsc::TrySendError::Full(())) => {}
-                Err(std::sync::mpsc::TrySendError::Disconnected(())) => {
-                    log::warn!("codebase refresh worker stopped unexpectedly");
-                }
-            }
+        if self.worker.is_running() {
+            self.wake.notify_one();
+        } else {
+            log::warn!("codebase refresh worker stopped unexpectedly");
         }
     }
 }
 
-impl Drop for CodebaseRefreshWorker {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-        self.wake.take();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-// Registration and teardown can wait on OS helpers. Keep them off the
-// application runtime and let Tokio replace a blocked watcher worker.
-fn watch_runtime() -> Result<&'static tokio::runtime::Runtime, FileSystemWatcherError> {
-    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .thread_name("ash-file-system-watcher")
-                .thread_keep_alive(Duration::from_millis(250))
-                .enable_time()
-                .build()
-                .map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .map_err(|error| FileSystemWatcherError(error.clone()))
-}
-
-#[derive(Default)]
 pub(super) struct FileSystemWatcher {
-    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    stopped: Option<Mutex<std::sync::mpsc::Receiver<()>>>,
+    _worker: crate::host_runtime::Worker,
 }
 
 impl FileSystemWatcher {
     pub(super) fn start(
+        executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
     ) -> Result<Self, FileSystemWatcherError> {
-        Self::start_inner(dir, updates, None, FileSystemWatcherObservers::Required)
+        Self::start_inner(
+            executor,
+            dir,
+            updates,
+            None,
+            FileSystemWatcherObservers::Required,
+        )
     }
 
     pub(super) fn start_for_dir(
+        executor: &Handle,
         managed: &ManagedWatchers,
         dir: Dir,
         updates: Arc<UpdateBroker>,
@@ -316,6 +284,7 @@ impl FileSystemWatcher {
     ) -> Result<Self, FileSystemWatcherError> {
         let group = managed.acquire(watcher_backend(&dir));
         Self::start_inner(
+            executor,
             dir,
             updates,
             Some(dir_id),
@@ -325,6 +294,7 @@ impl FileSystemWatcher {
 
     /// Observes atomic replacement of one authorized metadata file without publishing siblings.
     pub(super) fn start_for_file(
+        executor: &Handle,
         grant: ash_file_access::Grant,
         updates: Arc<UpdateBroker>,
         dir_id: String,
@@ -332,6 +302,7 @@ impl FileSystemWatcher {
         authority: Option<Arc<ash_config::ConfigStore>>,
     ) -> Result<Self, FileSystemWatcherError> {
         Self::start_inner(
+            executor,
             grant.dir().clone(),
             updates,
             Some(dir_id),
@@ -344,14 +315,22 @@ impl FileSystemWatcher {
     }
 
     pub(super) fn start_for_workspace(
+        executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
         dir_id: Option<String>,
     ) -> Option<Self> {
-        Self::start_optional(dir, updates, dir_id, FileSystemWatcherObservers::Workspace)
+        Self::start_optional(
+            executor,
+            dir,
+            updates,
+            dir_id,
+            FileSystemWatcherObservers::Workspace,
+        )
     }
 
     pub(super) fn start_with_observers(
+        executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
         codebase: Arc<CodebaseRuntime>,
@@ -360,6 +339,7 @@ impl FileSystemWatcher {
         changes: Arc<dyn DirFileChangeSink>,
     ) -> Option<Self> {
         Self::start_optional(
+            executor,
             dir,
             updates,
             None,
@@ -373,6 +353,7 @@ impl FileSystemWatcher {
     }
 
     pub(super) fn start_for_session_directory(
+        executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
         session_id: SessionId,
@@ -380,6 +361,7 @@ impl FileSystemWatcher {
     ) -> Option<Self> {
         let root = dir.canonical_path().to_path_buf();
         Self::start_optional(
+            executor,
             dir,
             updates,
             None,
@@ -392,12 +374,13 @@ impl FileSystemWatcher {
     }
 
     fn start_optional(
+        executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
         dir_id: Option<String>,
         observers: FileSystemWatcherObservers,
     ) -> Option<Self> {
-        Self::start_inner(dir, updates, dir_id, observers)
+        Self::start_inner(executor, dir, updates, dir_id, observers)
             .inspect_err(|error| {
                 eprintln!("App Server directory auto-refresh unavailable: {error}")
             })
@@ -405,30 +388,24 @@ impl FileSystemWatcher {
     }
 
     fn start_inner(
+        executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
         dir_id: Option<String>,
         observers: FileSystemWatcherObservers,
     ) -> Result<Self, FileSystemWatcherError> {
-        let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
         let (startup, startup_rx) = std::sync::mpsc::sync_channel(1);
-        let (done, stopped) = std::sync::mpsc::channel();
-        watch_runtime()?.spawn(async move {
-            watch_dir(dir, updates, dir_id, observers, shutdown_rx, startup).await;
-            // Disconnect on both normal completion and unwind.
-            drop(done);
+        let worker = crate::host_runtime::spawn_worker(executor, |stop| {
+            watch_dir(dir, updates, dir_id, observers, stop, startup)
         });
-        let watcher = Self {
-            shutdown: Some(shutdown),
-            stopped: Some(Mutex::new(stopped)),
-        };
-        startup_rx
-            .recv_timeout(FILE_SYSTEM_WATCH_STARTUP_TIMEOUT)
-            .map_err(|error| {
-                FileSystemWatcherError(format!("filesystem watcher did not become ready: {error}"))
-            })?
-            .map_err(FileSystemWatcherError)?;
-        Ok(watcher)
+        crate::host_runtime::blocking(|| {
+            startup_rx.recv_timeout(FILE_SYSTEM_WATCH_STARTUP_TIMEOUT)
+        })
+        .map_err(|error| {
+            FileSystemWatcherError(format!("filesystem watcher did not become ready: {error}"))
+        })?
+        .map_err(FileSystemWatcherError)?;
+        Ok(Self { _worker: worker })
     }
 }
 
@@ -442,19 +419,6 @@ impl fmt::Display for FileSystemWatcherError {
 }
 
 impl std::error::Error for FileSystemWatcherError {}
-
-impl Drop for FileSystemWatcher {
-    fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        // Callers may release grants immediately after drop. Wait for any
-        // in-flight callback and unsubscribe before returning.
-        if let Some(stopped) = self.stopped.take() {
-            let _ = stopped.into_inner().unwrap().recv();
-        }
-    }
-}
 
 // Only server-managed thread directories share this failure domain. Each subscriber
 // still registers its own paths. The last lease releases the helper and event loop.
@@ -481,8 +445,8 @@ impl ManagedWatchers {
         group
     }
 
-    pub(super) fn git_backend(&self) -> Result<Arc<FileWatcher>, String> {
-        let _entered = watch_runtime().map_err(|error| error.to_string())?.enter();
+    pub(super) fn git_backend(&self, executor: &Handle) -> Result<Arc<FileWatcher>, String> {
+        let _entered = executor.enter();
         self.acquire(FileWatcherBackend::Recommended)
             .backend_watcher()
     }
@@ -507,12 +471,16 @@ impl WatchGroup {
     }
 
     fn acquire(backend: FileWatcherBackend, paths: &[WatchPath]) -> Arc<Self> {
-        static GROUPS: Mutex<Vec<Weak<WatchGroup>>> = Mutex::new(Vec::new());
+        // The native backend publishes through its creating runtime's event loop.
+        // A watch owned by another host must survive this host shutting down.
+        let runtime = Handle::current().id();
+        static GROUPS: Mutex<Vec<(tokio::runtime::Id, Weak<WatchGroup>)>> = Mutex::new(Vec::new());
         let mut groups = GROUPS.lock().unwrap();
-        groups.retain(|group| group.strong_count() > 0);
+        groups.retain(|(_, group)| group.strong_count() > 0);
         if let Some(group) = groups
             .iter()
-            .filter_map(Weak::upgrade)
+            .filter(|(id, _)| *id == runtime)
+            .filter_map(|(_, group)| group.upgrade())
             .find(|group| group.backend == backend && group.paths == paths)
         {
             return group;
@@ -520,7 +488,8 @@ impl WatchGroup {
         let watcher = if cfg!(target_os = "macos") && backend == FileWatcherBackend::Recommended {
             groups
                 .iter()
-                .filter_map(Weak::upgrade)
+                .filter(|(id, _)| *id == runtime)
+                .filter_map(|(_, group)| group.upgrade())
                 .find(|group| group.backend == backend && group.overlaps(paths))
                 .map(|group| group.watcher.clone())
                 .unwrap_or_default()
@@ -532,7 +501,7 @@ impl WatchGroup {
             paths: paths.to_vec(),
             watcher,
         });
-        groups.push(Arc::downgrade(&group));
+        groups.push((runtime, Arc::downgrade(&group)));
         group
     }
 }
@@ -592,7 +561,7 @@ async fn recover_watch<T>(
     backend: FileWatcherBackend,
     mut error: String,
     mut register: impl FnMut(FileWatcherBackend) -> Result<T, String>,
-    shutdown: &mut tokio::sync::oneshot::Receiver<()>,
+    shutdown: &ash_async_utils::CancellationToken,
     delays: &[Duration],
 ) -> Option<T> {
     let mut delays = delays.iter();
@@ -613,7 +582,7 @@ async fn recover_watch<T>(
         log::warn!("{error}; retrying directory watch in {delay:?}");
         tokio::select! {
             biased;
-            _ = &mut *shutdown => return None,
+            _ = shutdown.cancelled() => return None,
             _ = tokio::time::sleep(*delay) => {}
         }
         match register(backend) {
@@ -628,7 +597,7 @@ async fn watch_dir(
     updates: Arc<UpdateBroker>,
     dir_id: Option<String>,
     observers: FileSystemWatcherObservers,
-    mut shutdown: tokio::sync::oneshot::Receiver<()>,
+    shutdown: ash_async_utils::CancellationToken,
     startup: std::sync::mpsc::SyncSender<Result<(), String>>,
 ) {
     let optional = !matches!(
@@ -709,11 +678,12 @@ async fn watch_dir(
         result => result,
     };
     let codebase_worker = match (codebase, symbol_index) {
-        (Some(codebase), Some(symbol_index)) => {
-            CodebaseRefreshWorker::start(codebase, symbol_index, codebase_semantic)
-                .inspect_err(|error| log::warn!("{error}"))
-                .ok()
-        }
+        (Some(codebase), Some(symbol_index)) => Some(CodebaseRefreshWorker::start(
+            &Handle::current(),
+            codebase,
+            symbol_index,
+            codebase_semantic,
+        )),
         (None, None) => None,
         _ => unreachable!("codebase and symbol-index observers are installed together"),
     };
@@ -754,14 +724,11 @@ async fn watch_dir(
                 Duration::from_secs(4),
             ];
             let Some(watch) =
-                recover_watch(backend, error, register_backend, &mut shutdown, &delays).await
+                recover_watch(backend, error, register_backend, &shutdown, &delays).await
             else {
                 return;
             };
-            if !matches!(
-                shutdown.try_recv(),
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
-            ) {
+            if shutdown.is_cancelled() {
                 return;
             }
             eprintln!("App Server directory auto-refresh restored");
@@ -789,7 +756,7 @@ async fn watch_dir(
     loop {
         let event = tokio::select! {
             biased;
-            _ = &mut shutdown => break,
+            _ = shutdown.cancelled() => break,
             event = receiver.recv() => event,
         };
         let Some(event) = event else { break };

@@ -5,6 +5,7 @@ use diagnostics::Outcome;
 use opentelemetry::Context;
 use opentelemetry::ContextGuard;
 use opentelemetry::KeyValue;
+use opentelemetry::context::FutureExt as _;
 use opentelemetry::trace::SpanKind;
 use opentelemetry::trace::Status;
 use opentelemetry::trace::TraceContextExt;
@@ -88,6 +89,27 @@ impl Telemetry {
     /// Starts synchronous execution with an earlier admission timestamp. The context is attached
     /// only on the executing thread, while the span duration also includes queued work.
     pub fn start_at(&self, activity: Activity, started_at: SystemTime) -> TelemetrySpan {
+        self.span_at(activity, started_at, |context| context.clone().attach())
+    }
+
+    /// Attach the request context only while polling its future, including after a thread switch.
+    pub async fn in_span<F: Future>(
+        &self,
+        activity: Activity,
+        started_at: SystemTime,
+        work: impl FnOnce(TelemetrySpan<()>) -> F,
+    ) -> F::Output {
+        let span = self.span_at(activity, started_at, |_| ());
+        let context = span.context.clone();
+        work(span).with_context(context).await
+    }
+
+    fn span_at<G>(
+        &self,
+        activity: Activity,
+        started_at: SystemTime,
+        attach: impl FnOnce(&Context) -> G,
+    ) -> TelemetrySpan<G> {
         let span = self
             .provider
             .tracer("ash")
@@ -103,7 +125,7 @@ impl Telemetry {
             .with_start_time(started_at)
             .start(&self.provider.tracer("ash"));
         let context = Context::current_with_span(span);
-        let guard = context.clone().attach();
+        let guard = attach(&context);
         TelemetrySpan {
             context,
             _guard: guard,
@@ -139,14 +161,14 @@ impl Telemetry {
     }
 }
 
-/// A synchronous span scope; dropping it ends the span and restores its parent.
-pub struct TelemetrySpan {
+/// Dropping a span ends the observation. Synchronous spans also restore their parent.
+pub struct TelemetrySpan<G = ContextGuard> {
     context: Context,
-    _guard: ContextGuard,
+    _guard: G,
     outcome: Outcome,
 }
 
-impl TelemetrySpan {
+impl<G> TelemetrySpan<G> {
     /// Identifies a registered RPC without recording its parameters or resource names.
     pub fn record_rpc(&self, method: &'static str, connection_id: u64, request_id: u64) {
         let span = self.context.span();
@@ -196,17 +218,29 @@ fn record_interval(context: &Context, name: &'static str, started: SystemTime, e
 
 /// Measures synchronous work under the current request, including cancellation and failures.
 pub fn measure_current<T>(name: &'static str, operation: impl FnOnce() -> T) -> T {
-    struct Measurement(Context, &'static str, SystemTime, Instant);
-    impl Drop for Measurement {
-        fn drop(&mut self) {
-            record_interval(&self.0, self.1, self.2, self.3.elapsed());
-        }
-    }
-    let _measurement = Measurement(Context::current(), name, SystemTime::now(), Instant::now());
+    let _measurement = Measurement::start(name);
     operation()
 }
 
-impl Drop for TelemetrySpan {
+/// Records the full elapsed interval, including suspension and cancellation.
+pub async fn measure_current_async<T>(name: &'static str, operation: impl Future<Output = T>) -> T {
+    let _measurement = Measurement::start(name);
+    operation.await
+}
+
+struct Measurement(Context, &'static str, SystemTime, Instant);
+impl Measurement {
+    fn start(name: &'static str) -> Self {
+        Self(Context::current(), name, SystemTime::now(), Instant::now())
+    }
+}
+impl Drop for Measurement {
+    fn drop(&mut self) {
+        record_interval(&self.0, self.1, self.2, self.3.elapsed());
+    }
+}
+
+impl<G> Drop for TelemetrySpan<G> {
     fn drop(&mut self) {
         let span = self.context.span();
         span.set_attribute(KeyValue::new(

@@ -157,9 +157,9 @@ fn cmvn_requires_both_full_feature_vectors() {
     assert!(parse_cmvn("<AddShift> [ 0.5 ] <Rescale> [ 0.5 ]", dimensions).is_err());
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires ASH_TEST_DICTATION_MODEL_DIR and ASH_TEST_DICTATION_WAV"]
-fn paraformer_streaming_model_transcribes_real_audio() {
+async fn paraformer_streaming_model_transcribes_real_audio() {
     let directory = std::env::var("ASH_TEST_DICTATION_MODEL_DIR").unwrap();
     let wav = std::env::var("ASH_TEST_DICTATION_WAV").unwrap();
     let imported = tempfile::tempdir().unwrap();
@@ -178,6 +178,7 @@ fn paraformer_streaming_model_transcribes_real_audio() {
     let package = ModelPackage::read(&imported.path().join("verified-import")).unwrap();
     let recognizer = package
         .recognizer(imported.path(), &test_network(), LocalSpeechMode::Dictation)
+        .await
         .expect("load Paraformer");
     let wave = sherpa_onnx::Wave::read(&wav).expect("read recorded audio");
     assert_eq!(wave.sample_rate(), 16000);
@@ -186,16 +187,16 @@ fn paraformer_streaming_model_transcribes_real_audio() {
             .iter()
             .map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16)
             .collect::<Vec<_>>();
-        recognizer.accept_audio(&samples).unwrap();
+        recognizer.accept_audio(&samples).await.unwrap();
     }
-    let text = recognizer.finish().unwrap().text;
+    let text = recognizer.finish().await.unwrap().text;
     eprintln!("Recognized fixed test phrase: {text}");
     assert!(text.contains("了解这个项目的进度"));
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "downloads and loads the pinned model into ASH_TEST_DICTATION_CACHE_DIR"]
-fn streamed_dictation_publishes_and_reuses_the_local_model() {
+async fn streamed_dictation_publishes_and_reuses_the_local_model() {
     use crate::DictationEvent;
     use crate::DictationManager;
     use crate::DictationRequest;
@@ -253,6 +254,7 @@ fn streamed_dictation_publishes_and_reuses_the_local_model() {
                         }
                     },
                 )
+                .await
                 .unwrap();
             assert_eq!(
                 receive.recv_timeout(timeout).unwrap(),
@@ -264,7 +266,7 @@ fn streamed_dictation_publishes_and_reuses_the_local_model() {
                 Some((resume, receive))
             } else {
                 assert_eq!(receive.recv_timeout(timeout).unwrap(), ModelProgress::Ready);
-                models.stop(1, "startup-warmup").unwrap();
+                models.stop(1, "startup-warmup").await.unwrap();
                 None
             }
         } else {
@@ -295,6 +297,7 @@ fn streamed_dictation_publishes_and_reuses_the_local_model() {
                     }
                 },
             )
+            .await
             .unwrap();
         // Stop while the cold recognizer is still preparing. Its worker must
         // consume the queued audio before it can deliver the final result.
@@ -305,9 +308,9 @@ fn streamed_dictation_publishes_and_reuses_the_local_model() {
             observed_wait.recv_timeout(timeout).unwrap();
             resume.send(()).unwrap();
             assert_eq!(receive.recv_timeout(timeout).unwrap(), ModelProgress::Ready);
-            models.stop(1, "startup-warmup").unwrap();
+            models.stop(1, "startup-warmup").await.unwrap();
         }
-        assert_eq!(manager.stop(1, id).unwrap().as_deref(), Some(""));
+        assert_eq!(manager.stop(1, id).await.unwrap().as_deref(), Some(""));
         let progress = progress.lock().unwrap();
         assert_eq!(progress.last(), Some(&ModelProgress::Ready));
         if matches!(id, "warm" | "startup") {

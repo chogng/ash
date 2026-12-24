@@ -113,30 +113,25 @@ async fn diagnostic_trace_records_each_failed_retry_and_actual_semantic_requests
 
 struct CancelledPartialModel(CancellationSource);
 impl ModelService for CancelledPartialModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        unreachable!("stream is implemented");
-    }
-    fn stream(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        sink.emit(ModelStreamEvent::ReasoningDelta(
-            "received reasoning".into(),
-        ))?;
-        sink.emit(ModelStreamEvent::TextDelta("received text".into()))?;
-        self.0.cancel();
-        sink.emit(ModelStreamEvent::TextDelta(
-            " rejected by cancelled consumer".into(),
-        ))?;
-        panic!("cancelled consumer must reject output");
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let sink = sink.expect("streaming invocation");
+            sink.emit(ModelStreamEvent::ReasoningDelta(
+                "received reasoning".into(),
+            ))?;
+            sink.emit(ModelStreamEvent::TextDelta("received text".into()))?;
+            self.0.cancel();
+            sink.emit(ModelStreamEvent::TextDelta(
+                " rejected by cancelled consumer".into(),
+            ))?;
+            panic!("cancelled consumer must reject output");
+        })
     }
 }
 
@@ -221,41 +216,45 @@ impl ToolService for ConsultationTool {
         WeatherTool.definitions()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        WeatherTool.prepare(call)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            WeatherTool
+                .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                .await
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        unreachable!("consultation requires the Core-supplied execution identity")
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let response = crate::AdvisorModelInvoker::new(self.threads.clone()).invoke(
-            crate::AdvisorModelRequest {
-                identity: facts.execution_identity().unwrap(),
-                call_id: &call.id,
-                model: &self.model,
-                instructions: "Review the weather result.",
-                question: "Does this answer the task?",
-                max_output_tokens: 256,
-                reasoning: None,
-            },
-            cancellation,
-        )?;
-        assert_eq!(response.response, text_response("consultation accepted"));
-        Ok(ToolExecutionOutput::Success("reviewed".into()))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            let response = crate::AdvisorModelInvoker::new(self.threads.clone())
+                .invoke_async(
+                    crate::AdvisorModelRequest {
+                        identity: facts.execution_identity().unwrap(),
+                        call_id: &call.id,
+                        model: &self.model,
+                        instructions: "Review the weather result.",
+                        question: "Does this answer the task?",
+                        max_output_tokens: 256,
+                        reasoning: None,
+                    },
+                    cancellation,
+                )
+                .await?;
+            assert_eq!(response.response, text_response("consultation accepted"));
+            Ok(ToolExecutionOutput::Success("reviewed".into()))
+        })
     }
 }
 

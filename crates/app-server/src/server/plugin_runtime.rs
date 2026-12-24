@@ -9,6 +9,9 @@ pub(super) struct PluginWatcher {
 }
 
 impl PluginWatcher {
+    pub(super) async fn shutdown(&self) {
+        self._worker.shutdown().await;
+    }
     pub(super) fn start(
         authority: &PluginActivationAuthority,
         updates: Arc<UpdateBroker>,
@@ -16,15 +19,24 @@ impl PluginWatcher {
     ) -> Self {
         let (changes, unsubscribe) = authority.subscribe_cancellable();
         let worker = crate::server::subscription_worker::SubscriptionWorker::start(
-            "ash-plugin-notifications",
+            changes,
             unsubscribe,
-            move || {
-                for change in changes {
-                    updates.publish_plugins_changed(change.revision, change.activation_generation);
-                    if let Some(skills) = &skills
-                        && let Err(error) = skills.list(SkillCatalogReload::Refresh)
-                    {
-                        log::error!("failed to reconcile Plugin Skill sources: {error}");
+            move |change| {
+                updates.publish_plugins_changed(change.revision, change.activation_generation);
+                let skills = skills.clone();
+                async move {
+                    if let Some(skills) = skills {
+                        match tokio::task::spawn_blocking(move || {
+                            skills.list(SkillCatalogReload::Refresh)
+                        })
+                        .await
+                        {
+                            Ok(Ok(_)) => {}
+                            Ok(Err(error)) => {
+                                log::error!("failed to reconcile Plugin Skill sources: {error}")
+                            }
+                            Err(error) => log::error!("Plugin Skill refresh failed: {error}"),
+                        }
                     }
                 }
             },

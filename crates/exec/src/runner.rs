@@ -110,7 +110,7 @@ impl ExecRunner {
         self
     }
 
-    pub fn run<S, K>(
+    pub async fn run<S, K>(
         &self,
         request: ExecRunRequest,
         mut sink: S,
@@ -129,9 +129,12 @@ impl ExecRunner {
             self.client_info.clone(),
             self.execution_root.clone(),
         )
+        .await
         .map_err(|error| ExecError::StartAppServer(error.to_string()))?;
-        let result = self.run_connected(&mut connection, request, &mut sink, cancellation);
-        let shutdown = connection.close();
+        let result = self
+            .run_connected(&mut connection, request, &mut sink, cancellation)
+            .await;
+        let shutdown = connection.close().await;
         match (result, shutdown) {
             (Err(error), _) => Err(error),
             (Ok(_), Err(error)) => Err(ExecError::Shutdown(error.to_string())),
@@ -168,7 +171,7 @@ impl ExecRunner {
         Ok(())
     }
 
-    fn run_connected<C, S, K>(
+    async fn run_connected<C, S, K>(
         &self,
         connection: &mut C,
         request: ExecRunRequest,
@@ -180,7 +183,7 @@ impl ExecRunner {
         S: ExecEventSink + ?Sized,
         K: ExecCancellation + ?Sized,
     {
-        crate::run_loop::run_connected(self.options, connection, request, sink, cancellation)
+        crate::run_loop::run_connected(self.options, connection, request, sink, cancellation).await
     }
 }
 

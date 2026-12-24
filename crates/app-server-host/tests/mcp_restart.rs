@@ -23,11 +23,11 @@ use tempfile::tempdir;
 const SERVER_ID: &str = "user:mcp:restart";
 const WAIT: Duration = Duration::from_secs(10);
 
-#[test]
-fn disabled_mcp_stays_disabled_after_a_temporary_connection_and_process_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabled_mcp_stays_disabled_after_a_temporary_connection_and_process_restart() {
     let root = tempdir().unwrap();
     let fixture = McpFixture::start();
-    let start = || {
+    let start = async || {
         AppServerSession::start_stdio(
             StdioAppServerCommand::new(env!("CARGO_BIN_EXE_ash-app-server"))
                 .with_argument("--listen")
@@ -40,10 +40,11 @@ fn disabled_mcp_stays_disabled_after_a_temporary_connection_and_process_restart(
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap()
     };
-    let first = start();
-    let initial = call(&first, "config/read", json!({}));
+    let first = start().await;
+    let initial = call(&first, "config/read", json!({})).await;
     let configured = call(
         &first,
         "mcp/server/upsert",
@@ -57,43 +58,44 @@ fn disabled_mcp_stays_disabled_after_a_temporary_connection_and_process_restart(
                 "enablement": "disabled"
             }
         }),
-    );
-    assert_status(&first, "disabled", 0);
+    )
+    .await;
+    assert_status(&first, "disabled", 0).await;
     assert_eq!(fixture.initializations.load(Ordering::SeqCst), 0);
 
     // A successful real handshake makes this distinguish a temporary runtime connection
     // from a command that was merely accepted without ever reaching the MCP transport.
     assert_eq!(
-        call(&first, "mcp/server/connect", json!({"serverId": SERVER_ID}))["intent"],
+        call(&first, "mcp/server/connect", json!({"serverId": SERVER_ID})).await["intent"],
         "connect"
     );
-    assert_status(&first, "connected", 1);
-    let persisted = call(&first, "config/read", json!({}));
+    assert_status(&first, "connected", 1).await;
+    let persisted = call(&first, "config/read", json!({})).await;
     assert_eq!(persisted["revision"], configured["revision"]);
     assert_eq!(persisted["mcpServers"][SERVER_ID]["enablement"], "disabled");
-    first.shutdown().unwrap();
+    first.shutdown().await.unwrap();
     let handshakes = fixture.initializations.load(Ordering::SeqCst);
     assert!(handshakes > 0);
 
-    let second = start();
+    let second = start().await;
     assert_eq!(
-        call(&second, "config/read", json!({}))["mcpServers"],
+        call(&second, "config/read", json!({})).await["mcpServers"],
         persisted["mcpServers"]
     );
-    assert_status(&second, "disabled", 0);
-    second.shutdown().unwrap();
+    assert_status(&second, "disabled", 0).await;
+    second.shutdown().await.unwrap();
     assert_eq!(fixture.initializations.load(Ordering::SeqCst), handshakes);
 
     // The same persisted declaration still works after restart when explicitly connected.
     // This rules out a broken fixture or lost configuration explaining the disabled state.
-    let third = start();
-    call(&third, "mcp/server/connect", json!({"serverId": SERVER_ID}));
-    assert_status(&third, "connected", 1);
+    let third = start().await;
+    call(&third, "mcp/server/connect", json!({"serverId": SERVER_ID})).await;
+    assert_status(&third, "connected", 1).await;
     assert!(fixture.initializations.load(Ordering::SeqCst) > handshakes);
-    third.shutdown().unwrap();
+    third.shutdown().await.unwrap();
 }
 
-fn call(session: &AppServerSession, method: &str, params: Value) -> Value {
+async fn call(session: &AppServerSession, method: &str, params: Value) -> Value {
     static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(100);
     let id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
     let response = session
@@ -102,16 +104,17 @@ fn call(session: &AppServerSession, method: &str, params: Value) -> Value {
         .round_trip(
             &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string(),
         )
+        .await
         .unwrap();
     let response: Value = serde_json::from_str(&response).unwrap();
     assert!(response.get("error").is_none(), "{method}: {response}");
     response.get("result").expect("RPC result").clone()
 }
 
-fn assert_status(session: &AppServerSession, state: &str, tools: u64) {
+async fn assert_status(session: &AppServerSession, state: &str, tools: u64) {
     let deadline = Instant::now() + WAIT;
     loop {
-        let snapshot = call(session, "mcp/server/status", json!({}));
+        let snapshot = call(session, "mcp/server/status", json!({})).await;
         let server = snapshot["servers"]
             .as_array()
             .unwrap()

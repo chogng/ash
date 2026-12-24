@@ -257,8 +257,9 @@ impl ModelPackage {
                 .await?;
                 progress(ModelProgress::Loading);
                 let package = Self::read(&install.staging)?;
-                let recognizer =
-                    package.recognizer(home, media_network, LocalSpeechMode::Dictation)?;
+                let recognizer = package
+                    .recognizer(home, media_network, LocalSpeechMode::Dictation)
+                    .await?;
                 drop(recognizer);
                 cancellation.check().map_err(|error| error.to_string())?;
                 install.publish(&directory)?;
@@ -292,13 +293,13 @@ impl ModelPackage {
         Ok(package)
     }
 
-    pub(crate) fn recognizer(
+    pub(crate) async fn recognizer(
         &self,
         home: &std::path::Path,
         media_network: &OutboundNetworkSnapshot,
         mode: LocalSpeechMode,
     ) -> Result<crate::recognizer::Recognizer, String> {
-        let executable = crate::recognizer::executable(home, media_network)?;
+        let executable = crate::recognizer::executable(home, media_network).await?;
         crate::recognizer::Recognizer::open(
             &executable,
             &self.encoder,
@@ -309,6 +310,7 @@ impl ModelPackage {
                 LocalSpeechMode::Conversation => crate::recognizer::RecognitionMode::Conversation,
             },
         )
+        .await
         .map_err(|error| error.to_string())
     }
 
@@ -364,7 +366,9 @@ impl ModelPackage {
         }
         progress(ModelProgress::Loading);
         let package = Self::read(&install.staging)?;
-        let recognizer = package.recognizer(home, media_network, LocalSpeechMode::Dictation)?;
+        let recognizer = package
+            .recognizer(home, media_network, LocalSpeechMode::Dictation)
+            .await?;
         drop(recognizer);
         cancellation.check().map_err(|error| error.to_string())?;
         install.publish(&destination)
@@ -552,88 +556,86 @@ async fn download(
     completed_bytes: u64,
     progress: Arc<dyn Fn(ModelProgress) + Send + Sync>,
 ) -> Result<(), String> {
-    let client = client.clone();
     let name = file.name.as_str();
     let url = format!("{base_url}/{name}");
-    let cancellation = cancellation.clone();
-    tokio::task::spawn_blocking(move || {
-        struct FileSink {
-            file: std::fs::File,
-            digest: Sha256,
-            downloaded_bytes: u64,
-            reported_bytes: u64,
-            completed_bytes: u64,
-            progress: Arc<dyn Fn(ModelProgress) + Send + Sync>,
-            name: String,
+    struct FileSink {
+        file: std::fs::File,
+        digest: Sha256,
+        downloaded_bytes: u64,
+        reported_bytes: u64,
+        completed_bytes: u64,
+        progress: Arc<dyn Fn(ModelProgress) + Send + Sync>,
+        name: String,
+    }
+    impl FileSink {
+        fn report_progress(&self) {
+            (self.progress)(ModelProgress::Downloading {
+                file: self.name.clone(),
+                downloaded_bytes: self.downloaded_bytes,
+                package_downloaded_bytes: self.completed_bytes + self.downloaded_bytes,
+            });
         }
-        impl FileSink {
-            fn report_progress(&self) {
-                (self.progress)(ModelProgress::Downloading {
-                    file: self.name.clone(),
-                    downloaded_bytes: self.downloaded_bytes,
-                    package_downloaded_bytes: self.completed_bytes + self.downloaded_bytes,
-                });
+    }
+    impl HttpBodySink for FileSink {
+        fn emit(&mut self, chunk: &[u8]) -> Result<(), HttpClientError> {
+            async_utils::runtime::blocking(|| self.file.write_all(chunk))
+                .map_err(|error| HttpClientError::Transport(error.to_string()))?;
+            self.digest.update(chunk);
+            self.downloaded_bytes += chunk.len() as u64;
+            if self.downloaded_bytes - self.reported_bytes >= 1024 * 1024 {
+                self.reported_bytes = self.downloaded_bytes;
+                self.report_progress();
             }
+            Ok(())
         }
-        impl HttpBodySink for FileSink {
-            fn emit(&mut self, chunk: &[u8]) -> Result<(), HttpClientError> {
-                self.file
-                    .write_all(chunk)
-                    .map_err(|error| HttpClientError::Transport(error.to_string()))?;
-                self.digest.update(chunk);
-                self.downloaded_bytes += chunk.len() as u64;
-                if self.downloaded_bytes - self.reported_bytes >= 1024 * 1024 {
-                    self.reported_bytes = self.downloaded_bytes;
-                    self.report_progress();
-                }
-                Ok(())
-            }
-        }
-        let request = HttpRequest::new(
-            HttpMethod::Get,
-            url,
-            // ModelScope rejects requests with an empty User-Agent at its CDN.
-            vec![http_client::HttpHeader::new(
-                "User-Agent",
-                concat!("Ash/", env!("CARGO_PKG_VERSION")),
-            )],
-            vec![],
-        )
-        .map_err(|error| error.to_string())?;
-        let mut sink = FileSink {
-            file: std::fs::File::create(path).map_err(|error| error.to_string())?,
-            digest: Sha256::new(),
-            downloaded_bytes: 0,
-            reported_bytes: 0,
-            completed_bytes,
-            progress: Arc::clone(&progress),
-            name: name.into(),
-        };
-        sink.report_progress();
-        let response = client
-            .execute_streaming_with_cancellation(&request, &cancellation, &mut sink)
-            .map_err(|error| format!("Could not download dictation model {name}: {error}"))?;
-        if response.status() != 200 {
-            return Err(format!(
-                "Could not download dictation model {name}: HTTP {}",
-                response.status()
-            ));
-        }
-        sink.file.sync_all().map_err(|error| error.to_string())?;
-        sink.report_progress();
-        progress(ModelProgress::Checking);
-        if sink.downloaded_bytes != file.size_bytes {
-            return Err(format!("Dictation model {name} has an unexpected size"));
-        }
-        if format!("{:x}", sink.digest.finalize()) != file.sha256 {
-            return Err(format!(
-                "Dictation model {name} failed SHA-256 verification"
-            ));
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    }
+    let request = HttpRequest::new(
+        HttpMethod::Get,
+        url,
+        // ModelScope rejects requests with an empty User-Agent at its CDN.
+        vec![http_client::HttpHeader::new(
+            "User-Agent",
+            concat!("Ash/", env!("CARGO_PKG_VERSION")),
+        )],
+        vec![],
+    )
+    .map_err(|error| error.to_string())?;
+    let mut sink = FileSink {
+        file: tokio::fs::File::create(path)
+            .await
+            .map_err(|error| error.to_string())?
+            .into_std()
+            .await,
+        digest: Sha256::new(),
+        downloaded_bytes: 0,
+        reported_bytes: 0,
+        completed_bytes,
+        progress: Arc::clone(&progress),
+        name: name.into(),
+    };
+    sink.report_progress();
+    let response = client
+        .send_async(&request, cancellation, Some(&mut sink))
+        .await
+        .map_err(|error| format!("Could not download dictation model {name}: {error}"))?;
+    if response.status() != 200 {
+        return Err(format!(
+            "Could not download dictation model {name}: HTTP {}",
+            response.status()
+        ));
+    }
+    async_utils::runtime::blocking(|| sink.file.sync_all()).map_err(|error| error.to_string())?;
+    sink.report_progress();
+    progress(ModelProgress::Checking);
+    if sink.downloaded_bytes != file.size_bytes {
+        return Err(format!("Dictation model {name} has an unexpected size"));
+    }
+    if format!("{:x}", sink.digest.finalize()) != file.sha256 {
+        return Err(format!(
+            "Dictation model {name} failed SHA-256 verification"
+        ));
+    }
+    Ok(())
 }
 
 fn parse_cmvn(cmvn: &str, dimensions: usize) -> Result<(String, String), String> {

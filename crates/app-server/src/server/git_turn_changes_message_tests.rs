@@ -129,32 +129,35 @@ async fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exac
 
     struct RecordingModel(Mutex<Vec<ModelRef>>);
     impl core_api::ModelService for RecordingModel {
-        fn invoke(
-            &self,
-            selection: core_api::ModelSelection<'_>,
-            request: &ash_protocol::ModelRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, core_api::CoreError> {
-            let core_api::ModelSelection::Session(model) = selection else {
-                panic!("commit messages must not fall back to the global model");
-            };
-            self.0.lock().unwrap().push(model.clone());
-            let instructions = request.instructions.as_deref().unwrap();
-            if model.model.as_str() == "override-model" {
-                assert!(instructions.contains("Use a short subject.\nAdd a Testing section."));
-            } else {
-                assert!(instructions.contains("Conventional Commit subject"));
-            }
-            let input = format!("{:?}", request.input);
-            assert!(input.contains("+Synthetic source change"));
-            assert!(!input.contains("Later unrelated conversation"));
-            Ok(ash_protocol::ModelResponse {
-                output: vec![ash_protocol::ResponseItem::Text(
-                    "feat: synthetic source change".into(),
-                )],
-                usage: None,
-                billing: None,
-                stop_reason: ash_protocol::StopReason::Completed,
+        fn execute_async<'a>(
+            &'a self,
+            selection: core_api::ModelSelection<'a>,
+            request: &'a ash_protocol::ModelRequest,
+            _: &'a ash_async_utils::CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let core_api::ModelSelection::Session(model) = selection else {
+                    panic!("commit messages must not fall back to the global model");
+                };
+                self.0.lock().unwrap().push(model.clone());
+                let instructions = request.instructions.as_deref().unwrap();
+                if model.model.as_str() == "override-model" {
+                    assert!(instructions.contains("Use a short subject.\nAdd a Testing section."));
+                } else {
+                    assert!(instructions.contains("Conventional Commit subject"));
+                }
+                let input = format!("{:?}", request.input);
+                assert!(input.contains("+Synthetic source change"));
+                assert!(!input.contains("Later unrelated conversation"));
+                Ok(ash_protocol::ModelResponse {
+                    output: vec![ash_protocol::ResponseItem::Text(
+                        "feat: synthetic source change".into(),
+                    )],
+                    usage: None,
+                    billing: None,
+                    stop_reason: ash_protocol::StopReason::Completed,
+                })
             })
         }
     }
@@ -307,6 +310,7 @@ async fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exac
             .unwrap();
         store.insert(&record).await.unwrap();
         let updates = super::super::update_broker::UpdateBroker::default();
+        let cancellation = ash_async_utils::CancellationSource::new();
         // Switching the selection revokes the previous grant, including in inheritance mode.
         assert!(
             super::generate_message(
@@ -316,7 +320,8 @@ async fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exac
                 &config,
                 &dir,
                 &updates,
-                &record.change_set_id
+                &record.change_set_id,
+                &cancellation.token(),
             )
             .await
             .is_err()
@@ -336,6 +341,7 @@ async fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exac
             &dir,
             &updates,
             &record.change_set_id,
+            &cancellation.token(),
         )
         .await
         .unwrap();

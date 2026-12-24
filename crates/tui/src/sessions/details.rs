@@ -217,7 +217,7 @@ fn execution_label(node: &AgentTreeNodeProjection) -> &'static str {
 #[path = "details_tests.rs"]
 mod tests;
 
-pub(crate) fn load_details<T: ash_app_server_client::JsonRpcTransport>(
+pub(crate) async fn load_details<T: ash_app_server_client::JsonRpcTransport>(
     client: &mut ash_app_server_client::AppServerClient<T>,
     generation: u64,
     session_id: SessionId,
@@ -228,6 +228,7 @@ pub(crate) fn load_details<T: ash_app_server_client::JsonRpcTransport>(
             .read_session(
                 ash_app_server_protocol::protocol::session::SessionReadParams { session_id },
             )
+            .await
             .map_err(|error| error.to_string()),
     }
 }

@@ -130,7 +130,7 @@ impl CommandRequest {
         }
     }
 
-    pub(crate) fn execute(
+    pub(crate) async fn execute(
         self,
         mut client: AppServerRequestHandle,
         current: Option<Conversation>,
@@ -158,53 +158,58 @@ impl CommandRequest {
                         source_turn_id,
                         submission,
                         approval_mode,
-                    );
+                    )
+                    .await;
                     return SessionCompletion::InlineQuestionSubmitted { scope, result };
                 }
-                let result = current
-                    .ok_or_else(|| {
+                let result = async {
+                    let current = current.ok_or_else(|| {
                         "Send a message in this session before starting a side chat.".to_owned()
-                    })
-                    .and_then(|current| {
-                        let title = submission
-                            .display_text
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        let source_turn_id = current
-                            .conversation
-                            .side_chat_source_turn(&mut client, source_turn_id)
-                            .map_err(|error| error.to_string())?;
-                        let branch = current
-                            .conversation
-                            .create_side_chat(
-                                &mut client,
-                                source_turn_id,
-                                title.chars().take(100).collect(),
-                                presentation,
-                            )
-                            .map_err(|error| error.to_string())?;
-                        crate::thread::submit_side_question(
-                            &mut client,
-                            ThreadRequestScope::new(
-                                branch.session_id(),
-                                branch.thread_id(),
-                                branch.thread_sequence(),
-                            ),
-                            submission,
-                            approval_mode,
-                        )
+                    })?;
+                    let title = submission
+                        .display_text
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let source_turn_id = current
+                        .conversation
+                        .side_chat_source_turn(&mut client, source_turn_id)
+                        .await
                         .map_err(|error| error.to_string())?;
-                        finish_conversation_request(
+                    let branch = current
+                        .conversation
+                        .create_side_chat(
                             &mut client,
-                            branch,
-                            Some(current.subscription),
-                            ConversationChange {
-                                notice: "Opened a side chat.".into(),
-                                transcript: super::ConversationTranscript::Replace,
-                            },
+                            source_turn_id,
+                            title.chars().take(100).collect(),
+                            presentation,
                         )
-                    });
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    crate::thread::submit_side_question(
+                        &mut client,
+                        ThreadRequestScope::new(
+                            branch.session_id(),
+                            branch.thread_id(),
+                            branch.thread_sequence(),
+                        ),
+                        submission,
+                        approval_mode,
+                    )
+                    .await
+                    .map_err(|error| error.to_string())?;
+                    finish_conversation_request(
+                        &mut client,
+                        branch,
+                        Some(current.subscription),
+                        ConversationChange {
+                            notice: "Opened a side chat.".into(),
+                            transcript: super::ConversationTranscript::Replace,
+                        },
+                    )
+                    .await
+                }
+                .await;
                 SessionCompletion::ThreadChanged(result)
             }
             Self::Fork {
@@ -212,73 +217,95 @@ impl CommandRequest {
                 approval_mode,
             } => SessionCompletion::Forked {
                 command: fork_command(&prompt),
-                result: current
-                    .ok_or_else(|| "No active session".to_owned())
-                    .and_then(|current| {
+                result: match current.ok_or_else(|| "No active session".to_owned()) {
+                    Ok(current) => {
                         fork_session(&mut client, &current.conversation, &prompt, approval_mode)
-                    }),
+                            .await
+                    }
+                    Err(error) => Err(error),
+                },
             },
             Self::Preview { generation, params } => SessionCompletion::Preview {
                 generation,
                 result: client
                     .read_session_thread(params)
+                    .await
                     .map_err(|error| error.to_string()),
             },
             Self::Restore { session_id } => SessionCompletion::Catalog(
-                super::restore(&mut client, session_id).map_err(|error| error.to_string()),
+                super::restore(&mut client, session_id)
+                    .await
+                    .map_err(|error| error.to_string()),
             ),
             Self::RestoreAndOpen { session_id } => {
                 let command = format!("/resume {session_id}");
-                let result = ActiveConversation::restore_and_open(&mut client, session_id)
+                let result = match ActiveConversation::restore_and_open(&mut client, session_id)
+                    .await
                     .map_err(|error| error.to_string())
-                    .and_then(|conversation| finish_resume(&mut client, current, conversation));
+                {
+                    Ok(conversation) => finish_resume(&mut client, current, conversation).await,
+                    Err(error) => Err(error),
+                };
                 SessionCompletion::Changed { command, result }
             }
             Self::Delete { session_id } => SessionCompletion::Catalog(
-                super::delete(&mut client, session_id).map_err(|error| error.to_string()),
+                super::delete(&mut client, session_id)
+                    .await
+                    .map_err(|error| error.to_string()),
             ),
             Self::Resume {
                 session_id,
                 preferred_thread_id,
             } => {
                 let command = format!("/resume {session_id}");
-                let result = ActiveConversation::open(
+                let result = match ActiveConversation::open(
                     &mut client,
                     &session_id,
                     preferred_thread_id.as_ref(),
                 )
+                .await
                 .map_err(|error| error.to_string())
-                .and_then(|conversation| finish_resume(&mut client, current, conversation));
+                {
+                    Ok(conversation) => finish_resume(&mut client, current, conversation).await,
+                    Err(error) => Err(error),
+                };
                 SessionCompletion::Changed { command, result }
             }
             Self::Archive { session_ids } => SessionCompletion::Catalog(
-                archive(&mut client, session_ids).map_err(|error| error.to_string()),
+                archive(&mut client, session_ids)
+                    .await
+                    .map_err(|error| error.to_string()),
             ),
             Self::CreateAndEnter {
                 submission,
                 approval_mode,
-            } => SessionCompletion::ManagerCreated(create_manager_session_and_start(
-                client,
-                current.map(|c| c.subscription),
-                submission,
-                approval_mode,
-                root,
-            )),
+            } => SessionCompletion::ManagerCreated(
+                create_manager_session_and_start(
+                    client,
+                    current.map(|c| c.subscription),
+                    submission,
+                    approval_mode,
+                    root,
+                )
+                .await,
+            ),
             Self::SwitchThread { thread_id } => {
-                let result = current
-                    .ok_or_else(|| "No active session".to_owned())
-                    .and_then(|mut current| {
-                        let change = current
-                            .conversation
-                            .select_thread(&mut client, thread_id)
-                            .map_err(|error| error.to_string())?;
-                        finish_conversation_request(
-                            &mut client,
-                            current.conversation,
-                            Some(current.subscription),
-                            change,
-                        )
-                    });
+                let result = async {
+                    let mut current = current.ok_or_else(|| "No active session".to_owned())?;
+                    let change = current
+                        .conversation
+                        .select_thread(&mut client, thread_id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    finish_conversation_request(
+                        &mut client,
+                        current.conversation,
+                        Some(current.subscription),
+                        change,
+                    )
+                    .await
+                }
+                .await;
                 SessionCompletion::ThreadChanged(result)
             }
         }
@@ -322,7 +349,7 @@ pub(crate) fn prepare_command(approval_mode: ApprovalMode, command: Command) -> 
     }
 }
 
-fn finish_resume(
+async fn finish_resume(
     client: &mut AppServerRequestHandle,
     current: Option<Conversation>,
     conversation: ActiveConversation,
@@ -341,9 +368,10 @@ fn finish_resume(
         current.map(|value| value.subscription),
         change,
     )
+    .await
 }
 
-pub(crate) fn finish_conversation_request(
+pub(crate) async fn finish_conversation_request(
     client: &mut AppServerRequestHandle,
     conversation: ActiveConversation,
     subscription: Option<ThreadSubscription>,
@@ -353,6 +381,7 @@ pub(crate) fn finish_conversation_request(
         Some(mut subscription) => {
             let switch = subscription
                 .switch(client, conversation.session_id(), conversation.thread_id())
+                .await
                 .map_err(subscription_error)?;
             (subscription, switch)
         }
@@ -362,6 +391,7 @@ pub(crate) fn finish_conversation_request(
                 conversation.session_id(),
                 conversation.thread_id(),
             )
+            .await
             .map_err(subscription_error)?;
             (
                 subscription,
@@ -380,7 +410,7 @@ pub(crate) fn finish_conversation_request(
     })
 }
 
-pub(crate) fn create_manager_session_and_start(
+pub(crate) async fn create_manager_session_and_start(
     mut client: AppServerRequestHandle,
     subscription: Option<ThreadSubscription>,
     submission: ChatSubmission,
@@ -388,13 +418,14 @@ pub(crate) fn create_manager_session_and_start(
     root: &Path,
 ) -> Result<ManagerSessionCompletion, String> {
     let conversation = ActiveConversation::start_at(&mut client, String::new(), root)
+        .await
         .map_err(|error| error.to_string())?;
     let change = ConversationChange {
         notice: String::new(),
         transcript: super::ConversationTranscript::Clear,
     };
     let conversation =
-        finish_conversation_request(&mut client, conversation, subscription, change)?;
+        finish_conversation_request(&mut client, conversation, subscription, change).await?;
     let scope = ThreadRequestScope::new(
         conversation.conversation.session_id(),
         conversation.conversation.thread_id(),
@@ -406,7 +437,8 @@ pub(crate) fn create_manager_session_and_start(
         submission,
         approval_mode,
         conversation.subscription.history(),
-    );
+    )
+    .await;
     Ok(ManagerSessionCompletion { conversation, turn })
 }
 
@@ -456,7 +488,7 @@ fn fork_command(prompt: &str) -> String {
     }
 }
 
-fn fork_session(
+async fn fork_session(
     client: &mut AppServerRequestHandle,
     source: &ActiveConversation,
     prompt: &str,
@@ -473,19 +505,21 @@ fn fork_session(
                 title: format!("Fork of {}", source.title()),
             },
         })
+        .await
         .and_then(super::active::expect_thread_result)
         .map_err(|error| error.to_string())?;
     let session_id = result.session.session_id;
     let status = if prompt.is_empty() {
         ForkStatus::Waiting
     } else {
-        let start = (|| {
+        let start = (async || {
             let thread = client
                 .read_session_thread(SessionThreadReadParams {
                     session_id: session_id.clone(),
                     thread_id: result.thread_id.clone(),
                     history: None,
-                })?
+                })
+                .await?
                 .thread;
             crate::thread::submit_prompt(
                 client,
@@ -497,7 +531,9 @@ fn fork_session(
                 },
                 approval_mode,
             )
-        })();
+            .await
+        })()
+        .await;
         match start {
             Ok(_) => ForkStatus::Started,
             Err(error) => ForkStatus::StartFailed(error.to_string()),

@@ -84,11 +84,13 @@ impl Extension for GitHubAuthenticationExtension {
         let events = self.events.clone();
         context
             .data_channels
-            .register("authentication.github", move |request, token| {
-                token.check_cancelled()?;
-                let result: Result<GitHubAuthenticationResponse, LoginError> =
-                    CoreServices::with_invocation(token.clone(), || {
-                        (|| {
+            .register_async("authentication.github", move |request, token| {
+                let driver = driver.clone();
+                let events = events.clone();
+                async move {
+                    token.check_cancelled()?;
+                    let result: Result<GitHubAuthenticationResponse, LoginError> =
+                        CoreServices::with_invocation(token.clone(), async {
                             let driver =
                                 driver
                                     .lock()
@@ -105,11 +107,13 @@ impl Extension for GitHubAuthenticationExtension {
                                     GitHubAuthenticationResponse::Authentication(match request {
                                         AuthenticationRequest::ReadAccounts => {
                                             AuthenticationResponse::Accounts(
-                                                driver.read_accounts()?,
+                                                driver.read_accounts().await?,
                                             )
                                         }
                                         AuthenticationRequest::Begin(request) => {
-                                            AuthenticationResponse::Begun(driver.begin(request)?)
+                                            AuthenticationResponse::Begun(
+                                                driver.begin(request).await?,
+                                            )
                                         }
                                         AuthenticationRequest::Cancel(id) => {
                                             events
@@ -117,10 +121,12 @@ impl Extension for GitHubAuthenticationExtension {
                                                 .lock()
                                                 .expect("completion lock")
                                                 .remove(&id);
-                                            AuthenticationResponse::Cancelled(driver.cancel(&id)?)
+                                            AuthenticationResponse::Cancelled(
+                                                driver.cancel(&id).await?,
+                                            )
                                         }
                                         AuthenticationRequest::Logout(account) => {
-                                            driver.logout(&account)?;
+                                            driver.logout(&account).await?;
                                             AuthenticationResponse::LoggedOut
                                         }
                                         AuthenticationRequest::PollCompletion(id) => {
@@ -135,58 +141,47 @@ impl Extension for GitHubAuthenticationExtension {
                                     })
                                 }
                                 GitHubAuthenticationRequest::Accounts => {
-                                    GitHubAuthenticationResponse::Accounts(driver.accounts()?)
+                                    GitHubAuthenticationResponse::Accounts(driver.accounts().await?)
                                 }
                                 GitHubAuthenticationRequest::ConnectToken {
                                     host,
                                     token: value,
                                 } => {
                                     let source = ash_async_utils::CancellationSource::new();
-                                    let done = std::sync::atomic::AtomicBool::new(false);
-                                    let account = std::thread::scope(|scope| {
-                                        let source_ref = &source;
-                                        let token_ref = &token;
-                                        let done_ref = &done;
-                                        scope.spawn(move || {
-                                            while !done_ref
-                                                .load(std::sync::atomic::Ordering::Acquire)
-                                            {
-                                                if token_ref.is_cancellation_requested() {
-                                                    source_ref.cancel();
-                                                    break;
-                                                }
-                                                std::thread::sleep(
-                                                    std::time::Duration::from_millis(10),
-                                                );
-                                            }
-                                        });
-                                        let result = driver.connect_token(
-                                            &host,
-                                            ash_secrets::SecretValue::new(value),
-                                            &source.token(),
-                                        );
-                                        done.store(true, std::sync::atomic::Ordering::Release);
-                                        result
-                                    })?;
+                                    let cancellation = source.token();
+                                    let request = driver.connect_token(
+                                        &host,
+                                        ash_secrets::SecretValue::new(value),
+                                        &cancellation,
+                                    );
+                                    tokio::pin!(request);
+                                    let account = tokio::select! {
+                                        result=&mut request=>result,
+                                        _=token.cancelled()=>{
+                                            source.cancel();
+                                            request.await
+                                        }
+                                    }?;
                                     GitHubAuthenticationResponse::Connected(account)
                                 }
                                 GitHubAuthenticationRequest::Authorization { account_id } => {
                                     GitHubAuthenticationResponse::Authorization(match account_id {
-                                        Some(id) => driver.authorization_for(&id)?,
-                                        None => driver.authorization()?,
+                                        Some(id) => driver.authorization_for(&id).await?,
+                                        None => driver.authorization().await?,
                                     })
                                 }
                                 GitHubAuthenticationRequest::Token(grant) => {
                                     GitHubAuthenticationResponse::Token(
-                                        driver.token(&grant)?.expose().to_vec(),
+                                        driver.token(&grant).await?.expose().to_vec(),
                                     )
                                 }
                             })
-                        })()
-                    });
-                token.check_cancelled()?;
-                // Preserve the domain error kind without turning it into a transport failure.
-                Ok(result)
+                        })
+                        .await;
+                    token.check_cancelled()?;
+                    // Preserve the domain error kind without turning it into a transport failure.
+                    Ok(result)
+                }
             })
     }
     fn deactivate(&mut self) -> Result<(), ExtensionError> {

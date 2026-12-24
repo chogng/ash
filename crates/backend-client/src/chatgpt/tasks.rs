@@ -122,7 +122,7 @@ impl TaskDetails {
 }
 
 impl Client<'_> {
-    pub fn list_tasks(
+    pub async fn list_tasks(
         &self,
         query: &TaskListQuery<'_>,
         cancellation: &CancellationToken,
@@ -144,46 +144,50 @@ impl Client<'_> {
                 url.query_pairs_mut().append_pair(name, value);
             }
         }
-        self.http.get(url, &[], cancellation)
+        self.http.get(url, &[], cancellation).await
     }
 
-    pub fn read_task(
+    pub async fn read_task(
         &self,
         task_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<TaskDetails, RequestError> {
-        let data: TaskDetailsResponse =
-            self.http
-                .get(self.endpoint(&["tasks", task_id])?, &[], cancellation)?;
+        let data: TaskDetailsResponse = self
+            .http
+            .get(self.endpoint(&["tasks", task_id])?, &[], cancellation)
+            .await?;
         if data.task.id != task_id {
             return Err(RequestError::InvalidResponse);
         }
         Ok(TaskDetails { data })
     }
 
-    pub fn list_sibling_turns(
+    pub async fn list_sibling_turns(
         &self,
         task_id: &str,
         turn_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<SiblingTurns, RequestError> {
-        self.http.get(
-            self.endpoint(&["tasks", task_id, "turns", turn_id, "sibling_turns"])?,
-            &[],
-            cancellation,
-        )
+        self.http
+            .get(
+                self.endpoint(&["tasks", task_id, "turns", turn_id, "sibling_turns"])?,
+                &[],
+                cancellation,
+            )
+            .await
     }
 
     /// The task owner supplies the backend task object, including environment and input items.
     /// This operation is never replayed automatically.
-    pub fn create_task(
+    pub async fn create_task(
         &self,
         body: &serde_json::Map<String, Value>,
         cancellation: &CancellationToken,
     ) -> Result<String, RequestError> {
-        let created: CreatedTaskResponse =
-            self.http
-                .post(self.endpoint(&["tasks"])?, body, cancellation)?;
+        let created: CreatedTaskResponse = self
+            .http
+            .post(self.endpoint(&["tasks"])?, body, cancellation)
+            .await?;
         let id = match (created.task, created.id) {
             (Some(task), None) => task.id,
             (None, Some(id)) => id,

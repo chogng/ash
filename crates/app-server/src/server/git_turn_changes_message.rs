@@ -11,6 +11,7 @@ use git_turn_changes::TurnChangeStore;
 use std::sync::Arc;
 
 pub(super) fn spawn_message_job(
+    background: &crate::host_runtime::BackgroundHandle,
     store: Arc<SqliteTurnChangeStore>,
     threads: Arc<ThreadController>,
     model: Arc<dyn ModelService>,
@@ -19,14 +20,8 @@ pub(super) fn spawn_message_job(
     updates: Arc<UpdateBroker>,
     change_set_id: git_turn_changes::ChangeSetId,
 ) {
-    let runtime = match super::request_dispatch::runtime() {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            log::error!("failed to schedule commit message: {error}");
-            return;
-        }
-    };
-    runtime.spawn(async move {
+    background.spawn(|source| async move {
+        let token = source.token();
         if let Err(error) = generate_message(
             &store,
             &threads,
@@ -35,6 +30,7 @@ pub(super) fn spawn_message_job(
             &dir_id,
             &updates,
             &change_set_id,
+            &token,
         )
         .await
         {
@@ -84,6 +80,7 @@ async fn generate_message(
     dir_id: &DirId,
     updates: &UpdateBroker,
     change_set_id: &git_turn_changes::ChangeSetId,
+    cancellation: &ash_async_utils::CancellationToken,
 ) -> Result<(), String> {
     let mut record = store
         .load(change_set_id)
@@ -125,13 +122,11 @@ async fn generate_message(
             .commit_message_request(updates, &snapshot.values.commit_message_instructions)
             .await
             .map_err(|error| error.to_string())?;
-        let cancellation_source = ash_async_utils::CancellationSource::new();
-        let cancellation = cancellation_source.token();
         let response = model
             .execute_async(
                 ModelSelection::Session(&selected_model),
                 &request,
-                &cancellation,
+                cancellation,
                 None,
             )
             .await
@@ -141,8 +136,13 @@ async fn generate_message(
             return Err("commit-message model returned no text".into());
         }
         Ok(message)
-    }
-    .await;
+    };
+    // Keep the durable pending state for recovery if the directory closes during inference.
+    let outcome = tokio::select! {
+        biased;
+        _ = cancellation.cancelled() => return Ok(()),
+        outcome = outcome => outcome,
+    };
 
     let mut latest = store
         .load(change_set_id)

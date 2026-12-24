@@ -145,7 +145,7 @@ impl<'a> DiagnosticsRequestProcessor<'a> {
         result(&prepared)
     }
 
-    pub(super) fn feedback_upload(
+    pub(super) async fn feedback_upload(
         &self,
         connection: &ConnectionState,
         value: &Value,
@@ -160,7 +160,7 @@ impl<'a> DiagnosticsRequestProcessor<'a> {
             .with_timeouts(ash_http_client::TransportTimeouts::new(
                 timeout, timeout, timeout, timeout,
             ));
-        let http = ash_http_client::UreqHttpClient::with_config(config).map_err(internal)?;
+        let http = ash_http_client::ReqwestHttpClient::with_config(config).map_err(internal)?;
         let client = ash_client::AshClient::new(std::sync::Arc::new(http));
         self.feedback
             .upload(
@@ -169,6 +169,7 @@ impl<'a> DiagnosticsRequestProcessor<'a> {
                 &client,
                 cancellation,
             )
+            .await
             .map_err(|_| RpcError::new(-32126, AppServerErrorName::FeedbackOperationFailed))?;
         self.analytics
             .record(analytics::UsageEvent::FeedbackSubmitted);

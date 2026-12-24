@@ -61,7 +61,6 @@ use ash_app_server_protocol::protocol::github::GitHubShareLinkResult;
 use ash_app_server_protocol::protocol::github::GitHubSharePathKind;
 use ash_app_server_protocol::protocol::github::GitHubShareReferenceKind;
 use ash_app_server_protocol::protocol::github::GitHubShareTarget;
-use tokio_util::context::RuntimeExt as _;
 
 use super::ConnectionState;
 use super::RpcError;
@@ -341,19 +340,9 @@ impl GitHubRequestProcessor {
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
-        super::request_dispatch::runtime()
-            .map_err(|error| {
-                RpcError::with_details(
-                    -32070,
-                    AppServerErrorName::GitHubUnavailable,
-                    error.to_string(),
-                )
-            })?
-            .wrap(
-                processor
-                    .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
-                    .request_with_artifact(store, method, params, cancellation),
-            )
+        processor
+            .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
+            .request_with_artifact(store, method, params, cancellation)
             .await
     }
 
@@ -371,7 +360,7 @@ impl GitHubRequestProcessor {
         self.credentials.as_ref()
     }
 
-    pub(super) fn client(
+    pub(super) async fn client(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<github::GitHub, RpcError> {
@@ -380,10 +369,11 @@ impl GitHubRequestProcessor {
             Arc::clone(&self.provider),
             cancellation.clone(),
         )
+        .await
         .map_err(github_authentication_error)
     }
 
-    pub(super) fn selected_client(
+    pub(super) async fn selected_client(
         &self,
         cancellation: &CancellationToken,
         account_id: &str,
@@ -394,6 +384,7 @@ impl GitHubRequestProcessor {
             cancellation.clone(),
             account_id,
         )
+        .await
         .map_err(github_authentication_error)
     }
 
@@ -584,8 +575,8 @@ impl GitHubRequestProcessor {
         read: impl Fn(github::IssueReader) -> F,
     ) -> Result<T, RpcError> {
         let client = match account_id {
-            Some(id) => self.selected_client(cancellation, id),
-            None => self.client(cancellation),
+            Some(id) => self.selected_client(cancellation, id).await,
+            None => self.client(cancellation).await,
         };
         // Explicit accounts and Enterprise hosts always use their bound grant.
         let target = host.or_else(|| {
@@ -689,8 +680,8 @@ impl GitHubRequestProcessor {
         }
         let selection: AccountSelection = decode(params)?;
         let client = match selection.account_id {
-            Some(id) => self.selected_client(cancellation, &id)?,
-            None => self.client(cancellation)?,
+            Some(id) => self.selected_client(cancellation, &id).await?,
+            None => self.client(cancellation).await?,
         };
         // DTOs terminate here. Domain validation and remote effects belong to the selected GitHub extension.
         macro_rules! operation {
@@ -1392,7 +1383,7 @@ pub(super) fn cancel(
     result(&GitHubCancelResult { status })
 }
 
-pub(super) fn account_request(
+pub(super) async fn account_request(
     accounts: Option<&Arc<dyn github::GitHubAccountManager>>,
     method: ClientMethod,
     params: &Value,
@@ -1406,6 +1397,7 @@ pub(super) fn account_request(
             result(&GitHubAccountsResult {
                 accounts: accounts
                     .accounts()
+                    .await
                     .map_err(github_authentication_error)?
                     .into_iter()
                     .map(account)
@@ -1420,6 +1412,7 @@ pub(super) fn account_request(
                     ash_secrets::SecretValue::new(p.token.into_bytes()),
                     cancellation,
                 )
+                .await
                 .map_err(github_authentication_error)?;
             result(&account(connected))
         }

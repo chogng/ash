@@ -37,7 +37,7 @@ use std::time::SystemTime;
 
 const MAX_CATALOG_BYTES: usize = 1024 * 1024;
 
-pub(crate) fn chatgpt_catalog_binding(
+pub(crate) async fn chatgpt_catalog_binding(
     config: &model_provider_info::NormalizedModelProviderConfig,
     auth: Arc<ChatGptOAuth>,
     client: Arc<dyn OperationClient>,
@@ -45,6 +45,7 @@ pub(crate) fn chatgpt_catalog_binding(
 ) -> Result<Option<ModelCatalogBinding>, ModelProviderError> {
     let account_id = auth
         .model_catalog_identity()
+        .await
         .map_err(|error| ModelProviderError::Credential(error.to_string()))?;
     let Some(account_id) = account_id else {
         return Ok(None);
@@ -99,33 +100,32 @@ impl ModelCatalogSource for ChatGptCatalogSource {
             let cancellation = CancellationSource::new();
             let token = cancellation.token();
             let cancel_on_drop = cancellation.cancel_on_drop();
-            let result = async {
+            let result = async move {
                 let preflight = auth.clone();
                 let identity = account_id.clone();
                 let cancel = token.clone();
-                let cached = tokio::task::spawn_blocking(move || {
+                let cached = async move {
                     let auth = preflight;
                     let account_id = identity;
                     let token = cancel;
-                    auth.refresh_speed_access(&token).map_err(|error| {
+                    auth.refresh_speed_access(&token).await.map_err(|error| {
                         CatalogSourceError::new(
                             CatalogSourceErrorKind::Permission,
                             error.to_string(),
                         )
                     })?;
-                    ensure_account(&auth, &account_id)?;
+                    ensure_account(auth.as_ref(), account_id.as_str()).await?;
                     if let Some(models) = auth
                         .codex_model_cache_path()
                         .and_then(|path| local_models(&path))
                     {
                         let models = normalize_models(models)?;
-                        ensure_account(&auth, &account_id)?;
+                        ensure_account(auth.as_ref(), account_id.as_str()).await?;
                         return Ok(Some(models));
                     }
                     Ok::<_, CatalogSourceError>(None)
-                })
-                .await
-                .map_err(|_| catalog_stopped())??;
+                }
+                .await?;
                 if let Some(models) = cached {
                     return Ok(CatalogDiscoveryOutcome::Modified(
                         DiscoveredCatalog::new(
@@ -137,7 +137,7 @@ impl ModelCatalogSource for ChatGptCatalogSource {
                         .with_cache_hint(catalog_cache_hint()),
                     ));
                 }
-                let target = auth.api_target_async().await.map_err(|error| {
+                let target = auth.api_target().await.map_err(|error| {
                     CatalogSourceError::new(
                         CatalogSourceErrorKind::Authentication,
                         error.to_string(),
@@ -216,9 +216,7 @@ impl ModelCatalogSource for ChatGptCatalogSource {
                     )
                 })?;
                 let models = normalize_models(catalog.models)?;
-                tokio::task::spawn_blocking(move || ensure_account(&auth, &account_id))
-                    .await
-                    .map_err(|_| catalog_stopped())??;
+                ensure_account(auth.as_ref(), account_id.as_str()).await?;
                 Ok(CatalogDiscoveryOutcome::Modified(
                     DiscoveredCatalog::new(scope, DiscoveryCoverage::Partial, SystemTime::now())
                         .with_models(models)
@@ -239,8 +237,8 @@ impl ModelCatalogSource for ChatGptCatalogSource {
     }
 }
 
-fn ensure_account(auth: &ChatGptOAuth, account_id: &str) -> Result<(), CatalogSourceError> {
-    let current = auth.model_catalog_identity().map_err(|_| {
+async fn ensure_account(auth: &ChatGptOAuth, account_id: &str) -> Result<(), CatalogSourceError> {
+    let current = auth.model_catalog_identity().await.map_err(|_| {
         CatalogSourceError::new(
             CatalogSourceErrorKind::Authentication,
             "ChatGPT login changed during catalog discovery",
@@ -429,11 +427,4 @@ impl CatalogEntry {
             ..ash_protocol::ModelSettings::default()
         }
     }
-}
-
-fn catalog_stopped() -> CatalogSourceError {
-    CatalogSourceError::new(
-        CatalogSourceErrorKind::Transient,
-        "ChatGPT catalog worker stopped",
-    )
 }

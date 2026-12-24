@@ -18,13 +18,25 @@ struct RecordingHttpClient {
 }
 
 impl HttpClient for RecordingHttpClient {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| HttpClientError::Transport("missing response".into()))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| HttpClientError::Transport("missing response".into()))
+        })
     }
 }
 
@@ -38,8 +50,8 @@ fn definition() -> ConnectorDefinition {
     .unwrap()
 }
 
-#[test]
-fn github_device_flow_uses_public_client_protocol_and_projects_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_device_flow_uses_public_client_protocol_and_projects_account() {
     let http = Arc::new(RecordingHttpClient {
         requests: Mutex::new(Vec::new()),
         responses: Mutex::new(
@@ -78,7 +90,7 @@ fn github_device_flow_uses_public_client_protocol_and_projects_account() {
         port,
     )
     .unwrap();
-    let grant = provider.start(&definition()).unwrap();
+    let grant = provider.start(&definition()).await.unwrap();
     assert_eq!(grant.user_code, "ABCD-EFGH");
     assert!(matches!(
         provider
@@ -88,6 +100,7 @@ fn github_device_flow_uses_public_client_protocol_and_projects_account() {
                     device_code: &grant.device_code,
                 },
             )
+            .await
             .unwrap(),
         ConnectorDeviceOAuthPoll::Pending
     ));
@@ -98,6 +111,7 @@ fn github_device_flow_uses_public_client_protocol_and_projects_account() {
                 device_code: &grant.device_code,
             },
         )
+        .await
         .unwrap();
     let ConnectorDeviceOAuthPoll::Complete(credential) = completed else {
         panic!("expected completed credential");
@@ -115,8 +129,8 @@ fn github_device_flow_uses_public_client_protocol_and_projects_account() {
     assert!(!token_body.contains("client_secret"));
 }
 
-#[test]
-fn github_slow_down_maps_to_generic_poll_control() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_slow_down_maps_to_generic_poll_control() {
     let http: Arc<dyn HttpClient> = Arc::new(RecordingHttpClient {
         requests: Mutex::new(Vec::new()),
         responses: Mutex::new(
@@ -145,6 +159,7 @@ fn github_slow_down_maps_to_generic_poll_control() {
                     device_code: &SecretValue::new(b"device".to_vec()),
                 },
             )
+            .await
             .unwrap(),
         ConnectorDeviceOAuthPoll::SlowDown
     ));

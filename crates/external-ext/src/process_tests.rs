@@ -82,8 +82,8 @@ fn bounded_reader_handles_chunked_crlf_and_clean_eof() {
     assert_eq!(read_bounded_line(&mut reader, 8).unwrap(), None);
 }
 
-#[test]
-fn duplicate_request_id_never_replaces_the_original_waiter() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn duplicate_request_id_never_replaces_the_original_waiter() {
     let request = ExtensionHostRequest {
         context: RequestContext::new(1, 1, 1),
         request: HostRequestKind::Ping,
@@ -133,6 +133,7 @@ fn duplicate_request_id_never_replaces_the_original_waiter() {
     assert!(
         original
             .recv_timeout(Duration::from_millis(10))
+            .await
             .unwrap()
             .is_some()
     );
@@ -271,8 +272,8 @@ fn a_node_runtime_replaced_after_binding_cannot_start_an_extension() {
     }
 }
 
-#[test]
-fn product_node_process_speaks_the_shared_protocol_and_uses_real_node() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_node_process_speaks_the_shared_protocol_and_uses_real_node() {
     use crate::ExtensionHostLauncher;
     use serde_json::json;
     let node = std::process::Command::new("node")
@@ -368,7 +369,7 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
     };
     let process = launcher.spawn(&command, &limits).unwrap();
     let mut id = 0;
-    let mut request = |kind| {
+    let mut request = async |kind| {
         id += 1;
         let request = crate::ExtensionHostRequest {
             context: crate::RequestContext::new(id, 1, 2),
@@ -378,6 +379,7 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
             .dispatch(request.clone())
             .unwrap()
             .recv_timeout(Duration::from_secs(5))
+            .await
             .unwrap_or_else(|error| panic!("{error}: {}", process.stderr()))
             .unwrap_or_else(|| panic!("Host response stream closed: {}", process.stderr()));
         response
@@ -392,7 +394,8 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
                 extension_id: "test.node".into(),
                 runtime_api_version: 1
             }
-        )),
+        ))
+        .await,
         crate::HostResponseKind::Success(crate::HostSuccess::Initialized(
             crate::InitializeResult {
                 protocol_version: 1,
@@ -419,7 +422,8 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
         runtime_api_version: 1,
         activation_events: vec!["*".into()],
         capabilities: vec![crate::ExtensionCapability::Command],
-    }));
+    }))
+    .await;
     let crate::HostResponseKind::Success(crate::HostSuccess::Activated(activated)) = activated
     else {
         panic!("activation failed: {}", process.stderr());
@@ -443,7 +447,8 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
             .unwrap()
             .as_millis() as u64
             + 5000,
-    }));
+    }))
+    .await;
     assert_eq!(
         invoked,
         crate::HostResponseKind::Success(crate::HostSuccess::Invoked(crate::InvokeResult {
@@ -455,7 +460,7 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
         "real Node"
     );
     assert_eq!(
-        request(crate::HostRequestKind::Shutdown),
+        request(crate::HostRequestKind::Shutdown).await,
         crate::HostResponseKind::Success(crate::HostSuccess::Shutdown)
     );
     process.terminate().unwrap();
@@ -552,55 +557,61 @@ exports.activate = async context => {
     }
     let handler: std::sync::Arc<crate::ExtensionBackgroundClientHandler> =
         std::sync::Arc::new(move |context, operation, token, _timeout| {
-            assert_eq!(context.activation_generation, 3);
-            assert_ne!(context.incarnation, 0);
-            match operation {
-                external_ext_protocol::ExtensionClientOperation::ReadInitialization {} => Ok(
-                    external_ext_protocol::ExtensionClientResult::Initialization {
-                        initialization: window_facts(1),
-                    },
-                ),
-                external_ext_protocol::ExtensionClientOperation::ShowMessage { items, .. } => {
-                    if !items.is_empty() {
-                        assert_eq!(items, vec!["Output"]);
-                        sent.send("choice pending").unwrap();
-                        while !choice_released.load(std::sync::atomic::Ordering::SeqCst) {
-                            assert!(
-                                !token.is_cancelled(),
-                                "Command return cancelled its notification"
-                            );
-                            std::thread::sleep(Duration::from_millis(2));
+            let sent = sent.clone();
+            let choice_released = choice_released.clone();
+            Box::pin(async move {
+                assert_eq!(context.activation_generation, 3);
+                assert_ne!(context.incarnation, 0);
+                match operation {
+                    external_ext_protocol::ExtensionClientOperation::ReadInitialization {} => Ok(
+                        external_ext_protocol::ExtensionClientResult::Initialization {
+                            initialization: window_facts(1),
+                        },
+                    ),
+                    external_ext_protocol::ExtensionClientOperation::ShowMessage {
+                        items, ..
+                    } => {
+                        if !items.is_empty() {
+                            assert_eq!(items, vec!["Output"]);
+                            sent.send("choice pending").unwrap();
+                            while !choice_released.load(std::sync::atomic::Ordering::SeqCst) {
+                                assert!(
+                                    !token.is_cancelled(),
+                                    "Command return cancelled its notification"
+                                );
+                                tokio::time::sleep(Duration::from_millis(2)).await;
+                            }
+                            return Ok(external_ext_protocol::ExtensionClientResult::Selection {
+                                index: Some(0),
+                            });
                         }
-                        return Ok(external_ext_protocol::ExtensionClientResult::Selection {
-                            index: Some(0),
-                        });
+                        sent.send("startup").unwrap();
+                        Ok(external_ext_protocol::ExtensionClientResult::Done)
                     }
-                    sent.send("startup").unwrap();
-                    Ok(external_ext_protocol::ExtensionClientResult::Done)
+                    external_ext_protocol::ExtensionClientOperation::ExecuteCommand {
+                        command,
+                        ..
+                    } => {
+                        if command == "notification.output" {
+                            sent.send("choice selected").unwrap();
+                            return Ok(external_ext_protocol::ExtensionClientResult::Done);
+                        }
+                        assert_eq!(command, "background.wait");
+                        sent.send("background").unwrap();
+                        token.cancelled().await;
+                        sent.send("cancelled").unwrap();
+                        Err(crate::HostFailure {
+                            code: crate::HostErrorCode::Cancelled,
+                            message: "window closed".into(),
+                        })
+                    }
+                    operation => panic!("unexpected service call: {operation:?}"),
                 }
-                external_ext_protocol::ExtensionClientOperation::ExecuteCommand {
-                    command, ..
-                } => {
-                    if command == "notification.output" {
-                        sent.send("choice selected").unwrap();
-                        return Ok(external_ext_protocol::ExtensionClientResult::Done);
-                    }
-                    assert_eq!(command, "background.wait");
-                    sent.send("background").unwrap();
-                    while !token.is_cancelled() {
-                        std::thread::sleep(Duration::from_millis(2));
-                    }
-                    sent.send("cancelled").unwrap();
-                    Err(crate::HostFailure {
-                        code: crate::HostErrorCode::Cancelled,
-                        message: "window closed".into(),
-                    })
-                }
-                operation => panic!("unexpected service call: {operation:?}"),
-            }
+            })
         });
     let snapshot = supervisor
         .start_with_client(None, Some(std::sync::Arc::clone(&handler)))
+        .await
         .unwrap();
     assert_eq!(
         std::fs::read_to_string(package.join("initialization.txt")).unwrap(),
@@ -627,8 +638,13 @@ exports.activate = async context => {
             )
             .unwrap(),
         })
+        .await
         .unwrap()
-        .wait_with_client(|_, _, _| panic!("A Node notification must use its activation owner"))
+        .wait_with_client_async(
+            || true,
+            |_, _, _| async { panic!("A Node notification must use its activation owner") },
+        )
+        .await
         .unwrap_err();
     assert!(matches!(failure, crate::ExtensionHostError::HostRejected {
         code: crate::HostErrorCode::Internal,
@@ -666,15 +682,23 @@ exports.activate = async context => {
             )
             .unwrap(),
         })
+        .await
         .unwrap()
-        .wait_with_client(|operation, token, timeout| {
-            handler(
-                crate::HostEventContext::new(snapshot.incarnation, snapshot.activation_generation),
-                operation,
-                token,
-                timeout,
-            )
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, token, timeout| {
+                handler(
+                    crate::HostEventContext::new(
+                        snapshot.incarnation,
+                        snapshot.activation_generation,
+                    ),
+                    operation,
+                    token,
+                    timeout,
+                )
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!("scheduled"));
     for _ in 0..64 {
@@ -690,6 +714,7 @@ exports.activate = async context => {
     assert_eq!(leases.load(std::sync::atomic::Ordering::SeqCst), 2);
     supervisor
         .shutdown()
+        .await
         .unwrap_or_else(|error| panic!("shutdown {error}: {}", supervisor.snapshot().stderr));
     assert_eq!(
         received.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -699,34 +724,36 @@ exports.activate = async context => {
     let (sent, received) = std::sync::mpsc::channel();
     let handler: std::sync::Arc<crate::ExtensionBackgroundClientHandler> =
         std::sync::Arc::new(move |_, operation, token, _| {
-            if matches!(
-                operation,
-                external_ext_protocol::ExtensionClientOperation::ReadInitialization {}
-            ) {
-                return Ok(
-                    external_ext_protocol::ExtensionClientResult::Initialization {
-                        initialization: window_facts(2),
-                    },
-                );
-            }
-            if matches!(
-                operation,
-                external_ext_protocol::ExtensionClientOperation::ShowMessage { .. }
-            ) {
-                return Ok(external_ext_protocol::ExtensionClientResult::Done);
-            }
-            sent.send("background").unwrap();
-            while !token.is_cancelled() {
-                std::thread::sleep(Duration::from_millis(2));
-            }
-            sent.send("cancelled").unwrap();
-            Err(crate::HostFailure {
-                code: crate::HostErrorCode::Cancelled,
-                message: "owner dropped".into(),
+            let sent = sent.clone();
+            Box::pin(async move {
+                if matches!(
+                    operation,
+                    external_ext_protocol::ExtensionClientOperation::ReadInitialization {}
+                ) {
+                    return Ok(
+                        external_ext_protocol::ExtensionClientResult::Initialization {
+                            initialization: window_facts(2),
+                        },
+                    );
+                }
+                if matches!(
+                    operation,
+                    external_ext_protocol::ExtensionClientOperation::ShowMessage { .. }
+                ) {
+                    return Ok(external_ext_protocol::ExtensionClientResult::Done);
+                }
+                sent.send("background").unwrap();
+                token.cancelled().await;
+                sent.send("cancelled").unwrap();
+                Err(crate::HostFailure {
+                    code: crate::HostErrorCode::Cancelled,
+                    message: "owner dropped".into(),
+                })
             })
         });
     supervisor
         .start_with_client(None, Some(std::sync::Arc::clone(&handler)))
+        .await
         .unwrap();
     assert_eq!(
         std::fs::read_to_string(package.join("initialization.txt")).unwrap(),
@@ -746,15 +773,20 @@ exports.activate = async context => {
             )
             .unwrap(),
         })
+        .await
         .unwrap()
-        .wait_with_client(|operation, token, timeout| {
-            handler(
-                crate::HostEventContext::new(2, 3),
-                operation,
-                token,
-                timeout,
-            )
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, token, timeout| {
+                handler(
+                    crate::HostEventContext::new(2, 3),
+                    operation,
+                    token,
+                    timeout,
+                )
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         received.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -789,20 +821,26 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
     let queried = std::sync::Arc::clone(&reads);
     let handler: std::sync::Arc<crate::ExtensionBackgroundClientHandler> =
         std::sync::Arc::new(move |_, operation, _, _| {
-            assert!(matches!(
-                operation,
-                external_ext_protocol::ExtensionClientOperation::ReadInitialization {}
-            ));
-            Ok(
-                external_ext_protocol::ExtensionClientResult::Initialization {
-                    initialization: window_facts(
-                        queried.fetch_add(1, std::sync::atomic::Ordering::SeqCst) as u64 + 1,
-                    ),
-                },
-            )
+            let queried = queried.clone();
+            Box::pin(async move {
+                assert!(matches!(
+                    operation,
+                    external_ext_protocol::ExtensionClientOperation::ReadInitialization {}
+                ));
+                Ok(
+                    external_ext_protocol::ExtensionClientResult::Initialization {
+                        initialization: window_facts(
+                            queried.fetch_add(1, std::sync::atomic::Ordering::SeqCst) as u64 + 1,
+                        ),
+                    },
+                )
+            })
         });
-    recovering.start_with_client(None, Some(handler)).unwrap();
-    let invoke = |crash: bool| {
+    recovering
+        .start_with_client(None, Some(handler))
+        .await
+        .unwrap();
+    let invoke = async |crash: bool| {
         recovering
             .begin_invoke(crate::ExtensionInvocation {
                 registration_id: "test.node".into(),
@@ -817,18 +855,25 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
                 )
                 .unwrap(),
             })
+            .await
             .unwrap()
             .wait()
+            .await
     };
-    assert!(invoke(true).is_err(), "a crashed command is not replayed");
+    assert!(
+        invoke(true).await.is_err(),
+        "a crashed command is not replayed"
+    );
     assert_eq!(recovering.snapshot().incarnation, 2);
     assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
-    assert_eq!(invoke(false).unwrap().payload, json!(2));
-    recovering.shutdown().unwrap();
+    assert_eq!(invoke(false).await.unwrap().payload, json!(2));
+    recovering.shutdown().await.unwrap();
     let wrong: std::sync::Arc<crate::ExtensionBackgroundClientHandler> =
-        std::sync::Arc::new(|_, _, _, _| Ok(external_ext_protocol::ExtensionClientResult::Done));
+        std::sync::Arc::new(|_, _, _, _| {
+            Box::pin(async move { Ok(external_ext_protocol::ExtensionClientResult::Done) })
+        });
     assert!(matches!(
-        recovering.start_with_client(None, Some(wrong)),
+        recovering.start_with_client(None, Some(wrong)).await,
         Err(crate::ExtensionHostError::InvalidProtocol(_))
     ));
     assert_eq!(

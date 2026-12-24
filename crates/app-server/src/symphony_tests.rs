@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creation() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -22,13 +22,14 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
         .unwrap(),
     );
 
-    let server =
-        super::directory_test_server(profile.path(), root.path()).with_symphony_store(store);
+    let server = super::directory_test_server(profile.path(), root.path())
+        .await
+        .with_symphony_store(store);
     let mut first = server.product_host_connection();
     let mut second = server.product_host_connection();
     let mut limited = server.connection();
     for connection in [&mut first, &mut second, &mut limited] {
-        super::initialize_directory_test_connection(&server, connection);
+        super::initialize_directory_test_connection(&server, connection).await;
     }
     let update = |id, field, value| {
         json!({
@@ -38,11 +39,13 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
     };
     assert!(
         call(&server, &mut limited, update(2, "autoSync", json!(false)))
+            .await
             .get("error")
             .is_some()
     );
     assert!(
         call(&server, &mut first, update(3, "teamId", json!("missing")))
+            .await
             .get("error")
             .is_some()
     );
@@ -52,28 +55,32 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
             &mut first,
             update(4, "maxConcurrentAgents", json!(0))
         )
+        .await
         .get("error")
         .is_some()
     );
-    let interval = call(&server, &mut first, update(5, "intervalMinutes", json!(15)));
+    let interval = call(&server, &mut first, update(5, "intervalMinutes", json!(15))).await;
     assert!(interval.get("error").is_none(), "{interval}");
     let paused = call(
         &server,
         &mut second,
         update(6, "autoDispatch", json!(false)),
-    );
+    )
+    .await;
     assert!(paused.get("error").is_none(), "{paused}");
     let changed = call(
         &server,
         &mut second,
         update(8, "useIssueWorktrees", json!(false)),
-    );
+    )
+    .await;
     assert!(changed.get("error").is_none(), "{changed}");
     let saved = call(
         &server,
         &mut second,
         update(9, "maxReworkRounds", json!(10)),
-    );
+    )
+    .await;
     assert!(saved.get("error").is_none(), "{saved}");
     assert!(
         call(
@@ -81,6 +88,7 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
             &mut first,
             update(10, "maxReworkRounds", json!(11))
         )
+        .await
         .get("error")
         .is_some()
     );
@@ -88,7 +96,8 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
         &server,
         &mut first,
         json!({"jsonrpc":"2.0","id":7,"method":"symphony/read","params":{}}),
-    );
+    )
+    .await;
     let settings = &read["result"]["issueSettings"];
     assert_eq!(settings["autoSync"], true);
     assert_eq!(settings["autoFetchLabels"], true);
@@ -101,28 +110,30 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
     assert_eq!(read["result"]["workflows"], json!([]));
 }
 
-#[test]
-fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
     let server = super::directory_test_server(profile.path(), root.path())
+        .await
         .with_symphony_store(Arc::clone(&store));
     let mut first = server.connection();
     let mut second = server.connection();
-    super::initialize_directory_test_connection(&server, &mut first);
-    super::initialize_directory_test_connection(&server, &mut second);
+    super::initialize_directory_test_connection(&server, &mut first).await;
+    super::initialize_directory_test_connection(&server, &mut second).await;
     let pulled = call(
         &server,
         &mut first,
         json!({"jsonrpc":"2.0","id":2,"method":"symphony/pull","params":{"directory":root.path(),"repository":"owner/repo","requiredLabels":["enhancement"]}}),
-    );
+    ).await;
     assert!(pulled.get("error").is_none(), "{pulled}");
     let read = call(
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":2,"method":"symphony/read","params":{}}),
-    );
+    )
+    .await;
     let source = &read["result"]["workflows"][0];
     assert_eq!(source["repository"], "owner/repo");
     assert_eq!(source["tracker"], "github");
@@ -131,39 +142,40 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/pull","params":{"workflowId":source["id"]}}),
-    );
+    ).await;
     assert!(again.get("error").is_none(), "{again}");
     let ambiguous = call(
         &server,
         &mut first,
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/pull","params":{"workflowId":source["id"],"directory":root.path(),"repository":"owner/repo","requiredLabels":["enhancement"]}}),
-    );
+    ).await;
     assert!(ambiguous.get("error").is_some());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("WORKFLOW.md"), "External instructions").unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
     let server = super::directory_test_server(profile.path(), root.path())
+        .await
         .with_symphony_store(Arc::clone(&store));
     let mut first = server.connection();
     let mut second = server.connection();
-    super::initialize_directory_test_connection(&server, &mut first);
-    super::initialize_directory_test_connection(&server, &mut second);
+    super::initialize_directory_test_connection(&server, &mut first).await;
+    super::initialize_directory_test_connection(&server, &mut second).await;
     let external = call(
         &server,
         &mut first,
         json!({"jsonrpc":"2.0","id":2,"method":"symphony/submit","params":{"commandId":"external","workflowId":"external","title":"Hello","prompt":"Say hello"}}),
-    );
+    ).await;
     assert!(external.get("error").is_some());
     let submitted = call(
         &server,
         &mut first,
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/submit","params":{"commandId":"submit","directory":root.path(),"title":"Hello","prompt":"Say hello","priority":0,"labels":["release, blockers"]}}),
-    );
+    ).await;
     assert!(submitted.get("error").is_none(), "{submitted}");
     assert_eq!(submitted["result"]["priority"], 0);
     assert_eq!(submitted["result"]["labels"], json!(["release, blockers"]));
@@ -176,13 +188,14 @@ async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":2,"method":"symphony/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["conversations"][0], submitted["result"]);
     let updated = call(
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":10,"method":"config/update","params":{"commandId":"symphony-defaults","expectedRevision":0,"execution":{"approvalMode":"auto","commandFileAccess":"readOnly","commandNetworkAccess":"denied"}}}),
-    );
+    ).await;
     assert_eq!(updated["result"]["revision"], 1);
     let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
     let token = CancellationSource::new().token();
@@ -217,7 +230,8 @@ async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/messages","params":{"id":job.id}}),
-    );
+    )
+    .await;
     assert_eq!(messages["result"]["conversation"]["status"], "completed");
     assert!(
         messages["result"]["conversation"]
@@ -232,7 +246,8 @@ async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":11,"method":"symphony/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         board["result"]["conversations"][0],
         messages["result"]["conversation"]
@@ -247,7 +262,8 @@ async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":12,"method":"symphony/read","params":{}}),
-    );
+    )
+    .await;
     let done = &accepted["result"]["conversations"][0];
     assert_eq!(done["stage"], "done");
     assert_eq!(done["completedAtMs"], done["statusChangedAtMs"]);
@@ -266,7 +282,8 @@ async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn
         &server,
         &mut second,
         json!({"jsonrpc":"2.0","id":4,"method":"symphony/read","params":{}}),
-    );
+    )
+    .await;
     assert!(
         read["result"]["conversations"][0]
             .get("completedAtMs")
@@ -280,7 +297,7 @@ async fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn paused_reservation_never_starts_a_thread() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
@@ -297,7 +314,7 @@ async fn paused_reservation_never_starts_a_thread() {
         .unwrap();
     let original = store.reserve(0).unwrap().remove(0);
     store.control("pause", &id, SymphonyControl::Pause).unwrap();
-    let server = server().with_symphony_store(Arc::clone(&store));
+    let server = server().await.with_symphony_store(Arc::clone(&store));
     let observed = server
         .advance_symphony(&original, &CancellationSource::new().token())
         .await
@@ -336,6 +353,7 @@ async fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
         .unwrap(),
     );
     let server = super::directory_test_server(profile.path(), root.path())
+        .await
         .with_symphony_store(Arc::clone(&store));
     let manager =
         worktree::WorktreeManager::new(worktree::WorktreeSettings::defaults(profile.path()));
@@ -404,7 +422,7 @@ async fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
     assert_eq!(manager.list(root.path()).await.unwrap().len(), 3);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -418,17 +436,19 @@ async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_r
     );
 
     let server = super::directory_test_server(profile.path(), root.path())
+        .await
         .with_symphony_store(Arc::clone(&store));
     let mut connection = server.product_host_connection();
-    super::initialize_directory_test_connection(&server, &mut connection);
+    super::initialize_directory_test_connection(&server, &mut connection).await;
     let mut id = 1;
-    let mut request = |method: &str, params: serde_json::Value| {
+    let mut request = async |method: &str, params: serde_json::Value| {
         id += 1;
         let response = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{method}: {response}");
         response["result"].clone()
     };
@@ -441,19 +461,19 @@ async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_r
                 {"agentId":"test","name":"Test engineer","responsibility":"Run checks","role":{"type":"default"}}
             ]}
         }),
-    );
+    ).await;
     request(
         "symphony/project/create",
         json!({
             "commandId":"create-project","projectId":"delivery","name":"Delivery","issueTeamId":"dev"
         }),
-    );
+    ).await;
     let submitted = request(
         "symphony/submit",
         json!({
             "commandId":"issue","projectId":"delivery","directory":root.path(),"title":"Check export","prompt":"Inspect the exported file."
         }),
-    );
+    ).await;
     assert_eq!(submitted["projectId"], "delivery");
     let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
     let token = CancellationSource::new().token();
@@ -464,7 +484,7 @@ async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_r
         .await
         .unwrap();
     assert_eq!(thread.agent_id.as_str(), "lead");
-    let runs = request("team/run/list", json!({"teamId":"dev"}));
+    let runs = request("team/run/list", json!({"teamId":"dev"})).await;
     let run = &runs["runs"][0];
     assert_eq!(run["sessionId"], thread.session_id.as_str());
     assert_eq!(run["coordinatorThreadId"], thread.thread_id.as_str());
@@ -479,7 +499,8 @@ async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_r
             "commandId":"change-lead","teamId":"dev","expectedRevision":1,
             "command":{"type":"setCoordinator","agentId":"test"}
         }),
-    );
+    )
+    .await;
     let mut replay = server.advance_symphony(&job, &token).await.unwrap();
     assert_eq!(first.turn_id, replay.turn_id);
     assert_eq!(first.thread_id, replay.thread_id);
@@ -514,19 +535,23 @@ async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_r
             .count(),
         2
     );
-    assert_eq!(request("team/run/list", json!({"teamId":"dev"})), runs);
+    assert_eq!(
+        request("team/run/list", json!({"teamId":"dev"})).await,
+        runs
+    );
     request(
         "team/command",
         json!({
             "commandId":"archive","teamId":"dev","expectedRevision":2,"command":{"type":"archive"}
         }),
-    );
+    )
+    .await;
     request(
         "symphony/submit",
         json!({
             "commandId":"next","projectId":"delivery","directory":root.path(),"title":"Another issue","prompt":"Inspect again."
         }),
-    );
+    ).await;
     store
         .observe(
             &retried,
@@ -544,22 +569,23 @@ async fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_r
     assert!(blocked.error.unwrap().contains("archived"));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_thread() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&profile.path().join("state.db")).unwrap());
     let server = super::directory_test_server(profile.path(), root.path())
+        .await
         .with_symphony_store(Arc::clone(&store));
     let mut connection = server.connection();
-    super::initialize_directory_test_connection(&server, &mut connection);
+    super::initialize_directory_test_connection(&server, &mut connection).await;
     let submitted = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":2,"method":"symphony/submit","params":{
             "commandId":"develop","template":"development","directory":root.path(),"title":"Export","prompt":"Support CSV."
         }}),
-    );
+    ).await;
     assert!(submitted.get("error").is_none(), "{submitted}");
     let token = CancellationSource::new().token();
     let job = store.reserve(1).unwrap().remove(0);
@@ -586,7 +612,8 @@ async fn symphony_plans_read_only_and_requires_approval_before_implementation_in
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":3,"method":"symphony/messages","params":{"id":job.id}}),
-    );
+    )
+    .await;
     assert_eq!(
         feed["result"]["conversation"]["pendingPlanTurnId"],
         plan.as_str()
@@ -597,7 +624,8 @@ async fn symphony_plans_read_only_and_requires_approval_before_implementation_in
         json!({"jsonrpc":"2.0","id":4,"method":"symphony/control","params":{
             "commandId":"approve","id":job.id,"control":"run","planTurnId":plan
         }}),
-    );
+    )
+    .await;
     assert!(approved.get("error").is_none(), "{approved}");
     let implementation = store.reserve(4).unwrap().remove(0);
     let second = server
@@ -613,7 +641,7 @@ async fn symphony_plans_read_only_and_requires_approval_before_implementation_in
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -629,6 +657,7 @@ async fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_i
 
     let server =
         super::directory_test_server_with_model(profile.path(), root.path(), model.clone())
+            .await
             .with_symphony_store(store.clone());
     // Keep the test on a single Core turn with no team or worktree provisioning.
     store
@@ -645,25 +674,27 @@ async fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_i
         .unwrap();
     let _release = super::ReleaseSteeringModel(model.clone());
     let mut connection = server.product_host_connection();
-    super::initialize_directory_test_connection(&server, &mut connection);
-    let mut rpc = |id, method: &str, params| {
+    super::initialize_directory_test_connection(&server, &mut connection).await;
+    let mut rpc = async |id, method: &str, params| {
         let response = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{method}: {response}");
     };
     rpc(
         2,
         "symphony/project/create",
         json!({"commandId":"create","projectId":"first","name":"First"}),
-    );
+    )
+    .await;
     rpc(
         3,
         "symphony/submit",
         json!({"commandId":"run","projectId":"first","directory":root.path(),"title":"Work","prompt":"Wait"}),
-    );
+    ).await;
     let token = CancellationSource::new().token();
     let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
     let running = server.advance_symphony(&job, &token).await.unwrap();
@@ -679,7 +710,8 @@ async fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_i
         4,
         "symphony/project/delete",
         json!({"commandId":"delete","projectId":"first","expectedRevision":1}),
-    );
+    )
+    .await;
     assert!(store.board().unwrap().jobs.is_empty());
     let stopping = server.advance_symphony(&job, &token).await.unwrap();
     assert_eq!(stopping.status, SymphonyTaskStatus::Stopping);

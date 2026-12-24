@@ -42,8 +42,9 @@ struct RecordingProvider {
     requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
+#[async_trait::async_trait]
 impl ModelProvider for RecordingProvider {
-    fn runtime(
+    async fn runtime(
         &self,
         request: ModelRuntimeRequest,
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError> {
@@ -63,23 +64,25 @@ impl ModelInvoker for RecordingInvoker {
         protocol::ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        _: &async_utils::CancellationToken,
-        _: &mut dyn model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        self.requests.lock().unwrap().push(request.clone());
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Message(protocol::AssistantMessage {
-                id: "assessment".into(),
-                text: r#"{"recommendation":"deny","reason":"unsafe"}"#.into(),
-                phase: Some(protocol::MessagePhase::FinalAnswer),
-                citations: None,
-            })],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        _: &'a async_utils::CancellationToken,
+        _: Option<&'a mut dyn model_provider::ModelEventSink>,
+    ) -> model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Message(protocol::AssistantMessage {
+                    id: "assessment".into(),
+                    text: r#"{"recommendation":"deny","reason":"unsafe"}"#.into(),
+                    phase: Some(protocol::MessagePhase::FinalAnswer),
+                    citations: None,
+                })],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -93,18 +96,18 @@ impl ModelInvoker for StaticFailureInvoker {
         protocol::ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        _: &CancellationToken,
-        _: &mut dyn model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        Err(self.0.clone())
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn model_provider::ModelEventSink>,
+    ) -> model_provider::ModelFuture<'a> {
+        Box::pin(async move { Err(self.0.clone()) })
     }
 }
 
-#[test]
-fn review_adapter_preserves_rate_limit_deadlines_without_retrying_authentication_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_adapter_preserves_rate_limit_deadlines_without_retrying_authentication_failures() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     for retry_at in [None, Some(deadline)] {
         let reviewer = ProviderReviewModel {
@@ -117,7 +120,8 @@ fn review_adapter_preserves_rate_limit_deadlines_without_retrying_authentication
         };
         assert_eq!(
             LlmActionClassifier::new(reviewer)
-                .classify(&review_request(), &CancellationSource::new().token())
+                .classify_async(&review_request(), &CancellationSource::new().token())
+                .await
                 .unwrap_err(),
             AutoReviewError::RateLimited { retry_at },
         );
@@ -132,7 +136,8 @@ fn review_adapter_preserves_rate_limit_deadlines_without_retrying_authentication
     };
     assert!(matches!(
         LlmActionClassifier::new(reviewer)
-            .classify(&review_request(), &CancellationSource::new().token()),
+            .classify_async(&review_request(), &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::Model(_))
     ));
 }
@@ -142,17 +147,19 @@ impl ModelInvoker for StaticResponseInvoker {
         protocol::ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        _: &async_utils::CancellationToken,
-        _: &mut dyn model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(self.0.clone())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ModelRequest,
+        _: &'a async_utils::CancellationToken,
+        _: Option<&'a mut dyn model_provider::ModelEventSink>,
+    ) -> model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(self.0.clone())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -203,8 +210,8 @@ fn review_request() -> ActionReviewRequest {
     ))
 }
 
-#[test]
-fn automatic_review_resolves_provider_default_and_uses_a_review_only_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_review_resolves_provider_default_and_uses_a_review_only_request() {
     let selected = Arc::new(Mutex::new(Vec::new()));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let resolver = ReviewModelResolver::new(
@@ -224,11 +231,12 @@ fn automatic_review_resolves_provider_default_and_uses_a_review_only_request() {
         ..ResolvedConfig::default()
     };
 
-    let reviewer = resolver.resolve(&config).unwrap();
+    let reviewer = resolver.resolve(&config).await.unwrap();
     assert_eq!(reviewer.model(), &model_ref("test", "review-model"));
     let classifier = LlmActionClassifier::new(reviewer);
     classifier
-        .classify(&review_request(), &CancellationSource::new().token())
+        .classify_async(&review_request(), &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert_eq!(
@@ -261,8 +269,9 @@ fn automatic_review_resolves_provider_default_and_uses_a_review_only_request() {
         },
         ..config
     };
-    LlmActionClassifier::new(resolver.resolve(&explicit).unwrap())
-        .classify(&review_request(), &CancellationSource::new().token())
+    LlmActionClassifier::new(resolver.resolve(&explicit).await.unwrap())
+        .classify_async(&review_request(), &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(
         requests.lock().unwrap().last().unwrap().reasoning,
@@ -273,8 +282,8 @@ fn automatic_review_resolves_provider_default_and_uses_a_review_only_request() {
     );
 }
 
-#[test]
-fn review_adapter_enforces_the_classifier_response_budget_while_collecting_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_adapter_enforces_the_classifier_response_budget_while_collecting_text() {
     let reviewer = ProviderReviewModel {
         metrics: diagnostics::Metrics::default(),
         model: model_ref("test", "review-model"),
@@ -284,13 +293,15 @@ fn review_adapter_enforces_the_classifier_response_budget_while_collecting_text(
     let classifier = LlmActionClassifier::new(reviewer);
 
     assert!(matches!(
-        classifier.classify(&review_request(), &CancellationSource::new().token()),
+        classifier
+            .classify_async(&review_request(), &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::ResponseTooLarge { .. })
     ));
 }
 
-#[test]
-fn explicit_review_rejects_a_model_outside_a_listed_catalog() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_review_rejects_a_model_outside_a_listed_catalog() {
     let resolver = ReviewModelResolver::new(
         registry(),
         Arc::new(RecordingProvider {
@@ -312,7 +323,7 @@ fn explicit_review_rejects_a_model_outside_a_listed_catalog() {
     };
 
     assert_eq!(
-        resolver.resolve(&config).err().unwrap().to_string(),
+        resolver.resolve(&config).await.err().unwrap().to_string(),
         "model 'missing' is not registered for provider 'test'"
     );
 }
@@ -324,23 +335,26 @@ impl ActionPolicyService for AskPolicy {
         "base-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::AskUser(
-            action_policy::ApprovalRequest::new(
-                request.action().digest().clone(),
-                request.action().required_capabilities().clone(),
-                "needs approval",
-            ),
-        ))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::AskUser(
+                action_policy::ApprovalRequest::new(
+                    request.action().digest().clone(),
+                    request.action().required_capabilities().clone(),
+                    "needs approval",
+                ),
+            ))
+        })
     }
 }
 
-#[test]
-fn approval_mode_policy_runs_the_reviewer_only_for_auto_review() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approval_mode_policy_runs_the_reviewer_only_for_auto_review() {
     let review_model = ProviderReviewModel {
         metrics: diagnostics::Metrics::default(),
         reasoning: None,
@@ -362,6 +376,7 @@ fn approval_mode_policy_runs_the_reviewer_only_for_auto_review() {
             &request,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
@@ -373,6 +388,7 @@ fn approval_mode_policy_runs_the_reviewer_only_for_auto_review() {
             &request,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap(),
         ExecutionDecision::Block(_)
     ));
@@ -384,13 +400,14 @@ fn approval_mode_policy_runs_the_reviewer_only_for_auto_review() {
             &request,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap(),
         ExecutionDecision::RunWithPermissionBypass(_)
     ));
 }
 
-#[test]
-fn code_mode_control_grants_only_the_isolated_runtime_capability() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn code_mode_control_grants_only_the_isolated_runtime_capability() {
     let policy = ash_core::TurnActionPolicy::new(
         Arc::new(AskPolicy),
         extension_api::ApprovalReviewer::Unavailable,
@@ -416,7 +433,9 @@ fn code_mode_control_grants_only_the_isolated_runtime_capability() {
         Capability::new(CapabilityKind::SystemConfiguration, "code-mode"),
     );
     assert!(matches!(
-        policy.decide(&control, &cancellation.token()),
+        policy
+            .decide_async(None, &control, &cancellation.token())
+            .await,
         Ok(ExecutionDecision::RunUnsandboxed { .. })
     ));
     let write = request(
@@ -424,7 +443,9 @@ fn code_mode_control_grants_only_the_isolated_runtime_capability() {
         Capability::new(CapabilityKind::FileWrite, "/tmp"),
     );
     assert!(matches!(
-        policy.decide(&write, &cancellation.token()),
+        policy
+            .decide_async(None, &write, &cancellation.token())
+            .await,
         Err(CoreError::Policy(_))
     ));
     let stale = request(
@@ -432,12 +453,16 @@ fn code_mode_control_grants_only_the_isolated_runtime_capability() {
         Capability::new(CapabilityKind::SystemConfiguration, "code-mode"),
     );
     assert!(matches!(
-        policy.decide(&stale, &cancellation.token()),
+        policy
+            .decide_async(None, &stale, &cancellation.token())
+            .await,
         Err(CoreError::Policy(_))
     ));
     cancellation.cancel();
     assert!(matches!(
-        policy.decide(&control, &cancellation.token()),
+        policy
+            .decide_async(None, &control, &cancellation.token())
+            .await,
         Err(CoreError::Cancelled(_))
     ));
 }
@@ -447,37 +472,45 @@ impl ModelInvoker for UsageInvoker {
     fn output_transport(&self) -> protocol::ModelOutputTransport {
         self.0
     }
-    fn stream_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        _: &CancellationToken,
-        sink: &mut dyn model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        sink.emit(protocol::ModelStreamEvent::TextDelta(String::new()))?;
-        sink.emit(protocol::ModelStreamEvent::ReasoningDelta(
-            "private reasoning".into(),
-        ))?;
-        sink.emit(protocol::ModelStreamEvent::TextDelta(
-            "private delta".into(),
-        ))?;
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(
-                r#"{"recommendation":"deny","reason":"private reason"}"#.into(),
-            )],
-            usage: Some(protocol::ModelUsage {
-                input_tokens: Some(12),
-                output_tokens: Some(4),
-                cached_input_tokens: Some(5),
-                ..Default::default()
-            }),
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        mut sink: Option<&'a mut dyn model_provider::ModelEventSink>,
+    ) -> model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            if let Some(sink) = sink.as_deref_mut() {
+                sink.emit(protocol::ModelStreamEvent::TextDelta(String::new()))?;
+            }
+            if let Some(sink) = sink.as_deref_mut() {
+                sink.emit(protocol::ModelStreamEvent::ReasoningDelta(
+                    "private reasoning".into(),
+                ))?;
+            }
+            if let Some(sink) = sink.as_deref_mut() {
+                sink.emit(protocol::ModelStreamEvent::TextDelta(
+                    "private delta".into(),
+                ))?;
+            }
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(
+                    r#"{"recommendation":"deny","reason":"private reason"}"#.into(),
+                )],
+                usage: Some(protocol::ModelUsage {
+                    input_tokens: Some(12),
+                    output_tokens: Some(4),
+                    cached_input_tokens: Some(5),
+                    ..Default::default()
+                }),
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
-#[test]
-fn production_review_adapter_exports_reported_usage_and_only_real_stream_ttft() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_review_adapter_exports_reported_usage_and_only_real_stream_ttft() {
     for transport in [
         protocol::ModelOutputTransport::NativeStreaming,
         protocol::ModelOutputTransport::Unary,
@@ -494,11 +527,12 @@ fn production_review_adapter_exports_reported_usage_and_only_real_stream_ttft() 
         let path = ash_utils_critical_path::CriticalPath::new(std::time::Instant::now());
         let review = path.start_review();
         registry
-            .review(
+            .review_async(
                 &review_request(),
                 &CancellationSource::new().token(),
                 Some(review.execution()),
             )
+            .await
             .unwrap();
         drop(review);
         let durations = path.finish(None).unwrap().durations;
@@ -537,20 +571,10 @@ fn production_review_adapter_exports_reported_usage_and_only_real_stream_ttft() 
 fn native_review_awaits_the_selected_transport_without_entering_the_sync_adapter() {
     struct Native;
     impl ModelInvoker for Native {
-        fn supports_async(&self) -> bool {
-            true
-        }
         fn output_transport(&self) -> protocol::ModelOutputTransport {
             protocol::ModelOutputTransport::NativeStreaming
         }
-        fn stream_with_cancellation(
-            &self,
-            _: &ModelRequest,
-            _: &CancellationToken,
-            _: &mut dyn model_provider::ModelEventSink,
-        ) -> Result<ModelResponse, ModelProviderError> {
-            panic!("unexpected synchronous transport")
-        }
+
         fn execute_async<'a>(
             &'a self,
             _: &'a ModelRequest,

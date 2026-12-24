@@ -43,7 +43,10 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(client: &mut AppServerClient<T>, command: Command) -> Result<Event, String>
+pub(crate) async fn execute<T>(
+    client: &mut AppServerClient<T>,
+    command: Command,
+) -> Result<Event, String>
 where
     T: JsonRpcTransport,
 {
@@ -51,13 +54,16 @@ where
         Command::Network(request) => {
             let result = match request.operation {
                 super::network::Operation::Domains => {
-                    client.read_network().map(|network| super::network::Report {
-                        network,
-                        checks: Vec::new(),
-                    })
+                    client
+                        .read_network()
+                        .await
+                        .map(|network| super::network::Report {
+                            network,
+                            checks: Vec::new(),
+                        })
                 }
                 super::network::Operation::Diagnose => {
-                    client.run_network_diagnostics().map(Into::into)
+                    client.run_network_diagnostics().await.map(Into::into)
                 }
             }
             .map_err(|_| "Could not run network diagnostics. Retry from this page.".into());
@@ -66,55 +72,75 @@ where
                 result,
             }));
         }
-        Command::OpenAdvisor => (|| -> Result<Event, ConfigCommandError> {
-            let config = client.read_config().map_err(ConfigCommandError::from)?;
-            let models = client.list_models().map_err(ConfigCommandError::from)?;
-            let settings = super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
-            let terminal = settings.terminal;
-            let status_line = settings.status_line;
-            let providers = client.list_providers().map_err(ConfigCommandError::from)?;
-            Ok(Event::AdvisorOpened {
-                root: config_choices(&config, &providers, terminal, status_line),
-                advisor: advisor_choices(&config, &models, terminal.language()),
-            })
-        })(),
-        Command::SelectAdvisor(selection) => select_advisor(client, selection).map(Event::Updated),
-        Command::SetAdvisor(advisor) => (|| -> Result<Event, ConfigCommandError> {
-            let models = client.list_models()?;
-            let (result, config) = set_advisor(client, advisor)?;
-            let choices = advisor_choices(&config, &models, result.terminal.language());
-            Ok(Event::AdvisorSaved(result, choices))
-        })(),
-        Command::SetMemories(edit) => set_memories(client, edit).map(Event::Updated),
-        Command::SetIssues(edit) => set_issue_settings(client, edit).map(Event::Updated),
-        Command::SetGit(edit) => set_git_settings(client, edit).map(Event::Updated),
+        Command::OpenAdvisor => {
+            (async || -> Result<Event, ConfigCommandError> {
+                let config = client
+                    .read_config()
+                    .await
+                    .map_err(ConfigCommandError::from)?;
+                let models = client
+                    .list_models()
+                    .await
+                    .map_err(ConfigCommandError::from)?;
+                let settings =
+                    super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
+                let terminal = settings.terminal;
+                let status_line = settings.status_line;
+                let providers = client
+                    .list_providers()
+                    .await
+                    .map_err(ConfigCommandError::from)?;
+                Ok(Event::AdvisorOpened {
+                    root: config_choices(&config, &providers, terminal, status_line),
+                    advisor: advisor_choices(&config, &models, terminal.language()),
+                })
+            })()
+            .await
+        }
+        Command::SelectAdvisor(selection) => {
+            select_advisor(client, selection).await.map(Event::Updated)
+        }
+        Command::SetAdvisor(advisor) => {
+            (async || -> Result<Event, ConfigCommandError> {
+                let models = client.list_models().await?;
+                let (result, config) = set_advisor(client, advisor).await?;
+                let choices = advisor_choices(&config, &models, result.terminal.language());
+                Ok(Event::AdvisorSaved(result, choices))
+            })()
+            .await
+        }
+        Command::SetMemories(edit) => set_memories(client, edit).await.map(Event::Updated),
+        Command::SetIssues(edit) => set_issue_settings(client, edit).await.map(Event::Updated),
+        Command::SetGit(edit) => set_git_settings(client, edit).await.map(Event::Updated),
         Command::Connection(request) => {
             let id = request.id.clone();
-            let result = execute_connection(client, request);
+            let result = execute_connection(client, request).await;
             return Ok(Event::Connection(super::provider::Reply { id, result }));
         }
         Command::Subscription(provider, command) => Ok(Event::SubscriptionReply(
             provider,
-            super::subscription::execute(client, provider, command),
+            super::subscription::execute(client, provider, command).await,
         )),
-        Command::OpenEditor => read_config_choices(client).map(Event::EditorOpened),
-        Command::Edit(edit) => set_settings(client, edit).map(Event::Updated),
+        Command::OpenEditor => read_config_choices(client).await.map(Event::EditorOpened),
+        Command::Edit(edit) => set_settings(client, edit).await.map(Event::Updated),
         Command::SetProviderApiKey(edit) => {
-            set_provider_api_key(client, edit).map(|update| Event::ApiKeySaved {
-                provider: update.provider,
-                choices: update.choices,
-                models: update.models,
-            })
+            set_provider_api_key(client, edit)
+                .await
+                .map(|update| Event::ApiKeySaved {
+                    provider: update.provider,
+                    choices: update.choices,
+                    models: update.models,
+                })
         }
     }
     .map_err(|error| error.to_string())
 }
 
-fn select_advisor<T: JsonRpcTransport>(
+async fn select_advisor<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     selection: String,
 ) -> Result<ConfigEditResult, ConfigCommandError> {
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
     let terminal = super::TuiSettings::from_tui(&config.tui)
         .map_err(ConfigCommandError)?
         .terminal;
@@ -126,7 +152,7 @@ fn select_advisor<T: JsonRpcTransport>(
             advisor
         })
     } else {
-        let models = client.list_models()?;
+        let models = client.list_models().await?;
         let model = models
             .models
             .iter()
@@ -145,10 +171,10 @@ fn select_advisor<T: JsonRpcTransport>(
         advisor.enabled = true;
         Some(advisor)
     };
-    set_advisor(client, advisor).map(|(result, _)| result)
+    set_advisor(client, advisor).await.map(|(result, _)| result)
 }
 
-fn set_advisor<T: JsonRpcTransport>(
+async fn set_advisor<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     advisor: Option<ash_protocol::AdvisorConfig>,
 ) -> Result<
@@ -158,37 +184,39 @@ fn set_advisor<T: JsonRpcTransport>(
     ),
     ConfigCommandError,
 > {
-    let config = client.read_config()?;
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        command_id: new_command_id("advisor-config"),
-        expected_revision: config.revision,
-        advisor: advisor.map(Patch::Value).unwrap_or(Patch::Null),
-        time_context: Patch::Missing,
-        features: Patch::Missing,
-        model: Patch::Missing,
-        model_reasoning_effort: Patch::Missing,
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Missing,
-        gui: Patch::Missing,
-        tui: Patch::Missing,
-    })?;
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            command_id: new_command_id("advisor-config"),
+            expected_revision: config.revision,
+            advisor: advisor.map(Patch::Value).unwrap_or(Patch::Null),
+            time_context: Patch::Missing,
+            features: Patch::Missing,
+            model: Patch::Missing,
+            model_reasoning_effort: Patch::Missing,
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Missing,
+            gui: Patch::Missing,
+            tui: Patch::Missing,
+        })
+        .await?;
+    let config = client.read_config().await?;
     let settings = super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
     let terminal = settings.terminal;
     let status_line = settings.status_line;
-    let providers = client.list_providers()?;
+    let providers = client.list_providers().await?;
     let result = ConfigEditResult {
         terminal,
         status_line: status_line.clone(),
@@ -197,7 +225,7 @@ fn set_advisor<T: JsonRpcTransport>(
     Ok((result, config))
 }
 
-fn set_memories<T: JsonRpcTransport>(
+async fn set_memories<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     edit: ConfigEdit,
 ) -> Result<ConfigEditResult, ConfigCommandError> {
@@ -211,32 +239,34 @@ fn set_memories<T: JsonRpcTransport>(
         })
         .map(|state| (state.feature, state.enabled))
         .collect();
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        advisor: Default::default(),
-        features: Patch::Value(overrides),
-        command_id: new_command_id("memories-config"),
-        expected_revision: edit.server_config.revision,
-        time_context: Patch::Missing,
-        model: Patch::Missing,
-        model_reasoning_effort: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Missing,
-        gui: Patch::Missing,
-        tui: Patch::Missing,
-    })?;
-    let config = client.read_config()?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            advisor: Default::default(),
+            features: Patch::Value(overrides),
+            command_id: new_command_id("memories-config"),
+            expected_revision: edit.server_config.revision,
+            time_context: Patch::Missing,
+            model: Patch::Missing,
+            model_reasoning_effort: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Missing,
+            gui: Patch::Missing,
+            tui: Patch::Missing,
+        })
+        .await?;
+    let config = client.read_config().await?;
     let settings = super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
     let terminal = settings.terminal;
     let status_line = settings.status_line;
@@ -247,22 +277,24 @@ fn set_memories<T: JsonRpcTransport>(
     })
 }
 
-fn set_issue_settings<T: JsonRpcTransport>(
+async fn set_issue_settings<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     edit: super::IssueConfigEdit,
 ) -> Result<ConfigEditResult, ConfigCommandError> {
-    client.configure_issues(
-        ash_app_server_protocol::protocol::issues::IssueConfigureParams {
-            command_id: new_command_id("issues-config"),
-            expected_revision: edit.expected_revision,
-            config: edit.config,
-        },
-    )?;
-    let config = client.read_config()?;
+    client
+        .configure_issues(
+            ash_app_server_protocol::protocol::issues::IssueConfigureParams {
+                command_id: new_command_id("issues-config"),
+                expected_revision: edit.expected_revision,
+                config: edit.config,
+            },
+        )
+        .await?;
+    let config = client.read_config().await?;
     let settings = super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
     let terminal = settings.terminal;
     let status_line = settings.status_line;
-    let providers = client.list_providers()?;
+    let providers = client.list_providers().await?;
     Ok(ConfigEditResult {
         terminal,
         status_line: status_line.clone(),
@@ -270,36 +302,38 @@ fn set_issue_settings<T: JsonRpcTransport>(
     })
 }
 
-fn set_git_settings<T: JsonRpcTransport>(
+async fn set_git_settings<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     edit: ConfigEdit,
 ) -> Result<ConfigEditResult, ConfigCommandError> {
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        advisor: Patch::Missing,
-        time_context: Patch::Missing,
-        features: Patch::Missing,
-        command_id: new_command_id("git-config"),
-        expected_revision: edit.server_config.revision,
-        model: Patch::Missing,
-        model_reasoning_effort: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Value(edit.server_config.git),
-        gui: Patch::Missing,
-        tui: Patch::Missing,
-    })?;
-    let config = client.read_config()?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            advisor: Patch::Missing,
+            time_context: Patch::Missing,
+            features: Patch::Missing,
+            command_id: new_command_id("git-config"),
+            expected_revision: edit.server_config.revision,
+            model: Patch::Missing,
+            model_reasoning_effort: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Value(edit.server_config.git),
+            gui: Patch::Missing,
+            tui: Patch::Missing,
+        })
+        .await?;
+    let config = client.read_config().await?;
     let settings = super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
     let terminal = settings.terminal;
     let status_line = settings.status_line;
@@ -310,7 +344,7 @@ fn set_git_settings<T: JsonRpcTransport>(
     })
 }
 
-fn execute_connection<T: JsonRpcTransport>(
+async fn execute_connection<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     mut request: super::provider::Request,
 ) -> Result<(ConfigChoices, Option<Result<Vec<String>, String>>), String> {
@@ -322,6 +356,7 @@ fn execute_connection<T: JsonRpcTransport>(
         let key = request.key.map(|key| key.into_parts().1);
         let result = match client
             .probe_provider(request.config, key, model)
+            .await
             .map_err(|error| error.to_string())?
         {
             ProviderProbeResult::Passed
@@ -333,7 +368,9 @@ fn execute_connection<T: JsonRpcTransport>(
             _ => Err("Unexpected endpoint test response".into()),
         };
         return Ok((
-            read_config_choices(client).map_err(|error| error.to_string())?,
+            read_config_choices(client)
+                .await
+                .map_err(|error| error.to_string())?,
             Some(result),
         ));
     }
@@ -346,15 +383,21 @@ fn execute_connection<T: JsonRpcTransport>(
                     connection: connection.clone(),
                 },
             )
+            .await
             .map_err(|error| error.to_string())?;
-        crate::models::remove_provider_pins(client, &provider)?;
+        crate::models::remove_provider_pins(client, &provider).await?;
         return Ok((
-            read_config_choices(client).map_err(|error| error.to_string())?,
+            read_config_choices(client)
+                .await
+                .map_err(|error| error.to_string())?,
             None,
         ));
     }
 
-    let current = client.read_config().map_err(|error| error.to_string())?;
+    let current = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     if let Some(custom) = &mut request.config.custom {
         if let Some(saved) = current
             .connections
@@ -377,6 +420,7 @@ fn execute_connection<T: JsonRpcTransport>(
                     config: request.config,
                 },
             )
+            .await
             .map_err(|error| error.to_string())?;
     }
     if let Some(key) = request
@@ -386,27 +430,29 @@ fn execute_connection<T: JsonRpcTransport>(
         let (provider, key) = key.into_parts();
         client
             .set_provider_api_key(ProviderApiKeySetRequest::new(provider, key))
+            .await
             .map_err(|error| format!("Provider settings saved; API key was not saved: {error}"))?;
     }
 
     Ok((
         read_config_choices(client)
+            .await
             .map_err(|error| format!("Saved; could not refresh provider settings: {error}"))?,
         None,
     ))
 }
 
-pub(crate) fn read_config_choices<T>(
+pub(crate) async fn read_config_choices<T>(
     client: &mut AppServerClient<T>,
 ) -> Result<ConfigChoices, ConfigCommandError>
 where
     T: JsonRpcTransport,
 {
-    let server_config = client.read_config()?;
+    let server_config = client.read_config().await?;
     let settings = super::TuiSettings::from_tui(&server_config.tui).map_err(ConfigCommandError)?;
     let terminal = settings.terminal;
     let status_line = settings.status_line;
-    let providers = client.list_providers()?;
+    let providers = client.list_providers().await?;
     Ok(config_choices(
         &server_config,
         &providers,
@@ -415,7 +461,7 @@ where
     ))
 }
 
-pub(crate) fn set_provider_api_key<T>(
+pub(crate) async fn set_provider_api_key<T>(
     client: &mut AppServerClient<T>,
     edit: ProviderApiKeyEdit,
 ) -> Result<ProviderApiKeyUpdate, ConfigCommandError>
@@ -423,10 +469,13 @@ where
     T: JsonRpcTransport,
 {
     let (provider, api_key) = edit.into_parts();
-    client.set_provider_api_key(ProviderApiKeySetRequest::new(provider.clone(), api_key))?;
+    client
+        .set_provider_api_key(ProviderApiKeySetRequest::new(provider.clone(), api_key))
+        .await?;
     let models = Some({
         client
             .list_provider_models(provider.clone())
+            .await
             .map(|result| match result {
                 ProviderModelsListResult::Models { models } => Ok(models.len()),
                 ProviderModelsListResult::Empty => Ok(0),
@@ -434,7 +483,7 @@ where
             })
             .unwrap_or_else(|error| Err(error.to_string()))
     });
-    let choices = read_config_choices(client)?;
+    let choices = read_config_choices(client).await?;
     Ok(ProviderApiKeyUpdate {
         provider,
         choices,
@@ -442,7 +491,7 @@ where
     })
 }
 
-pub(crate) fn set_settings<T>(
+pub(crate) async fn set_settings<T>(
     client: &mut AppServerClient<T>,
     edit: ConfigEdit,
 ) -> Result<ConfigEditResult, ConfigCommandError>
@@ -455,32 +504,34 @@ where
         .map_err(ConfigCommandError)?;
     let tui = edit.status_line.write_to_tui(&tui);
     super::TuiSettings::from_tui(&tui).map_err(ConfigCommandError)?;
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        advisor: Default::default(),
-        time_context: Default::default(),
-        features: Default::default(),
-        command_id: new_command_id("tui"),
-        expected_revision: edit.server_config.revision,
-        model: Patch::Missing,
-        model_reasoning_effort: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Missing,
-        gui: Patch::Missing,
-        tui: Patch::Value(tui),
-    })?;
-    let config = client.read_config()?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            advisor: Default::default(),
+            time_context: Default::default(),
+            features: Default::default(),
+            command_id: new_command_id("tui"),
+            expected_revision: edit.server_config.revision,
+            model: Patch::Missing,
+            model_reasoning_effort: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Missing,
+            gui: Patch::Missing,
+            tui: Patch::Value(tui),
+        })
+        .await?;
+    let config = client.read_config().await?;
     let settings = super::TuiSettings::from_tui(&config.tui).map_err(ConfigCommandError)?;
     let terminal = settings.terminal;
     let status_line = settings.status_line;

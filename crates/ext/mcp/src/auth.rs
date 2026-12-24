@@ -172,20 +172,21 @@ pub struct McpOAuthCredentialReplacement {
 /// Implementations own authorization-server discovery, endpoint allowlisting, client identity,
 /// scopes, token response parsing, audience validation, refresh, and remote revocation. Errors
 /// must be sanitized and must never contain credential material.
+#[async_trait::async_trait]
 pub trait McpOAuthProvider: Send + Sync {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         target: &McpOAuthTarget,
         challenge: McpOAuthChallenge<'_>,
     ) -> Result<String, McpOAuthError>;
 
-    fn exchange(
+    async fn exchange(
         &self,
         target: &McpOAuthTarget,
         request: McpOAuthExchangeRequest<'_>,
     ) -> Result<McpOAuthCredential, McpOAuthError>;
 
-    fn refresh(
+    async fn refresh(
         &self,
         target: &McpOAuthTarget,
         request: McpOAuthRefreshRequest<'_>,
@@ -212,7 +213,7 @@ pub trait McpOAuthProvider: Send + Sync {
         Ok(false)
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         target: &McpOAuthTarget,
         request: McpOAuthRevokeRequest<'_>,
@@ -341,7 +342,7 @@ pub struct McpOAuthService {
     cancellations:
         Mutex<BTreeMap<McpOAuthFlowId, (u64, std::sync::Weak<std::sync::atomic::AtomicU8>)>>,
     default_provider: Option<Arc<dyn McpOAuthProvider>>,
-    transaction: Mutex<()>,
+    transaction: tokio::sync::Mutex<()>,
     transports: Arc<McpOAuthTransports>,
     lock_directory: Option<std::path::PathBuf>,
 }
@@ -357,7 +358,7 @@ impl McpOAuthService {
             pending: Mutex::new(BTreeMap::new()),
             cancellations: Mutex::new(BTreeMap::new()),
             default_provider: None,
-            transaction: Mutex::new(()),
+            transaction: tokio::sync::Mutex::new(()),
             transports: Arc::default(),
             lock_directory: None,
         }
@@ -438,11 +439,11 @@ impl McpOAuthService {
         Ok(())
     }
 
-    fn lock(
+    async fn lock(
         &self,
         target: &McpOAuthTarget,
-    ) -> Result<(std::sync::MutexGuard<'_, ()>, Option<std::fs::File>), McpOAuthError> {
-        let guard = self.transaction.lock().map_err(|_| internal_error())?;
+    ) -> Result<(tokio::sync::MutexGuard<'_, ()>, Option<std::fs::File>), McpOAuthError> {
+        let guard = self.transaction.lock().await;
         let file = if let Some(directory) = &self.lock_directory {
             std::fs::create_dir_all(directory).map_err(|_| credential_error())?;
             let file = std::fs::OpenOptions::new()
@@ -460,7 +461,7 @@ impl McpOAuthService {
                         if error.kind() == std::io::ErrorKind::WouldBlock
                             && Instant::now() < deadline =>
                     {
-                        std::thread::sleep(Duration::from_millis(20))
+                        tokio::time::sleep(Duration::from_millis(20)).await
                     }
                     Err(_) => return Err(credential_error()),
                 }
@@ -529,9 +530,9 @@ impl McpOAuthService {
     }
 
     /// Local logout works even when the authorization service is unavailable.
-    pub fn logout(&self, target: &McpOAuthTarget) -> Result<(), McpOAuthError> {
-        let result = (|| {
-            let _lock = self.lock(target)?;
+    pub async fn logout(&self, target: &McpOAuthTarget) -> Result<(), McpOAuthError> {
+        let result = async {
+            let _lock = self.lock(target).await?;
             self.advance_epoch(target, CredentialState::Closed)?;
             if let Some(value) = self
                 .secrets
@@ -548,17 +549,18 @@ impl McpOAuthService {
                 .map_err(|_| internal_error())?
                 .retain(|_, attempt| attempt.target.digest != target.digest);
             Ok(())
-        })();
+        }
+        .await;
         self.transports.drain(&Self::credential_identity(target))?;
         result
     }
 
     /// Bind a transport to this login generation; it may refresh but never adopt a later login.
-    pub fn authorization(
+    pub async fn authorization(
         self: &Arc<Self>,
         target: McpOAuthTarget,
     ) -> Result<Arc<dyn ash_rmcp_client::HttpCredentialProvider>, McpOAuthError> {
-        let _lock = self.lock(&target)?;
+        let _lock = self.lock(&target).await?;
         let epoch = self.epoch(&target)?;
         if epoch.starts_with(b"closed:") {
             return Err(oauth_error(
@@ -574,13 +576,13 @@ impl McpOAuthService {
         }))
     }
 
-    fn token(
+    async fn token(
         &self,
         target: &McpOAuthTarget,
         epoch: &[u8],
         rejected: Option<&str>,
     ) -> Result<String, McpOAuthError> {
-        let _lock = self.lock(target)?;
+        let _lock = self.lock(target).await?;
         if self.epoch(target)? != epoch {
             return Err(credential_unavailable());
         }
@@ -595,7 +597,7 @@ impl McpOAuthService {
         let provider = self.provider(target)?;
         provider.validate_credential(target, &lifecycle)?;
         if provider.needs_refresh(&lifecycle)? || rejected == Some(bearer) {
-            if let Err(error) = self.refresh_locked(target) {
+            if let Err(error) = self.refresh_locked(target).await {
                 if rejected.is_some()
                     || error.kind() != McpOAuthErrorKind::ProviderFailure
                     || !provider.access_is_usable(&lifecycle)?
@@ -624,7 +626,7 @@ impl McpOAuthService {
             .map(|attempt| attempt.target.server_id().clone())
     }
 
-    pub fn start(
+    pub async fn start(
         &self,
         request: McpOAuthStartRequest,
     ) -> Result<McpOAuthAuthorization, McpOAuthError> {
@@ -642,23 +644,25 @@ impl McpOAuthService {
             );
         }
         validate_redirect_uri(&request.redirect_uri)?;
-        let _lock = self.lock(&request.target)?;
+        let _lock = self.lock(&request.target).await?;
         let epoch = self.epoch(&request.target)?;
         let provider = self.provider(&request.target)?;
 
         let state = random_base64url()?;
         let verifier = random_base64url()?;
         let challenge = pkce_challenge(&verifier);
-        let authorization_url = provider.authorization_url(
-            &request.target,
-            McpOAuthChallenge {
-                options: &request.options,
-                state: &state,
-                code_challenge: &challenge,
-                redirect_uri: &request.redirect_uri,
-                resource: request.target.endpoint(),
-            },
-        )?;
+        let authorization_url = provider
+            .authorization_url(
+                &request.target,
+                McpOAuthChallenge {
+                    options: &request.options,
+                    state: &state,
+                    code_challenge: &challenge,
+                    redirect_uri: &request.redirect_uri,
+                    resource: request.target.endpoint(),
+                },
+            )
+            .await?;
         validate_authorization_url(
             &authorization_url,
             &state,
@@ -706,7 +710,10 @@ impl McpOAuthService {
         })
     }
 
-    pub fn complete(&self, request: McpOAuthCompleteRequest) -> Result<McpServerId, McpOAuthError> {
+    pub async fn complete(
+        &self,
+        request: McpOAuthCompleteRequest,
+    ) -> Result<McpServerId, McpOAuthError> {
         let attempt = {
             let mut pending = self.pending.lock().map_err(|_| internal_error())?;
             if !pending
@@ -737,21 +744,23 @@ impl McpOAuthService {
                 "MCP server definition changed during OAuth authorization",
             ));
         }
-        let _lock = self.lock(&attempt.target)?;
+        let _lock = self.lock(&attempt.target).await?;
         if self.epoch(&attempt.target)? != attempt.epoch {
             return Err(credential_unavailable());
         }
         let provider = self.provider(&attempt.target)?;
-        let credential = provider.exchange(
-            &attempt.target,
-            McpOAuthExchangeRequest {
-                issuer: request.issuer.as_deref(),
-                authorization_code: request.authorization_code,
-                pkce_verifier: &attempt.verifier,
-                redirect_uri: &attempt.redirect_uri,
-                resource: attempt.target.endpoint(),
-            },
-        )?;
+        let credential = provider
+            .exchange(
+                &attempt.target,
+                McpOAuthExchangeRequest {
+                    issuer: request.issuer.as_deref(),
+                    authorization_code: request.authorization_code,
+                    pkce_verifier: &attempt.verifier,
+                    redirect_uri: &attempt.redirect_uri,
+                    resource: attempt.target.endpoint(),
+                },
+            )
+            .await?;
         let value =
             encode_oauth_credential(credential.runtime_secret, credential.lifecycle_secret)?;
         // The CAS is the completion/cancellation linearization point. A closing client cannot
@@ -775,12 +784,12 @@ impl McpOAuthService {
         Ok(attempt.target.server_id.clone())
     }
 
-    pub fn refresh(&self, target: &McpOAuthTarget) -> Result<(), McpOAuthError> {
-        let _lock = self.lock(target)?;
-        self.refresh_locked(target)
+    pub async fn refresh(&self, target: &McpOAuthTarget) -> Result<(), McpOAuthError> {
+        let _lock = self.lock(target).await?;
+        self.refresh_locked(target).await
     }
 
-    fn refresh_locked(&self, target: &McpOAuthTarget) -> Result<(), McpOAuthError> {
+    async fn refresh_locked(&self, target: &McpOAuthTarget) -> Result<(), McpOAuthError> {
         if self.epoch(target)?.starts_with(b"closed:") {
             return Err(oauth_error(
                 McpOAuthErrorKind::ReauthenticationRequired,
@@ -794,13 +803,16 @@ impl McpOAuthService {
             .map_err(|_| credential_error())?
             .ok_or_else(credential_unavailable)?;
         let credential = oauth_lifecycle_credential(stored)?;
-        let replacement = match provider.refresh(
-            target,
-            McpOAuthRefreshRequest {
-                credential,
-                resource: target.endpoint(),
-            },
-        ) {
+        let replacement = match provider
+            .refresh(
+                target,
+                McpOAuthRefreshRequest {
+                    credential,
+                    resource: target.endpoint(),
+                },
+            )
+            .await
+        {
             Ok(value) => value,
             Err(error) => {
                 if error.kind() == McpOAuthErrorKind::ReauthenticationRequired {
@@ -820,9 +832,12 @@ impl McpOAuthService {
     }
 
     /// Revokes the provider token before deleting the local credential envelope.
-    pub fn revoke(&self, target: &McpOAuthTarget) -> Result<DeleteSecretOutcome, McpOAuthError> {
+    pub async fn revoke(
+        &self,
+        target: &McpOAuthTarget,
+    ) -> Result<DeleteSecretOutcome, McpOAuthError> {
         let (epoch, credential) = {
-            let _lock = self.lock(target)?;
+            let _lock = self.lock(target).await?;
             self.advance_epoch(target, CredentialState::Closed)?;
             let stored = self
                 .secrets
@@ -834,14 +849,16 @@ impl McpOAuthService {
         // A token resolver may be waiting for the transaction lock. Never hold it while
         // waiting for request futures to release their leases.
         self.transports.drain(&Self::credential_identity(target))?;
-        self.provider(target)?.revoke(
-            target,
-            McpOAuthRevokeRequest {
-                credential,
-                resource: target.endpoint(),
-            },
-        )?;
-        let _lock = self.lock(target)?;
+        self.provider(target)?
+            .revoke(
+                target,
+                McpOAuthRevokeRequest {
+                    credential,
+                    resource: target.endpoint(),
+                },
+            )
+            .await?;
+        let _lock = self.lock(target).await?;
         if self.epoch(target)? != epoch {
             // A concurrent sign-in owns a different envelope; revoke only the captured login.
             return Ok(DeleteSecretOutcome::NotFound);
@@ -921,14 +938,16 @@ struct ManagedCredential {
     scope: Arc<ash_rmcp_client::HttpCredentialScope>,
 }
 
+#[async_trait::async_trait]
 impl ash_rmcp_client::HttpCredentialProvider for ManagedCredential {
     fn scope(&self) -> Option<Arc<ash_rmcp_client::HttpCredentialScope>> {
         Some(Arc::clone(&self.scope))
     }
 
-    fn bearer(&self, rejected: Option<&str>) -> Result<String, std::io::Error> {
+    async fn bearer(&self, rejected: Option<&str>) -> Result<String, std::io::Error> {
         self.service
             .token(&self.target, &self.epoch, rejected)
+            .await
             .map_err(|_| std::io::Error::other("MCP OAuth requires sign-in"))
     }
 }

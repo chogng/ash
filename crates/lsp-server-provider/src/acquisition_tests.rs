@@ -19,8 +19,8 @@ fn script(root: &Path, name: &str, contents: &str) -> PathBuf {
 }
 
 #[cfg(unix)]
-#[test]
-fn failed_proxy_falls_through_to_usable_path_without_downloading() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_proxy_falls_through_to_usable_path_without_downloading() {
     let root = tempfile::tempdir().unwrap();
     let broken = script(root.path(), "broken", "exit 1");
     let working = script(
@@ -34,9 +34,10 @@ fn failed_proxy_falls_through_to_usable_path_without_downloading() {
             None,
             &Candidates(vec![broken, working.clone()]),
             &BTreeMap::new(),
-            || panic!("local server must avoid installation"),
+            async || panic!("local server must avoid installation"),
             || panic!("native servers do not require Node"),
         )
+        .await
         .unwrap();
     let (_, command, _) = rust.definition().clone().into_launch_parts();
     assert_eq!(
@@ -46,38 +47,42 @@ fn failed_proxy_falls_through_to_usable_path_without_downloading() {
     assert_eq!(command.current_dir(), Some(root.path()));
 }
 
-#[test]
-fn missing_candidates_reach_managed_installation_but_explicit_override_never_does() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_candidates_reach_managed_installation_but_explicit_override_never_does() {
     let root = tempfile::tempdir().unwrap();
     let missing = root.path().join("missing");
     let candidates = Candidates(vec![missing.clone()]);
-    let fallback = rust_support().resolve(
-        root.path(),
-        None,
-        &candidates,
-        &BTreeMap::new(),
-        || Err(ManagedLanguageServerError::Installation("offline".into())),
-        || panic!("native servers do not require Node"),
-    );
+    let fallback = rust_support()
+        .resolve(
+            root.path(),
+            None,
+            &candidates,
+            &BTreeMap::new(),
+            async || Err(ManagedLanguageServerError::Installation("offline".into())),
+            || panic!("native servers do not require Node"),
+        )
+        .await;
     assert!(
         matches!(fallback, Err(ManagedLanguageServerError::Installation(message)) if message == "offline")
     );
-    let explicit = rust_support().resolve(
-        root.path(),
-        Some((&missing, &[])),
-        &candidates,
-        &BTreeMap::new(),
-        || panic!("explicit override must never download"),
-        || panic!("native servers do not require Node"),
-    );
+    let explicit = rust_support()
+        .resolve(
+            root.path(),
+            Some((&missing, &[])),
+            &candidates,
+            &BTreeMap::new(),
+            async || panic!("explicit override must never download"),
+            || panic!("native servers do not require Node"),
+        )
+        .await;
     assert!(
         matches!(explicit, Err(ManagedLanguageServerError::Unavailable(path)) if path == missing)
     );
 }
 
 #[cfg(unix)]
-#[test]
-fn preserves_proxy_invocation_name_and_workspace_during_probe_and_launch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preserves_proxy_invocation_name_and_workspace_during_probe_and_launch() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("workspace");
     std::fs::create_dir(&dir).unwrap();
@@ -95,9 +100,10 @@ fn preserves_proxy_invocation_name_and_workspace_during_probe_and_launch() {
             None,
             &Candidates(vec![invoked.clone()]),
             &BTreeMap::new(),
-            || panic!("proxy is usable"),
+            async || panic!("proxy is usable"),
             || panic!("native servers do not require Node"),
         )
+        .await
         .unwrap();
     let (_, command, _) = rust.definition().clone().into_launch_parts();
     assert_eq!(command.program(), proxy.canonicalize().unwrap().as_os_str());
@@ -122,8 +128,8 @@ fn pinned_releases_cover_supported_desktop_targets() {
 }
 
 #[cfg(unix)]
-#[test]
-fn probes_and_launches_with_configured_toolchain_and_environment_precedence() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probes_and_launches_with_configured_toolchain_and_environment_precedence() {
     let root = tempfile::tempdir().unwrap();
     let executable = script(
         root.path(),
@@ -141,9 +147,10 @@ fn probes_and_launches_with_configured_toolchain_and_environment_precedence() {
                 explicit.map(|path| (path, &[][..])),
                 &Candidates(vec![executable.clone()]),
                 &environment,
-                || panic!("configured local toolchain must avoid installation"),
+                async || panic!("configured local toolchain must avoid installation"),
                 || panic!("native servers do not require Node"),
             )
+            .await
             .unwrap();
         let (_, command, _) = server.definition().clone().into_launch_parts();
         assert_eq!(
@@ -215,8 +222,8 @@ fn node_support(entrypoint: &str) -> Result<LanguageServerAcquisition, ManagedLa
     })).map(|mut servers| servers.remove(0))
 }
 
-#[test]
-fn bundled_server_uses_the_managed_runtime_without_probing_or_downloading() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bundled_server_uses_the_managed_runtime_without_probing_or_downloading() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("server.cjs"), "// bundled server").unwrap();
     let mut server = node_support("server.cjs").unwrap();
@@ -228,9 +235,10 @@ fn bundled_server_uses_the_managed_runtime_without_probing_or_downloading() {
             None,
             &Candidates(Vec::new()),
             &BTreeMap::from([("LANG".into(), "zh_CN.UTF-8".into())]),
-            || panic!("bundled servers must not download"),
+            async || panic!("bundled servers must not download"),
             || Ok(runtime.clone()),
         )
+        .await
         .unwrap();
     assert_eq!(
         resolved.definition().language_ids().collect::<Vec<_>>(),

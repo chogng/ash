@@ -670,38 +670,42 @@ struct EditorDocuments {
     fail: bool,
 }
 impl TextDocumentEditor for EditorDocuments {
-    fn read_with_policy(
-        &self,
-        _: &Path,
-        _: &ash_file_access::PathAccessPolicy,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<Option<ash_tools::TextDocumentSnapshot>, TextDocumentError> {
-        Ok(Some(ash_tools::TextDocumentSnapshot {
-            id: "snapshot".into(),
-            text: self.text.lock().unwrap().clone(),
-        }))
+    fn read_with_policy<'a>(
+        &'a self,
+        _: &'a Path,
+        _: &'a ash_file_access::PathAccessPolicy,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Option<ash_tools::TextDocumentSnapshot>> {
+        Box::pin(async move {
+            Ok(Some(ash_tools::TextDocumentSnapshot {
+                id: "snapshot".into(),
+                text: self.text.lock().unwrap().clone(),
+            }))
+        })
     }
-    fn apply_with_policy(
-        &self,
+    fn apply_with_policy<'a>(
+        &'a self,
         changes: Vec<TextDocumentChange>,
-        _: &ash_file_access::PathAccessPolicy,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<(), TextDocumentError> {
-        if self.fail {
-            return Err(TextDocumentError::OutcomeUnknown("connection lost".into()));
-        }
-        let [TextDocumentChange::Update { text, .. }] = changes.as_slice() else {
-            panic!("expected document update")
-        };
-        *self.text.lock().unwrap() = text.clone();
-        Ok(())
+        _: &'a ash_file_access::PathAccessPolicy,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, ()> {
+        Box::pin(async move {
+            if self.fail {
+                return Err(TextDocumentError::OutcomeUnknown("connection lost".into()));
+            }
+            let [TextDocumentChange::Update { text, .. }] = changes.as_slice() else {
+                panic!("expected document update")
+            };
+            *self.text.lock().unwrap() = text.clone();
+            Ok(())
+        })
     }
-    fn open_documents(
-        &self,
-        _: &std::path::Path,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<Vec<ash_tools::TextDocumentContent>, TextDocumentError> {
-        Ok(Vec::new())
+    fn open_documents<'a>(
+        &'a self,
+        _: &'a std::path::Path,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Vec<ash_tools::TextDocumentContent>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
     fn release(&self, _: Vec<String>) {}
 }

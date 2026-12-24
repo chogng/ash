@@ -17,8 +17,6 @@ use crossterm::event::KeyModifiers;
 use ratatui::Frame;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
-use std::sync::mpsc::Receiver;
-use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -216,8 +214,8 @@ impl ReconnectView {
 
 /// Keeps local commands usable while the CLI host reconnects in the background.
 /// Dropping the result receiver after local quit lets the host cancel retry delays.
-pub fn wait_for_reconnect<T>(
-    result: Receiver<Result<T, String>>,
+pub async fn wait_for_reconnect<T>(
+    result: impl std::future::Future<Output = Result<T, String>>,
     recovery: Option<&TuiRecoveryState>,
     drafts: &TuiRecoveryDrafts,
 ) -> Result<Option<T>, String> {
@@ -229,17 +227,11 @@ pub fn wait_for_reconnect<T>(
         .set_inline_height(7)
         .map_err(|error| error.to_string())?;
     let mut view = ReconnectView::new();
+    tokio::pin!(result);
     let mut redraw = true;
     loop {
         if requested.take() {
             return Ok(None);
-        }
-        match result.try_recv() {
-            Ok(ready) => return ready.map(Some),
-            Err(TryRecvError::Disconnected) => {
-                return Err(localize(drafts.language, "App Server reconnect stopped.").into_owned());
-            }
-            Err(TryRecvError::Empty) => {}
         }
         if redraw {
             terminal
@@ -247,7 +239,11 @@ pub fn wait_for_reconnect<T>(
                 .map_err(|error| error.to_string())?;
             redraw = false;
         }
-        if event::poll(Duration::from_millis(25)).map_err(|error| error.to_string())? {
+        tokio::select! {
+            ready=&mut result=>return ready.map(Some),
+            _=tokio::time::sleep(Duration::from_millis(25))=>{}
+        }
+        if event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
             match event::read().map_err(|error| error.to_string())? {
                 Event::Key(key) if view.handle_key(key) => return Ok(None),
                 Event::Key(_) | Event::Resize(_, _) => redraw = true,

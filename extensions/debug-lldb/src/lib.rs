@@ -28,7 +28,7 @@ pub use adapter::run_adapter;
 
 /// Prepares the identical managed runtime for development or offline deployment.
 /// The caller chooses the execution environment's cache directory, not an editor workspace.
-pub fn prepare_runtime(directory: PathBuf) -> Result<PathBuf, ExtensionError> {
+pub async fn prepare_runtime(directory: PathBuf) -> Result<PathBuf, ExtensionError> {
     let messages = messages(None)?;
     if !directory.is_absolute() {
         return Err(messages.invalid_settings());
@@ -52,14 +52,25 @@ pub fn prepare_runtime(directory: PathBuf) -> Result<PathBuf, ExtensionError> {
             eprintln!("{text}");
         },
     )
+    .await
     .map_err(|error| messages.install_error(&error))
 }
 
-#[derive(Default)]
 pub struct LldbExtension {
+    executor: tokio::runtime::Handle,
+    jobs: tokio_util::task::TaskTracker,
     installer: Option<Arc<installer::Installer>>,
 }
 
+impl LldbExtension {
+    pub fn new(executor: tokio::runtime::Handle, jobs: tokio_util::task::TaskTracker) -> Self {
+        Self {
+            executor,
+            jobs,
+            installer: None,
+        }
+    }
+}
 impl Extension for LldbExtension {
     fn id(&self) -> &str {
         "ash.debug-lldb"
@@ -75,7 +86,13 @@ impl Extension for LldbExtension {
             .window
             .create_output_channel("lldb.install", "LLDB")?;
         let status = context.window.create_status_bar("lldb.install")?;
-        let installer = installer::Installer::new(status, output, messages.clone());
+        let installer = installer::Installer::new(
+            status,
+            output,
+            messages.clone(),
+            self.executor.clone(),
+            self.jobs.clone(),
+        );
         self.installer = Some(Arc::clone(&installer));
         context.debug.register_configuration_provider(
             "lldb.configuration",
@@ -216,7 +233,7 @@ impl Extension for LldbExtension {
 
     fn deactivate(&mut self) -> Result<(), ExtensionError> {
         if let Some(installer) = self.installer.take() {
-            installer.shutdown();
+            installer.cancel();
         }
         Ok(())
     }

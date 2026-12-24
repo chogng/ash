@@ -153,7 +153,7 @@ impl Runtime {
         )));
         let mut builder = ExtensionRegistryBuilder::new();
         let http: Arc<dyn ash_http_client::HttpClient> =
-            Arc::new(ash_http_client::UreqHttpClient::new().unwrap());
+            Arc::new(ash_http_client::ReqwestHttpClient::with_config(Default::default()).unwrap());
         MessageBoardStorage::new(None)
             .open(&MessageBoardConfig::Local, &http)
             .await

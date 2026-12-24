@@ -63,11 +63,10 @@ impl AppServer {
             .runtime()
             .ok_or_else(storage_unavailable)?;
         let (_, _, manager) = self.worktree_storage_settings(state.profile_root())?;
-        let watching = params
-            .workbench_state_path
-            .as_deref()
-            .is_some_and(|ignored| {
+        let watching = match params.workbench_state_path.as_deref() {
+            Some(ignored) => {
                 super::storage_watch::subscribe(
+                    self.executor(),
                     connection,
                     state.profile_root(),
                     &manager.settings().root,
@@ -75,7 +74,10 @@ impl AppServer {
                     Path::new(ignored),
                     cancellation,
                 )
-            });
+                .await
+            }
+            None => false,
+        };
         let candidates = self
             .managed_storage_worktrees(&manager, cancellation)
             .await?
@@ -317,14 +319,16 @@ impl AppServer {
             .ok_or_else(storage_unavailable)?;
         runtime
             .require_session_publications_settled(&params.session_id)
+            .await
             .map_err(storage_error)?;
-        if let core_api::HookEventDecision::Deny { reason } =
-            self.emit_hook_event(&core_api::HookEventRequest {
+        if let core_api::HookEventDecision::Deny { reason } = self
+            .emit_hook_event(&core_api::HookEventRequest {
                 event: HookEvent::WorktreeRemove,
                 scope: core_api::HookEventScope::User,
                 subject: Some(params.checkout_root.clone()),
                 tool_name: None,
-            })?
+            })
+            .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
@@ -343,6 +347,7 @@ impl AppServer {
                 self.validate_archived_worktree(params).await?;
                 runtime
                     .require_session_publications_settled(&params.session_id)
+                    .await
                     .map_err(core_api::CoreError::Execution)?;
                 runtime
                     .cleanup_archived_worktree(&params.thread_id, Path::new(&params.checkout_root))

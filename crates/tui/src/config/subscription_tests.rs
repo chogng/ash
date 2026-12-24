@@ -451,8 +451,8 @@ struct Transport {
     results: VecDeque<serde_json::Value>,
 }
 
-#[test]
-fn reconnecting_existing_codex_credentials_reads_the_account_without_a_challenge() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconnecting_existing_codex_credentials_reads_the_account_without_a_challenge() {
     let mut client = AppServerClient::new(Transport {
         requests: Vec::new(),
         results: VecDeque::from([
@@ -475,7 +475,8 @@ fn reconnecting_existing_codex_credentials_reads_the_account_without_a_challenge
             SubscriptionProvider::ChatGpt,
             SubscriptionCommand::SignIn,
             |_| panic!("an existing login must not open a browser"),
-        ),
+        )
+        .await,
         SubscriptionEvent::Read {
             account: account(2),
             models: Some(Ok(vec![model(
@@ -505,7 +506,7 @@ fn reconnecting_existing_codex_credentials_reads_the_account_without_a_challenge
 }
 
 impl JsonRpcTransport for Transport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: serde_json::Value = serde_json::from_str(request).unwrap();
         let response = serde_json::json!({ "jsonrpc": "2.0", "id": request["id"], "result": self.results.pop_front().unwrap() });
         self.requests.push(request);
@@ -513,11 +514,11 @@ impl JsonRpcTransport for Transport {
     }
 }
 
-#[test]
-fn external_coding_plan_logout_points_to_zcode() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn external_coding_plan_logout_points_to_zcode() {
     struct ExternalLoginRequired;
     impl JsonRpcTransport for ExternalLoginRequired {
-        fn round_trip(&mut self, _: &str) -> Result<String, ClientError> {
+        async fn round_trip(&mut self, _: &str) -> Result<String, ClientError> {
             Err(ClientError::Server {
                 code: -32030,
                 message: "AccountExternalLoginRequired".into(),
@@ -527,14 +528,14 @@ fn external_coding_plan_logout_points_to_zcode() {
     for provider in [SubscriptionProvider::BigModel, SubscriptionProvider::Zai] {
         let mut client = AppServerClient::new(ExternalLoginRequired);
         assert_eq!(
-            execute(&mut client, provider, SubscriptionCommand::SignOut),
+            execute(&mut client, provider, SubscriptionCommand::SignOut).await,
             SubscriptionEvent::Failed("Sign out of this Coding Plan account in ZCode.".into())
         );
     }
 }
 
-#[test]
-fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
     let mut client = AppServerClient::new(Transport {
         requests: Vec::new(),
         results: VecDeque::from([
@@ -551,7 +552,8 @@ fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
             &mut client,
             SubscriptionProvider::ChatGpt,
             SubscriptionCommand::Read
-        ),
+        )
+        .await,
         SubscriptionEvent::Read { .. }
     ));
     assert_eq!(
@@ -563,7 +565,8 @@ fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
                 assert_eq!(url, "https://auth.openai.com/codex/device");
                 Ok(())
             },
-        ),
+        )
+        .await,
         started_event()
     );
     assert_eq!(
@@ -573,7 +576,8 @@ fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
             SubscriptionCommand::Cancel {
                 login_id: "login-1".into()
             }
-        ),
+        )
+        .await,
         SubscriptionEvent::Cancelled {
             login_id: "login-1".into()
         }
@@ -583,7 +587,8 @@ fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
             &mut client,
             SubscriptionProvider::ChatGpt,
             SubscriptionCommand::SignOut
-        ),
+        )
+        .await,
         SubscriptionEvent::SignedOut(AccountReadResult {
             revision: 2.to_string(),
             accounts: vec![]
@@ -604,8 +609,8 @@ fn account_actions_use_only_redacted_account_rpcs_and_logout_refreshes() {
     );
 }
 
-#[test]
-fn xai_account_reads_its_connection_catalog_and_reports_discovery_failure() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn xai_account_reads_its_connection_catalog_and_reports_discovery_failure() {
     let mut xai_account = account(1);
     xai_account.accounts[0].provider = SubscriptionProvider::Xai.id().into();
     let mut client = AppServerClient::new(Transport {
@@ -625,7 +630,8 @@ fn xai_account_reads_its_connection_catalog_and_reports_discovery_failure() {
             &mut client,
             SubscriptionProvider::Xai,
             SubscriptionCommand::Read
-        ),
+        )
+        .await,
         SubscriptionEvent::Read {
             account: xai_account,
             models: Some(Err("Authentication".into())),
@@ -639,8 +645,8 @@ fn xai_account_reads_its_connection_catalog_and_reports_discovery_failure() {
     );
 }
 
-#[test]
-fn xai_subscription_commands_select_xai_device_authorization_and_logout() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn xai_subscription_commands_select_xai_device_authorization_and_logout() {
     let mut client = AppServerClient::new(Transport {
         requests: Vec::new(),
         results: VecDeque::from([
@@ -658,7 +664,7 @@ fn xai_subscription_commands_select_xai_device_authorization_and_logout() {
                 assert_eq!(url, "https://auth.x.ai/device");
                 Ok(())
             }
-        ),
+        ).await,
         SubscriptionEvent::Started {
             login: AccountLoginStartResult::DeviceCode { login_id, .. },
             browser_error: None,
@@ -669,7 +675,8 @@ fn xai_subscription_commands_select_xai_device_authorization_and_logout() {
             &mut client,
             SubscriptionProvider::Xai,
             SubscriptionCommand::SignOut
-        ),
+        )
+        .await,
         SubscriptionEvent::SignedOut(_)
     ));
     let requests = client.into_transport().requests;
@@ -683,8 +690,8 @@ fn xai_subscription_commands_select_xai_device_authorization_and_logout() {
     );
 }
 
-#[test]
-fn browser_open_failure_keeps_the_device_challenge_available() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_open_failure_keeps_the_device_challenge_available() {
     let mut client = AppServerClient::new(Transport {
         requests: Vec::new(),
         results: VecDeque::from([serde_json::to_value(started()).unwrap()]),
@@ -697,7 +704,8 @@ fn browser_open_failure_keeps_the_device_challenge_available() {
             assert_eq!(url, "https://auth.openai.com/codex/device");
             Err("could not open browser".into())
         },
-    );
+    )
+    .await;
     assert_eq!(
         event,
         SubscriptionEvent::Started {
@@ -723,8 +731,8 @@ fn browser_open_failure_keeps_the_device_challenge_available() {
     assert!(labels(&subscription).contains(&"Cancel sign-in".into()));
 }
 
-#[test]
-fn kimi_subscription_selects_the_kimi_device_code_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kimi_subscription_selects_the_kimi_device_code_login() {
     let mut client = AppServerClient::new(Transport {
         requests: Vec::new(),
         results: VecDeque::from([
@@ -741,7 +749,7 @@ fn kimi_subscription_selects_the_kimi_device_code_login() {
                 assert_eq!(url, "https://auth.kimi.com/device");
                 Ok(())
             }
-        ),
+        ).await,
         SubscriptionEvent::Started {
             login: AccountLoginStartResult::DeviceCode { login_id, .. },
             browser_error: None,
@@ -806,8 +814,8 @@ fn glm_subscription_panels_use_account_login_for_both_regions() {
     }
 }
 
-#[test]
-fn glm_browser_login_starts_account_authorization() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn glm_browser_login_starts_account_authorization() {
     for (provider, expected_method) in [
         (SubscriptionProvider::BigModel, "bigModelBrowser"),
         (SubscriptionProvider::Zai, "zaiBrowser"),
@@ -828,7 +836,8 @@ fn glm_browser_login_starts_account_authorization() {
         let event =
             execute_with_browser(&mut client, provider, SubscriptionCommand::SignIn, |_| {
                 Ok(())
-            });
+            })
+            .await;
         assert!(matches!(event, SubscriptionEvent::Started { .. }));
         let requests = client.into_transport().requests;
         assert_eq!(requests.len(), 1);

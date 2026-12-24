@@ -186,36 +186,37 @@ impl std::error::Error for BrowserError {}
 /// Implementations translate these semantic requests into a local or remote browser backend while
 /// enforcing target ownership, origin policy, deadlines, and cancellation. Protocol access requires
 /// a separate explicit host grant; a closed target must never silently resolve to a different tab.
+#[async_trait::async_trait]
 pub trait BrowserCapability: Send + Sync {
     /// Returns `None` while the originating host's extension registry is unsettled.
-    fn list_canvases(
+    async fn list_canvases(
         &self,
         _session: &SessionId,
         _cancellation: &CancellationToken,
     ) -> Result<Option<Vec<BrowserCanvasDefinition>>, BrowserError> {
         Err(BrowserError::CapabilityUnavailable)
     }
-    fn create_target(
+    async fn create_target(
         &self,
         request: CreateBrowserTargetRequest,
         cancellation: &CancellationToken,
     ) -> Result<CreateBrowserTargetResult, BrowserError>;
-    fn observe(
+    async fn observe(
         &self,
         request: BrowserObserveRequest,
         cancellation: &CancellationToken,
     ) -> Result<BrowserObservation, BrowserError>;
-    fn perform(
+    async fn perform(
         &self,
         action: BrowserAction,
         cancellation: &CancellationToken,
     ) -> Result<BrowserActionResult, BrowserError>;
     /// Lists only targets the originating task may observe; page state still comes from the host.
-    fn list_targets(
+    async fn list_targets(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Vec<BrowserObservation>, BrowserError>;
-    fn close_target(
+    async fn close_target(
         &self,
         target_id: BrowserTargetId,
         cancellation: &CancellationToken,

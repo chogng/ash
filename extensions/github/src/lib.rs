@@ -65,12 +65,12 @@ impl GitHub {
     }
 
     #[cfg(test)]
-    fn for_account(
+    async fn for_account(
         credentials: Arc<dyn GitHubCredentialProvider>,
         http: Arc<dyn HttpClient>,
         cancellation: CancellationToken,
     ) -> std::result::Result<Self, ash_login::LoginError> {
-        let authorization = credentials.authorization()?;
+        let authorization = credentials.authorization().await?;
         Ok(Self {
             http,
             cancellation,
@@ -86,9 +86,7 @@ impl GitHub {
     async fn current_token(
         &self,
     ) -> std::result::Result<ash_secrets::SecretValue, ash_login::LoginError> {
-        let credentials = self.credentials.clone();
-        let grant = self.authorization.clone();
-        blocking::unblock(move || credentials.token(&grant)).await
+        self.credentials.token(&self.authorization).await
     }
 
     pub async fn issues(

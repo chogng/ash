@@ -13,48 +13,49 @@ use ash_app_server_protocol::protocol::queue::QueueListResult;
 use ash_app_server_protocol::protocol::registry::ClientMethod;
 
 impl<T: JsonRpcTransport> AppServerClient<T> {
-    pub fn start_mcp_oauth(
+    pub async fn start_mcp_oauth(
         &mut self,
         params: ash_app_server_protocol::protocol::mcp::McpOAuthStartParams,
     ) -> Result<ash_app_server_protocol::protocol::mcp::McpOAuthStartResult, ClientError> {
-        self.call(ClientMethod::McpOAuthStart, params)
+        self.call(ClientMethod::McpOAuthStart, params).await
     }
-    pub fn complete_mcp_oauth(
+    pub async fn complete_mcp_oauth(
         &mut self,
         params: McpOAuthCompleteRequest,
     ) -> Result<ash_app_server_protocol::protocol::mcp::McpOAuthMutationResult, ClientError> {
         self.call_secret(ClientMethod::McpOAuthComplete, params)
+            .await
     }
-    pub fn logout_mcp_oauth(
+    pub async fn logout_mcp_oauth(
         &mut self,
         params: ash_app_server_protocol::protocol::mcp::McpOAuthMutationParams,
     ) -> Result<ash_app_server_protocol::protocol::mcp::McpOAuthMutationResult, ClientError> {
-        self.call(ClientMethod::McpOAuthLogout, params)
+        self.call(ClientMethod::McpOAuthLogout, params).await
     }
-    pub fn cancel_mcp_oauth(
+    pub async fn cancel_mcp_oauth(
         &mut self,
         params: ash_app_server_protocol::protocol::mcp::McpOAuthCancelParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::McpOAuthCancel, params)
+        self.call(ClientMethod::McpOAuthCancel, params).await
     }
-    pub fn edit_queued_message(
+    pub async fn edit_queued_message(
         &mut self,
         params: ash_app_server_protocol::protocol::queue::QueueEditParams,
     ) -> Result<queue::QueuedMessage, ClientError> {
-        self.call(ClientMethod::QueueEdit, params)
+        self.call(ClientMethod::QueueEdit, params).await
     }
-    pub fn enqueue_message(
+    pub async fn enqueue_message(
         &mut self,
         params: QueueEnqueueParams,
     ) -> Result<queue::QueuedMessage, ClientError> {
-        self.call(ClientMethod::QueueEnqueue, params)
+        self.call(ClientMethod::QueueEnqueue, params).await
     }
-    pub fn list_queued_messages(
+    pub async fn list_queued_messages(
         &mut self,
         params: QueueListParams,
     ) -> Result<QueueListResult, ClientError> {
         let scope = (params.session_id.clone(), params.thread_id.clone());
-        let result: QueueListResult = self.call(ClientMethod::QueueList, params)?;
+        let result: QueueListResult = self.call(ClientMethod::QueueList, params).await?;
         if result.messages.iter().any(|message| {
             message.request.session_id != scope.0 || message.request.thread_id != scope.1
         }) {
@@ -64,30 +65,36 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         }
         Ok(result)
     }
-    pub fn cancel_queued_message(
+    pub async fn cancel_queued_message(
         &mut self,
         params: QueueCancelParams,
     ) -> Result<queue::QueuedMessage, ClientError> {
-        self.call(ClientMethod::QueueCancel, params)
+        self.call(ClientMethod::QueueCancel, params).await
     }
-    pub fn read_diagnostics(&mut self) -> Result<diagnostics::DiagnosticSnapshot, ClientError> {
+    pub async fn read_diagnostics(
+        &mut self,
+    ) -> Result<diagnostics::DiagnosticSnapshot, ClientError> {
         self.call(ClientMethod::DiagnosticsRead, EmptyParams::default())
+            .await
     }
-    pub fn prepare_feedback(
+    pub async fn prepare_feedback(
         &mut self,
         params: FeedbackPrepareParams,
     ) -> Result<feedback_contract::PreparedFeedback, ClientError> {
-        self.call(ClientMethod::FeedbackPrepare, params)
+        self.call(ClientMethod::FeedbackPrepare, params).await
     }
     /// The caller obtains explicit user approval of the prepared bytes and destination first.
-    pub fn upload_feedback(&mut self, params: FeedbackUploadParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::FeedbackUpload, params)
+    pub async fn upload_feedback(
+        &mut self,
+        params: FeedbackUploadParams,
+    ) -> Result<(), ClientError> {
+        self.call(ClientMethod::FeedbackUpload, params).await
     }
-    pub fn list_extension_items(
+    pub async fn list_extension_items(
         &mut self,
         params: ExtensionItemsParams,
     ) -> Result<ExtensionItemsResult, ClientError> {
-        self.call(ClientMethod::ExtensionItems, params)
+        self.call(ClientMethod::ExtensionItems, params).await
     }
 }
 

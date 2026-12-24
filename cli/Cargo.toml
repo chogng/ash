@@ -46,8 +46,10 @@ ash-remote-connections = { workspace = true }
 arg0 = { workspace = true }
 ash-tui = { workspace = true }
 
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync"] }
+
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio={workspace=true, features=["test-util"]}
 ash-utils-process = { workspace = true }
 ash-app-server-daemon = { workspace = true }
 github-extension = { package = "ash-github-extension", path = "../extensions/github" }

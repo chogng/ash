@@ -336,13 +336,17 @@ fn handle_branch_name_key(
     outcome
 }
 
-pub(crate) fn execute<T>(client: &mut AppServerClient<T>, command: Command) -> Result<Event, String>
+pub(crate) async fn execute<T>(
+    client: &mut AppServerClient<T>,
+    command: Command,
+) -> Result<Event, String>
 where
     T: JsonRpcTransport,
 {
     match command {
         Command::OpenPicker => client
             .list_git_branches()
+            .await
             .map(choices)
             .map(Event::PickerOpened)
             .map_err(|error| git_error_message(error, GitAction::List)),
@@ -354,6 +358,7 @@ where
                     repository_id: None,
                     name,
                 })
+                .await
                 .map(|result| result.status)
                 .map_err(|error| git_error_message(error, GitAction::Switch)),
         )),
@@ -364,6 +369,7 @@ where
                     repository_id: None,
                     name: name.clone(),
                 })
+                .await
                 .map_err(|error| git_error_message(error, GitAction::Create));
             Ok(Event::CreateFinished { name, result })
         }
@@ -374,21 +380,26 @@ where
                     repository_id: None,
                     name,
                 })
+                .await
                 .map(choices)
                 .map_err(|error| git_error_message(error, GitAction::DeleteBranch)),
         )),
         Command::OpenWorktrees => client
             .list_git_worktrees()
+            .await
             .map(|result| Event::WorktreePickerOpened(worktree_choices(result, None)))
             .map_err(|error| git_error_message(error, GitAction::ListWorktrees)),
         Command::CreateWorktree { name } => {
-            let created = match client.create_git_worktree(GitWorktreeCreateParams {
-                client: None,
-                include_files: Vec::new(),
-                symlink_folders: Vec::new(),
-                repository_id: None,
-                name,
-            }) {
+            let created = match client
+                .create_git_worktree(GitWorktreeCreateParams {
+                    client: None,
+                    include_files: Vec::new(),
+                    symlink_folders: Vec::new(),
+                    repository_id: None,
+                    name,
+                })
+                .await
+            {
                 Ok(created) => created,
                 Err(error) => {
                     return Ok(Event::WorktreeCreateFailed(git_error_message(
@@ -399,6 +410,7 @@ where
             };
             let choices = client
                 .list_git_worktrees()
+                .await
                 .map(|result| worktree_choices(result, Some(&created.path)))
                 .map_err(|error| git_error_message(error, GitAction::ListWorktrees));
             Ok(Event::WorktreeCreated {
@@ -418,6 +430,7 @@ where
                     checkout_root,
                     mode,
                 })
+                .await
                 .map(|result| worktree_choices(result, None))
                 .map_err(|error| git_error_message(error, GitAction::DeleteWorktree)),
             mode,
@@ -429,6 +442,7 @@ where
                     repository_id: None,
                     checkout_root,
                 })
+                .await
                 .map(|result| result.path)
                 .map_err(|error| git_error_message(error, GitAction::ResolveWorktree)),
         )),

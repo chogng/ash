@@ -36,15 +36,18 @@ impl core_api::ActionPolicyService for TestPolicy {
         "hook-test-policy".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunSandboxed(SandboxPolicy::new(
-            FileSystemAccess::DirectoryWrite,
-            NetworkAccess::Denied,
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::RunSandboxed(SandboxPolicy::new(
+                FileSystemAccess::DirectoryWrite,
+                NetworkAccess::Denied,
+            )))
+        })
     }
 }
 
@@ -61,16 +64,20 @@ struct RecordingObserver {
     finished: Mutex<Vec<HookExecutionEvent>>,
 }
 
+#[async_trait::async_trait]
 impl HookExecutionObserver for RecordingObserver {
-    fn will_execute(&self, event: &HookExecutionEvent) -> Result<(), CoreError> {
+    async fn will_execute(
+        &self,
+        event: &HookExecutionEvent,
+    ) -> Result<Option<Box<dyn core_api::HookExecutionGuard>>, CoreError> {
         self.started
             .lock()
             .expect("observer start lock")
             .push(event.clone());
-        Ok(())
+        Ok(None)
     }
 
-    fn did_finish(&self, event: &HookExecutionEvent) {
+    async fn did_finish(&self, event: &HookExecutionEvent) {
         self.finished
             .lock()
             .expect("observer finish lock")
@@ -202,23 +209,26 @@ fn workflow_process_keeps_raw_output_and_nonzero_exit_status() {
     assert!(error.to_string().contains("timed out"));
 }
 
-#[test]
-fn workflow_process_never_runs_when_policy_blocks_it() {
+#[tokio::test]
+async fn workflow_process_never_runs_when_policy_blocks_it() {
     struct BlockedPolicy;
     impl core_api::ActionPolicyService for BlockedPolicy {
         fn revision(&self) -> String {
             "workflow-block-test".into()
         }
-        fn decide(
-            &self,
-            _: &ActionReviewRequest,
-            _: &CancellationToken,
-        ) -> Result<ExecutionDecision, CoreError> {
-            Ok(ExecutionDecision::Block(
-                ash_action_policy::BlockReason::ReviewFailed {
-                    reason: "fixture rejection".into(),
-                },
-            ))
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+            Box::pin(async move {
+                Ok(ExecutionDecision::Block(
+                    ash_action_policy::BlockReason::ReviewFailed {
+                        reason: "fixture rejection".into(),
+                    },
+                ))
+            })
         }
     }
     let runtime =
@@ -236,6 +246,7 @@ fn workflow_process_never_runs_when_policy_blocks_it() {
             std::time::Duration::from_secs(1),
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap_err();
     assert!(error.to_string().contains("blocked by policy"));
     assert!(
@@ -246,6 +257,7 @@ fn workflow_process_never_runs_when_policy_blocks_it() {
                 std::time::Duration::ZERO,
                 &CancellationSource::new().token()
             )
+            .await
             .unwrap_err()
             .to_string()
             .contains("timeout")
@@ -274,8 +286,8 @@ fn after_request(tool_name: &str, outcome: ToolExecutionOutcome) -> AfterToolHoo
     }
 }
 
-#[test]
-fn paused_event_skips_enabled_hooks_and_resume_restores_only_enabled_hooks() {
+#[tokio::test]
+async fn paused_event_skips_enabled_hooks_and_resume_restores_only_enabled_hooks() {
     let enabled = hook(
         "user:hook:enabled",
         ConfigHookEvent::PreToolUse,
@@ -309,6 +321,7 @@ fn paused_event_skips_enabled_hooks_and_resume_restores_only_enabled_hooks() {
     assert!(runtime.has_enabled_event(ConfigHookEvent::PostToolUse));
     runtime
         .before_tool(&before_request("shell-command"), &source.token())
+        .await
         .unwrap();
     assert_eq!(process.calls.load(Ordering::SeqCst), 0);
     config.paused_events.clear();
@@ -316,13 +329,14 @@ fn paused_event_skips_enabled_hooks_and_resume_restores_only_enabled_hooks() {
     assert!(runtime.has_enabled_event(ConfigHookEvent::PreToolUse));
     runtime
         .before_tool(&before_request("shell-command"), &source.token())
+        .await
         .unwrap();
     assert_eq!(process.calls.load(Ordering::SeqCst), 1);
     assert_eq!(runtime.recent_runs()[0].hook_id, "user:hook:enabled");
 }
 
-#[test]
-fn builtin_hooks_follow_individual_choices_and_the_global_event_gate() {
+#[tokio::test]
+async fn builtin_hooks_follow_individual_choices_and_the_global_event_gate() {
     use ash_protocol::BuiltinHook;
     let choice = BuiltinHook::GitIndexCheckOnStop;
     let (runtime, process) = runtime([]);
@@ -338,6 +352,7 @@ fn builtin_hooks_follow_individual_choices_and_the_global_event_gate() {
     assert!(!runtime.has_enabled_event(ConfigHookEvent::Stop));
     runtime
         .turn_completed(&invocation, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(process.calls.load(Ordering::SeqCst), 0);
 
@@ -350,6 +365,7 @@ fn builtin_hooks_follow_individual_choices_and_the_global_event_gate() {
     assert!(!runtime.has_enabled_event(ConfigHookEvent::Stop));
     runtime
         .turn_completed(&invocation, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(process.calls.load(Ordering::SeqCst), 0);
 
@@ -358,12 +374,13 @@ fn builtin_hooks_follow_individual_choices_and_the_global_event_gate() {
     assert!(runtime.has_enabled_event(ConfigHookEvent::Stop));
     runtime
         .turn_completed(&invocation, &cancellation.token())
+        .await
         .unwrap();
     assert_eq!(*process.executions.lock().unwrap(), [choice.hook_id()]);
 }
 
-#[test]
-fn runtime_matches_events_and_tool_filters_in_stable_order() {
+#[tokio::test]
+async fn runtime_matches_events_and_tool_filters_in_stable_order() {
     let (runtime, process) = runtime([
         hook(
             "user:hook:after",
@@ -394,12 +411,14 @@ fn runtime_matches_events_and_tool_filters_in_stable_order() {
 
     runtime
         .before_tool(&before_request("shell-command"), &source.token())
+        .await
         .expect("before Hook run");
     runtime
         .after_tool(
             &after_request("file-system", ToolExecutionOutcome::Succeeded),
             &source.token(),
         )
+        .await
         .expect("non-matching after Hook run");
 
     assert_eq!(
@@ -412,8 +431,8 @@ fn runtime_matches_events_and_tool_filters_in_stable_order() {
     );
 }
 
-#[test]
-fn lifecycle_events_run_in_their_scope_and_record_the_declared_event() {
+#[tokio::test]
+async fn lifecycle_events_run_in_their_scope_and_record_the_declared_event() {
     let (runtime, process) = runtime([
         hook(
             "user:hook:config",
@@ -444,6 +463,7 @@ fn lifecycle_events_run_in_their_scope_and_record_the_declared_event() {
             },
             &cancellation.token(),
         )
+        .await
         .unwrap();
     runtime
         .event(
@@ -459,6 +479,7 @@ fn lifecycle_events_run_in_their_scope_and_record_the_declared_event() {
             },
             &cancellation.token(),
         )
+        .await
         .unwrap();
     assert_eq!(process.calls.load(Ordering::SeqCst), 2);
     assert_eq!(observer.started.lock().unwrap().len(), 1);
@@ -565,8 +586,8 @@ fn superseded_session_hook_refresh_cannot_overwrite_new_bindings_or_restore_clea
     assert!(runtime.session_bindings.read().unwrap().is_empty());
 }
 
-#[test]
-fn managed_thread_hooks_use_the_thread_process_and_report_its_lifecycle() {
+#[tokio::test]
+async fn managed_thread_hooks_use_the_thread_process_and_report_its_lifecycle() {
     let (runtime, primary) = runtime([hook(
         "user:hook:thread",
         ConfigHookEvent::BeforeTool,
@@ -591,6 +612,7 @@ fn managed_thread_hooks_use_the_thread_process_and_report_its_lifecycle() {
             &before_request("shell-command"),
             &CancellationSource::new().token(),
         )
+        .await
         .expect("thread Hook run");
 
     assert_eq!(primary.calls.load(Ordering::SeqCst), 0);
@@ -603,8 +625,8 @@ fn managed_thread_hooks_use_the_thread_process_and_report_its_lifecycle() {
     );
 }
 
-#[test]
-fn runtime_checks_cancellation_between_hooks() {
+#[tokio::test]
+async fn runtime_checks_cancellation_between_hooks() {
     let (runtime, process) = runtime([
         hook(
             "user:hook:first",
@@ -624,13 +646,14 @@ fn runtime_checks_cancellation_between_hooks() {
 
     let error = runtime
         .before_tool(&before_request("shell-command"), &source.token())
+        .await
         .expect_err("cancelled Hook run");
     assert!(matches!(error, CoreError::Cancelled(_)));
     assert_eq!(process.calls.load(Ordering::SeqCst), 0);
 }
 
-#[test]
-fn before_tool_denial_is_typed_and_projected_as_a_terminal_run() {
+#[tokio::test]
+async fn before_tool_denial_is_typed_and_projected_as_a_terminal_run() {
     let (runtime, process) = runtime([hook(
         "user:hook:guard",
         ConfigHookEvent::BeforeTool,
@@ -647,6 +670,7 @@ fn before_tool_denial_is_typed_and_projected_as_a_terminal_run() {
             &before_request("shell-command"),
             &CancellationSource::new().token(),
         )
+        .await
         .expect("typed Hook decision");
 
     assert_eq!(

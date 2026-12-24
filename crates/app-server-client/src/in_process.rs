@@ -184,116 +184,192 @@ impl PartialEq for InProcessClientOptions {
 
 impl Eq for InProcessClientOptions {}
 
-/// In-memory transport that still exercises the versioned JSON-RPC dispatcher.
-pub struct InProcessTransport {
-    _background: Arc<Option<queue_runtime::QueueRuntime>>,
+/// Shared lifetime of one embedded directory and its queue scheduler.
+struct EmbeddedHost {
+    executor: tokio::runtime::Handle,
     server: Arc<AppServer>,
-    connection: ConnectionState,
+    queue: Option<queue_runtime::QueueRuntime>,
+    ownership: Ownership,
+}
+
+enum Ownership {
+    Embedded,
+    External,
+}
+
+impl EmbeddedHost {
+    fn start(server: Arc<AppServer>, ownership: Ownership) -> Result<Arc<Self>, ClientError> {
+        let executor = tokio::runtime::Handle::current();
+        let queue = server.start_queue().map_err(ClientError::Transport)?;
+        Ok(Arc::new(Self {
+            executor,
+            server,
+            queue,
+            ownership,
+        }))
+    }
+
+    async fn release(host: Arc<Self>) {
+        // Exactly one of the shared host or connection handles performs final shutdown.
+        if let Some(host) = Arc::into_inner(host) {
+            if let Some(queue) = host.queue {
+                queue.shutdown().await;
+            }
+            if matches!(host.ownership, Ownership::Embedded) {
+                host.server.shutdown().await;
+            }
+        }
+    }
+
+    fn retire(host: Arc<Self>, connection: Option<ConnectionState>) {
+        let executor = host.executor.clone();
+        executor.spawn(async move {
+            if let Some(connection) = connection {
+                host.server.close_connection(connection).await;
+            }
+            Self::release(host).await;
+        });
+    }
+}
+
+/// In-memory transport that still exercises the versioned JSON-RPC protocol.
+pub struct InProcessTransport {
+    active: Option<(Arc<EmbeddedHost>, ConnectionState)>,
     notifications: Vec<String>,
 }
 
 impl InProcessTransport {
-    /// Creates an embedded transport that routes every request through the App Server dispatcher.
-    ///
-    /// Hosts that provide their own composition root can use this instead of the local filesystem
-    /// composition used by [`start_in_process_client`].
+    /// Takes ownership of the server as well as its queue.
     pub fn from_server(server: AppServer) -> Self {
-        Self::from_shared_server(server.into_shared())
+        let host = EmbeddedHost::start(server.into_shared(), Ownership::Embedded)
+            .expect("embedded queue scheduler must start");
+        let connection = host.server.connection();
+        Self::new(host, connection)
     }
 
-    /// Creates one logical connection to a shared embedded App Server composition root.
-    /// Publish the configured root with [`AppServer::into_shared`] before sharing it.
+    /// The caller retains responsibility for shutting down the shared server.
     pub fn from_shared_server(server: Arc<AppServer>) -> Self {
-        let background = Arc::new(
-            server
-                .start_queue()
-                .expect("embedded queue scheduler must start"),
-        );
-        Self::with_background(server, background)
+        let host = EmbeddedHost::start(server, Ownership::External)
+            .expect("embedded queue scheduler must start");
+        let connection = host.server.connection();
+        Self::new(host, connection)
     }
 
-    fn with_background(
-        server: Arc<AppServer>,
-        background: Arc<Option<queue_runtime::QueueRuntime>>,
-    ) -> Self {
-        let connection = server.connection();
+    fn new(host: Arc<EmbeddedHost>, connection: ConnectionState) -> Self {
         Self {
-            _background: background,
-            server,
-            connection,
+            active: Some((host, connection)),
             notifications: Vec::new(),
         }
     }
 
-    fn from_shared_product_host(
-        server: Arc<AppServer>,
-        background: Arc<Option<queue_runtime::QueueRuntime>>,
-    ) -> Self {
-        let connection = server.product_host_connection();
-        Self {
-            _background: background,
-            server,
-            connection,
-            notifications: Vec::new(),
+    /// Releases this connection and waits for any final queue delivery.
+    pub async fn shutdown(mut self) {
+        if let Some((host, connection)) = self.active.take() {
+            host.server.close_connection(connection).await;
+            EmbeddedHost::release(host).await;
         }
     }
 }
 
-/// Shared embedded App Server composition that can open multiple isolated logical connections.
+impl AppServerClient<InProcessTransport> {
+    pub async fn shutdown(self) {
+        self.into_transport().shutdown().await;
+    }
+}
+
+impl Drop for InProcessTransport {
+    fn drop(&mut self) {
+        if let Some((host, connection)) = self.active.take() {
+            EmbeddedHost::retire(host, Some(connection));
+        }
+    }
+}
+
+/// A host may create multiple independently initialized connections.
 #[derive(Clone)]
 pub struct InProcessAppServer {
-    background: Arc<Option<queue_runtime::QueueRuntime>>,
-    pub(crate) server: Arc<AppServer>,
+    host: Option<Arc<EmbeddedHost>>,
     pub(crate) client_info: ClientInfo,
     pub(crate) capabilities: ClientCapabilities,
 }
 
 impl InProcessAppServer {
-    /// Opens and initializes one typed client connection to the shared App Server.
-    pub fn connect(&self) -> Result<AppServerClient<InProcessTransport>, ClientError> {
-        initialize_client(
-            InProcessTransport::with_background(self.server.clone(), self.background.clone()),
-            self.client_info.clone(),
-            self.capabilities.clone(),
-        )
+    fn host(&self) -> &Arc<EmbeddedHost> {
+        self.host.as_ref().expect("live host")
     }
+    pub(crate) fn server(&self) -> &AppServer {
+        &self.host().server
+    }
+    pub async fn connect(&self) -> Result<AppServerClient<InProcessTransport>, ClientError> {
+        self.initialize(self.server().connection()).await
+    }
+    async fn initialize(
+        &self,
+        connection: ConnectionState,
+    ) -> Result<AppServerClient<InProcessTransport>, ClientError> {
+        let transport = InProcessTransport::new(Arc::clone(self.host()), connection);
+        let mut client = AppServerClient::new(transport);
+        let result = client
+            .initialize(InitializeParams {
+                client_info: self.client_info.clone(),
+                capabilities: self.capabilities.clone(),
+            })
+            .await
+            .and_then(|initialized| {
+                ensure_protocol_compatible(&initialized, REQUIRED_SESSION_CAPABILITIES)
+                    .map_err(|error| ClientError::Protocol(error.to_string()))
+            });
+        if let Err(error) = result {
+            client.shutdown().await;
+            return Err(error);
+        }
+        Ok(client)
+    }
+    /// Connections already opened from this host remain valid until they are released.
+    pub async fn shutdown(mut self) {
+        if let Some(host) = self.host.take() {
+            EmbeddedHost::release(host).await;
+        }
+    }
+}
 
-    fn connect_product_host(&self) -> Result<AppServerClient<InProcessTransport>, ClientError> {
-        initialize_client(
-            InProcessTransport::from_shared_product_host(
-                self.server.clone(),
-                self.background.clone(),
-            ),
-            self.client_info.clone(),
-            self.capabilities.clone(),
-        )
+impl Drop for InProcessAppServer {
+    fn drop(&mut self) {
+        if let Some(host) = self.host.take() {
+            EmbeddedHost::retire(host, None);
+        }
     }
 }
 
 impl JsonRpcTransport for InProcessTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
-        let response = self.server.handle_json(&mut self.connection, request);
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+        let (host, connection) = self.active.as_mut().expect("live connection");
+        let response = host.server.handle_json(connection, request).await;
         self.notifications
-            .extend(self.server.drain_notifications(&mut self.connection));
+            .extend(host.server.drain_notifications(connection));
         Ok(response)
     }
-
     fn drain_notifications(&mut self) -> Result<Vec<String>, ClientError> {
+        let (host, connection) = self.active.as_mut().expect("live connection");
         self.notifications
-            .extend(self.server.drain_notifications(&mut self.connection));
+            .extend(host.server.drain_notifications(connection));
         Ok(std::mem::take(&mut self.notifications))
     }
 }
 
-/// Opens, initializes, and schema-checks an embedded App Server client.
-pub fn start_in_process_client(
+/// Opens an initialized product-host connection on the embedding runtime.
+pub async fn start_in_process_client(
     options: InProcessClientOptions,
 ) -> Result<AppServerClient<InProcessTransport>, ClientError> {
-    open_in_process_app_server(options)?.connect_product_host()
+    let host = open_in_process_app_server(options).await?;
+    let result = host
+        .initialize(host.server().product_host_connection())
+        .await;
+    host.shutdown().await;
+    result
 }
 
-/// Opens one embedded App Server composition that may serve multiple client connections.
-pub fn open_in_process_app_server(
+pub async fn open_in_process_app_server(
     options: InProcessClientOptions,
 ) -> Result<InProcessAppServer, ClientError> {
     let mut server_options = AppServerOptions::new(options.profile_root)
@@ -319,35 +395,13 @@ pub fn open_in_process_app_server(
         server_options = server_options.with_connector_runtime((*runtime).clone());
     }
     let server = open_app_server(server_options)
+        .await
         .map_err(|error| ClientError::Transport(error.to_string()))?;
     let server = server.into_shared();
-    let background = Arc::new(server.start_queue().map_err(ClientError::Transport)?);
+    let host = EmbeddedHost::start(server, Ownership::Embedded)?;
     Ok(InProcessAppServer {
-        background,
-        server,
+        host: Some(host),
         client_info: options.client_info,
         capabilities: options.capabilities,
     })
-}
-
-fn initialize_client(
-    transport: InProcessTransport,
-    client_info: ClientInfo,
-    capabilities: ClientCapabilities,
-) -> Result<AppServerClient<InProcessTransport>, ClientError> {
-    let mut client = AppServerClient::new(transport);
-    let initialized = client.initialize(InitializeParams {
-        client_info,
-        capabilities,
-    })?;
-    ensure_protocol_compatible(&initialized, REQUIRED_SESSION_CAPABILITIES)
-        .map_err(|error| ClientError::Protocol(error.to_string()))?;
-    Ok(client)
-}
-
-impl Drop for InProcessTransport {
-    fn drop(&mut self) {
-        self.server
-            .close_connection(std::mem::take(&mut self.connection));
-    }
 }

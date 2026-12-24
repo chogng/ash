@@ -8,6 +8,7 @@ use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use ash_async_utils::FutureCancellationExt as _;
 use serde_json::Value;
 
 use super::ExtensionHostSupervisor;
@@ -37,7 +38,7 @@ pub struct ExtensionInvocation {
 impl ExtensionHostSupervisor {
     /// Binds a data-channel call to the currently activated incarnation; resource calls
     /// are never replayed into a restarted process. Cancellation remains on the returned handle.
-    pub fn begin_data_channel(
+    pub async fn begin_data_channel(
         &self,
         registration_id: &str,
         payload: Value,
@@ -67,33 +68,34 @@ impl ExtensionHostSupervisor {
                 deadline_unix_millis: deadline,
             },
         )
+        .await
     }
 
-    pub fn begin_invoke(
+    pub async fn begin_invoke(
         &self,
         invocation: ExtensionInvocation,
     ) -> Result<ExtensionInvocationHandle, ExtensionHostError> {
-        self.begin_invoke_inner(None, invocation)
+        self.begin_invoke_inner(None, invocation).await
     }
 
     /// Starts an invocation only if the ready process still matches one advertised target.
     ///
     /// App Server uses this method to prevent a request fenced to an older snapshot from being
     /// silently replayed against a process recovered between snapshot validation and dispatch.
-    pub fn begin_fenced_invoke(
+    pub async fn begin_fenced_invoke(
         &self,
         target: ExtensionInvocationTarget,
         invocation: ExtensionInvocation,
     ) -> Result<ExtensionInvocationHandle, ExtensionHostError> {
-        self.begin_invoke_inner(Some(target), invocation)
+        self.begin_invoke_inner(Some(target), invocation).await
     }
 
-    fn begin_invoke_inner(
+    async fn begin_invoke_inner(
         &self,
         target: Option<ExtensionInvocationTarget>,
         invocation: ExtensionInvocation,
     ) -> Result<ExtensionInvocationHandle, ExtensionHostError> {
-        self.ensure_ready()?;
+        self.ensure_ready().await?;
 
         let lease = self
             .inner
@@ -191,11 +193,11 @@ impl ExtensionHostSupervisor {
         })
     }
 
-    pub fn invoke(
+    pub async fn invoke(
         &self,
         invocation: ExtensionInvocation,
     ) -> Result<InvokeResult, ExtensionHostError> {
-        self.begin_invoke(invocation)?.wait()
+        self.begin_invoke(invocation).await?.wait().await
     }
 }
 
@@ -281,27 +283,8 @@ impl ExtensionInvocationHandle {
         self.process.dispatch(cancel).map(|_| ())
     }
 
-    pub fn wait(&self) -> Result<InvokeResult, ExtensionHostError> {
-        ash_async_utils::block_on(self.wait_while(|| true))
-    }
-
-    /// Services child calls on the initiating owner's thread, within the parent deadline.
-    /// The handler must observe both cancellation and the supplied remaining duration.
-    pub fn wait_with_client(
-        &self,
-        mut handler: impl FnMut(
-            external_ext_protocol::ExtensionClientOperation,
-            &ash_async_utils::CancellationToken,
-            Duration,
-        ) -> Result<
-            external_ext_protocol::ExtensionClientResult,
-            crate::HostFailure,
-        >,
-    ) -> Result<InvokeResult, ExtensionHostError> {
-        ash_async_utils::block_on(self.wait_with_client_async(
-            || true,
-            |op, token, time| std::future::ready(handler(op, &token, time)),
-        ))
+    pub async fn wait(&self) -> Result<InvokeResult, ExtensionHostError> {
+        self.wait_while(|| true).await
     }
 
     /// Observe caller authority at the same checkpoints as registration and host authority.
@@ -316,6 +299,34 @@ impl ExtensionInvocationHandle {
             })
         })
         .await
+    }
+
+    /// Forward cancellation even when the host is waiting on a nested client operation.
+    /// Keep polling the same receiver so the host can finish its cancellation protocol.
+    pub async fn wait_with_client_cancellable<
+        F: Future<Output = Result<external_ext_protocol::ExtensionClientResult, crate::HostFailure>>,
+    >(
+        &self,
+        cancellation: &ash_async_utils::CancellationToken,
+        reason: CancelReason,
+        handler: impl FnMut(
+            external_ext_protocol::ExtensionClientOperation,
+            ash_async_utils::CancellationToken,
+            Duration,
+        ) -> F,
+    ) -> Result<InvokeResult, ExtensionHostError> {
+        let mut pending = std::pin::pin!(self.wait_with_client_async(|| true, handler));
+        match pending
+            .as_mut()
+            .with_cancellation(cancellation.clone())
+            .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                let _ = self.cancel(reason);
+                pending.await
+            }
+        }
     }
 
     /// Waits for a brokered response and awaits child services within the invocation deadline.
@@ -455,7 +466,10 @@ impl ExtensionInvocationHandle {
         self.release_lease();
         self.completed.store(true, Ordering::Release);
         if requires_recovery {
-            let _ = self.supervisor.recover_failed_incarnation(self.incarnation);
+            let _ = self
+                .supervisor
+                .recover_failed_incarnation(self.incarnation)
+                .await;
         }
         result
     }

@@ -11,9 +11,10 @@ name = "ash_external_ext"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 ash-package-store.workspace = true
-ash-async-utils = { workspace = true, features = ["wait"] }
-tokio = { workspace = true, features = ["sync"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
+tokio = { workspace = true, features = ["sync","rt","time","macros"] }
 ash-file-identity = { workspace = true }
 sha2 = { workspace = true }
 ash-sandboxing.workspace = true
@@ -26,6 +27,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 signal-hook.workspace = true
 tempfile = { workspace = true }
 

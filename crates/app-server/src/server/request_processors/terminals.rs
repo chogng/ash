@@ -619,9 +619,7 @@ async fn terminal_io<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T, exec_server::terminal::TerminalError> + Send + 'static,
 ) -> Result<T, exec_server::terminal::TerminalError> {
     use exec_server::terminal::TerminalError;
-    super::request_dispatch::runtime()
-        .map_err(|_| TerminalError::OperationFailed)?
-        .spawn_blocking(operation)
+    tokio::task::spawn_blocking(operation)
         .await
         .map_err(|_| TerminalError::OperationFailed)?
 }

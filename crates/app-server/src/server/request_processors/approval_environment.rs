@@ -43,7 +43,8 @@ impl ReviewEnvironmentService for ThreadReviewEnvironment {
             let snapshot = self.threads.read_thread(thread).await?;
             let mut evidence = self
                 .policy
-                .permission_context(&snapshot.session_id, thread)?;
+                .permission_context(&snapshot.session_id, thread)
+                .await?;
             let Some(scope) = self
                 .dirs
                 .thread_scope(thread, Permission::ReadFiles)
@@ -116,23 +117,23 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
         &self,
         scope: &ApprovalEnvironmentScope,
     ) -> Result<Authorization, RpcError> {
+        if let ApprovalEnvironmentScope::Thread { thread_id } = scope {
+            self.threads
+                .read_thread(thread_id)
+                .await
+                .map_err(core_error)?;
+        }
         let runtime = self
             .environment_runtime
             .read()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         match scope {
-            ApprovalEnvironmentScope::Thread { thread_id } => {
-                self.threads
-                    .read_thread(thread_id)
-                    .await
-                    .map_err(core_error)?;
-                runtime
-                    .dir_grants
-                    .thread_scope(thread_id, Permission::ReadFiles)
-                    .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
-                    .map(|scope| scope.primary().clone())
-                    .ok_or_else(|| RpcError::new(-32043, AppServerErrorName::PermissionRequired))
-            }
+            ApprovalEnvironmentScope::Thread { thread_id } => runtime
+                .dir_grants
+                .thread_scope(thread_id, Permission::ReadFiles)
+                .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
+                .map(|scope| scope.primary().clone())
+                .ok_or_else(|| RpcError::new(-32043, AppServerErrorName::PermissionRequired)),
             ApprovalEnvironmentScope::Directory { root } => {
                 let root = std::path::Path::new(root);
                 if !root.is_absolute() {
@@ -286,7 +287,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
                 .model
                 .as_ref()
                 .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
-            let snapshot = self.model.snapshot(selection).map_err(core_error)?;
+            let snapshot = self.model.snapshot(selection).await.map_err(core_error)?;
             // None is the ModelService contract for an already immutable runtime, whose selection
             // must remain the original one. Configuration-backed snapshots resolve that selection.
             let runtime_selection = if snapshot.is_some() {
@@ -304,9 +305,11 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
             request.max_output_tokens = Some(4096);
             request.reasoning = runtime
                 .reasoning_config(runtime_selection, None)
+                .await
                 .map_err(core_error)?;
             let response = runtime
-                .invoke(runtime_selection, &request, cancellation)
+                .execute_async(runtime_selection, &request, cancellation, None)
+                .await
                 .map_err(core_error)?;
             if response.tool_calls().next().is_some() {
                 return Err(RpcError::new(

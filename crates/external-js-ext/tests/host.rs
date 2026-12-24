@@ -49,15 +49,10 @@ struct Running {
     authority: Arc<Authority>,
     _package: tempfile::TempDir,
 }
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.supervisor.shutdown();
-    }
+async fn start(source: &str) -> Result<Running, ExtensionHostError> {
+    start_with_capabilities(source, vec![ExtensionCapability::Command]).await
 }
-fn start(source: &str) -> Result<Running, ExtensionHostError> {
-    start_with_capabilities(source, vec![ExtensionCapability::Command])
-}
-fn start_with_capabilities(
+async fn start_with_capabilities(
     source: &str,
     capabilities: Vec<ExtensionCapability>,
 ) -> Result<Running, ExtensionHostError> {
@@ -67,22 +62,23 @@ fn start_with_capabilities(
         ProcessIsolationPolicy::TrustedDevelopment,
         Arc::new(TrustedDevelopmentLauncher),
     )
+    .await
 }
 
-fn start_with_launcher(
+async fn start_with_launcher(
     source: &str,
     capabilities: Vec<ExtensionCapability>,
     isolation: ProcessIsolationPolicy,
     launcher: Arc<dyn host::ExtensionHostLauncher>,
 ) -> Result<Running, ExtensionHostError> {
-    start_with_files(source, capabilities, isolation, launcher, &[])
+    start_with_files(source, capabilities, isolation, launcher, &[]).await
 }
 
-fn start_ash(source: &str) -> Result<Running, ExtensionHostError> {
-    start_ash_with_files(source, &[])
+async fn start_ash(source: &str) -> Result<Running, ExtensionHostError> {
+    start_ash_with_files(source, &[]).await
 }
 
-fn start_ash_with_files(
+async fn start_ash_with_files(
     source: &str,
     files: &[(&str, &str)],
 ) -> Result<Running, ExtensionHostError> {
@@ -97,9 +93,10 @@ fn start_ash_with_files(
             ExtensionCapability::DebugAdapter,
         ],
     )
+    .await
 }
 
-fn start_ash_with_files_and_capabilities(
+async fn start_ash_with_files_and_capabilities(
     source: &str,
     files: &[(&str, &str)],
     capabilities: Vec<ExtensionCapability>,
@@ -120,11 +117,11 @@ fn start_ash_with_files_and_capabilities(
                 Arc::new(TrustedDevelopmentLauncher),
             )
         };
-    start_with_files(source, capabilities, isolation, launcher, files)
+    start_with_files(source, capabilities, isolation, launcher, files).await
 }
 
-#[test]
-fn ash_activation_only_registers_observers_within_the_admitted_ceiling() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_activation_only_registers_observers_within_the_admitted_ceiling() {
     for task_access in [false, true] {
         let mut capabilities = vec![ExtensionCapability::Command];
         if task_access {
@@ -133,7 +130,7 @@ fn ash_activation_only_registers_observers_within_the_admitted_ceiling() {
         let running = start_ash_with_files_and_capabilities(r#"
             const ash = require('@ash/sdk');
             exports.activate = context => context.subscriptions.push(ash.commands.register('example.hello', () => ash.tasks.taskExecutions.length));
-        "#, &[], capabilities).unwrap();
+        "#, &[], capabilities).await.unwrap();
         let snapshot = running.supervisor.snapshot();
         let registrations = snapshot
             .registrations
@@ -155,8 +152,10 @@ fn ash_activation_only_registers_observers_within_the_admitted_ceiling() {
             running
                 .supervisor
                 .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+                .await
                 .unwrap()
                 .wait()
+                .await
                 .unwrap()
                 .payload,
             json!(0)
@@ -164,7 +163,7 @@ fn ash_activation_only_registers_observers_within_the_admitted_ceiling() {
     }
 }
 
-fn start_with_files(
+async fn start_with_files(
     source: &str,
     capabilities: Vec<ExtensionCapability>,
     isolation: ProcessIsolationPolicy,
@@ -179,9 +178,10 @@ fn start_with_files(
         files,
         Default::default(),
     )
+    .await
 }
 
-fn start_with_environment(
+async fn start_with_environment(
     source: &str,
     capabilities: Vec<ExtensionCapability>,
     isolation: ProcessIsolationPolicy,
@@ -198,9 +198,10 @@ fn start_with_environment(
         environment,
         Some(ash_initialization()),
     )
+    .await
 }
 
-fn start_with_initialization(
+async fn start_with_initialization(
     source: &str,
     capabilities: Vec<ExtensionCapability>,
     isolation: ProcessIsolationPolicy,
@@ -280,7 +281,7 @@ fn start_with_initialization(
         RestartPolicy::default(),
     )
     .unwrap();
-    supervisor.start()?;
+    supervisor.start().await?;
     Ok(Running {
         supervisor,
         authority,
@@ -298,11 +299,12 @@ fn invocation(id: &str, arguments: Value, timeout: Duration) -> ExtensionInvocat
     }
 }
 
-#[test]
-fn installed_packages_cannot_acquire_the_product_ssh_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_packages_cannot_acquire_the_product_ssh_authority() {
     let source = "const ash = require('@ash/sdk'); exports.activate = context => context.subscriptions.push(ash.workspace.registerRemoteAuthorityResolver('ssh', { resolve() { return new ash.ResolvedAuthority('localhost', 8080); } }));";
     assert!(
         start_with_capabilities(source, vec![ExtensionCapability::RemoteAuthorityResolver])
+            .await
             .is_err()
     );
     assert!(
@@ -313,18 +315,20 @@ fn installed_packages_cannot_acquire_the_product_ssh_authority() {
                 ExtensionCapability::ProductRemoteAuthorityResolver
             ]
         )
+        .await
         .is_err()
     );
 }
-fn run(running: &Running, id: &str, arguments: Value) -> Result<Value, ExtensionHostError> {
+async fn run(running: &Running, id: &str, arguments: Value) -> Result<Value, ExtensionHostError> {
     running
         .supervisor
         .invoke(invocation(id, arguments, Duration::from_secs(5)))
+        .await
         .map(|result| result.payload)
 }
 
-#[test]
-fn ash_commonjs_modules_share_cycles_json_and_captured_package_bytes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_commonjs_modules_share_cycles_json_and_captured_package_bytes() {
     let running = start_ash_with_files(
         r#"
         const v = require('@ash/sdk');
@@ -364,14 +368,14 @@ fn ash_commonjs_modules_share_cycles_json_and_captured_package_bytes() {
             ("node_modules/fixture-lib/package.json", "{\"main\":\"./index\"}"),
             ("node_modules/fixture-lib/index.js", "module.exports = require('../../lib/helper');"),
         ],
-    ).unwrap();
+    ).await.unwrap();
     std::fs::write(
         running._package.path().join("later.cjs"),
         "module.exports = ['changed'];",
     )
     .unwrap();
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!({
             "directory": running._package.path().to_str().unwrap(),
             "args": ["", "$HOME", "two words"], "jsonIdentity": true,
@@ -382,15 +386,15 @@ fn ash_commonjs_modules_share_cycles_json_and_captured_package_bytes() {
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let provided = running.supervisor.invoke(request).unwrap().payload;
+    let provided = running.supervisor.invoke(request).await.unwrap().payload;
     assert_eq!(
         provided["tasks"][0]["execution"],
         json!({"type":"process","program":"compiler","args":["","$HOME","two words"]})
     );
 }
 
-#[test]
-fn ash_activation_context_uses_captured_package_location_and_exports() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_activation_context_uses_captured_package_location_and_exports() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         const publicApi = { value: 'activation result' };
@@ -429,13 +433,13 @@ fn ash_activation_context_uses_captured_package_location_and_exports() {
             await Promise.resolve();
             return publicApi;
         };
-    "#).unwrap();
+    "#).await.unwrap();
     std::fs::write(
         running._package.path().join("package.json"),
         "{\"version\":\"changed\"}",
     )
     .unwrap();
-    let value = run(&running, "probe", json!([])).unwrap();
+    let value = run(&running, "probe", json!([])).await.unwrap();
     let root = running._package.path();
     let expected_root = if cfg!(windows) {
         let path = root.to_str().unwrap();
@@ -472,7 +476,7 @@ fn ash_activation_context_uses_captured_package_location_and_exports() {
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let provided = running.supervisor.invoke(request).unwrap().payload;
+    let provided = running.supervisor.invoke(request).await.unwrap().payload;
     assert_eq!(
         provided["tasks"][0]["execution"],
         json!({
@@ -483,9 +487,10 @@ fn ash_activation_context_uses_captured_package_location_and_exports() {
     );
 }
 
-#[test]
-fn malformed_extension_source_returns_a_protocol_error_without_engine_diagnostics_on_stdout() {
-    let outcome = start("exports.activate = function( {");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_extension_source_returns_a_protocol_error_without_engine_diagnostics_on_stdout()
+{
+    let outcome = start("exports.activate = function( {").await;
     let error = match outcome {
         Err(error) => error,
         Ok(_) => panic!("malformed source activated"),
@@ -496,8 +501,8 @@ fn malformed_extension_source_returns_a_protocol_error_without_engine_diagnostic
     );
 }
 
-#[test]
-fn ash_task_providers_preserve_argv_options_and_resolve_definitions_at_dispatch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_task_providers_preserve_argv_options_and_resolve_definitions_at_dispatch() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.tasks.registerTaskProvider('builder', {
@@ -521,12 +526,17 @@ fn ash_task_providers_preserve_argv_options_and_resolve_definitions_at_dispatch(
                 return task;
             }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let provided = running.supervisor.invoke(request.clone()).unwrap().payload;
+    let provided = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(
         provided["tasks"]
             .as_array()
@@ -553,7 +563,7 @@ fn ash_task_providers_preserve_argv_options_and_resolve_definitions_at_dispatch(
     assert_eq!(task["problemMatchers"], json!(["$tsc"]));
     request.operation = "resolveTask".into();
     request.payload = json!({"task": {"id": "configured", "presentation": {"echo": true, "showReuseMessage": true, "panel": "new", "clear": true, "reveal": "always", "revealProblems": "onProblem", "focus": false, "close": false}, "runOptions": {"reevaluateOnRerun": false}, "name": "Configured", "source": "Workspace", "scope":{"uri":"file:///workspace","name":"Workspace","index":0},"options":{},"group":"clean","groupIsDefault":true,"isBackground":true,"problemMatchers":["$tsc"],"detail":"configured detail","definition": {"type": "builder", "target": "chosen"}}});
-    let resolved = running.supervisor.invoke(request).unwrap().payload;
+    let resolved = running.supervisor.invoke(request).await.unwrap().payload;
     assert_eq!(resolved["task"]["id"], "configured");
     assert_eq!(
         resolved["task"]["runOptions"],
@@ -572,8 +582,8 @@ fn ash_task_providers_preserve_argv_options_and_resolve_definitions_at_dispatch(
     assert_eq!(resolved["task"]["execution"]["args"], json!(["chosen"]));
 }
 
-#[test]
-fn ash_task_queries_execute_and_terminate_with_stable_event_handles() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_task_queries_execute_and_terminate_with_stable_event_handles() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         const seen = [];
@@ -599,43 +609,50 @@ fn ash_task_queries_execute_and_terminate_with_stable_event_handles() {
                 return task.execution.options.env.MODE;
             }), v.commands.register('example.probe', () => seen));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let task = json!({"id":"task-1","presentation":{"echo":false,"showReuseMessage":false,"panel":"shared","clear":false,"reveal":"never","focus":true,"close":false},"runOptions":{"reevaluateOnRerun":false},"name":"Build","source":"Builder","definition":{"type":"builder","target":false},"scope":{"uri":"file:///workspace","name":"workspace","index":0},"execution":{"type":"process","program":"compiler","args":["$HOME",""]},"options":{"env":{"MODE":"literal"}},"problemMatchers":[],"group":"rebuild","groupIsDefault":false,"isBackground":false,"detail":null});
     let execution = json!({"id":"execution-1","task":task,"active":true,"exitCode":null});
     let mut operations = Vec::new();
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            operations.push(operation.clone());
-            Ok(match operation {
-                ExtensionClientOperation::FetchTasks { version, task_type } => {
-                    assert_eq!(
-                        (version.as_deref(), task_type.as_deref()),
-                        (Some("2.0.0"), Some("builder"))
-                    );
-                    ExtensionClientResult::Tasks {
-                        sequence: 0,
-                        tasks: vec![task.clone()],
-                        executions: vec![],
-                    }
-                }
-                ExtensionClientOperation::ExecuteTask { task_id, task } => {
-                    assert_eq!(task_id.as_deref(), Some("task-1"));
-                    assert!(task.is_none());
-                    ExtensionClientResult::TaskExecution {
-                        sequence: 1,
-                        execution: execution.clone(),
-                    }
-                }
-                ExtensionClientOperation::TerminateTask { execution_id } => {
-                    assert_eq!(execution_id, "execution-1");
-                    ExtensionClientResult::Done
-                }
-                other => panic!("unexpected client operation: {other:?}"),
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready((|| {
+                    operations.push(operation.clone());
+                    Ok(match operation {
+                        ExtensionClientOperation::FetchTasks { version, task_type } => {
+                            assert_eq!(
+                                (version.as_deref(), task_type.as_deref()),
+                                (Some("2.0.0"), Some("builder"))
+                            );
+                            ExtensionClientResult::Tasks {
+                                sequence: 0,
+                                tasks: vec![task.clone()],
+                                executions: vec![],
+                            }
+                        }
+                        ExtensionClientOperation::ExecuteTask { task_id, task } => {
+                            assert_eq!(task_id.as_deref(), Some("task-1"));
+                            assert!(task.is_none());
+                            ExtensionClientResult::TaskExecution {
+                                sequence: 1,
+                                execution: execution.clone(),
+                            }
+                        }
+                        ExtensionClientOperation::TerminateTask { execution_id } => {
+                            assert_eq!(execution_id, "execution-1");
+                            ExtensionClientResult::Done
+                        }
+                        other => panic!("unexpected client operation: {other:?}"),
+                    })
+                })())
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!("literal"));
     assert_eq!(operations.len(), 3);
@@ -653,10 +670,10 @@ fn ash_task_queries_execute_and_terminate_with_stable_event_handles() {
         request.operation = "taskEvent".into();
         request.payload = json!({"type":kind,"sequence":index + 1,"execution":execution,"processId":42,"exitCode":0});
         request.payload["execution"]["active"] = json!(!ended);
-        running.supervisor.invoke(request).unwrap();
+        running.supervisor.invoke(request).await.unwrap();
     }
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!([
             ["start", null, 1],
             ["processStart", 42, 1],
@@ -666,8 +683,8 @@ fn ash_task_queries_execute_and_terminate_with_stable_event_handles() {
     );
 }
 
-#[test]
-fn ash_executes_a_constructed_process_task_and_preserves_start_event_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_executes_a_constructed_process_task_and_preserves_start_event_identity() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let task, started;
@@ -683,8 +700,9 @@ fn ash_executes_a_constructed_process_task_and_preserves_start_event_identity() 
                 return execution.task.name;
             }));
         };
-    "#).unwrap();
-    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).unwrap().wait_with_client(|operation, _, _| {
+    "#).await.unwrap();
+    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).await.unwrap().wait_with_client_async(||true, |operation, _, _| { let supervisor = &running.supervisor;
+async move {
         let ExtensionClientOperation::ExecuteTask { task_id, task } = operation else { panic!("unexpected client operation: {operation:?}"); };
         assert!(task_id.is_none());
         let task = task.as_ref().unwrap();
@@ -699,14 +717,14 @@ fn ash_executes_a_constructed_process_task_and_preserves_start_event_identity() 
         event.registration_id = "ash.tasks.events".into();
         event.operation = "taskEvent".into();
         event.payload = json!({"type":"start","sequence":1,"execution":execution});
-        running.supervisor.invoke(event).unwrap();
+        supervisor.invoke(event).await.unwrap();
         Ok(ExtensionClientResult::TaskExecution { sequence: 1, execution })
-    }).unwrap();
+    }}).await.unwrap();
     assert_eq!(result.payload, json!("Explicit"));
 }
 
-#[test]
-fn ash_constructed_custom_execution_uses_the_owned_pty_without_a_backend_process() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_constructed_custom_execution_uses_the_owned_pty_without_a_backend_process() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let closes = 0;
@@ -728,8 +746,9 @@ fn ash_constructed_custom_execution_uses_the_owned_pty_without_a_backend_process
                 return execution.task.name;
             })
         );
-    "#).unwrap();
-    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).unwrap().wait_with_client(|operation, _, _| {
+    "#).await.unwrap();
+    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).await.unwrap().wait_with_client_async(||true, |operation, _, _| { let supervisor = &running.supervisor;
+async move {
         let ExtensionClientOperation::ExecuteTask { task_id, task } = operation else { panic!("unexpected client operation: {operation:?}"); };
         assert!(task_id.is_none());
         let task = task.as_ref().unwrap();
@@ -738,7 +757,7 @@ fn ash_constructed_custom_execution_uses_the_owned_pty_without_a_backend_process
         request.registration_id = "ash.tasks.events".into();
         request.operation = "createTaskTerminal".into();
         request.payload = json!({"executionId":task["execution"]["id"],"definition":task["definition"]});
-        let created = running.supervisor.invoke(request.clone()).unwrap().payload;
+        let created = supervisor.invoke(request.clone()).await.unwrap().payload;
         for (operation, payload, expected) in [
             ("openTaskTerminal", json!({"dimensions":{"columns":80,"rows":24}}), "OPEN:80"),
             ("inputTaskTerminal", json!({"data":"literal $HOME"}), "INPUT:literal $HOME"),
@@ -746,20 +765,20 @@ fn ash_constructed_custom_execution_uses_the_owned_pty_without_a_backend_process
             request.operation = operation.into();
             request.payload = payload;
             request.payload["ptyId"] = created["ptyId"].clone();
-            assert_eq!(running.supervisor.invoke(request.clone()).unwrap().payload, json!({"events":[{"type":"data","data":expected}]}));
+            assert_eq!(supervisor.invoke(request.clone()).await.unwrap().payload, json!({"events":[{"type":"data","data":expected}]}));
         }
         request.operation = "closeTaskTerminal".into();
         request.payload = json!({"ptyId":created["ptyId"]});
-        running.supervisor.invoke(request.clone()).unwrap();
-        running.supervisor.invoke(request).unwrap();
+        supervisor.invoke(request.clone()).await.unwrap();
+        supervisor.invoke(request).await.unwrap();
         Ok(ExtensionClientResult::TaskExecution { sequence: 1, execution: json!({"id":"explicit-custom","active":false,"task":{"id":"canonical-custom","clientTaskId":task["id"],"name":"Explicit custom","source":"Builder","scope":2,"definition":task["definition"],"execution":{"type":"custom"},"options":{},"problemMatchers":[],"group":"other","isBackground":false,"detail":null}}) })
-    }).unwrap();
+    }}).await.unwrap();
     assert_eq!(result.payload, json!("Explicit custom"));
-    assert_eq!(run(&running, "probe", json!([])).unwrap(), json!(1));
+    assert_eq!(run(&running, "probe", json!([])).await.unwrap(), json!(1));
 }
 
-#[test]
-fn completed_tasks_are_not_resurrected_by_late_execute_or_query_replies() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn completed_tasks_are_not_resurrected_by_late_execute_or_query_replies() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let task, firstHandle;
@@ -778,53 +797,67 @@ fn completed_tasks_are_not_resurrected_by_late_execute_or_query_replies() {
                 return 'completed';
             }));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let task = json!({"id":"task-1","name":"Build","source":"Builder","definition":{"type":"builder"},"scope":2,"execution":{"type":"process","program":"compiler","args":[]},"options":{},"problemMatchers":[],"group":"build","isBackground":false,"detail":null});
     let execution = json!({"id":"execution-1","task":task,"active":true,"exitCode":null});
     let mut fetches = 0;
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            Ok(match operation {
-                ExtensionClientOperation::FetchTasks { .. } => {
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                let supervisor = &running.supervisor;
+                if matches!(operation, ExtensionClientOperation::FetchTasks { .. }) {
                     fetches += 1;
-                    ExtensionClientResult::Tasks {
-                        sequence: 0,
-                        tasks: vec![task.clone()],
-                        executions: if fetches == 1 {
-                            vec![]
-                        } else {
-                            vec![execution.clone()]
-                        },
-                    }
                 }
-                ExtensionClientOperation::ExecuteTask { .. } => {
-                    for (sequence, kind) in [(1, "start"), (2, "end")] {
-                        let mut event = invocation("unused", json!([]), Duration::from_secs(5));
-                        event.registration_id = "ash.tasks.events".into();
-                        event.operation = "taskEvent".into();
-                        event.payload =
-                            json!({"type":kind,"sequence":sequence,"execution":execution});
-                        event.payload["execution"]["active"] = json!(kind == "start");
-                        running.supervisor.invoke(event).unwrap();
-                    }
-                    ExtensionClientResult::TaskExecution {
-                        sequence: 1,
-                        execution: execution.clone(),
-                    }
+                let fetches = fetches;
+                let task = &task;
+                let execution = &execution;
+                async move {
+                    Ok(match operation {
+                        ExtensionClientOperation::FetchTasks { .. } => {
+                            ExtensionClientResult::Tasks {
+                                sequence: 0,
+                                tasks: vec![task.clone()],
+                                executions: if fetches == 1 {
+                                    vec![]
+                                } else {
+                                    vec![execution.clone()]
+                                },
+                            }
+                        }
+                        ExtensionClientOperation::ExecuteTask { .. } => {
+                            for (sequence, kind) in [(1, "start"), (2, "end")] {
+                                let mut event =
+                                    invocation("unused", json!([]), Duration::from_secs(5));
+                                event.registration_id = "ash.tasks.events".into();
+                                event.operation = "taskEvent".into();
+                                event.payload =
+                                    json!({"type":kind,"sequence":sequence,"execution":execution});
+                                event.payload["execution"]["active"] = json!(kind == "start");
+                                supervisor.invoke(event).await.unwrap();
+                            }
+                            ExtensionClientResult::TaskExecution {
+                                sequence: 1,
+                                execution: execution.clone(),
+                            }
+                        }
+                        other => panic!("unexpected client operation: {other:?}"),
+                    })
                 }
-                other => panic!("unexpected client operation: {other:?}"),
-            })
-        })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!("completed"));
     assert_eq!(fetches, 2);
 }
 
-#[test]
-fn ash_task_only_activation_publishes_and_invokes_its_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_task_only_activation_publishes_and_invokes_its_provider() {
     if !host::ProductJavaScriptLauncher::supports_platform() {
         return;
     }
@@ -838,17 +871,17 @@ fn ash_task_only_activation_publishes_and_invokes_its_provider() {
     "#, vec![ExtensionCapability::TaskProvider],
         ProcessIsolationPolicy::RequireJavaScriptEnforcement(host::JavaScriptMemoryLimits::default()),
         Arc::new(host::ProductJavaScriptLauncher::new(PathBuf::from(env!("CARGO_BIN_EXE_ash-external-js-ext")))),
-    ).unwrap();
+    ).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let provided = running.supervisor.invoke(request).unwrap().payload;
+    let provided = running.supervisor.invoke(request).await.unwrap().payload;
     assert_eq!(provided["tasks"][0]["definition"]["type"], "lazy-build");
 }
 
-#[test]
-fn ash_shell_execution_preserves_structured_arguments_and_shell_options() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_shell_execution_preserves_structured_arguments_and_shell_options() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.tasks.registerTaskProvider('builder', {
@@ -857,12 +890,12 @@ fn ash_shell_execution_preserves_structured_arguments_and_shell_options() {
                 return [new v.Task({type: 'builder'}, v.TaskScope.Workspace, 'Build', 'Builder', execution)];
             }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let provided = running.supervisor.invoke(request).unwrap().payload;
+    let provided = running.supervisor.invoke(request).await.unwrap().payload;
     assert_eq!(
         provided["tasks"][0]["execution"],
         json!({
@@ -875,8 +908,8 @@ fn ash_shell_execution_preserves_structured_arguments_and_shell_options() {
     assert_eq!(provided["tasks"][0]["env"], json!({"MODE": "build"}));
 }
 
-#[test]
-fn ash_debug_descriptor_factory_uses_resolved_configuration_and_preserves_literal_argv() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_descriptor_factory_uses_resolved_configuration_and_preserves_literal_argv() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let prepared;
@@ -888,23 +921,28 @@ fn ash_debug_descriptor_factory_uses_resolved_configuration_and_preserves_litera
                 return new v.DebugAdapterExecutable('adapter', [session.configuration.target, '', '$HOME']);
             }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.debug.1".into();
     request.operation = "createDebugAdapterDescriptor".into();
     request.payload = json!({"executable":{"program":"declared-adapter","arguments":["$HOME",""],"env":{"REMOVED":null}},"session":{"id":"descriptor-session","workspaceFolder":{"uri":"file:///workspace","name":"workspace","index":0}},"configuration": {"name": "Debug", "type": "example", "request": "launch", "target": "/workspace/program"}});
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload,
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload,
         json!({"program": "adapter", "arguments": ["/workspace/program", "", "$HOME"]})
     );
     request.registration_id = "ash.debug.events".into();
     request.operation = "debugEvent".into();
     request.payload = json!({"type":"start","sequence":1,"session":{"id":"descriptor-session","type":"example","name":"Debug","configuration":{"name":"Debug","type":"example","request":"launch","target":"/workspace/program"},"workspaceFolder":{"uri":"file:///workspace","name":"workspace","index":0}}});
-    running.supervisor.invoke(request).unwrap();
+    running.supervisor.invoke(request).await.unwrap();
 }
 
-#[test]
-fn ash_debug_descriptor_factories_encode_server_and_named_pipe_endpoints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_descriptor_factories_encode_server_and_named_pipe_endpoints() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.debug.registerDebugAdapterDescriptorFactory('example', {
@@ -913,7 +951,7 @@ fn ash_debug_descriptor_factories_encode_server_and_named_pipe_endpoints() {
                 return target === 'server' ? new v.DebugAdapterServer(4711, '::1') : new v.DebugAdapterNamedPipeServer('/tmp/adapter.sock');
             }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     for (target, expected) in [
         (
             "server",
@@ -929,14 +967,14 @@ fn ash_debug_descriptor_factories_encode_server_and_named_pipe_endpoints() {
         request.operation = "createDebugAdapterDescriptor".into();
         request.payload = json!({"session":{"id":target,"workspaceFolder":{"uri":"file:///workspace","name":"workspace","index":0}},"configuration":{"name":"Debug","type":"example","request":"launch","target":target}});
         assert_eq!(
-            running.supervisor.invoke(request).unwrap().payload,
+            running.supervisor.invoke(request).await.unwrap().payload,
             expected
         );
     }
 }
 
-#[test]
-fn ash_custom_execution_buffers_output_routes_input_and_releases_the_pty_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_custom_execution_buffers_output_routes_input_and_releases_the_pty_once() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let closes = 0;
@@ -955,17 +993,27 @@ fn ash_custom_execution_buffers_output_routes_input_and_releases_the_pty_once() 
                 }))]; }
             }));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let task = running.supervisor.invoke(request.clone()).unwrap().payload;
+    let task = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload;
     let execution_id = &task["tasks"][0]["execution"]["id"];
     request.operation = "createTaskTerminal".into();
     request.payload =
         json!({"executionId": execution_id, "definition": {"type": "builder", "target": "app"}});
-    let created = running.supervisor.invoke(request.clone()).unwrap().payload;
+    let created = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(created["acceptsInput"], true);
     for (operation, payload, output) in [
         (
@@ -984,19 +1032,24 @@ fn ash_custom_execution_buffers_output_routes_input_and_releases_the_pty_once() 
         request.payload = payload;
         request.payload["ptyId"] = created["ptyId"].clone();
         assert_eq!(
-            running.supervisor.invoke(request.clone()).unwrap().payload,
+            running
+                .supervisor
+                .invoke(request.clone())
+                .await
+                .unwrap()
+                .payload,
             json!({"events": [{"type": "data", "data": output}]})
         );
     }
     request.operation = "closeTaskTerminal".into();
     request.payload = json!({"ptyId": created["ptyId"]});
-    running.supervisor.invoke(request.clone()).unwrap();
-    running.supervisor.invoke(request).unwrap();
-    assert_eq!(run(&running, "probe", json!([])).unwrap(), json!(1));
+    running.supervisor.invoke(request.clone()).await.unwrap();
+    running.supervisor.invoke(request).await.unwrap();
+    assert_eq!(run(&running, "probe", json!([])).await.unwrap(), json!(1));
 }
 
-#[test]
-fn ash_status_bar_replaces_hidden_arguments_and_releases_published_entries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_status_bar_replaces_hidden_arguments_and_releases_published_entries() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         const item = v.window.createStatusBarItem('status', v.StatusBarAlignment.Right, 1.5);
@@ -1018,7 +1071,7 @@ fn ash_status_bar_replaces_hidden_arguments_and_releases_published_entries() {
                 else if (mode === 'dispose') { item.dispose(); item.dispose(); if (item.command !== undefined) throw Error('Disposed item retained command'); }
             }));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let initial = running.supervisor.snapshot();
     let status = initial
         .registrations
@@ -1039,30 +1092,37 @@ fn ash_status_bar_replaces_hidden_arguments_and_releases_published_entries() {
         let handle = running
             .supervisor
             .begin_invoke(invocation("hello", json!([mode]), Duration::from_secs(10)))
+            .await
             .unwrap();
         let mut requests = 0;
         handle
-            .wait_with_client(|operation, _, _| {
-                let ExtensionClientOperation::SetStatusBarEntries {
-                    registration_id,
-                    entries,
-                    ..
-                } = operation
-                else {
-                    panic!("unexpected operation");
-                };
-                requests += 1;
-                assert_eq!(registration_id, "ash.statusBar");
-                assert_eq!(entries.len(), expected_count);
-                if expected_count == 1 {
-                    assert_eq!(entries[0].text, "Current");
-                    assert_eq!(
-                        entries[0].command.as_ref().unwrap().arguments,
-                        json!([{ "value": 512 }]).as_array().unwrap().clone()
-                    );
-                }
-                Ok(ExtensionClientResult::Done)
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        let ExtensionClientOperation::SetStatusBarEntries {
+                            registration_id,
+                            entries,
+                            ..
+                        } = operation
+                        else {
+                            panic!("unexpected operation");
+                        };
+                        requests += 1;
+                        assert_eq!(registration_id, "ash.statusBar");
+                        assert_eq!(entries.len(), expected_count);
+                        if expected_count == 1 {
+                            assert_eq!(entries[0].text, "Current");
+                            assert_eq!(
+                                entries[0].command.as_ref().unwrap().arguments,
+                                json!([{ "value": 512 }]).as_array().unwrap().clone()
+                            );
+                        }
+                        Ok(ExtensionClientResult::Done)
+                    })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(requests, 1);
         let snapshot = running.supervisor.snapshot();
@@ -1078,14 +1138,16 @@ fn ash_status_bar_replaces_hidden_arguments_and_releases_published_entries() {
         assert_eq!(entries.len(), expected_count);
     }
     assert_eq!(
-        run(&running, "probe", json!([{ "value": 512 }])).unwrap(),
+        run(&running, "probe", json!([{ "value": 512 }]))
+            .await
+            .unwrap(),
         json!(512)
     );
-    running.supervisor.shutdown().unwrap();
+    running.supervisor.shutdown().await.unwrap();
 }
 
-#[test]
-fn status_bar_snapshots_accept_only_acknowledged_updates_for_owned_registrations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_bar_snapshots_accept_only_acknowledged_updates_for_owned_registrations() {
     let running = start_with_capabilities(r#"
         const { commands, window } = require('@ash/sdk');
         exports.activate = function(context) {
@@ -1095,7 +1157,7 @@ fn status_bar_snapshots_accept_only_acknowledged_updates_for_owned_registrations
                 catch (error) { return error.code; }
             }));
         }
-    "#, vec![ExtensionCapability::Command, ExtensionCapability::StatusBar]).unwrap();
+    "#, vec![ExtensionCapability::Command, ExtensionCapability::StatusBar]).await.unwrap();
     for (id, revision, permit, expected) in [
         ("foreign", 2, true, "registrationNotFound"),
         ("example.update", 2, true, "registrationNotFound"),
@@ -1110,20 +1172,27 @@ fn status_bar_snapshots_accept_only_acknowledged_updates_for_owned_registrations
                 json!([id, revision]),
                 Duration::from_secs(5),
             ))
+            .await
             .unwrap();
         let mut calls = 0;
         let result = handle
-            .wait_with_client(|_, _, _| {
-                calls += 1;
-                if permit {
-                    Ok(ExtensionClientResult::Done)
-                } else {
-                    Err(host::HostFailure {
-                        code: HostErrorCode::PermissionDenied,
-                        message: "Rejected".into(),
+            .wait_with_client_async(
+                || true,
+                |_, _, _| {
+                    std::future::ready({
+                        calls += 1;
+                        if permit {
+                            Ok(ExtensionClientResult::Done)
+                        } else {
+                            Err(host::HostFailure {
+                                code: HostErrorCode::PermissionDenied,
+                                message: "Rejected".into(),
+                            })
+                        }
                     })
-                }
-            })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(result.payload, json!(expected));
         assert_eq!(calls, usize::from(id == "ash.statusBar"));
@@ -1138,7 +1207,7 @@ fn status_bar_snapshots_accept_only_acknowledged_updates_for_owned_registrations
         status.kind,
         external_ext_protocol::RegistrationKind::StatusBar { revision: 2, .. }
     ));
-    running.supervisor.shutdown().unwrap();
+    running.supervisor.shutdown().await.unwrap();
 }
 
 fn hover_invocation(text: &str) -> ExtensionInvocation {
@@ -1152,8 +1221,8 @@ fn hover_invocation(text: &str) -> ExtensionInvocation {
     request
 }
 
-#[test]
-fn standard_document_callbacks_publish_diagnostics_and_completion_ranges() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standard_document_callbacks_publish_diagnostics_and_completion_ranges() {
     let running = start_with_capabilities(r#"
         const v = require('@ash/sdk');
         exports.activate = context => {
@@ -1169,29 +1238,29 @@ fn standard_document_callbacks_publish_diagnostics_and_completion_ranges() {
                 }
             }, '.'));
         };
-    "#, vec![ExtensionCapability::LanguageProvider]).unwrap();
+    "#, vec![ExtensionCapability::LanguageProvider]).await.unwrap();
     let mut request = hover_invocation("😀ab");
     request.registration_id = "ash.documents".into();
     request.operation = "documentEvent".into();
     request.payload = json!({"type":"open","document":{"uri":"file:///main.ts","version":7,"languageId":"typescript","text":"😀ab"}});
-    running.supervisor.begin_invoke(request).unwrap().wait_with_client(|operation, _, _| {
+    running.supervisor.begin_invoke(request).await.unwrap().wait_with_client_async(||true, |operation, _, _| std::future::ready({
         assert!(matches!(operation, ExtensionClientOperation::SetDiagnostics { entries, .. } if entries[0].version == Some(7) && entries[0].diagnostics[0].end.character == 4));
         Ok(ExtensionClientResult::Done)
-    }).unwrap();
+    })).await.unwrap();
     let mut completion = hover_invocation("😀ab");
     completion.registration_id = "ash.completion.1".into();
     completion.operation = "completion".into();
     completion.payload["position"]["columnIndex"] = json!(4);
     completion.payload["context"] = json!({"kind":"invoke"});
-    let result = running.supervisor.invoke(completion).unwrap();
+    let result = running.supervisor.invoke(completion).await.unwrap();
     assert_eq!(
         result.payload["items"][0]["range"],
         json!({"start":{"lineIndex":0,"columnIndex":2},"end":{"lineIndex":0,"columnIndex":4}})
     );
 }
 
-#[test]
-fn diagnostics_keep_the_version_read_before_an_await_when_live_documents_change() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diagnostics_keep_the_version_read_before_an_await_when_live_documents_change() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => {
@@ -1209,38 +1278,40 @@ fn diagnostics_keep_the_version_read_before_an_await_when_live_documents_change(
         exports.deactivate = () => {
             if (v.workspace.textDocuments[0].getText() !== 'new text') throw Error('Cached reads require no client call');
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let mut event = invocation("unused", json!([]), Duration::from_secs(5));
     event.registration_id = "ash.documents".into();
     event.operation = "documentEvent".into();
     event.payload = json!({"type":"open","document":{"uri":"file:///main.ts","version":1,"languageId":"typescript","text":"old"}});
-    running.supervisor.invoke(event.clone()).unwrap();
+    running.supervisor.invoke(event.clone()).await.unwrap();
     let command = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap();
-    let mut version = None;
-    command.wait_with_client(|operation, _, _| {
+    let version = std::cell::Cell::new(None);
+    command.wait_with_client_async(||true, |operation, _, _| { let supervisor = &running.supervisor;let mut event = event.clone();let version=&version;
+async move {
         match operation {
             ExtensionClientOperation::ShowMessage { .. } => {
                 event.payload = json!({"type":"change","document":{"uri":"file:///main.ts","version":2,"languageId":"typescript","text":"new text"},"reason":"edit","contentChanges":[]});
-                running.supervisor.invoke(event.clone()).unwrap();
+                supervisor.invoke(event.clone()).await.unwrap();
             }
             ExtensionClientOperation::SetDiagnostics { entries, .. } => {
                 assert_eq!(entries[0].diagnostics.len(), 2);
                 assert_eq!(entries[0].diagnostics[0].message, "old");
-                version = entries[0].version;
+                version.set(entries[0].version);
             }
             operation => panic!("unexpected request {operation:?}"),
         }
         Ok(ExtensionClientResult::Done)
-    }).unwrap();
-    assert_eq!(version, Some(1));
-    running.supervisor.shutdown().unwrap();
+    }}).await.unwrap();
+    assert_eq!(version.get(), Some(1));
+    running.supervisor.shutdown().await.unwrap();
 }
 
-#[test]
-fn ash_document_events_drive_diagnostics_with_unsaved_versions_and_close_lifetimes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_document_events_drive_diagnostics_with_unsaved_versions_and_close_lifetimes() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => {
@@ -1258,7 +1329,7 @@ fn ash_document_events_drive_diagnostics_with_unsaved_versions_and_close_lifetim
                     collection.delete(doc.uri);
                 }));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     for (kind, version, text) in [
         ("open", 1, "😀"),
         ("change", 2, "😀bad"),
@@ -1272,11 +1343,18 @@ fn ash_document_events_drive_diagnostics_with_unsaved_versions_and_close_lifetim
         running
             .supervisor
             .begin_invoke(request)
+            .await
             .unwrap()
-            .wait_with_client(|operation, _, _| {
-                calls.push(operation);
-                Ok(ExtensionClientResult::Done)
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        calls.push(operation);
+                        Ok(ExtensionClientResult::Done)
+                    })
+                },
+            )
+            .await
             .unwrap();
         if kind == "open" {
             assert!(calls.is_empty());
@@ -1292,8 +1370,8 @@ fn ash_document_events_drive_diagnostics_with_unsaved_versions_and_close_lifetim
     }
 }
 
-#[test]
-fn ash_completion_preserves_trigger_context_snippets_utf16_and_provider_disposal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_completion_preserves_trigger_context_snippets_utf16_and_provider_disposal() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => {
@@ -1307,23 +1385,23 @@ fn ash_completion_preserves_trigger_context_snippets_utf16_and_provider_disposal
             }, '.');
             context.subscriptions.push(registration, v.commands.register('example.hello', () => registration.dispose()));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = hover_invocation("😀al");
     request.registration_id = "ash.completion.1".into();
     request.operation = "completion".into();
     request.payload["position"]["columnIndex"] = json!(4);
     request.payload["context"] = json!({"kind":"triggerCharacter","triggerCharacter":"."});
-    let result = running.supervisor.invoke(request.clone()).unwrap();
+    let result = running.supervisor.invoke(request.clone()).await.unwrap();
     assert_eq!(
         result.payload,
         json!({"isIncomplete":true,"items":[{"id":"0","label":"alpha","kind":"function","range":{"start":{"lineIndex":0,"columnIndex":2},"end":{"lineIndex":0,"columnIndex":4}},"insertText":"alpha(${1:value})","insertTextFormat":"snippet"}]})
     );
-    run(&running, "hello", json!([])).unwrap();
-    assert!(running.supervisor.invoke(request).is_err());
+    run(&running, "hello", json!([])).await.unwrap();
+    assert!(running.supervisor.invoke(request).await.is_err());
 }
 
-#[test]
-fn ash_commonjs_commands_keep_standard_arguments_and_drain_unawaited_notifications() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_commonjs_commands_keep_standard_arguments_and_drain_unawaited_notifications() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         const topLevelExports = this === exports;
@@ -1332,7 +1410,7 @@ fn ash_commonjs_commands_keep_standard_arguments_and_drain_unawaited_notificatio
             ash.window.showInformationMessage(this.prefix + value);
             return value;
         }, {prefix: 'hello:'}));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut messages = Vec::new();
     let result = running
         .supervisor
@@ -1341,11 +1419,18 @@ fn ash_commonjs_commands_keep_standard_arguments_and_drain_unawaited_notificatio
             json!(["world"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            messages.push(operation);
-            Ok(ExtensionClientResult::Done)
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    messages.push(operation);
+                    Ok(ExtensionClientResult::Done)
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!("world"));
     assert_eq!(
@@ -1358,8 +1443,8 @@ fn ash_commonjs_commands_keep_standard_arguments_and_drain_unawaited_notificatio
     );
 }
 
-#[test]
-fn ash_callbacks_can_handle_a_service_rejection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_callbacks_can_handle_a_service_rejection() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(ash.commands.register('example.hello', async () => {
@@ -1367,17 +1452,22 @@ fn ash_callbacks_can_handle_a_service_rejection() {
             catch (error) { return error.message; }
             throw new Error('Expected a rejected document read');
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|_, _, _| {
-            Err(external_ext_protocol::HostFailure {
-                code: HostErrorCode::InvalidRequest,
-                message: "Document read denied".into(),
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |_, _, _| {
+                std::future::ready(Err(external_ext_protocol::HostFailure {
+                    code: HostErrorCode::InvalidRequest,
+                    message: "Document read denied".into(),
+                }))
+            },
+        )
+        .await
         .unwrap();
     assert!(
         result
@@ -1388,8 +1478,8 @@ fn ash_callbacks_can_handle_a_service_rejection() {
     );
 }
 
-#[test]
-fn ash_message_buttons_return_the_original_item_or_undefined_on_dismissal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_message_buttons_return_the_original_item_or_undefined_on_dismissal() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(ash.commands.register('example.hello', async () => {
@@ -1398,33 +1488,40 @@ fn ash_message_buttons_return_the_original_item_or_undefined_on_dismissal() {
             const dismissed = await ash.window.showWarningMessage('Warning', 'Continue');
             return { sameItem: selected === output, dismissed: dismissed === undefined };
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut calls = 0;
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            let ExtensionClientOperation::ShowMessage { items, .. } = operation else {
-                panic!("Expected a message");
-            };
-            calls += 1;
-            let index = if calls == 1 {
-                assert_eq!(items, vec!["Retry", "Output"]);
-                Some(1)
-            } else {
-                assert_eq!(items, vec!["Continue"]);
-                None
-            };
-            Ok(ExtensionClientResult::Selection { index })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    let ExtensionClientOperation::ShowMessage { items, .. } = operation else {
+                        panic!("Expected a message");
+                    };
+                    calls += 1;
+                    let index = if calls == 1 {
+                        assert_eq!(items, vec!["Retry", "Output"]);
+                        Some(1)
+                    } else {
+                        assert_eq!(items, vec!["Continue"]);
+                        None
+                    };
+                    Ok(ExtensionClientResult::Selection { index })
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(calls, 2);
     assert_eq!(result.payload, json!({"sameItem":true,"dismissed":true}));
 }
 
-#[test]
-fn ash_await_continuations_keep_each_overlapping_invocations_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_await_continuations_keep_each_overlapping_invocations_identity() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(ash.commands.register('example.async', async name => {
@@ -1433,7 +1530,7 @@ fn ash_await_continuations_keep_each_overlapping_invocations_identity() {
             await ash.window.showInformationMessage('end:' + name);
             return name;
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let first = running
         .supervisor
         .begin_invoke(invocation(
@@ -1441,6 +1538,7 @@ fn ash_await_continuations_keep_each_overlapping_invocations_identity() {
             json!(["first"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap();
     let second = running
         .supervisor
@@ -1449,14 +1547,21 @@ fn ash_await_continuations_keep_each_overlapping_invocations_identity() {
             json!(["second"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap();
     for (pending, name) in [(first, "first"), (second, "second")] {
         let mut calls = Vec::new();
         let result = pending
-            .wait_with_client(|operation, _, _| {
-                calls.push(operation);
-                Ok(ExtensionClientResult::Done)
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        calls.push(operation);
+                        Ok(ExtensionClientResult::Done)
+                    })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(result.payload, json!(name));
         assert_eq!(calls.len(), 2);
@@ -1466,8 +1571,8 @@ fn ash_await_continuations_keep_each_overlapping_invocations_identity() {
     }
 }
 
-#[test]
-fn ash_detached_continuations_cannot_borrow_a_later_invocations_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_detached_continuations_cannot_borrow_a_later_invocations_authority() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         let release, detached;
@@ -1477,16 +1582,19 @@ fn ash_detached_continuations_cannot_borrow_a_later_invocations_authority() {
             }));
             context.subscriptions.push(ash.commands.register('example.probe', async () => { release(); return await detached; }));
         };
-    "#).unwrap();
-    assert_eq!(run(&running, "hello", json!([])).unwrap(), Value::Null);
+    "#).await.unwrap();
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "hello", json!([])).await.unwrap(),
+        Value::Null
+    );
+    assert_eq!(
+        run(&running, "probe", json!([])).await.unwrap(),
         json!("Ash service call has no active invocation")
     );
 }
 
-#[test]
-fn ash_hover_and_document_reads_keep_unsaved_text_and_utf16_positions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_hover_and_document_reads_keep_unsaved_text_and_utf16_positions() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(ash.languages.registerHoverProvider('typescript', {
@@ -1500,30 +1608,37 @@ fn ash_hover_and_document_reads_keep_unsaved_text_and_utf16_positions() {
                 })), range);
             }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = hover_invocation("😀ab\r\nunsaved");
     request.registration_id = "ash.hover.1".into();
     request.payload["position"]["columnIndex"] = json!(4);
     let result = running
         .supervisor
         .begin_invoke(request)
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            assert_eq!(
-                operation,
-                ExtensionClientOperation::ReadDocument {
-                    uri: "file:///workspace/data.ts".into()
-                }
-            );
-            Ok(ExtensionClientResult::Document {
-                document: ExtensionDocumentSnapshot {
-                    uri: "file:///workspace/data.ts".into(),
-                    version: 7,
-                    language_id: "typescript".into(),
-                    text: "unsaved editor content".into(),
-                },
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    assert_eq!(
+                        operation,
+                        ExtensionClientOperation::ReadDocument {
+                            uri: "file:///workspace/data.ts".into()
+                        }
+                    );
+                    Ok(ExtensionClientResult::Document {
+                        document: ExtensionDocumentSnapshot {
+                            uri: "file:///workspace/data.ts".into(),
+                            version: 7,
+                            language_id: "typescript".into(),
+                            text: "unsaved editor content".into(),
+                        },
+                    })
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(result.payload["contents"][0]["value"].as_str().unwrap())
@@ -1539,15 +1654,23 @@ fn ash_hover_and_document_reads_keep_unsaved_text_and_utf16_positions() {
     );
 }
 
-#[test]
-fn ash_node_modules_and_unimplemented_apis_are_rejected_explicitly() {
-    assert!(start_ash("require('fs'); exports.activate = () => {};").is_err());
-    assert!(start_ash("require('@ash/sdk').authentication; exports.activate = () => {};").is_err());
-    assert!(start_ash("exports.activate = () => require('@ash/sdk').commands.register('undeclared', () => {});").is_err());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_node_modules_and_unimplemented_apis_are_rejected_explicitly() {
+    assert!(
+        start_ash("require('fs'); exports.activate = () => {};")
+            .await
+            .is_err()
+    );
+    assert!(
+        start_ash("require('@ash/sdk').authentication; exports.activate = () => {};")
+            .await
+            .is_err()
+    );
+    assert!(start_ash("exports.activate = () => require('@ash/sdk').commands.register('undeclared', () => {});").await.is_err());
 }
 
-#[test]
-fn hover_receives_frozen_unsaved_utf16_snapshot_and_can_call_authorized_services() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hover_receives_frozen_unsaved_utf16_snapshot_and_can_call_authorized_services() {
     let running = start_with_capabilities(
         include_str!("fixtures/hover.js"),
         vec![
@@ -1556,24 +1679,32 @@ fn hover_receives_frozen_unsaved_utf16_snapshot_and_can_call_authorized_services
             ExtensionCapability::StatusBar,
         ],
     )
+    .await
     .unwrap();
     let mut request = hover_invocation("😀ab\r\nsecond");
     request.payload["position"]["columnIndex"] = json!(4);
     let result = running
         .supervisor
         .begin_invoke(request)
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            assert_eq!(
-                operation,
-                ExtensionClientOperation::ReadResourceFile {
-                    uri: "file:///workspace/data.txt".into()
-                }
-            );
-            Ok(ExtensionClientResult::ResourceFile {
-                bytes: b"disk content".to_vec(),
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    assert_eq!(
+                        operation,
+                        ExtensionClientOperation::ReadResourceFile {
+                            uri: "file:///workspace/data.txt".into()
+                        }
+                    );
+                    Ok(ExtensionClientResult::ResourceFile {
+                        bytes: b"disk content".to_vec(),
+                    })
+                })
+            },
+        )
+        .await
         .unwrap();
     let mut actual = result.payload;
     actual["contents"][0] = serde_json::from_str(actual["contents"][0].as_str().unwrap()).unwrap();
@@ -1589,9 +1720,9 @@ fn hover_receives_frozen_unsaved_utf16_snapshot_and_can_call_authorized_services
     );
 }
 
-#[test]
-fn hover_requires_declared_capability_and_rejects_invalid_snapshots_and_disposed_callback() {
-    assert!(start(include_str!("fixtures/hover.js")).is_err());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hover_requires_declared_capability_and_rejects_invalid_snapshots_and_disposed_callback() {
+    assert!(start(include_str!("fixtures/hover.js")).await.is_err());
     let running = start_with_capabilities(
         include_str!("fixtures/hover.js"),
         vec![
@@ -1600,6 +1731,7 @@ fn hover_requires_declared_capability_and_rejects_invalid_snapshots_and_disposed
             ExtensionCapability::StatusBar,
         ],
     )
+    .await
     .unwrap();
     for (field, value) in [
         ("languageId", json!("rust")),
@@ -1609,7 +1741,7 @@ fn hover_requires_declared_capability_and_rejects_invalid_snapshots_and_disposed
         let mut request = hover_invocation("unsaved");
         request.payload[field] = value;
         assert!(matches!(
-            running.supervisor.invoke(request),
+            running.supervisor.invoke(request).await,
             Err(ExtensionHostError::HostRejected { .. })
         ));
     }
@@ -1617,12 +1749,14 @@ fn hover_requires_declared_capability_and_rejects_invalid_snapshots_and_disposed
         running
             .supervisor
             .invoke(hover_invocation("reversed"))
+            .await
             .is_err()
     );
     assert_eq!(
         running
             .supervisor
             .invoke(hover_invocation("absent"))
+            .await
             .unwrap()
             .payload,
         Value::Null
@@ -1631,17 +1765,18 @@ fn hover_requires_declared_capability_and_rejects_invalid_snapshots_and_disposed
         running
             .supervisor
             .invoke(invocation("hover", json!([]), Duration::from_secs(5)))
+            .await
             .is_err()
     );
-    run(&running, "disposeHover", json!([])).unwrap();
+    run(&running, "disposeHover", json!([])).await.unwrap();
     assert!(matches!(
-        running.supervisor.invoke(hover_invocation("absent")),
+        running.supervisor.invoke(hover_invocation("absent")).await,
         Err(ExtensionHostError::HostRejected { .. })
     ));
 }
 
-#[test]
-fn cancelling_a_pending_hover_retires_its_isolate_and_restores_the_provider_in_a_new_one() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_pending_hover_retires_its_isolate_and_restores_the_provider_in_a_new_one() {
     let running = start_with_capabilities(
         include_str!("fixtures/hover.js"),
         vec![
@@ -1650,20 +1785,23 @@ fn cancelling_a_pending_hover_retires_its_isolate_and_restores_the_provider_in_a
             ExtensionCapability::StatusBar,
         ],
     )
+    .await
     .unwrap();
     let before = running.supervisor.snapshot().incarnation;
     let pending = running
         .supervisor
         .begin_invoke(hover_invocation("pending"))
+        .await
         .unwrap();
     // Completing a later command proves the engine reached the pending provider before cancellation.
-    run(&running, "disposeHover", json!([])).unwrap();
+    run(&running, "disposeHover", json!([])).await.unwrap();
     pending.cancel(host::CancelReason::Caller).unwrap();
-    assert!(pending.wait().is_err());
+    assert!(pending.wait().await.is_err());
     assert_eq!(
         running
             .supervisor
             .invoke(hover_invocation("absent"))
+            .await
             .unwrap()
             .payload,
         Value::Null
@@ -1671,27 +1809,29 @@ fn cancelling_a_pending_hover_retires_its_isolate_and_restores_the_provider_in_a
     assert!(running.supervisor.snapshot().incarnation > before);
 }
 
-#[test]
-fn activates_standard_commonjs_and_releases_subscriptions_without_node_io() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activates_standard_commonjs_and_releases_subscriptions_without_node_io() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     assert_eq!(running.supervisor.snapshot().registrations.len(), 17);
     assert_eq!(
-        run(&running, "globals", json!([])).unwrap(),
+        run(&running, "globals", json!([])).await.unwrap(),
         json!(["function", "undefined", "undefined", "undefined"])
     );
     assert_eq!(
-        run(&running, "echo", json!([{"nested": [1, true]}])).unwrap(),
+        run(&running, "echo", json!([{"nested": [1, true]}]))
+            .await
+            .unwrap(),
         json!({"nested": [1, true]})
     );
-    running.supervisor.shutdown().unwrap();
+    running.supervisor.shutdown().await.unwrap();
     assert_eq!(
         running.supervisor.snapshot().status,
         ExtensionHostStatus::Stopped
     );
 }
 
-#[test]
-fn editor_snapshot_and_rust_disk_read_stay_distinct() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editor_snapshot_and_rust_disk_read_stay_distinct() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -1706,7 +1846,7 @@ fn editor_snapshot_and_rust_disk_read_stay_distinct() {
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
     ));
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     let mut calls = Vec::new();
     let result = running
         .supervisor
@@ -1715,30 +1855,39 @@ fn editor_snapshot_and_rust_disk_read_stay_distinct() {
             json!(["file:///workspace/data.txt", "data.txt"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            calls.push(operation.clone());
-            Ok(match operation {
-                ExtensionClientOperation::ReadDocument { uri } => ExtensionClientResult::Document {
-                    document: ExtensionDocumentSnapshot {
-                        uri,
-                        version: 7,
-                        language_id: "plaintext".into(),
-                        text: "unsaved editor".into(),
-                    },
-                },
-                ExtensionClientOperation::ReadResourceFile { uri } => {
-                    let path = uri.strip_prefix("file:///workspace/").unwrap();
-                    ExtensionClientResult::ResourceFile {
-                        bytes: files
-                            .read_file(std::path::Path::new(&path), 256 * 1024)
-                            .unwrap(),
-                    }
-                }
-                ExtensionClientOperation::ShowMessage { .. } => ExtensionClientResult::Done,
-                operation => panic!("unexpected request {operation:?}"),
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready((|| {
+                    calls.push(operation.clone());
+                    Ok(match operation {
+                        ExtensionClientOperation::ReadDocument { uri } => {
+                            ExtensionClientResult::Document {
+                                document: ExtensionDocumentSnapshot {
+                                    uri,
+                                    version: 7,
+                                    language_id: "plaintext".into(),
+                                    text: "unsaved editor".into(),
+                                },
+                            }
+                        }
+                        ExtensionClientOperation::ReadResourceFile { uri } => {
+                            let path = uri.strip_prefix("file:///workspace/").unwrap();
+                            ExtensionClientResult::ResourceFile {
+                                bytes: files
+                                    .read_file(std::path::Path::new(&path), 256 * 1024)
+                                    .unwrap(),
+                            }
+                        }
+                        ExtensionClientOperation::ShowMessage { .. } => ExtensionClientResult::Done,
+                        operation => panic!("unexpected request {operation:?}"),
+                    })
+                })())
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
@@ -1747,12 +1896,12 @@ fn editor_snapshot_and_rust_disk_read_stay_distinct() {
     assert_eq!(calls.len(), 3);
 }
 
-#[test]
-fn callback_failures_and_forged_operations_do_not_break_the_next_command() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn callback_failures_and_forged_operations_do_not_break_the_next_command() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     for id in ["fail", "forge"] {
         assert!(matches!(
-            run(&running, id, json!([])),
+            run(&running, id, json!([])).await,
             Err(ExtensionHostError::HostRejected {
                 code: HostErrorCode::Internal,
                 ..
@@ -1760,17 +1909,19 @@ fn callback_failures_and_forged_operations_do_not_break_the_next_command() {
         ));
     }
     assert_eq!(
-        run(&running, "echo", json!(["after failure"])).unwrap(),
+        run(&running, "echo", json!(["after failure"]))
+            .await
+            .unwrap(),
         json!("after failure")
     );
 }
 
-#[test]
-fn invocation_authority_cannot_be_kept_for_background_calls() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
-    run(&running, "capture", json!([])).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invocation_authority_cannot_be_kept_for_background_calls() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
+    run(&running, "capture", json!([])).await.unwrap();
     assert!(matches!(
-        run(&running, "retired", json!([])),
+        run(&running, "retired", json!([])).await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::Internal,
             ..
@@ -1778,20 +1929,22 @@ fn invocation_authority_cannot_be_kept_for_background_calls() {
     ));
     running.authority.0.store(false, Ordering::Release);
     assert!(matches!(
-        run(&running, "echo", json!([])),
+        run(&running, "echo", json!([])).await,
         Err(ExtensionHostError::AuthorityDenied)
     ));
 }
 
-#[test]
-fn deadlines_stop_synchronous_code_promise_continuations_rejection_coercion_and_pending_promises() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deadlines_stop_synchronous_code_promise_continuations_rejection_coercion_and_pending_promises()
+ {
     for id in ["spin", "continuationSpin", "rejectionSpin", "wait"] {
-        let running = start(include_str!("fixtures/main.js")).unwrap();
+        let running = start(include_str!("fixtures/main.js")).await.unwrap();
         let before = std::time::Instant::now();
         assert!(
             running
                 .supervisor
                 .invoke(invocation(id, json!([]), Duration::from_millis(250)))
+                .await
                 .is_err()
         );
         assert!(
@@ -1801,34 +1954,41 @@ fn deadlines_stop_synchronous_code_promise_continuations_rejection_coercion_and_
     }
 }
 
-#[test]
-fn rejects_node_imports_and_rejected_module_initialization() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_node_imports_and_rejected_module_initialization() {
     for source in [
         "import fs from 'node:fs'; export function activate() {}",
         "throw new Error('module failed'); export function activate() {}",
         "await new Promise(() => {}); export function activate() {}",
     ] {
-        assert!(start(source).is_err());
+        assert!(start(source).await.is_err());
     }
 }
 
-#[test]
-fn rust_failure_code_is_available_to_the_extension_author() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rust_failure_code_is_available_to_the_extension_author() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     let result = running
         .supervisor
         .begin_invoke(invocation("readFailure", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            assert!(matches!(
-                operation,
-                ExtensionClientOperation::ReadResourceFile { .. }
-            ));
-            Err(external_ext_protocol::HostFailure {
-                code: HostErrorCode::InvalidRequest,
-                message: "path outside workspace".into(),
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    assert!(matches!(
+                        operation,
+                        ExtensionClientOperation::ReadResourceFile { .. }
+                    ));
+                    Err(external_ext_protocol::HostFailure {
+                        code: HostErrorCode::InvalidRequest,
+                        message: "path outside workspace".into(),
+                    })
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
@@ -1836,8 +1996,9 @@ fn rust_failure_code_is_available_to_the_extension_author() {
     );
 }
 
-#[test]
-fn cooperative_cancellation_rejects_queued_services_and_preserves_the_extension_incarnation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cooperative_cancellation_rejects_queued_services_and_preserves_the_extension_incarnation()
+{
     let running = start_with_capabilities(r#"
         const { commands, languages, window } = require('@ash/sdk');
         let state;
@@ -1856,18 +2017,24 @@ fn cooperative_cancellation_rejects_queued_services_and_preserves_the_extension_
             } }));
             context.subscriptions.push(commands.register('example.probe', () => state));
         }
-    "#, vec![ExtensionCapability::Command, ExtensionCapability::LanguageProvider]).unwrap();
+    "#, vec![ExtensionCapability::Command, ExtensionCapability::LanguageProvider]).await.unwrap();
     let incarnation = running.supervisor.snapshot().incarnation;
     let pending = running
         .supervisor
         .begin_invoke(hover_invocation("pending"))
+        .await
         .unwrap();
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap()["cancelled"],
+        run(&running, "probe", json!([])).await.unwrap()["cancelled"],
         false
     );
     pending.cancel(host::CancelReason::Caller).unwrap();
-    let outcome = pending.wait_with_client(|_, _, _| panic!("cancelled child must not execute"));
+    let outcome = pending
+        .wait_with_client_async(
+            || true,
+            |_, _, _| async { panic!("cancelled child must not execute") },
+        )
+        .await;
     assert!(matches!(
         outcome,
         Err(ExtensionHostError::HostRejected {
@@ -1876,14 +2043,14 @@ fn cooperative_cancellation_rejects_queued_services_and_preserves_the_extension_
         })
     ));
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!({"cancelled": true, "notifications": 1, "blocked": true, "childRejected": true})
     );
     assert_eq!(running.supervisor.snapshot().incarnation, incarnation);
 }
 
-#[test]
-fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         const states = [];
@@ -1921,16 +2088,25 @@ fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() 
                 resolveDebugConfigurationWithSubstitutedVariables(folder, configuration, token) { return wait(token, configuration); }
             })
         );
-    "#).unwrap();
+    "#).await.unwrap();
     let incarnation = running.supervisor.snapshot().incarnation;
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.tasks.1".into();
     request.operation = "provideTasks".into();
     request.payload = json!({});
-    let first = running.supervisor.begin_invoke(request.clone()).unwrap();
-    let second = running.supervisor.begin_invoke(request.clone()).unwrap();
+    let first = running
+        .supervisor
+        .begin_invoke(request.clone())
+        .await
+        .unwrap();
+    let second = running
+        .supervisor
+        .begin_invoke(request.clone())
+        .await
+        .unwrap();
     assert_eq!(
         run(&running, "probe", json!([]))
+            .await
             .unwrap()
             .as_array()
             .unwrap()
@@ -1939,20 +2115,20 @@ fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() 
     );
     first.cancel(host::CancelReason::Caller).unwrap();
     assert!(matches!(
-        first.wait(),
+        first.wait().await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::Cancelled,
             ..
         })
     ));
     assert_eq!(
-        run(&running, "probe", json!([true])).unwrap(),
+        run(&running, "probe", json!([true])).await.unwrap(),
         json!([
             {"cancelled": true, "calls": 1, "late": 1, "disposed": 0},
             {"cancelled": false, "calls": 0, "late": 0, "disposed": 0}
         ])
     );
-    assert_eq!(second.wait().unwrap().payload, json!({"tasks": []}));
+    assert_eq!(second.wait().await.unwrap().payload, json!({"tasks": []}));
     for (registration, operation, payload) in [
         (
             "ash.tasks.1",
@@ -1978,9 +2154,14 @@ fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() 
         request.registration_id = registration.into();
         request.operation = operation.into();
         request.payload = payload;
-        let pending = running.supervisor.begin_invoke(request.clone()).unwrap();
+        let pending = running
+            .supervisor
+            .begin_invoke(request.clone())
+            .await
+            .unwrap();
         assert_eq!(
             run(&running, "probe", json!([]))
+                .await
                 .unwrap()
                 .as_array()
                 .unwrap()
@@ -1990,7 +2171,7 @@ fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() 
         );
         pending.cancel(host::CancelReason::Caller).unwrap();
         assert!(matches!(
-            pending.wait(),
+            pending.wait().await,
             Err(ExtensionHostError::HostRejected {
                 code: HostErrorCode::Cancelled,
                 ..
@@ -1998,6 +2179,7 @@ fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() 
         ));
         assert_eq!(
             run(&running, "probe", json!([]))
+                .await
                 .unwrap()
                 .as_array()
                 .unwrap()
@@ -2009,8 +2191,8 @@ fn ash_tasks_and_debug_callbacks_receive_independent_live_cancellation_tokens() 
     assert_eq!(running.supervisor.snapshot().incarnation, incarnation);
 }
 
-#[test]
-fn ash_cancellation_sources_release_listeners_and_notify_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_cancellation_sources_release_listeners_and_notify_once() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.commands.register('example.probe', async () => {
@@ -2028,72 +2210,83 @@ fn ash_cancellation_sources_release_listeners_and_notify_once() {
             subscriptions[0].dispose(); source.dispose();
             return [source.token.isCancellationRequested, disposed.token.isCancellationRequested, events];
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!([true, false, ["cancel", "synchronous", "late"]])
     );
 }
 
-#[test]
-fn cancellation_retires_the_isolate_and_a_new_command_uses_a_new_incarnation() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_retires_the_isolate_and_a_new_command_uses_a_new_incarnation() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     let before = running.supervisor.snapshot().incarnation;
     let pending = running
         .supervisor
         .begin_invoke(invocation("wait", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap();
     // A second completed command proves the engine accepted the waiting invocation first.
     assert_eq!(
-        run(&running, "echo", json!(["ready"])).unwrap(),
+        run(&running, "echo", json!(["ready"])).await.unwrap(),
         json!("ready")
     );
     pending.cancel(host::CancelReason::Caller).unwrap();
-    assert!(pending.wait().is_err());
+    assert!(pending.wait().await.is_err());
     assert_eq!(
-        run(&running, "echo", json!(["recovered"])).unwrap(),
+        run(&running, "echo", json!(["recovered"])).await.unwrap(),
         json!("recovered")
     );
     assert!(running.supervisor.snapshot().incarnation > before);
 }
 
-#[test]
-fn quick_pick_preserves_selection_and_cancellation() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quick_pick_preserves_selection_and_cancellation() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     for (index, expected) in [(Some(1), json!("second")), (None, Value::Null)] {
         let result = running
             .supervisor
             .begin_invoke(invocation("pick", json!([]), Duration::from_secs(5)))
+            .await
             .unwrap()
-            .wait_with_client(|operation, _, _| {
-                assert!(matches!(
-                    operation,
-                    ExtensionClientOperation::ShowQuickPick { .. }
-                ));
-                Ok(ExtensionClientResult::Selection { index })
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        assert!(matches!(
+                            operation,
+                            ExtensionClientOperation::ShowQuickPick { .. }
+                        ));
+                        Ok(ExtensionClientResult::Selection { index })
+                    })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(result.payload, expected);
     }
 }
 
-#[test]
-fn heap_quota_retires_only_the_extension_process() {
-    let running = start(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn heap_quota_retires_only_the_extension_process() {
+    let running = start(include_str!("fixtures/main.js")).await.unwrap();
     assert!(
         running
             .supervisor
             .invoke(invocation("heap", json!([]), Duration::from_secs(3)))
+            .await
             .is_err()
     );
     assert_eq!(
-        run(&running, "echo", json!(["after heap quota"])).unwrap(),
+        run(&running, "echo", json!(["after heap quota"]))
+            .await
+            .unwrap(),
         json!("after heap quota")
     );
 }
 
 #[cfg(any(target_os = "macos", all(windows, target_pointer_width = "64")))]
-fn start_confined(source: &str) -> Result<Running, ExtensionHostError> {
+async fn start_confined(source: &str) -> Result<Running, ExtensionHostError> {
     start_with_launcher(
         source,
         vec![ExtensionCapability::Command],
@@ -2105,11 +2298,12 @@ fn start_confined(source: &str) -> Result<Running, ExtensionHostError> {
             "CARGO_BIN_EXE_ash-external-js-ext"
         )))),
     )
+    .await
 }
 
 #[cfg(any(target_os = "macos", all(windows, target_pointer_width = "64")))]
-#[test]
-fn product_js_launcher_enforces_aggregate_and_implicit_backing_store_budgets() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_js_launcher_enforces_aggregate_and_implicit_backing_store_budgets() {
     struct ObservedLauncher {
         inner: host::ProductJavaScriptLauncher,
         processes: Arc<std::sync::Mutex<Vec<Arc<dyn host::ExtensionHostProcess>>>>,
@@ -2160,8 +2354,9 @@ exports.activate = function(context) {{
                 processes: processes.clone(),
             }),
         )
+        .await
         .unwrap();
-        let result = run(&running, "allocate", json!([]));
+        let result = run(&running, "allocate", json!([])).await;
         if expression.starts_with("new ") {
             assert_eq!(result.unwrap(), json!("RangeError"), "{expression}");
         } else {
@@ -2176,7 +2371,7 @@ exports.activate = function(context) {{
                 "{expression}"
             );
             assert_eq!(
-                run(&running, "echo", json!(["recovered"])).unwrap(),
+                run(&running, "echo", json!(["recovered"])).await.unwrap(),
                 json!("recovered")
             );
         }
@@ -2184,8 +2379,8 @@ exports.activate = function(context) {{
 }
 
 #[cfg(any(target_os = "macos", all(windows, target_pointer_width = "64")))]
-#[test]
-fn product_js_context_excludes_unbudgeted_memory_and_constructor_paths() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_js_context_excludes_unbudgeted_memory_and_constructor_paths() {
     let running = start_confined(r#"
 const { commands } = require('@ash/sdk');
 exports.activate = function(context) {
@@ -2204,9 +2399,9 @@ exports.activate = function(context) {
         return [typeof SharedArrayBuffer, typeof WebAssembly, failures,
             new Derived(4) instanceof Derived, ArrayBuffer.isView(new Uint8Array(4)), capture.caller == null];
     }));
-}"#).unwrap();
+}"#).await.unwrap();
     assert_eq!(
-        run(&running, "buffers", json!([])).unwrap(),
+        run(&running, "buffers", json!([])).await.unwrap(),
         json!([
             "undefined",
             "undefined",
@@ -2225,23 +2420,28 @@ exports.activate = function(context) {
 }
 
 #[cfg(any(target_os = "macos", all(windows, target_pointer_width = "64")))]
-#[test]
-fn product_js_process_recovers_after_execution_deadline() {
-    let running = start_confined(include_str!("fixtures/main.js")).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_js_process_recovers_after_execution_deadline() {
+    let running = start_confined(include_str!("fixtures/main.js"))
+        .await
+        .unwrap();
     assert!(
         running
             .supervisor
             .invoke(invocation("spin", json!([]), Duration::from_millis(100)))
+            .await
             .is_err()
     );
     assert_eq!(
-        run(&running, "echo", json!(["after timeout"])).unwrap(),
+        run(&running, "echo", json!(["after timeout"]))
+            .await
+            .unwrap(),
         json!("after timeout")
     );
 }
 
-#[test]
-fn ash_debug_configuration_callbacks_preserve_workspace_metadata_and_resolution_phases() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_configuration_callbacks_preserve_workspace_metadata_and_resolution_phases() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.debug.registerDebugConfigurationProvider('example', {
@@ -2261,28 +2461,43 @@ fn ash_debug_configuration_callbacks_preserve_workspace_metadata_and_resolution_
                 return {...configuration, resolved: true};
             }
         }, v.DebugConfigurationProviderTriggerKind.Dynamic));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.debugConfiguration.1".into();
     request.operation = "provideDebugConfigurations".into();
     let folder = json!({"uri": "file:///workspace/server", "name": "Server", "index": 1});
     request.payload = json!({"folder": folder});
-    let provided = running.supervisor.invoke(request.clone()).unwrap().payload;
+    let provided = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(
         provided["configurations"][0]["program"],
         "${workspaceFolder}/app"
     );
     request.operation = "resolveDebugConfiguration".into();
     request.payload["configuration"] = provided["configurations"][0].clone();
-    let mut resolved =
-        running.supervisor.invoke(request.clone()).unwrap().payload["configuration"].clone();
+    let mut resolved = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload["configuration"]
+        .clone();
     assert_eq!(resolved["folderName"], "Server");
     assert_eq!(resolved["folderIndex"], 1);
     resolved["program"] = json!("/workspace/server/app");
     request.operation = "resolveDebugConfigurationWithSubstitutedVariables".into();
     request.payload["configuration"] = resolved;
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload["configuration"]["resolved"],
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload["configuration"]["resolved"],
         true
     );
     for operation in [
@@ -2297,15 +2512,20 @@ fn ash_debug_configuration_callbacks_preserve_workspace_metadata_and_resolution_
             request.payload["configuration"] =
                 json!({"name": "Canceled", "type": "example", "request": "launch", field: true});
             assert_eq!(
-                running.supervisor.invoke(request.clone()).unwrap().payload,
+                running
+                    .supervisor
+                    .invoke(request.clone())
+                    .await
+                    .unwrap()
+                    .payload,
                 expected
             );
         }
     }
 }
 
-#[test]
-fn ash_debug_sessions_preserve_early_event_identity_and_route_custom_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_sessions_preserve_early_event_identity_and_route_custom_requests() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         const seen = [];
@@ -2353,9 +2573,9 @@ fn ash_debug_sessions_preserve_early_event_identity_and_route_custom_requests() 
                 return [echo, nullBody === null, absentBody === undefined, v.debug.activeDebugSession === undefined, stackChanges];
             }), v.commands.register('example.probe', () => seen));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let session = json!({"id":"debug-1","type":"builder","name":"Explicit","configuration":{"name":"Explicit","type":"builder","request":"launch","program":"/workspace/app"},"workspaceFolder":{"uri":"file:///workspace","name":"workspace","index":0}});
-    let send_event = |kind: &str, sequence: u64| {
+    let send_event = async |kind: &str, sequence: u64| {
         let mut event = invocation("unused", json!([]), Duration::from_secs(5));
         event.registration_id = "ash.debug.events".into();
         event.operation = "debugEvent".into();
@@ -2374,64 +2594,72 @@ fn ash_debug_sessions_preserve_early_event_identity_and_route_custom_requests() 
                 event.payload["item"]["frameId"] = json!(-1);
             }
         }
-        running.supervisor.invoke(event).unwrap();
+        running.supervisor.invoke(event).await.unwrap();
     };
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            Ok(match operation {
-                ExtensionClientOperation::StartDebugging {
-                    folder,
-                    configuration,
-                    options: _,
-                } => {
-                    assert_eq!(folder.as_deref(), Some("file:///workspace"));
-                    assert_eq!(configuration["program"], "${workspaceFolder}/app");
-                    send_event("custom", 1);
-                    send_event("start", 2);
-                    send_event("active", 3);
-                    send_event("thread", 4);
-                    send_event("frame", 5);
-                    send_event("frame", 6);
-                    ExtensionClientResult::DebugStarted { started: true }
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                let send_event = &send_event;
+                async move {
+                    Ok(match operation {
+                        ExtensionClientOperation::StartDebugging {
+                            folder,
+                            configuration,
+                            options: _,
+                        } => {
+                            assert_eq!(folder.as_deref(), Some("file:///workspace"));
+                            assert_eq!(configuration["program"], "${workspaceFolder}/app");
+                            send_event("custom", 1).await;
+                            send_event("start", 2).await;
+                            send_event("active", 3).await;
+                            send_event("thread", 4).await;
+                            send_event("frame", 5).await;
+                            send_event("frame", 6).await;
+                            ExtensionClientResult::DebugStarted { started: true }
+                        }
+                        ExtensionClientOperation::SetDebugSessionName { session_id, name } => {
+                            assert_eq!(session_id, "debug-1");
+                            assert_eq!(name, "Renamed session");
+                            ExtensionClientResult::Done
+                        }
+                        ExtensionClientOperation::DebugCustomRequest {
+                            session_id,
+                            command,
+                            arguments,
+                            has_arguments,
+                        } => {
+                            assert_eq!(session_id, "debug-1");
+                            assert_eq!(has_arguments, command == "echo");
+                            ExtensionClientResult::DebugResponse {
+                                value: arguments.clone(),
+                                has_body: command != "empty",
+                            }
+                        }
+                        ExtensionClientOperation::StopDebugging { session_id } => {
+                            assert_eq!(session_id.as_deref(), Some("debug-1"));
+                            send_event("clear", 7).await;
+                            send_event("end", 8).await;
+                            send_event("active", 9).await;
+                            ExtensionClientResult::Done
+                        }
+                        other => panic!("unexpected client operation: {other:?}"),
+                    })
                 }
-                ExtensionClientOperation::SetDebugSessionName { session_id, name } => {
-                    assert_eq!(session_id, "debug-1");
-                    assert_eq!(name, "Renamed session");
-                    ExtensionClientResult::Done
-                }
-                ExtensionClientOperation::DebugCustomRequest {
-                    session_id,
-                    command,
-                    arguments,
-                    has_arguments,
-                } => {
-                    assert_eq!(session_id, "debug-1");
-                    assert_eq!(has_arguments, command == "echo");
-                    ExtensionClientResult::DebugResponse {
-                        value: arguments.clone(),
-                        has_body: command != "empty",
-                    }
-                }
-                ExtensionClientOperation::StopDebugging { session_id } => {
-                    assert_eq!(session_id.as_deref(), Some("debug-1"));
-                    send_event("clear", 7);
-                    send_event("end", 8);
-                    send_event("active", 9);
-                    ExtensionClientResult::Done
-                }
-                other => panic!("unexpected client operation: {other:?}"),
-            })
-        })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
         json!([{"value":[0,false,null,""]},true,true,true,[["thread",0,null],["frame",0,-1],null]])
     );
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!([
             ["custom", "builderReady"],
             ["start", "debug-1"],
@@ -2445,9 +2673,10 @@ fn ash_debug_sessions_preserve_early_event_identity_and_route_custom_requests() 
     stale.operation = "debugEvent".into();
     stale.payload =
         json!({"type":"snapshot","sequence":0,"sessions":[session],"activeSession":"debug-1"});
-    running.supervisor.invoke(stale).unwrap();
+    running.supervisor.invoke(stale).await.unwrap();
     assert_eq!(
         run(&running, "probe", json!([]))
+            .await
             .unwrap()
             .as_array()
             .unwrap()
@@ -2456,8 +2685,8 @@ fn ash_debug_sessions_preserve_early_event_identity_and_route_custom_requests() 
     );
 }
 
-#[test]
-fn remote_resolver_runs_in_javascript_and_connection_intent_uses_the_invocation_broker() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_resolver_runs_in_javascript_and_connection_intent_uses_the_invocation_broker() {
     let source = r#"
         const { commands, workspace } = require('@ash/sdk');
         exports.activate = function(context) {
@@ -2470,7 +2699,7 @@ fn remote_resolver_runs_in_javascript_and_connection_intent_uses_the_invocation_
         }
     "#;
     assert!(
-        start(source).is_err(),
+        start(source).await.is_err(),
         "registration requires its declared capability"
     );
     let running = start_with_capabilities(
@@ -2480,24 +2709,32 @@ fn remote_resolver_runs_in_javascript_and_connection_intent_uses_the_invocation_
             ExtensionCapability::RemoteAuthorityResolver,
         ],
     )
+    .await
     .unwrap();
     let mut resolve = invocation("unused", json!([]), Duration::from_secs(5));
     resolve.registration_id = "remote-authority:team".into();
     resolve.operation = "resolveAuthority".into();
     resolve.payload = json!({"authority":"team+linux","resolveAttempt":1,"__connectionOwner":"7"});
     assert_eq!(
-        running.supervisor.invoke(resolve).unwrap().payload,
+        running.supervisor.invoke(resolve).await.unwrap().payload,
         json!({"type":"webSocket","host":"localhost","port":8080,"connectionToken":null})
     );
     let mut calls = Vec::new();
     let result = running
         .supervisor
         .begin_invoke(invocation("connect", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            calls.push(operation);
-            Ok(ExtensionClientResult::Done)
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    calls.push(operation);
+                    Ok(ExtensionClientResult::Done)
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!("requested"));
     assert_eq!(
@@ -2508,8 +2745,8 @@ fn remote_resolver_runs_in_javascript_and_connection_intent_uses_the_invocation_
     );
 }
 
-#[test]
-fn ash_debug_breakpoints_keep_public_identity_and_query_adapter_bindings() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_breakpoints_keep_public_identity_and_query_adapter_bindings() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let session;
@@ -2532,27 +2769,34 @@ fn ash_debug_breakpoints_keep_public_identity_and_query_adapter_bindings() {
                 return [binding, source instanceof v.Breakpoint, fn instanceof v.Breakpoint];
             }), v.commands.register('example.probe', () => changes.map(event => [event.added.length,event.removed.length,event.changed.length])));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let mut event = invocation("unused", json!([]), Duration::from_secs(5));
     event.registration_id = "ash.debug.events".into();
     event.operation = "debugEvent".into();
     event.payload = json!({"type":"start","sequence":1,"session":{"id":"debug-1","type":"builder","name":"Launch","configuration":{},"workspaceFolder":null}});
-    running.supervisor.invoke(event.clone()).unwrap();
+    running.supervisor.invoke(event.clone()).await.unwrap();
     let mut source_id = String::new();
     let mut points = Vec::new();
-    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).unwrap().wait_with_client(|operation, _, _| {
+    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).await.unwrap().wait_with_client_async(||true, |operation, _, _| { let supervisor = &running.supervisor;let mut event=event.clone();
+        if let ExtensionClientOperation::AddDebugBreakpoints {breakpoints} = &operation {
+            assert_eq!(breakpoints.len(), 2);
+            source_id = breakpoints[0]["id"].as_str().unwrap().into();
+            points = breakpoints.clone();
+        }
+        let source_id = source_id.clone(); let points = points.clone();
+async move {
         Ok(match operation {
             ExtensionClientOperation::AddDebugBreakpoints { breakpoints } => {
-                assert_eq!(breakpoints.len(), 2);
-                source_id = breakpoints[0]["id"].as_str().unwrap().into();
+
+
                 assert_eq!(breakpoints[0]["line"], 6);
                 assert_eq!(breakpoints[0]["column"], 3);
                 assert_eq!(breakpoints[0]["logMessage"], "hit {value}");
                 assert_eq!(breakpoints[1]["name"], "main");
                 assert_eq!(breakpoints[1]["logMessage"], "function hit");
-                points = breakpoints.clone();
+
                 event.payload = json!({"type":"breakpoints","sequence":2,"added":points,"removed":[],"changed":[]});
-                running.supervisor.invoke(event.clone()).unwrap();
+                supervisor.invoke(event.clone()).await.unwrap();
                 ExtensionClientResult::Done
             }
             ExtensionClientOperation::GetDebugProtocolBreakpoint { session_id, breakpoint_id } => {
@@ -2563,24 +2807,25 @@ fn ash_debug_breakpoints_keep_public_identity_and_query_adapter_bindings() {
             ExtensionClientOperation::RemoveDebugBreakpoints { breakpoint_ids } => {
                 assert_eq!(breakpoint_ids[0], source_id);
                 event.payload = json!({"type":"breakpoints","sequence":3,"added":[],"removed":points,"changed":[]});
-                running.supervisor.invoke(event.clone()).unwrap();
+                supervisor.invoke(event.clone()).await.unwrap();
                 ExtensionClientResult::Done
             }
             other => panic!("unexpected client operation: {other:?}"),
         })
-    }).unwrap();
+    }}).await.unwrap();
     assert_eq!(
         result.payload,
         json!([{"id":100,"verified":true,"line":7,"column":4},true,true])
     );
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!([[2, 0, 0], [0, 2, 0]])
     );
 }
 
-#[test]
-fn ash_debug_adapter_trackers_keep_session_identity_and_active_hooks_after_factory_disposal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_adapter_trackers_keep_session_identity_and_active_hooks_after_factory_disposal()
+{
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let session, registration;
@@ -2608,17 +2853,30 @@ fn ash_debug_adapter_trackers_keep_session_identity_and_active_hooks_after_facto
                 v.commands.register('example.hello', () => { registration.dispose(); return session.id; }),
                 v.commands.register('example.probe', () => phases));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let mut call = invocation("unused", json!([]), Duration::from_secs(5));
     call.registration_id = "ash.debugTracker.1".into();
     call.operation = "createDebugAdapterTracker".into();
     call.payload = json!({"session":{"id":"debug-1","name":"Launch","type":"builder","configuration":{"request":"launch"},"workspaceFolder":null}});
-    let handle = running.supervisor.invoke(call.clone()).unwrap().payload;
+    let handle = running
+        .supervisor
+        .invoke(call.clone())
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(handle["operations"].as_array().unwrap().len(), 6);
     let tracker_id = handle["trackerId"].clone();
-    assert_eq!(run(&running, "hello", json!([])).unwrap(), json!("debug-1"));
     assert_eq!(
-        running.supervisor.invoke(call.clone()).unwrap().payload,
+        run(&running, "hello", json!([])).await.unwrap(),
+        json!("debug-1")
+    );
+    assert_eq!(
+        running
+            .supervisor
+            .invoke(call.clone())
+            .await
+            .unwrap()
+            .payload,
         json!(null)
     );
     call.operation = "debugAdapterTrackerEvent".into();
@@ -2632,42 +2890,49 @@ fn ash_debug_adapter_trackers_keep_session_identity_and_active_hooks_after_facto
         if event == "onError" {
             call.payload["message"] = json!("adapter gone");
         }
-        running.supervisor.invoke(call.clone()).unwrap();
+        running.supervisor.invoke(call.clone()).await.unwrap();
     }
     call.payload = json!({"trackerId":tracker_id,"event":"onDidSendMessage","message":{"body":{"reentrant":true}}});
     running
         .supervisor
         .begin_invoke(call.clone())
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            let ExtensionClientOperation::DebugCustomRequest {
-                session_id,
-                command,
-                arguments,
-                has_arguments,
-            } = operation
-            else {
-                panic!("unexpected client operation: {operation:?}");
-            };
-            assert_eq!(session_id, "debug-1");
-            assert_eq!(command, "tracker:echo");
-            assert!(has_arguments);
-            Ok(ExtensionClientResult::DebugResponse {
-                value: arguments.clone(),
-                has_body: true,
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready((|| {
+                    let ExtensionClientOperation::DebugCustomRequest {
+                        session_id,
+                        command,
+                        arguments,
+                        has_arguments,
+                    } = operation
+                    else {
+                        panic!("unexpected client operation: {operation:?}");
+                    };
+                    assert_eq!(session_id, "debug-1");
+                    assert_eq!(command, "tracker:echo");
+                    assert!(has_arguments);
+                    Ok(ExtensionClientResult::DebugResponse {
+                        value: arguments.clone(),
+                        has_body: true,
+                    })
+                })())
+            },
+        )
+        .await
         .unwrap();
     call.payload = json!({"trackerId":tracker_id,"event":"onExit","code":null,"signal":null});
-    running.supervisor.invoke(call).unwrap();
+    running.supervisor.invoke(call).await.unwrap();
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!(["start",["receive","initialize"],"stop",["error","TransportError","adapter gone"],["send",{"reentrant":true}],["exit",true,true]])
     );
 }
 
-#[test]
-fn remote_connection_calls_without_an_active_resolver_do_not_reach_the_client() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_connection_calls_without_an_active_resolver_do_not_reach_the_client() {
     let running = start(r#"
         const { commands } = require('@ash/sdk');
         exports.activate = function(context) {
@@ -2677,18 +2942,23 @@ fn remote_connection_calls_without_an_active_resolver_do_not_reach_the_client() 
                 throw Error('Expected refusal');
             }));
         }
-    "#).unwrap();
+    "#).await.unwrap();
     let result = running
         .supervisor
         .begin_invoke(invocation("connect", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|_, _, _| panic!("Unauthorized request reached the client"))
+        .wait_with_client_async(
+            || true,
+            |_, _, _| async { panic!("Unauthorized request reached the client") },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!("permissionDenied"));
 }
 
-#[test]
-fn standard_authority_resolution_preserves_endpoints_attempts_and_error_categories() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standard_authority_resolution_preserves_endpoints_attempts_and_error_categories() {
     let source = r#"
         const { workspace, ResolvedAuthority, RemoteAuthorityResolverError } = require('@ash/sdk');
         exports.activate = function(context) {
@@ -2702,6 +2972,7 @@ fn standard_authority_resolution_preserves_endpoints_attempts_and_error_categori
     "#;
     let running =
         start_with_capabilities(source, vec![ExtensionCapability::RemoteAuthorityResolver])
+            .await
             .unwrap();
     let request = |authority| {
         let mut request = invocation("unused", json!([]), Duration::from_secs(5));
@@ -2714,6 +2985,7 @@ fn standard_authority_resolution_preserves_endpoints_attempts_and_error_categori
         running
             .supervisor
             .invoke(request("test+target"))
+            .await
             .unwrap()
             .payload,
         json!({"type":"webSocket","host":"127.0.0.1","port":4002,"connectionToken":"capability"})
@@ -2722,15 +2994,22 @@ fn standard_authority_resolution_preserves_endpoints_attempts_and_error_categori
         running
             .supervisor
             .invoke(request("test+offline"))
+            .await
             .unwrap()
             .payload,
         json!({"error":{"code":"NotAvailable","message":"Offline","handled":true}})
     );
-    assert!(running.supervisor.invoke(request("other+target")).is_err());
+    assert!(
+        running
+            .supervisor
+            .invoke(request("other+target"))
+            .await
+            .is_err()
+    );
 }
 
-#[test]
-fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_tokens() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_tokens() {
     let source = r#"
         const { workspace, ResolvedAuthority } = require('@ash/sdk');
         exports.activate = function(context) {
@@ -2758,6 +3037,7 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
     "#;
     let running =
         start_with_capabilities(source, vec![ExtensionCapability::RemoteAuthorityResolver])
+            .await
             .unwrap();
     let request = |registration: &str, operation: &str, payload| {
         let mut request = invocation("unused", json!([]), Duration::from_secs(5));
@@ -2773,6 +3053,7 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
             "resolveAuthority",
             json!({"authority":"test+target","resolveAttempt":1,"__connectionOwner":"7"}),
         ))
+        .await
         .unwrap()
         .payload;
     assert_eq!(
@@ -2803,6 +3084,7 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
                 "/alias/child/文件",
                 "ash-remote://test+target/alias%2Fchild/%E6%96%87%E4%BB%B6?q=1#old"
             ))
+            .await
             .unwrap()
             .payload,
         json!({
@@ -2820,6 +3102,7 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
                     path,
                     &format!("ash-remote://{prefix}+target{path}?q=1#old")
                 ))
+                .await
                 .unwrap()
                 .payload,
             json!(null)
@@ -2833,6 +3116,7 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
                 "/invalid",
                 "ash-remote://test+target/invalid?q=1#old"
             ))
+            .await
             .is_err()
     );
     assert!(
@@ -2843,6 +3127,7 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
                 "/identity",
                 "ash-remote://test+target/another-path?q=1#old"
             ))
+            .await
             .is_err()
     );
     assert!(
@@ -2853,12 +3138,13 @@ fn canonical_uri_and_resolver_options_cross_the_host_boundary_without_session_to
                 "resolveAuthority",
                 json!({"authority":"test+invalid","resolveAttempt":1,"__connectionOwner":"7"})
             ))
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn ash_executes_edits_to_fetched_tasks_and_resolves_definition_only_tasks() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_executes_edits_to_fetched_tasks_and_resolves_definition_only_tasks() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.commands.register('example.hello', async () => {
@@ -2878,9 +3164,9 @@ fn ash_executes_edits_to_fetched_tasks_and_resolves_definition_only_tasks() {
             if (resolved.task !== unresolved) throw Error('Definition-only task identity changed');
             return [edited.task.name, resolved.task.name];
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut count = 0;
-    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).unwrap().wait_with_client(|operation, _, _| {
+    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).await.unwrap().wait_with_client_async(||true, |operation, _, _| std::future::ready((|| {
         Ok(match operation {
             ExtensionClientOperation::FetchTasks { .. } => ExtensionClientResult::Tasks { sequence:0, executions:vec![], tasks:vec![json!({"id":"fetched-1","name":"Original","source":"Builder","scope":2,"definition":{"type":"builder"},"execution":{"type":"process","program":"compiler","args":["$HOME"]},"presentation":{"revealProblems":"onProblem","reveal":"never"},"options":{"env":{"MODE":"original"}},"problemMatchers":[],"group":"build","isBackground":false,"detail":null})] },
             ExtensionClientOperation::ExecuteTask { task_id, task } => {
@@ -2902,13 +3188,13 @@ fn ash_executes_edits_to_fetched_tasks_and_resolves_definition_only_tasks() {
             }
             other => panic!("unexpected client operation: {other:?}"),
         })
-    }).unwrap();
+    })())).await.unwrap();
     assert_eq!(result.payload, json!(["Edited", "Resolve"]));
     assert_eq!(count, 3);
 }
 
-#[test]
-fn ash_execute_command_preserves_void_null_and_falsy_results() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_execute_command_preserves_void_null_and_falsy_results() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.commands.register('example.hello', async () => {
@@ -2919,29 +3205,37 @@ fn ash_execute_command_preserves_void_null_and_falsy_results() {
             }
             return results;
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            let ExtensionClientOperation::ExecuteCommand { command, arguments } = operation else {
-                panic!("unexpected operation: {operation:?}");
-            };
-            let name = command.strip_prefix("example.").unwrap();
-            assert_eq!(arguments, vec![json!(name), json!(0), json!(false)]);
-            let value = match name {
-                "void" | "null" => Value::Null,
-                "false" => json!(false),
-                "zero" => json!(0),
-                "object" => json!({"value":7}),
-                other => panic!("unexpected command: {other}"),
-            };
-            Ok(ExtensionClientResult::Command {
-                value,
-                has_value: name != "void",
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready((|| {
+                    let ExtensionClientOperation::ExecuteCommand { command, arguments } = operation
+                    else {
+                        panic!("unexpected operation: {operation:?}");
+                    };
+                    let name = command.strip_prefix("example.").unwrap();
+                    assert_eq!(arguments, vec![json!(name), json!(0), json!(false)]);
+                    let value = match name {
+                        "void" | "null" => Value::Null,
+                        "false" => json!(false),
+                        "zero" => json!(0),
+                        "object" => json!({"value":7}),
+                        other => panic!("unexpected command: {other}"),
+                    };
+                    Ok(ExtensionClientResult::Command {
+                        value,
+                        has_value: name != "void",
+                    })
+                })())
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
@@ -2955,8 +3249,8 @@ fn ash_execute_command_preserves_void_null_and_falsy_results() {
     );
 }
 
-#[test]
-fn ash_edits_fetched_custom_tasks_without_transferring_the_provider_callback() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_edits_fetched_custom_tasks_without_transferring_the_provider_callback() {
     let source = r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.commands.register('example.hello', async () => {
@@ -2984,12 +3278,12 @@ fn ash_edits_fetched_custom_tasks_without_transferring_the_provider_callback() {
             return task.name;
         }));
     "#;
-    let running = start_ash(source).unwrap();
+    let running = start_ash(source).await.unwrap();
     let mut count = 0;
     let mut edited_id = None;
     let invocation = invocation("hello", json!([]), Duration::from_secs(5));
-    let result = running.supervisor.begin_invoke(invocation).unwrap()
-        .wait_with_client(|operation, _, _| {
+    let result = running.supervisor.begin_invoke(invocation).await.unwrap()
+        .wait_with_client_async(||true, |operation, _, _| std::future::ready((|| {
             Ok(match operation {
                 ExtensionClientOperation::FetchTasks { .. } => ExtensionClientResult::Tasks {
                     sequence: 0,
@@ -3045,13 +3339,13 @@ fn ash_edits_fetched_custom_tasks_without_transferring_the_provider_callback() {
                 }
                 other => panic!("unexpected client operation: {other:?}"),
             })
-        }).unwrap();
+        })())).await.unwrap();
     assert_eq!(result.payload, json!("Edited custom"));
     assert_eq!(count, 5);
 }
 
-#[test]
-fn ash_task_presentation_rejects_invalid_values_before_requesting_execution() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_task_presentation_rejects_invalid_values_before_requesting_execution() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.commands.register('example.hello', async () => {
@@ -3064,15 +3358,15 @@ fn ash_task_presentation_rejects_invalid_values_before_requesting_execution() {
             }
             return failures;
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     assert_eq!(
-        run(&running, "hello", json!([])).unwrap(),
+        run(&running, "hello", json!([])).await.unwrap(),
         json!(vec!["TypeError"; 17])
     );
 }
 
-#[test]
-fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart() {
     let source = r#"
         const { workspace, ManagedResolvedAuthority } = require('@ash/sdk');
         exports.activate = function(context) {
@@ -3091,6 +3385,7 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
     "#;
     let running =
         start_with_capabilities(source, vec![ExtensionCapability::RemoteAuthorityResolver])
+            .await
             .unwrap();
     let request = |operation: &str, payload: Value| {
         let mut request = invocation("unused", json!([]), Duration::from_secs(5));
@@ -3110,12 +3405,14 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
             "resolveAuthority",
             json!({"authority":"test+target","resolveAttempt":1}),
         ))
+        .await
         .unwrap()
         .payload;
     let id = resolved["id"].as_u64().unwrap();
     let connected = running
         .supervisor
         .invoke(request("remoteConnect", json!({"id":id})))
+        .await
         .unwrap()
         .payload;
     let socket = connected["id"].as_u64().unwrap();
@@ -3125,15 +3422,18 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
             "remoteWrite",
             json!({"id":socket,"data":"00f09f9880ff"}),
         ))
+        .await
         .unwrap();
     running
         .supervisor
         .invoke(request("remoteDrain", json!({"id":socket})))
+        .await
         .unwrap();
     assert_eq!(
         running
             .supervisor
             .invoke(request("remoteRead", json!({"id":socket})))
+            .await
             .unwrap()
             .payload,
         json!({"data":"00f09f9880ff","closed":false,"ended":false,"error":null})
@@ -3154,6 +3454,7 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
             "resolveAuthority",
             json!({"authority":"test+other","resolveAttempt":1}),
         ))
+        .await
         .unwrap()
         .payload;
     let second_socket = running
@@ -3163,6 +3464,7 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
             "remoteConnect",
             json!({"id":second["id"]}),
         ))
+        .await
         .unwrap()
         .payload["id"]
         .as_u64()
@@ -3171,22 +3473,26 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
         running
             .supervisor
             .invoke(owner_request("8", "remoteRead", json!({"id":socket})))
+            .await
             .is_err()
     );
     assert!(
         running
             .supervisor
             .invoke(request("remoteRead", json!({"id":socket})))
+            .await
             .is_ok()
     );
     running
         .supervisor
         .invoke(owner_request("7", "remoteReleaseOwner", json!({})))
+        .await
         .unwrap();
     assert!(
         running
             .supervisor
             .invoke(request("remoteRead", json!({"id":socket})))
+            .await
             .is_err()
     );
     assert!(
@@ -3197,6 +3503,7 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
                 "remoteRead",
                 json!({"id":second_socket})
             ))
+            .await
             .is_ok()
     );
     running
@@ -3205,6 +3512,7 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
             "resolveAuthority",
             json!({"authority":"test+target","resolveAttempt":2}),
         ))
+        .await
         .unwrap();
     assert!(
         running
@@ -3214,23 +3522,26 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
                 "remoteRead",
                 json!({"id":second_socket})
             ))
+            .await
             .is_ok()
     );
     assert!(
         running
             .supervisor
             .invoke(request("remoteRead", json!({"id":socket})))
+            .await
             .is_err()
     );
     assert!(
         running
             .supervisor
             .invoke(request("remoteConnect", json!({"id":id})))
+            .await
             .is_err()
     );
     let old = NonZeroU64::new(running.supervisor.snapshot().incarnation).unwrap();
-    running.supervisor.shutdown().unwrap();
-    running.supervisor.start().unwrap();
+    running.supervisor.shutdown().await.unwrap();
+    running.supervisor.start().await.unwrap();
     assert!(
         running
             .supervisor
@@ -3242,12 +3553,14 @@ fn managed_authority_sockets_preserve_bytes_and_retire_on_resolution_and_restart
                 },
                 request("remoteConnect", json!({"id":id}))
             )
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn ash_inline_debug_adapter_preserves_messages_and_releases_listener_and_implementation_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_inline_debug_adapter_preserves_messages_and_releases_listener_and_implementation_once()
+{
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         let disposed = 0; let listenersDisposed = 0;
@@ -3273,19 +3586,30 @@ fn ash_inline_debug_adapter_preserves_messages_and_releases_listener_and_impleme
             });
             context.subscriptions.push(factory);
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.debug.1".into();
     request.operation = "createDebugAdapterDescriptor".into();
     request.payload = json!({"session":{"id":"inline-session","workspaceFolder":null},"configuration":{"name":"Debug","type":"example","request":"launch"}});
-    let id = running.supervisor.invoke(request.clone()).unwrap().payload["inlineAdapterId"].clone();
+    let id = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload["inlineAdapterId"]
+        .clone();
     for (index, command) in ["retireFactory", "echo"].into_iter().enumerate() {
         request.operation = "sendInlineDebugAdapter".into();
         request.payload = json!({"inlineAdapterId":id,"message":{"seq":index + 1,"type":"request","command":command,"arguments":null}});
-        running.supervisor.invoke(request.clone()).unwrap();
+        running.supervisor.invoke(request.clone()).await.unwrap();
         request.operation = "readInlineDebugAdapter".into();
         request.payload = json!({"inlineAdapterId":id,"afterSequence":index,"maxMessages":1});
-        let result = running.supervisor.invoke(request.clone()).unwrap().payload;
+        let result = running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload;
         assert_eq!(result["messages"][0]["sequence"], index);
         assert_eq!(
             result["messages"][0]["message"]["body"],
@@ -3296,19 +3620,20 @@ fn ash_inline_debug_adapter_preserves_messages_and_releases_listener_and_impleme
     }
     request.operation = "closeInlineDebugAdapter".into();
     request.payload = json!({"inlineAdapterId":id});
-    running.supervisor.invoke(request).unwrap();
+    running.supervisor.invoke(request).await.unwrap();
     assert_eq!(
         running
             .supervisor
             .invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+            .await
             .unwrap()
             .payload,
         json!({"disposed":1,"listenersDisposed":1})
     );
 }
 
-#[test]
-fn ash_debug_session_options_encode_parent_handles_and_preserve_child_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_session_options_encode_parent_handles_and_preserve_child_identity() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => {
@@ -3330,17 +3655,18 @@ fn ash_debug_session_options_encode_parent_handles_and_preserve_child_identity()
                 return [child.id, child.parentSession.id, rejected, v.DebugConsoleMode.Separate];
             }));
         };
-    "#).unwrap();
+    "#).await.unwrap();
     let parent = json!({"id":"parent","type":"builder","name":"Parent","configuration":{"name":"Parent","type":"builder","request":"launch"},"workspaceFolder":null,"parentSessionId":null});
     let mut initial = invocation("unused", json!([]), Duration::from_secs(5));
     initial.registration_id = "ash.debug.events".into();
     initial.operation = "debugEvent".into();
     initial.payload = json!({"type":"snapshot","sequence":1,"sessions":[parent],"activeSession":"parent","breakpoints":[],"activeStackItem":null});
-    running.supervisor.invoke(initial).unwrap();
+    running.supervisor.invoke(initial).await.unwrap();
     let mut launches = 0;
-    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).unwrap().wait_with_client(|operation, _, _| {
+    let result = running.supervisor.begin_invoke(invocation("hello", json!([]), Duration::from_secs(5))).await.unwrap().wait_with_client_async(||true, |operation, _, _| { let supervisor = &running.supervisor;launches+=1;let launches=launches;
+async move {
         let ExtensionClientOperation::StartDebugging { folder, configuration, options } = operation else { panic!("unexpected client operation: {operation:?}"); };
-        launches += 1;
+
         assert_eq!(folder, None);
         let options = serde_json::to_value(options.as_ref().unwrap()).unwrap();
         if launches == 1 {
@@ -3356,16 +3682,16 @@ fn ash_debug_session_options_encode_parent_handles_and_preserve_child_identity()
             event.registration_id = "ash.debug.events".into();
             event.operation = "debugEvent".into();
             event.payload = json!({"type":kind,"sequence":launches*2+offset,"session":child});
-            running.supervisor.invoke(event).unwrap();
+            supervisor.invoke(event).await.unwrap();
         }
         Ok(ExtensionClientResult::DebugStarted { started:true })
-    }).unwrap();
+    }}).await.unwrap();
     assert_eq!(launches, 2);
     assert_eq!(result.payload, json!(["child-1", "parent", 5, 0]));
 }
 
-#[test]
-fn ash_debug_empty_descriptors_preserve_defaults_and_following_invocations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_debug_empty_descriptors_preserve_defaults_and_following_invocations() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.debug.registerDebugAdapterDescriptorFactory('example', {
@@ -3376,13 +3702,18 @@ fn ash_debug_empty_descriptors_preserve_defaults_and_following_invocations() {
                 return new v.DebugAdapterExecutable('accepted-adapter', ['', '$HOME']);
             }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut request = invocation("unused", json!([]), Duration::from_secs(5));
     request.registration_id = "ash.debug.1".into();
     request.operation = "createDebugAdapterDescriptor".into();
     for mode in ["undefined", "null", "valid"] {
         request.payload = json!({"executable":{"program":"default-must-not-spawn","arguments":[]},"session":{"id":"empty-descriptor","workspaceFolder":null},"configuration":{"name":"Empty","type":"example","request":"launch","mode":mode}});
-        let returned = running.supervisor.invoke(request.clone()).unwrap().payload;
+        let returned = running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload;
         if mode == "valid" {
             assert_eq!(
                 returned,
@@ -3408,8 +3739,9 @@ fn ash_initialization() -> external_ext_protocol::ExtensionHostInitialization {
     })).unwrap()
 }
 
-#[test]
-fn ash_workspace_and_configuration_are_synchronous_during_package_evaluation_and_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_workspace_and_configuration_are_synchronous_during_package_evaluation_and_activation()
+{
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         const top = v.workspace.getConfiguration('sample').get('enabled');
@@ -3428,16 +3760,16 @@ fn ash_workspace_and_configuration_are_synchronous_during_package_evaluation_and
             if (v.workspace.getConfiguration('sample', {uri:v.Uri.file('/workspace/file.js'),languageId:'javascript'}).get('enabled') !== true) throw Error('Language override ignored');
             context.subscriptions.push(v.commands.register('example.probe', () => ({top, uri:first.uri.toString(), name:first.name, index:first.index})));
         };
-    "#).unwrap();
-    let value = run(&running, "probe", json!([])).unwrap();
+    "#).await.unwrap();
+    let value = run(&running, "probe", json!([])).await.unwrap();
     assert_eq!(
         value,
         serde_json::json!({"top":false,"uri":"file:///workspace","name":"Workspace","index":0})
     );
 }
 
-#[test]
-fn ash_configuration_writes_use_the_client_owner_and_preserve_denials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_configuration_writes_use_the_client_owner_and_preserve_denials() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(ash.commands.register('example.probe', async () => {
@@ -3448,16 +3780,23 @@ fn ash_configuration_writes_use_the_client_owner_and_preserve_denials() {
                 return configuration.get('enabled');
             } catch (error) { return { code: error.code }; }
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut operations = Vec::new();
     let result = running
         .supervisor
         .begin_invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            operations.push(serde_json::to_value(operation).unwrap());
-            Ok(ExtensionClientResult::Done)
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    operations.push(serde_json::to_value(operation).unwrap());
+                    Ok(ExtensionClientResult::Done)
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
@@ -3475,14 +3814,21 @@ fn ash_configuration_writes_use_the_client_owner_and_preserve_denials() {
     let result = running
         .supervisor
         .begin_invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|_, _, _| {
-            rejected += 1;
-            Err(external_ext_protocol::HostFailure {
-                code: HostErrorCode::PermissionDenied,
-                message: "managed configuration".into(),
-            })
-        })
+        .wait_with_client_async(
+            || true,
+            |_, _, _| {
+                std::future::ready({
+                    rejected += 1;
+                    Err(external_ext_protocol::HostFailure {
+                        code: HostErrorCode::PermissionDenied,
+                        message: "managed configuration".into(),
+                    })
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!({"code":"permissionDenied"}));
     assert_eq!(
@@ -3495,8 +3841,8 @@ fn ash_configuration_writes_use_the_client_owner_and_preserve_denials() {
     );
 }
 
-#[test]
-fn ash_workspace_text_edits_reach_the_client_with_document_version_and_utf16_ranges() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_workspace_text_edits_reach_the_client_with_document_version_and_utf16_ranges() {
     let running = start_ash(r#"
         const ash = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(ash.commands.register('example.probe', async () => {
@@ -3504,14 +3850,14 @@ fn ash_workspace_text_edits_reach_the_client_with_document_version_and_utf16_ran
             edit.replace(ash.Uri.file('/workspace/data.ts'), new ash.Range(0, 2, 0, 4), '你好');
             return ash.workspace.applyEdit(edit);
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     for applied in [true, false] {
         let mut edits = 0;
         let result = running
             .supervisor
-            .begin_invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+            .begin_invoke(invocation("probe", json!([]), Duration::from_secs(5))).await
             .unwrap()
-            .wait_with_client(|operation, _, _| match operation {
+            .wait_with_client_async(||true, |operation, _, _| std::future::ready((|| match operation {
                 ExtensionClientOperation::ReadDocument { uri } => {
                     assert_eq!(uri, "file:///workspace/data.ts");
                     Ok(ExtensionClientResult::Document {
@@ -3533,15 +3879,15 @@ fn ash_workspace_text_edits_reach_the_client_with_document_version_and_utf16_ran
                     Ok(ExtensionClientResult::Applied { applied })
                 }
                 other => panic!("unexpected client operation: {other:?}"),
-            })
+            })())).await
             .unwrap();
         assert_eq!(result.payload, json!(applied));
         assert_eq!(edits, 1, "client edit rejection must not cause a replay");
     }
 }
 
-#[test]
-fn ash_profile_storage_uses_only_key_operations_in_the_real_v8_host() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_profile_storage_uses_only_key_operations_in_the_real_v8_host() {
     use external_ext_protocol::services::CoreServiceRequest;
     use external_ext_protocol::services::CoreServiceResponse;
     let running = start_ash(r#"
@@ -3555,39 +3901,46 @@ exports.activate = context => context.subscriptions.push(ash.commands.register('
  try { await globalThis.__ashRequest(globalThis.__ashInvocation(), JSON.stringify({operation:'coreService',request:{service:'credentialGet',providerId:'not-yours',host:'example.com',accountId:null}})); } catch { blocked = true; }
  return { nothing, missing, blocked, methods:Object.keys(context.storage).sort() };
 }));
-"#).unwrap();
+"#).await.unwrap();
     let mut values = BTreeMap::new();
     let result = running
         .supervisor
         .begin_invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            let response = match operation {
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::StorageSet { key, value },
-                } => {
-                    values.insert(key, value);
-                    CoreServiceResponse::StorageUpdated
-                }
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::StorageDelete { key },
-                } => {
-                    values.remove(&key);
-                    CoreServiceResponse::StorageUpdated
-                }
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::StorageGet { key },
-                } => {
-                    let value = values.get(&key).cloned();
-                    CoreServiceResponse::StorageValue {
-                        found: value.is_some(),
-                        value: value.unwrap_or(Value::Null),
-                    }
-                }
-                other => panic!("unexpected operation: {other:?}"),
-            };
-            Ok(ExtensionClientResult::CoreService { response })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready((|| {
+                    let response = match operation {
+                        ExtensionClientOperation::CoreService {
+                            request: CoreServiceRequest::StorageSet { key, value },
+                        } => {
+                            values.insert(key, value);
+                            CoreServiceResponse::StorageUpdated
+                        }
+                        ExtensionClientOperation::CoreService {
+                            request: CoreServiceRequest::StorageDelete { key },
+                        } => {
+                            values.remove(&key);
+                            CoreServiceResponse::StorageUpdated
+                        }
+                        ExtensionClientOperation::CoreService {
+                            request: CoreServiceRequest::StorageGet { key },
+                        } => {
+                            let value = values.get(&key).cloned();
+                            CoreServiceResponse::StorageValue {
+                                found: value.is_some(),
+                                value: value.unwrap_or(Value::Null),
+                            }
+                        }
+                        other => panic!("unexpected operation: {other:?}"),
+                    };
+                    Ok(ExtensionClientResult::CoreService { response })
+                })())
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
@@ -3595,8 +3948,8 @@ exports.activate = context => context.subscriptions.push(ash.commands.register('
     );
 }
 
-#[test]
-fn ash_private_secrets_use_only_get_store_delete_in_the_real_v8_host() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_private_secrets_use_only_get_store_delete_in_the_real_v8_host() {
     use external_ext_protocol::services::CoreServiceRequest;
     use external_ext_protocol::services::CoreServiceResponse;
     let running = start_ash(r#"
@@ -3607,38 +3960,45 @@ exports.activate = context => context.subscriptions.push(ash.commands.register('
  const deleted = await context.secrets.delete('token');
  return { matched, deleted, methods:Object.keys(context.secrets).sort() };
 }));
-"#).unwrap();
+"#).await.unwrap();
     let result = running
         .supervisor
         .begin_invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            let response = match operation {
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::SecretStore { key, value },
-                } => {
-                    assert_eq!(key, "token");
-                    assert_eq!(value, "你好".as_bytes());
-                    CoreServiceResponse::SecretStored
-                }
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::SecretLoad { key },
-                } => {
-                    assert_eq!(key, "token");
-                    CoreServiceResponse::SecretLoaded {
-                        value: Some("你好".as_bytes().to_vec()),
-                    }
-                }
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::SecretDelete { key },
-                } => {
-                    assert_eq!(key, "token");
-                    CoreServiceResponse::SecretDeleted { deleted: true }
-                }
-                other => panic!("unexpected operation: {other:?}"),
-            };
-            Ok(ExtensionClientResult::CoreService { response })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready((|| {
+                    let response = match operation {
+                        ExtensionClientOperation::CoreService {
+                            request: CoreServiceRequest::SecretStore { key, value },
+                        } => {
+                            assert_eq!(key, "token");
+                            assert_eq!(value, "你好".as_bytes());
+                            CoreServiceResponse::SecretStored
+                        }
+                        ExtensionClientOperation::CoreService {
+                            request: CoreServiceRequest::SecretLoad { key },
+                        } => {
+                            assert_eq!(key, "token");
+                            CoreServiceResponse::SecretLoaded {
+                                value: Some("你好".as_bytes().to_vec()),
+                            }
+                        }
+                        ExtensionClientOperation::CoreService {
+                            request: CoreServiceRequest::SecretDelete { key },
+                        } => {
+                            assert_eq!(key, "token");
+                            CoreServiceResponse::SecretDeleted { deleted: true }
+                        }
+                        other => panic!("unexpected operation: {other:?}"),
+                    };
+                    Ok(ExtensionClientResult::CoreService { response })
+                })())
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(
         result.payload,
@@ -3646,8 +4006,8 @@ exports.activate = context => context.subscriptions.push(ash.commands.register('
     );
 }
 
-#[test]
-fn extension_environment_is_available_during_module_loading_and_isolated_per_process() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_environment_is_available_during_module_loading_and_isolated_per_process() {
     let source = r#"
         const { commands } = require('@ash/sdk');
         if (process.exit !== undefined || process.dlopen !== undefined || process.binding !== undefined || process.cwd !== undefined) throw new Error('Unexpected Node capability');
@@ -3656,7 +4016,7 @@ fn extension_environment_is_available_during_module_loading_and_isolated_per_pro
             context.subscriptions.push(commands.register('example.env', () => loaded));
         }
     "#;
-    let launch = |value: &str| {
+    let launch = async |value: &str| {
         start_with_environment(
             source,
             vec![ExtensionCapability::Command],
@@ -3672,26 +4032,29 @@ fn extension_environment_is_available_during_module_loading_and_isolated_per_pro
                 .into(),
             ),
         )
+        .await
         .unwrap()
     };
-    let first = launch("one");
-    let second = launch("two");
+    let first = launch("one").await;
+    let second = launch("two").await;
     for (runtime, expected) in [(&first, "one"), (&second, "two"), (&first, "one")] {
         assert_eq!(
             runtime
                 .supervisor
                 .invoke(invocation("env", json!([]), Duration::from_secs(5)))
+                .await
                 .unwrap()
                 .payload,
             json!({"set": expected, "removed": null, "prototype": "exact key"})
         );
     }
-    first.supervisor.shutdown().unwrap();
-    first.supervisor.start().unwrap();
+    first.supervisor.shutdown().await.unwrap();
+    first.supervisor.start().await.unwrap();
     assert_eq!(
         first
             .supervisor
             .invoke(invocation("env", json!([]), Duration::from_secs(5)))
+            .await
             .unwrap()
             .payload,
         json!({"set":"one", "removed":null, "prototype":"exact key"})
@@ -3704,30 +4067,33 @@ fn extension_environment_is_available_during_module_loading_and_isolated_per_pro
         &[],
         Some(Default::default()),
     )
+    .await
     .unwrap();
     assert_eq!(
         empty
             .supervisor
             .invoke(invocation("env", json!([]), Duration::from_secs(5)))
+            .await
             .unwrap()
             .payload,
         json!({"set":null, "removed":null, "prototype":null})
     );
     // Match the SDK's JavaScript string limit for non-ASCII values as well.
     let value = "界".repeat(8192);
-    let unicode = launch(&value);
+    let unicode = launch(&value).await;
     assert_eq!(
         unicode
             .supervisor
             .invoke(invocation("env", json!([]), Duration::from_secs(5)))
+            .await
             .unwrap()
             .payload["set"],
         json!(value)
     );
 }
 
-#[test]
-fn ash_localization_is_available_during_rust_v8_module_evaluation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_localization_is_available_during_rust_v8_module_evaluation() {
     let mut initialization = ash_initialization();
     initialization.language = Some("zh-CN".into());
     initialization.localization = Some(
@@ -3747,9 +4113,9 @@ fn ash_localization_is_available_during_rust_v8_module_evaluation() {
             bundle:v.l10n.bundle, uri:v.l10n.uri.toString()
         })));
     "#, vec![ExtensionCapability::Command], ProcessIsolationPolicy::TrustedDevelopment,
-        Arc::new(TrustedDevelopmentLauncher), &[], None, Some(initialization)).unwrap();
+        Arc::new(TrustedDevelopmentLauncher), &[], None, Some(initialization)).await.unwrap();
     assert_eq!(
-        run(&running, "probe", json!([])).unwrap(),
+        run(&running, "probe", json!([])).await.unwrap(),
         json!({
             "greeting":"你好 Ash","named":"你好 Ash","fallback":"Missing Ash","language":"zh-CN",
             "bundle":{"Hello {0}":"你好 {0}","Hello {name}":"你好 {name}"},
@@ -3758,8 +4124,8 @@ fn ash_localization_is_available_during_rust_v8_module_evaluation() {
     );
 }
 
-#[test]
-fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registration() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registration() {
     let running = start_ash_with_files_and_capabilities(r#"
         const v = require('@ash/sdk');
         let registration; const sessions = new Map(); let cancelled = 0; let detached = 0;
@@ -3786,7 +4152,7 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
                 return { cancelled, detached, sessions: [...sessions.keys()], language: sessions.get(kind)?.options?.language ?? null };
             }));
         };
-    "#, &[], vec![ExtensionCapability::SpeechProvider, ExtensionCapability::Command]).unwrap();
+    "#, &[], vec![ExtensionCapability::SpeechProvider, ExtensionCapability::Command]).await.unwrap();
     let registration = running
         .supervisor
         .snapshot()
@@ -3816,7 +4182,7 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
     {
         request.operation = "createSpeechSession".into();
         request.payload = json!({"sessionId":ids[index],"kind":kind,"language":"zh-CN"});
-        running.supervisor.invoke(request.clone()).unwrap();
+        running.supervisor.invoke(request.clone()).await.unwrap();
     }
     let probe = running
         .supervisor
@@ -3825,6 +4191,7 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
             json!(["emit", "stt"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap()
         .payload;
     assert_eq!(
@@ -3834,16 +4201,26 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
     request.operation = "readSpeechSession".into();
     request.payload = json!({"sessionId":ids[0]});
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload,
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload,
         json!({"events":[{"status":3,"text":"你好"}],"closed":false})
     );
     request.operation = "synthesizeSpeech".into();
     request.payload = json!({"sessionId":ids[1],"text":"Hello"});
-    running.supervisor.invoke(request.clone()).unwrap();
+    running.supervisor.invoke(request.clone()).await.unwrap();
     request.operation = "readSpeechSession".into();
     request.payload = json!({"sessionId":ids[1]});
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload,
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload,
         json!({"events":[{"status":1,"text":"Hello"},{"status":2}],"closed":false})
     );
     running
@@ -3853,16 +4230,22 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
             json!(["emit", "keyword"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap();
     request.payload = json!({"sessionId":ids[2]});
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload,
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload,
         json!({"events":[{"status":1,"text":"你好"}],"closed":false})
     );
     request.operation = "closeSpeechSession".into();
     request.payload = json!({"sessionId":ids[0]});
-    running.supervisor.invoke(request.clone()).unwrap();
-    running.supervisor.invoke(request.clone()).unwrap();
+    running.supervisor.invoke(request.clone()).await.unwrap();
+    running.supervisor.invoke(request.clone()).await.unwrap();
     let retired = running
         .supervisor
         .invoke(invocation(
@@ -3870,6 +4253,7 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
             json!(["retire", "stt"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap()
         .payload;
     assert_eq!(
@@ -3878,11 +4262,11 @@ fn ash_speech_provider_sessions_use_persistent_tokens_and_retire_with_registrati
     );
     request.operation = "readSpeechSession".into();
     request.payload = json!({"sessionId":ids[1]});
-    assert!(running.supervisor.invoke(request).is_err());
+    assert!(running.supervisor.invoke(request).await.is_err());
 }
 
-#[test]
-fn ash_speech_registration_requires_the_admitted_capability() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_speech_registration_requires_the_admitted_capability() {
     let source = r#"
         const v = require('@ash/sdk');
         exports.activate = () => v.speech.registerSpeechProvider('example.recognition', {
@@ -3891,13 +4275,14 @@ fn ash_speech_registration_requires_the_admitted_capability() {
     "#;
     let error =
         start_ash_with_files_and_capabilities(source, &[], vec![ExtensionCapability::Command])
+            .await
             .err()
             .unwrap();
     assert!(error.to_string().contains("speechProvider"));
 }
 
-#[test]
-fn ash_output_channels_keep_order_and_log_metadata_in_the_confined_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_output_channels_keep_order_and_log_metadata_in_the_confined_runtime() {
     let running = start_ash(r#"
         const v = require('@ash/sdk');
         exports.activate = context => context.subscriptions.push(v.commands.register('example.hello', () => {
@@ -3908,19 +4293,26 @@ fn ash_output_channels_keep_order_and_log_metadata_in_the_confined_runtime() {
             text.dispose(); logs.dispose();
             return { off: v.LogLevel.Off, level: logs.logLevel };
         }));
-    "#).unwrap();
+    "#).await.unwrap();
     let mut calls = Vec::new();
     let result = running
         .supervisor
         .begin_invoke(invocation("hello", json!([]), Duration::from_secs(5)))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| {
-            let ExtensionClientOperation::EditorOperation { payload } = operation else {
-                panic!("Expected Output operation");
-            };
-            calls.push(payload);
-            Ok(ExtensionClientResult::Value { value: Value::Null })
-        })
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready({
+                    let ExtensionClientOperation::EditorOperation { payload } = operation else {
+                        panic!("Expected Output operation");
+                    };
+                    calls.push(payload);
+                    Ok(ExtensionClientResult::Value { value: Value::Null })
+                })
+            },
+        )
+        .await
         .unwrap();
     assert_eq!(result.payload, json!({"off": 0, "level": 3}));
     assert_eq!(
@@ -3948,8 +4340,8 @@ fn ash_output_channels_keep_order_and_log_metadata_in_the_confined_runtime() {
     );
 }
 
-#[test]
-fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
     let running = start_ash_with_files_and_capabilities(r#"
         const v = require('@ash/sdk');
         let registration, cancelled = 0;
@@ -3959,7 +4351,7 @@ fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
             if (action === 'unregister') registration.dispose();
             return cancelled;
         }));
-    "#, &[], vec![ExtensionCapability::Command, ExtensionCapability::SpeechProvider]).unwrap();
+    "#, &[], vec![ExtensionCapability::Command, ExtensionCapability::SpeechProvider]).await.unwrap();
     let baseline = running.supervisor.snapshot().registrations.len();
     assert!(
         !running
@@ -3979,6 +4371,7 @@ fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
             json!(["register"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap();
     let first = running
         .supervisor
@@ -4004,7 +4397,7 @@ fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
     speech.operation = "createSpeechSession".into();
     speech.payload =
         json!({"sessionId":"a1234567-1234-1234-1234-123456789abc", "kind":"speechToText"});
-    running.supervisor.invoke(speech.clone()).unwrap();
+    running.supervisor.invoke(speech.clone()).await.unwrap();
     assert_eq!(
         running
             .supervisor
@@ -4013,13 +4406,14 @@ fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
                 json!(["unregister"]),
                 Duration::from_secs(5)
             ))
+            .await
             .unwrap()
             .payload,
         json!(1)
     );
     assert_eq!(running.supervisor.snapshot().registrations.len(), baseline);
     assert!(matches!(
-        running.supervisor.invoke(speech),
+        running.supervisor.invoke(speech).await,
         Err(ExtensionHostError::RegistrationNotFound)
     ));
     running
@@ -4029,6 +4423,7 @@ fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
             json!(["register"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap();
     let second = running
         .supervisor
@@ -4050,12 +4445,12 @@ fn ash_speech_can_register_after_activation_and_retire_its_exact_session() {
             ..
         }
     ));
-    running.supervisor.shutdown().unwrap();
+    running.supervisor.shutdown().await.unwrap();
     assert!(running.supervisor.snapshot().registrations.is_empty());
 }
 
-#[test]
-fn ash_speech_host_rejects_retired_or_missing_generation_before_provider_side_effects() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_speech_host_rejects_retired_or_missing_generation_before_provider_side_effects() {
     struct ObservedLauncher(Arc<std::sync::Mutex<Option<Arc<dyn host::ExtensionHostProcess>>>>);
     impl host::ExtensionHostLauncher for ObservedLauncher {
         fn spawn(
@@ -4082,7 +4477,7 @@ fn ash_speech_host_rejects_retired_or_missing_generation_before_provider_side_ef
                 return created;
             }));
         };
-    "#, vec![ExtensionCapability::Command, ExtensionCapability::SpeechProvider], ProcessIsolationPolicy::TrustedDevelopment, Arc::new(ObservedLauncher(process.clone()))).unwrap();
+    "#, vec![ExtensionCapability::Command, ExtensionCapability::SpeechProvider], ProcessIsolationPolicy::TrustedDevelopment, Arc::new(ObservedLauncher(process.clone()))).await.unwrap();
     let first = running
         .supervisor
         .snapshot()
@@ -4105,7 +4500,7 @@ fn ash_speech_host_rejects_retired_or_missing_generation_before_provider_side_ef
             + Duration::from_secs(5))
         .as_millis() as u64,
     };
-    run(&running, "hello", json!(["replace"])).unwrap();
+    run(&running, "hello", json!(["replace"])).await.unwrap();
     let snapshot = running.supervisor.snapshot();
     let current = snapshot
         .registrations
@@ -4138,6 +4533,7 @@ fn ash_speech_host_rejects_retired_or_missing_generation_before_provider_side_ef
             })
             .unwrap()
             .recv_timeout(Duration::from_secs(5))
+            .await
             .unwrap()
             .unwrap();
         if offset == 3 {
@@ -4150,14 +4546,14 @@ fn ash_speech_host_rejects_retired_or_missing_generation_before_provider_side_ef
                 matches!(result.response, host::HostResponseKind::Failure(_)),
                 "{result:?}"
             );
-            assert_eq!(run(&running, "hello", json!([])).unwrap(), json!(0));
+            assert_eq!(run(&running, "hello", json!([])).await.unwrap(), json!(0));
         }
     }
-    assert_eq!(run(&running, "hello", json!([])).unwrap(), json!(1));
+    assert_eq!(run(&running, "hello", json!([])).await.unwrap(), json!(1));
 }
 
-#[test]
-fn ash_terminal_completions_use_public_context_and_retire_with_the_original_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_terminal_completions_use_public_context_and_retire_with_the_original_runtime() {
     let running = start_ash_with_files_and_capabilities(r#"
         const v = require('@ash/sdk'); let registration; let terminal;
         exports.activate = context => {
@@ -4170,7 +4566,7 @@ fn ash_terminal_completions_use_public_context_and_retire_with_the_original_runt
             } }, '-');
             context.subscriptions.push(registration, v.commands.register('example.hello', () => registration.dispose()));
         };
-    "#, &[], vec![ExtensionCapability::Command, ExtensionCapability::TerminalCompletionProvider]).unwrap();
+    "#, &[], vec![ExtensionCapability::Command, ExtensionCapability::TerminalCompletionProvider]).await.unwrap();
     let registration = running
         .supervisor
         .snapshot()
@@ -4188,10 +4584,15 @@ fn ash_terminal_completions_use_public_context_and_retire_with_the_original_runt
     request.operation = "provideTerminalCompletions".into();
     request.payload = json!({ "commandLine": "git -", "cursorIndex": 5, "terminal": { "id": "terminal-1", "name": "Shell", "processId": 42 } });
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload,
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload,
         json!({ "items": [{ "label": "--help", "replacementRange": [4, 5], "kind": 7, "detail": "Shell:42" }] })
     );
-    run(&running, "hello", json!([])).unwrap();
+    run(&running, "hello", json!([])).await.unwrap();
     assert!(
         !running
             .supervisor
@@ -4201,13 +4602,13 @@ fn ash_terminal_completions_use_public_context_and_retire_with_the_original_runt
             .any(|entry| entry.registration_id == request.registration_id)
     );
     assert!(matches!(
-        running.supervisor.invoke(request),
+        running.supervisor.invoke(request).await,
         Err(ExtensionHostError::RegistrationNotFound)
     ));
 }
 
-#[test]
-fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
     let running = start_ash_with_files_and_capabilities(r#"
         const ash = require('@ash/sdk');
         const changes = new ash.EventEmitter();
@@ -4233,7 +4634,7 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
                 return selected ?? null;
             }));
         };
-    "#, &[], vec![ExtensionCapability::TreeView, ExtensionCapability::Command]).unwrap();
+    "#, &[], vec![ExtensionCapability::TreeView, ExtensionCapability::Command]).await.unwrap();
     let descriptor = running
         .supervisor
         .snapshot()
@@ -4254,7 +4655,12 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
     request.registration_id = descriptor.registration_id.clone();
     request.operation = "tree".into();
     request.payload = json!({"method":"children"});
-    let root = running.supervisor.invoke(request.clone()).unwrap().payload;
+    let root = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(root[0]["label"], "Root");
     assert_eq!(root[0]["highlights"], json!([[0, 2]]));
     assert_eq!(root[0]["themeIcon"], json!({"id":"file"}));
@@ -4267,7 +4673,12 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
     );
     request.payload = json!({"method":"children","handle":"root"});
     assert_eq!(
-        running.supervisor.invoke(request.clone()).unwrap().payload[0]["handle"],
+        running
+            .supervisor
+            .invoke(request.clone())
+            .await
+            .unwrap()
+            .payload[0]["handle"],
         "child"
     );
     for payload in [
@@ -4279,14 +4690,22 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
         running
             .supervisor
             .begin_invoke(request.clone())
+            .await
             .unwrap()
-            .wait_with_client(|operation, _, _| {
-                let ExtensionClientOperation::EditorOperation { payload } = operation else {
-                    panic!("Expected tree refresh");
-                };
-                changes.push(payload);
-                Ok(ExtensionClientResult::Value { value: Value::Null })
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        let ExtensionClientOperation::EditorOperation { payload } = operation
+                        else {
+                            panic!("Expected tree refresh");
+                        };
+                        changes.push(payload);
+                        Ok(ExtensionClientResult::Value { value: Value::Null })
+                    })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(
             changes,
@@ -4296,7 +4715,12 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
         );
     }
     request.payload = json!({"method":"children","handle":"root"});
-    let child = running.supervisor.invoke(request.clone()).unwrap().payload;
+    let child = running
+        .supervisor
+        .invoke(request.clone())
+        .await
+        .unwrap()
+        .payload;
     assert_eq!(child[0]["label"], "新名称");
     assert_eq!(child[0]["checkboxState"], 0);
     for (action, expected) in [
@@ -4313,23 +4737,32 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
         running
             .supervisor
             .begin_invoke(invocation("probe", json!([action]), Duration::from_secs(5)))
+            .await
             .unwrap()
-            .wait_with_client(|operation, _, _| {
-                let ExtensionClientOperation::EditorOperation { payload } = operation else {
-                    panic!("Expected tree operation");
-                };
-                operations.push(payload);
-                Ok(ExtensionClientResult::Value { value: Value::Null })
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready({
+                        let ExtensionClientOperation::EditorOperation { payload } = operation
+                        else {
+                            panic!("Expected tree operation");
+                        };
+                        operations.push(payload);
+                        Ok(ExtensionClientResult::Value { value: Value::Null })
+                    })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(operations, vec![expected]);
     }
     request.payload = json!({"method":"selection","handle":"child"});
-    running.supervisor.invoke(request.clone()).unwrap();
+    running.supervisor.invoke(request.clone()).await.unwrap();
     assert_eq!(
         running
             .supervisor
             .invoke(invocation("probe", json!([]), Duration::from_secs(5)))
+            .await
             .unwrap()
             .payload,
         "新名称"
@@ -4341,8 +4774,9 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
             json!(["remove"]),
             Duration::from_secs(5),
         ))
+        .await
         .unwrap();
-    assert!(running.supervisor.invoke(request).is_err());
+    assert!(running.supervisor.invoke(request).await.is_err());
     assert!(
         !running
             .supervisor
@@ -4353,8 +4787,8 @@ fn ash_tree_provider_reads_updates_refreshes_and_retires_handles() {
     );
 }
 
-#[test]
-fn ash_tree_registration_requires_its_admitted_capability() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_tree_registration_requires_its_admitted_capability() {
     let source = r#"
         const ash = require('@ash/sdk');
         exports.activate = () => ash.views.registerTreeDataProvider({ getChildren: () => [], getTreeItem: element => element },
@@ -4362,6 +4796,7 @@ fn ash_tree_registration_requires_its_admitted_capability() {
     "#;
     let error =
         start_ash_with_files_and_capabilities(source, &[], vec![ExtensionCapability::Command])
+            .await
             .err()
             .unwrap();
     assert!(error.to_string().contains("treeView"));

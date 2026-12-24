@@ -44,8 +44,8 @@ fn shell_result(output: ToolExecutionOutput) -> serde_json::Value {
     value["result"].take()
 }
 
-#[test]
-fn directory_copy_shell_stops_git_discovery_at_the_copy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_copy_shell_stops_git_discovery_at_the_copy() {
     let outer = TestDir::new();
     let dir = TestDir {
         path: outer.path().join("profile/copy"),
@@ -71,7 +71,7 @@ fn directory_copy_shell_stops_git_discovery_at_the_copy() {
     let grants = Arc::clone(&shell.environments.dirs);
     let thread = ash_protocol::ThreadId::new("local-thread").unwrap();
     let service = shell_runtime(&dir, shell);
-    let branch = |cwd: &str| {
+    let branch = async |cwd: &str| {
         let call = tool_call(json!({
             "program": "/bin/sh",
             "arguments": ["-c", "git branch --show-current || printf none"],
@@ -79,6 +79,7 @@ fn directory_copy_shell_stops_git_discovery_at_the_copy() {
         }));
         let output = service
             .execute_test_call(&call, &ToolAuthorization::Sandboxed(shell_sandbox()))
+            .await
             .unwrap();
         shell_result(output)["stdout"]
             .as_str()
@@ -87,25 +88,27 @@ fn directory_copy_shell_stops_git_discovery_at_the_copy() {
             .to_owned()
     };
     grants.bind_managed_thread_dir(thread.clone(), dir.root(), worktree::ManagedDirKind::Git);
-    assert_eq!(branch("."), "outer");
+    assert_eq!(branch(".").await, "outer");
     grants.bind_managed_thread_dir(thread, dir.root(), worktree::ManagedDirKind::Directory);
-    assert_eq!(branch("."), "none");
-    assert_eq!(branch("nested"), "none");
+    assert_eq!(branch(".").await, "none");
+    assert_eq!(branch("nested").await, "none");
     init(dir.path(), "inner");
-    assert_eq!(branch("nested"), "inner");
+    assert_eq!(branch("nested").await, "inner");
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "downloads the pinned releases through the host repair RPC"]
-fn agent_tools_execute_the_reviewed_interpreters_and_release_them_after_the_call() {
+async fn agent_tools_execute_the_reviewed_interpreters_and_release_them_after_the_call() {
     use ash_package_store::tools::Tool;
     let dir = TestDir::new();
     let home = tempfile::tempdir().unwrap();
-    let server = crate::tests::server().with_home(Arc::new(ash_home::AshHome::new(
-        ash_utils_absolute_path::AbsolutePathBuf::try_from(home.path()).unwrap(),
-    )));
+    let server = crate::tests::server()
+        .await
+        .with_home(Arc::new(ash_home::AshHome::new(
+            ash_utils_absolute_path::AbsolutePathBuf::try_from(home.path()).unwrap(),
+        )));
     let mut host = server.product_host_connection();
-    crate::tests::initialize(&server, &mut host);
+    crate::tests::initialize(&server, &mut host).await;
     let mut request_id = 10;
     let python = r#"import docx, pptx, openpyxl, pandas
 d = docx.Document()
@@ -136,7 +139,7 @@ print(pandas.Series([20,22]).sum())"#;
         let response: serde_json::Value = serde_json::from_str(&server.handle_json(
             &mut host,
             &json!({"jsonrpc":"2.0", "id":request_id, "method":"agentTools/update", "params":{"runtime":name, "operation":"repair"}}).to_string(),
-        )).unwrap();
+        ).await).unwrap();
         assert!(
             response["result"]["tools"]
                 .as_array()
@@ -163,6 +166,7 @@ print(pandas.Series([20,22]).sum())"#;
         );
         let output = service
             .execute_test_call(&call, &ToolAuthorization::Sandboxed(shell_sandbox()))
+            .await
             .unwrap();
         assert_eq!(
             shell_result(output)["stdout"].as_str().unwrap().trim(),
@@ -177,6 +181,7 @@ print(pandas.Series([20,22]).sum())"#;
                 );
                 let output = service
                     .execute_test_call(&export, &ToolAuthorization::Sandboxed(shell_sandbox()))
+                    .await
                     .unwrap();
                 shell_result(output);
                 assert!(
@@ -191,11 +196,17 @@ print(pandas.Series([20,22]).sum())"#;
             shell_result(
                 service
                     .execute_test_call(&verify, &ToolAuthorization::Sandboxed(shell_sandbox()))
+                    .await
                     .unwrap(),
             );
         }
         tool.set_enabled(false).unwrap();
-        assert!(service.prepare(&call).is_err());
+        assert!(
+            service
+                .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+                .await
+                .is_err()
+        );
         service.finish_call(&ash_action_policy::ToolCallScope {
             thread_id: ash_protocol::ThreadId::new("local-thread").unwrap(),
             turn_id: ash_protocol::TurnId::new("local-turn").unwrap(),
@@ -355,8 +366,8 @@ fn approved_shell_keeps_an_existing_env_denial() {
     );
 }
 
-#[test]
-fn approved_shell_reaches_the_restricted_backend_with_an_env_denial() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approved_shell_reaches_the_restricted_backend_with_an_env_denial() {
     let dir = TestDir::new();
     fs::write(dir.path().join(".env"), "secret").unwrap();
     let prepared = Arc::new(AtomicUsize::new(0));
@@ -380,7 +391,7 @@ fn approved_shell_reaches_the_restricted_backend_with_an_env_denial() {
         grant_id: GrantId::new("approved-shell"),
     };
 
-    let result = service.execute_test_call(&call, &approval).unwrap();
+    let result = service.execute_test_call(&call, &approval).await.unwrap();
     assert!(
         matches!(result, ToolExecutionOutput::Failure(ref reason) if reason.contains("denied-path probe")),
         "{result:?}"
@@ -412,8 +423,8 @@ impl SandboxBackend for PassThroughBackend {
     }
 }
 
-#[test]
-fn local_registry_exposes_shell_command_and_preserves_read_only_ripgrep() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_registry_exposes_shell_command_and_preserves_read_only_ripgrep() {
     let dir = TestDir::new();
     let service = shell_runtime(
         &dir,
@@ -437,16 +448,21 @@ fn local_registry_exposes_shell_command_and_preserves_read_only_ripgrep() {
         "arguments": ["needle", "."],
         "working_directory": "."
     }));
-    let review = service.prepare(&call).unwrap();
+    let review = service
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let policy = LocalShellPolicy::default();
     assert_eq!(
         policy
-            .decide(&review, &CancellationSource::new().token())
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await
             .unwrap(),
         ExecutionDecision::RunSandboxed(read_only_sandbox())
     );
     let output = service
         .execute_test_call(&call, &ToolAuthorization::Sandboxed(read_only_sandbox()))
+        .await
         .unwrap();
     assert!(
         shell_result(output)["stdout"]
@@ -456,8 +472,8 @@ fn local_registry_exposes_shell_command_and_preserves_read_only_ripgrep() {
     );
 }
 
-#[test]
-fn local_registry_accepts_shell_processes_but_rejects_ripgrep_dir_escape_arguments() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_registry_accepts_shell_processes_but_rejects_ripgrep_dir_escape_arguments() {
     let dir = TestDir::new();
     let service = shell_runtime(
         &dir,
@@ -474,45 +490,61 @@ fn local_registry_accepts_shell_processes_but_rejects_ripgrep_dir_escape_argumen
         "arguments": ["hello"],
         "working_directory": "."
     }));
-    let review = service.prepare(&shell).unwrap();
+    let review = service
+        .prepare_with_facts(&shell, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert_eq!(
         LocalShellPolicy::default()
-            .decide(&review, &CancellationSource::new().token())
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await
             .unwrap(),
         ExecutionDecision::RunSandboxed(shell_sandbox())
     );
 
     assert!(
         service
-            .prepare(&tool_call(json!({
-                "program": "rg",
-                "arguments": ["--pre", "decoder", "needle"],
-                "working_directory": "."
-            })))
+            .prepare_with_facts(
+                &tool_call(json!({
+                    "program": "rg",
+                    "arguments": ["--pre", "decoder", "needle"],
+                    "working_directory": "."
+                })),
+                &ash_core::ToolExecutionFacts::test_turn()
+            )
+            .await
             .is_err()
     );
     assert!(
         service
-            .prepare(&tool_call(json!({
-                "program": "rg",
-                "arguments": ["needle", "../outside"],
-                "working_directory": "."
-            })))
+            .prepare_with_facts(
+                &tool_call(json!({
+                    "program": "rg",
+                    "arguments": ["needle", "../outside"],
+                    "working_directory": "."
+                })),
+                &ash_core::ToolExecutionFacts::test_turn()
+            )
+            .await
             .is_err()
     );
     std::os::unix::fs::symlink("/etc", dir.path().join("outside-link")).unwrap();
     assert!(
         service
-            .prepare(&tool_call(json!({
-                "program": "rg",
-                "arguments": ["needle", "outside-link/passwd"],
-                "working_directory": "."
-            })))
+            .prepare_with_facts(
+                &tool_call(json!({
+                    "program": "rg",
+                    "arguments": ["needle", "outside-link/passwd"],
+                    "working_directory": "."
+                })),
+                &ash_core::ToolExecutionFacts::test_turn()
+            )
+            .await
             .is_err()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shell_executor_runs_in_a_session_dir() {
     let cwd_dir = TestDir::new();
     let session_dir = TestDir::new();
@@ -606,8 +638,8 @@ async fn shell_executor_runs_in_a_session_dir() {
     assert!(authorization.ensure_active().is_err());
 }
 
-#[test]
-fn durable_user_and_dir_exec_rules_drive_local_authorization() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn durable_user_and_dir_exec_rules_drive_local_authorization() {
     let dir = TestDir::new();
     let user_rule = ExecPolicyRule::new(
         ExecPolicyRuleId::new("user-safe-shell"),
@@ -652,12 +684,16 @@ fn durable_user_and_dir_exec_rules_drive_local_authorization() {
         "arguments": ["safe"],
         "working_directory": "."
     }));
-    let review = service.prepare(&call).unwrap();
+    let review = service
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let decision = LocalShellPolicy {
         exec_policy,
         action_policy_revision,
     }
-    .decide(&review, &CancellationSource::new().token())
+    .decide_async(None, &review, &CancellationSource::new().token())
+    .await
     .unwrap();
     assert!(matches!(
         decision,
@@ -702,12 +738,20 @@ fn durable_user_and_dir_exec_rules_drive_local_authorization() {
         )
         .unwrap(),
     );
-    let restrictive_review = restrictive_service.prepare(&call).unwrap();
+    let restrictive_review = restrictive_service
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let decision = LocalShellPolicy {
         exec_policy,
         action_policy_revision,
     }
-    .decide(&restrictive_review, &CancellationSource::new().token())
+    .decide_async(
+        None,
+        &restrictive_review,
+        &CancellationSource::new().token(),
+    )
+    .await
     .unwrap();
     assert!(matches!(
         decision,
@@ -718,8 +762,8 @@ fn durable_user_and_dir_exec_rules_drive_local_authorization() {
     ));
 }
 
-#[test]
-fn local_policy_runs_agent_coordination_without_an_external_approval() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_policy_runs_agent_coordination_without_an_external_approval() {
     for tool_name in [
         crate::server::update_plan_tool::UPDATE_PLAN_TOOL_NAME,
         agent::SPAWN_AGENT_TOOL_NAME,
@@ -742,14 +786,15 @@ fn local_policy_runs_agent_coordination_without_an_external_approval() {
 
         assert!(matches!(
             LocalShellPolicy::default()
-                .decide(&request, &CancellationSource::new().token())
+                .decide_async(None, &request, &CancellationSource::new().token())
+                .await
                 .unwrap(),
             ExecutionDecision::RunExecPolicyGranted(_)
         ));
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn apply_patch_reviewer_materializes_paths_before_policy() {
     let dir = TestDir::new();
     let reviewer = LocalExecutorReviewer {
@@ -776,7 +821,8 @@ async fn apply_patch_reviewer_materializes_paths_before_policy() {
         .unwrap();
     assert!(matches!(
         LocalShellPolicy::default()
-            .decide(&review, &CancellationSource::new().token())
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
@@ -796,7 +842,7 @@ async fn apply_patch_reviewer_materializes_paths_before_policy() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn apply_patch_reviewer_selects_the_session_dir() {
     let cwd_dir = TestDir::new();
     let session_dir = TestDir::new();
@@ -923,7 +969,7 @@ fn local_tool_source_exposes_one_canonical_coding_tool_surface() {
     assert_eq!(visible, expected);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_tool_source_uses_the_selected_repository_for_commands_and_sessions() {
     let default_dir = TestDir::new();
     let selected_dir = TestDir::new();
@@ -1045,84 +1091,87 @@ struct CommandWorkflowModel {
 }
 
 impl core_api::ModelService for CommandWorkflowModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let results = request
-            .input
-            .iter()
-            .filter_map(|item| match item {
-                ash_protocol::InputItem::ToolResult(result) => Some(result.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let step = results.len();
-        let (name, arguments) = match step {
-            0 => (
-                "shell-command",
-                json!({
-                    "program": "git", "arguments": ["init", "--quiet"],
-                    "working_directory": self.directory,
-                }),
-            ),
-            1 => {
-                assert_eq!(
-                    command_workflow_result(&results[0])["result"]["exit_code"],
-                    0
-                );
-                (
-                    "shell-session",
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let results = request
+                .input
+                .iter()
+                .filter_map(|item| match item {
+                    ash_protocol::InputItem::ToolResult(result) => Some(result.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let step = results.len();
+            let (name, arguments) = match step {
+                0 => (
+                    "shell-command",
                     json!({
-                        "action": "start", "program": "/bin/sh",
-                        "arguments": ["-c", "printf ready; printf warning >&2; read line; git symbolic-ref HEAD refs/heads/agent-$line; printf 'done:%s' \"$line\""],
-                        "working_directory": self.directory, "wait_ms": 0, "timeout_ms": 5000,
+                        "program": "git", "arguments": ["init", "--quiet"],
+                        "working_directory": self.directory,
                     }),
-                )
-            }
-            2..=4 => {
-                let started = command_workflow_result(&results[1]);
-                let mut arguments = json!({"session_id": started["session_id"]});
-                match step {
-                    2 => {
-                        arguments["action"] = json!("read");
-                        arguments["stdout_cursor"] = started["stdout"]["next_cursor"].clone();
-                        arguments["stderr_cursor"] = started["stderr"]["next_cursor"].clone();
-                        arguments["wait_ms"] = json!(100);
-                    }
-                    3 => {
-                        arguments["action"] = json!("write");
-                        arguments["input"] = json!("test\n");
-                    }
-                    4 => {
-                        let progress = command_workflow_result(&results[2]);
-                        arguments["action"] = json!("wait");
-                        arguments["stdout_cursor"] = progress["stdout"]["next_cursor"].clone();
-                        arguments["stderr_cursor"] = progress["stderr"]["next_cursor"].clone();
-                        arguments["wait_ms"] = json!(5000);
-                    }
-                    _ => unreachable!(),
+                ),
+                1 => {
+                    assert_eq!(
+                        command_workflow_result(&results[0])["result"]["exit_code"],
+                        0
+                    );
+                    (
+                        "shell-session",
+                        json!({
+                            "action": "start", "program": "/bin/sh",
+                            "arguments": ["-c", "printf ready; printf warning >&2; read line; git symbolic-ref HEAD refs/heads/agent-$line; printf 'done:%s' \"$line\""],
+                            "working_directory": self.directory, "wait_ms": 0, "timeout_ms": 5000,
+                        }),
+                    )
                 }
-                ("shell-session", arguments)
-            }
-            5 => {
-                assert!(results.iter().all(|result| !result.is_error), "{results:?}");
-                *self.results.lock().unwrap() = results;
-                return Ok(command_workflow_response(ash_protocol::ResponseItem::Text(
-                    "done".into(),
-                )));
-            }
-            _ => panic!("unexpected command workflow step {step}"),
-        };
-        Ok(command_workflow_response(
-            ash_protocol::ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new(format!("command-step-{step}")).unwrap(),
-                name: ToolName::new(name).unwrap(),
-                arguments,
-            }),
-        ))
+                2..=4 => {
+                    let started = command_workflow_result(&results[1]);
+                    let mut arguments = json!({"session_id": started["session_id"]});
+                    match step {
+                        2 => {
+                            arguments["action"] = json!("read");
+                            arguments["stdout_cursor"] = started["stdout"]["next_cursor"].clone();
+                            arguments["stderr_cursor"] = started["stderr"]["next_cursor"].clone();
+                            arguments["wait_ms"] = json!(100);
+                        }
+                        3 => {
+                            arguments["action"] = json!("write");
+                            arguments["input"] = json!("test\n");
+                        }
+                        4 => {
+                            let progress = command_workflow_result(&results[2]);
+                            arguments["action"] = json!("wait");
+                            arguments["stdout_cursor"] = progress["stdout"]["next_cursor"].clone();
+                            arguments["stderr_cursor"] = progress["stderr"]["next_cursor"].clone();
+                            arguments["wait_ms"] = json!(5000);
+                        }
+                        _ => unreachable!(),
+                    }
+                    ("shell-session", arguments)
+                }
+                5 => {
+                    assert!(results.iter().all(|result| !result.is_error), "{results:?}");
+                    *self.results.lock().unwrap() = results;
+                    return Ok(command_workflow_response(ash_protocol::ResponseItem::Text(
+                        "done".into(),
+                    )));
+                }
+                _ => panic!("unexpected command workflow step {step}"),
+            };
+            Ok(command_workflow_response(
+                ash_protocol::ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new(format!("command-step-{step}")).unwrap(),
+                    name: ToolName::new(name).unwrap(),
+                    arguments,
+                }),
+            ))
+        })
     }
 }
 
@@ -1154,17 +1203,18 @@ impl ActionPolicyService for CommandWorkflowPolicy {
         local_policy_revision().as_str().to_owned()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunSandboxed(shell_sandbox()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { Ok(ExecutionDecision::RunSandboxed(shell_sandbox())) })
     }
 }
 
-#[test]
-fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
     let dir = TestDir::new();
     fs::create_dir_all(dir.path().join("src")).unwrap();
     let path = dir.path().join("src/current.rs");
@@ -1214,12 +1264,12 @@ fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
     };
     assert!(matches!(
         suite
-            .execute(&grep("before_immediate_marker"), &authorization, &cancellation)
+            .execute_scoped(&grep("before_immediate_marker"),&authorization,&cancellation,"direct",None,None).await
             .unwrap(),
         ToolExecutionOutput::Success(text) if text.contains("before_immediate_marker")
     ));
     suite
-        .execute(
+        .execute_scoped(
             &ToolCall {
                 id: ToolCallId::new("read-before-edit").unwrap(),
                 name: ToolName::new("read_file").unwrap(),
@@ -1227,11 +1277,15 @@ fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
             },
             &authorization,
             &cancellation,
+            "direct",
+            None,
+            None,
         )
+        .await
         .unwrap();
 
     suite
-        .execute(
+        .execute_scoped(
             &ToolCall {
                 id: ToolCallId::new("edit-immediate").unwrap(),
                 name: ToolName::new("edit").unwrap(),
@@ -1244,24 +1298,28 @@ fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
             },
             &authorization,
             &cancellation,
+            "direct",
+            None,
+            None,
         )
+        .await
         .unwrap();
 
     assert!(matches!(
         suite
-            .execute(&grep("after_immediate_marker"), &authorization, &cancellation)
+            .execute_scoped(&grep("after_immediate_marker"),&authorization,&cancellation,"direct",None,None).await
             .unwrap(),
         ToolExecutionOutput::Success(text) if text.contains("after_immediate_marker")
     ));
     let mut excluded = grep("after_immediate_marker");
     excluded.arguments["glob"] = json!("!*.rs");
     assert!(
-        matches!(suite.execute(&excluded, &authorization, &cancellation).unwrap(), ToolExecutionOutput::Success(text) if text.starts_with("no matches"))
+        matches!(suite.execute_scoped(&excluded,&authorization,&cancellation,"direct",None,None).await.unwrap(), ToolExecutionOutput::Success(text) if text.starts_with("no matches"))
     );
 }
 
-#[test]
-fn local_suite_reads_and_edits_with_spec_errors() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_suite_reads_and_edits_with_spec_errors() {
     let dir = TestDir::new();
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
@@ -1282,7 +1340,7 @@ fn local_suite_reads_and_edits_with_spec_errors() {
     let authorization = ToolAuthorization::Sandboxed(read_only_sandbox());
 
     let unread_edit = suite
-        .execute(
+        .execute_scoped(
             &ToolCall {
                 id: ToolCallId::new("edit-unread").unwrap(),
                 name: ToolName::new("edit").unwrap(),
@@ -1295,7 +1353,11 @@ fn local_suite_reads_and_edits_with_spec_errors() {
             },
             &authorization,
             &cancellation,
+            "direct",
+            None,
+            None,
         )
+        .await
         .unwrap();
     assert!(
         matches!(&unread_edit, ToolExecutionOutput::Failure(message) if message.contains("must be read again before editing")),
@@ -1304,7 +1366,7 @@ fn local_suite_reads_and_edits_with_spec_errors() {
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 
     let read = suite
-        .execute(
+        .execute_scoped(
             &ToolCall {
                 id: ToolCallId::new("read").unwrap(),
                 name: ToolName::new("read_file").unwrap(),
@@ -1312,12 +1374,16 @@ fn local_suite_reads_and_edits_with_spec_errors() {
             },
             &authorization,
             &cancellation,
+            "direct",
+            None,
+            None,
         )
+        .await
         .unwrap();
     assert!(matches!(read, ToolExecutionOutput::Success(text) if text.contains("println")));
 
     let edit = suite
-        .execute(
+        .execute_scoped(
             &ToolCall {
                 id: ToolCallId::new("edit").unwrap(),
                 name: ToolName::new("edit").unwrap(),
@@ -1330,7 +1396,11 @@ fn local_suite_reads_and_edits_with_spec_errors() {
             },
             &authorization,
             &cancellation,
+            "direct",
+            None,
+            None,
         )
+        .await
         .unwrap();
     assert!(matches!(edit, ToolExecutionOutput::Success(text) if text.contains("new")));
     assert!(fs::read_to_string(&path).unwrap().contains("new"));
@@ -1338,7 +1408,7 @@ fn local_suite_reads_and_edits_with_spec_errors() {
     let external = "fn main() { println!(\"external\"); }\n";
     fs::write(&path, external).unwrap();
     let stale_edit = suite
-        .execute(
+        .execute_scoped(
             &ToolCall {
                 id: ToolCallId::new("stale-edit").unwrap(),
                 name: ToolName::new("edit").unwrap(),
@@ -1351,7 +1421,11 @@ fn local_suite_reads_and_edits_with_spec_errors() {
             },
             &authorization,
             &cancellation,
+            "direct",
+            None,
+            None,
         )
+        .await
         .unwrap();
     assert!(
         matches!(&stale_edit, ToolExecutionOutput::Failure(message) if message.contains("must be read again before editing")),
@@ -1430,8 +1504,8 @@ impl Drop for TestDir {
     }
 }
 
-#[test]
-fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
     let dir = TestDir::new();
     fs::create_dir_all(dir.path().join("src")).unwrap();
     fs::write(dir.path().join("src/visible.rs"), "").unwrap();
@@ -1459,7 +1533,10 @@ fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
     };
     let cancellation = CancellationSource::new();
     let authorization = ToolAuthorization::Sandboxed(read_only_sandbox());
-    let review = suite.prepare(&call).unwrap();
+    let review = suite
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert_eq!(review.action().kind(), &ActionKind::SystemOperation);
     assert_eq!(
         review
@@ -1472,12 +1549,21 @@ fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
     );
     assert_eq!(
         LocalShellPolicy::default()
-            .decide(&review, &cancellation.token())
+            .decide_async(None, &review, &cancellation.token())
+            .await
             .unwrap(),
         ExecutionDecision::RunSandboxed(read_only_sandbox())
     );
     let result = suite
-        .execute(&call, &authorization, &cancellation.token())
+        .execute_scoped(
+            &call,
+            &authorization,
+            &cancellation.token(),
+            "direct",
+            None,
+            None,
+        )
+        .await
         .unwrap();
     assert!(
         matches!(result, ToolExecutionOutput::Success(ref text)
@@ -1486,13 +1572,22 @@ fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
     );
     cancellation.cancel();
     assert!(matches!(
-        suite.execute(&call, &authorization, &cancellation.token()),
+        suite
+            .execute_scoped(
+                &call,
+                &authorization,
+                &cancellation.token(),
+                "direct",
+                None,
+                None
+            )
+            .await,
         Err(CoreError::Cancelled(_))
     ));
 }
 
-#[test]
-fn agent_shell_git_changes_refresh_every_connected_git_client() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_shell_git_changes_refresh_every_connected_git_client() {
     use crate::server::AppServer;
     use ash_core::{InMemoryThreadStore, ThreadController};
     use ash_model_provider::EchoModel;
@@ -1514,52 +1609,64 @@ fn agent_shell_git_changes_refresh_every_connected_git_client() {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_git_root(dir.grant().authorize(Permission::MutateRepository).unwrap())
+    .await
     .unwrap();
     let mut clients = [server.connection(), server.connection()];
     for client in &mut clients {
         let response: serde_json::Value = serde_json::from_str(
-            &server.handle_json(
-                client,
-                &json!({
-                    "jsonrpc":"2.0", "id":1, "method":"initialize",
-                    "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    client,
+                    &json!({
+                        "jsonrpc":"2.0", "id":1, "method":"initialize",
+                        "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap();
         assert!(response.get("result").is_some(), "{response}");
     }
-    let execute_git = |arguments: &[&str]| {
+    let execute_git = async |arguments: &[&str]| {
         let call =
             tool_call(json!({"program":"git", "arguments":arguments, "working_directory":"."}));
-        let review = service.prepare(&call).unwrap();
+        let review = service
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         assert_eq!(
             LocalShellPolicy::default()
-                .decide(&review, &CancellationSource::new().token())
+                .decide_async(None, &review, &CancellationSource::new().token())
+                .await
                 .unwrap(),
             ExecutionDecision::RunSandboxed(shell_sandbox())
         );
         let output = service
             .execute_test_call(&call, &ToolAuthorization::Sandboxed(shell_sandbox()))
+            .await
             .unwrap();
         shell_result(output);
     };
-    execute_git(&["init", "-b", "main"]);
+    execute_git(&["init", "-b", "main"]).await;
     let mut request_id = 2;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         request_id += 1;
         let response: serde_json::Value = serde_json::from_str(
-            &server.handle_json(
-                &mut clients[0],
-                &json!({
-                    "jsonrpc":"2.0", "id":request_id, "method":"git/repositories", "params":{}
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    &mut clients[0],
+                    &json!({
+                        "jsonrpc":"2.0", "id":request_id, "method":"git/repositories", "params":{}
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap();
         if response["result"]["repositories"].as_array().unwrap().len() == 1 {
@@ -1580,17 +1687,20 @@ fn agent_shell_git_changes_refresh_every_connected_git_client() {
         "--allow-empty",
         "-m",
         "agent commit",
-    ]);
+    ])
+    .await;
     // Initialize the observable status before the ref-only command and drain earlier notifications.
     request_id += 1;
-    server.handle_json(
-        &mut clients[0],
-        &json!({"jsonrpc":"2.0","id":request_id,"method":"git/status","params":{}}).to_string(),
-    );
+    server
+        .handle_json(
+            &mut clients[0],
+            &json!({"jsonrpc":"2.0","id":request_id,"method":"git/status","params":{}}).to_string(),
+        )
+        .await;
     for client in &mut clients {
         server.drain_notifications(client);
     }
-    execute_git(&["branch", "agent-topic"]);
+    execute_git(&["branch", "agent-topic"]).await;
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut observed = [false, false];
     while !observed.iter().all(|value| *value) {
@@ -1609,13 +1719,15 @@ fn agent_shell_git_changes_refresh_every_connected_git_client() {
     for client in &mut clients {
         request_id += 1;
         let response: serde_json::Value = serde_json::from_str(
-            &server.handle_json(
-                client,
-                &json!({
-                    "jsonrpc":"2.0","id":request_id,"method":"git/graph","params":{"limit":10}
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    client,
+                    &json!({
+                        "jsonrpc":"2.0","id":request_id,"method":"git/graph","params":{"limit":10}
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap();
         assert!(
@@ -1653,8 +1765,8 @@ impl SandboxBackend for ExecutionDefaultsBackend {
     }
 }
 
-#[test]
-fn execution_defaults_reach_shell_review_and_process_preparation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execution_defaults_reach_shell_review_and_process_preparation() {
     let dir = TestDir::new();
     for (files, network, expected_files, expected_network) in [
         (
@@ -1699,16 +1811,21 @@ fn execution_defaults_reach_shell_review_and_process_preparation() {
         let call = tool_call(
             json!({"program":"/bin/sh","arguments":["-c","printf defaults"],"working_directory":"."}),
         );
-        let review = service.prepare(&call).unwrap();
+        let review = service
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         let decision = LocalShellPolicy {
             exec_policy: snapshot,
             action_policy_revision: local_policy_revision(),
         }
-        .decide(&review, &CancellationSource::new().token())
+        .decide_async(None, &review, &CancellationSource::new().token())
+        .await
         .unwrap();
         assert_eq!(decision, ExecutionDecision::RunSandboxed(policy));
         let output = service
             .execute_test_call(&call, &ToolAuthorization::Sandboxed(policy))
+            .await
             .unwrap();
         assert_eq!(shell_result(output)["stdout"], "defaults");
         assert_eq!(prepared.load(Ordering::SeqCst), 1);

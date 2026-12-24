@@ -105,7 +105,7 @@ pub(super) struct AppDriver {
     plugins_enabled: bool,
     memory: crate::memory::Controller,
     local_settings: std::sync::Arc<crate::config::LocalTuiSettings>,
-    local_settings_changes: std::sync::mpsc::Receiver<ash_config::ConfigChange>,
+    local_settings_changes: tokio::sync::mpsc::UnboundedReceiver<ash_config::ConfigChange>,
     persisted_session_grouping: crate::sessions::SessionGrouping,
 }
 
@@ -233,7 +233,10 @@ impl AppDriver {
     }
 
     pub(super) fn poll_request_completions(&mut self) -> bool {
-        let local_settings_changed = self.local_settings_changes.try_iter().last().is_some();
+        let mut local_settings_changed = false;
+        while self.local_settings_changes.try_recv().is_ok() {
+            local_settings_changed = true;
+        }
         if local_settings_changed {
             match self.local_settings.read_punctuation() {
                 Ok(settings) => self.app.set_punctuation_settings(settings),
@@ -390,7 +393,7 @@ impl AppDriver {
         self.requests.spawn(
             Some(RequestKey::Memory),
             name,
-            move || Completion::Memory(request.execute()),
+            async move { Completion::Memory(request.execute().await) },
             &mut self.app,
             origin,
         );
@@ -540,9 +543,11 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::InlineFollowUps),
                 "ash-tui-refresh-inline-follow-ups",
-                move || Completion::InlineFollowUps {
-                    result: sessions::inline_follow_up::read(&mut client, &scope),
-                    scope,
+                async move {
+                    Completion::InlineFollowUps {
+                        result: sessions::inline_follow_up::read(&mut client, &scope).await,
+                        scope,
+                    }
                 },
                 &mut self.app,
                 origin,
@@ -564,7 +569,9 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     Some(RequestKey::Memories),
                     "ash-tui-refresh-memories",
-                    move || crate::memories::execute(&mut client, thread_id.as_ref(), command),
+                    async move {
+                        crate::memories::execute(&mut client, thread_id.as_ref(), command).await
+                    },
                     &mut self.app,
                     origin,
                 );
@@ -585,7 +592,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     Some(RequestKey::Extensions),
                     "ash-tui-extension_packages-refresh",
-                    move || crate::extension_packages::execute(&mut client, command),
+                    async move { crate::extension_packages::execute(&mut client, command).await },
                     &mut self.app,
                     origin,
                 );
@@ -609,7 +616,7 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     Some(RequestKey::Config),
                     "ash-tui-lsp-refresh",
-                    move || crate::lsp::execute(&mut client, session_id.as_ref(), command),
+                    async move {crate::lsp::execute(&mut client, session_id.as_ref(), command).await},
                     &mut self.app,
                     origin,
                 );
@@ -630,12 +637,13 @@ impl AppDriver {
                 self.requests.spawn_presentation(
                     Some(RequestKey::Hooks),
                     "ash-tui-refresh-hooks",
-                    move || {
+                    async move {
                         crate::hooks::execute(
                             &mut client,
                             session_id.as_ref(),
                             crate::hooks::Command::Refresh,
                         )
+                        .await
                     },
                     &mut self.app,
                     origin,
@@ -648,12 +656,21 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::Config),
                 "ash-tui-refresh-config",
-                move || {
-                    Completion::ConfigRefreshed((|| {
-                        let config = client.read_config().map_err(|error| error.to_string())?;
-                        let catalog = client.list_models().map_err(|error| error.to_string())?;
-                        Ok((config, catalog))
-                    })())
+                async move {
+                    Completion::ConfigRefreshed(
+                        (async || {
+                            let config = client
+                                .read_config()
+                                .await
+                                .map_err(|error| error.to_string())?;
+                            let catalog = client
+                                .list_models()
+                                .await
+                                .map_err(|error| error.to_string())?;
+                            Ok((config, catalog))
+                        })()
+                        .await,
+                    )
                 },
                 &mut self.app,
                 origin,
@@ -676,10 +693,11 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::Thread),
                 "ash-tui-refresh-thread",
-                move || {
+                async move {
                     Completion::Thread(ThreadCompletion::Refreshed {
                         scope,
-                        result: read_thread_history(&mut client, &session_id, &thread_id, history),
+                        result: read_thread_history(&mut client, &session_id, &thread_id, history)
+                            .await,
                     })
                 },
                 &mut self.app,
@@ -700,9 +718,10 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::Skills),
                 "ash-tui-refresh-skills",
-                move || {
+                async move {
                     Completion::Skills(
                         skills::refresh(client, session_id, plugins_enabled)
+                            .await
                             .and_then(|refresh| finish_refresh(refresh, &server_slash_commands)),
                     )
                 },
@@ -719,12 +738,13 @@ impl AppDriver {
                 self.requests.spawn(
                     Some(RequestKey::SessionDetails),
                     "ash-tui-session-details",
-                    move || {
+                    async move {
                         Completion::Presentation(Ok(sessions::load_details(
                             &mut client,
                             generation,
                             session_id,
                         )
+                        .await
                         .into()))
                     },
                     &mut self.app,
@@ -737,9 +757,10 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::Sessions),
                 "ash-tui-refresh-sessions",
-                move || {
+                async move {
                     Completion::Presentation(
                         sessions::load_catalog(&mut client)
+                            .await
                             .map(SessionEvent::CatalogReceived)
                             .map(AppEvent::from)
                             .map_err(|error| error.to_string()),
@@ -757,9 +778,10 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::Connectors),
                 "ash-tui-refresh-connectors",
-                move || {
+                async move {
                     Completion::Presentation(
                         connectors::load_selection(&mut client)
+                            .await
                             .map(connectors::Event::PickerUpdated)
                             .map(AppEvent::from)
                             .map_err(|error| error.to_string()),
@@ -779,10 +801,11 @@ impl AppDriver {
             self.requests.spawn(
                 Some(RequestKey::Git),
                 "ash-tui-refresh-git-text-diff",
-                move || {
+                async move {
                     Completion::Presentation(
                         client
                             .git_text_diff()
+                            .await
                             .map(|result| {
                                 AppEvent::from(StatusEvent::GitTextDiffReceived {
                                     status: result.status,
@@ -823,30 +846,32 @@ impl AppDriver {
         self.requests.spawn(
             key,
             "ash-tui-recap-presence",
-            move || {
+            async move {
                 use ash_app_server_protocol::protocol::session::{
                     SessionRequest, SessionRequestParams,
                 };
-                let mut report = |session_id, thread_id, focused| {
-                    let _ = client.request_session(SessionRequestParams {
-                        command_id: crate::client::new_command_id("recap-presence"),
-                        session_id,
-                        request: SessionRequest::SetRecapPresence {
-                            thread_id,
-                            surface: "tui".into(),
-                            focused,
-                        },
-                    });
+                let mut report = async |session_id, thread_id, focused| {
+                    let _ = client
+                        .request_session(SessionRequestParams {
+                            command_id: crate::client::new_command_id("recap-presence"),
+                            session_id,
+                            request: SessionRequest::SetRecapPresence {
+                                thread_id,
+                                surface: "tui".into(),
+                                focused,
+                            },
+                        })
+                        .await;
                 };
                 if let Some((session_id, thread_id, _)) = previous
                     && view.as_ref().is_none_or(|(next_session, next_thread, _)| {
                         next_session != &session_id || next_thread != &thread_id
                     })
                 {
-                    report(session_id, thread_id, None);
+                    report(session_id, thread_id, None).await;
                 }
                 if let Some((session_id, thread_id, focused)) = view {
-                    report(session_id, thread_id, Some(focused));
+                    report(session_id, thread_id, Some(focused)).await;
                 }
                 Completion::RecapPresenceReported
             },

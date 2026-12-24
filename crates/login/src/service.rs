@@ -52,14 +52,28 @@ impl LoginServiceState {
 }
 
 impl LoginService {
-    pub fn new(driver: Arc<dyn InteractiveLoginDriver>) -> Result<Self, LoginError> {
-        Self::new_with_drivers([driver])
+    pub async fn new(driver: Arc<dyn InteractiveLoginDriver>) -> Result<Self, LoginError> {
+        Self::new_with_drivers([driver]).await
     }
 
-    pub fn new_with_drivers(
+    pub async fn new_with_drivers(
         drivers: impl IntoIterator<Item = Arc<dyn InteractiveLoginDriver>>,
     ) -> Result<Self, LoginError> {
-        Self::from_drivers(drivers, true)
+        let mut service = Self::deferred_with_drivers(drivers)?;
+        let mut accounts = Vec::new();
+        for (provider, driver) in &service.drivers {
+            let catalog = driver.read_accounts().await?;
+            validate_catalog(provider, &catalog)?;
+            accounts.extend(catalog);
+        }
+        sort_accounts(&mut accounts);
+        let state = service.state.get_mut().map_err(lock_error)?;
+        state.initialized_providers = service.drivers.keys().cloned().collect();
+        state.account = AccountState {
+            revision: u64::from(!accounts.is_empty()),
+            accounts,
+        };
+        Ok(service)
     }
 
     /// Creates a control plane without performing provider I/O during composition.
@@ -73,16 +87,7 @@ impl LoginService {
     pub fn deferred_with_drivers(
         drivers: impl IntoIterator<Item = Arc<dyn InteractiveLoginDriver>>,
     ) -> Result<Self, LoginError> {
-        Self::from_drivers(drivers, false)
-    }
-
-    fn from_drivers(
-        drivers: impl IntoIterator<Item = Arc<dyn InteractiveLoginDriver>>,
-        initialize: bool,
-    ) -> Result<Self, LoginError> {
         let mut registered = BTreeMap::new();
-        let mut accounts = Vec::new();
-        let mut initialized_providers = BTreeSet::new();
         for driver in drivers {
             let provider = driver.provider_id();
             if provider.trim().is_empty() || provider.chars().any(char::is_whitespace) {
@@ -97,15 +102,8 @@ impl LoginService {
                     format!("multiple login drivers own provider '{provider}'"),
                 ));
             }
-            if initialize {
-                let catalog = driver.read_accounts()?;
-                validate_catalog(provider, &catalog)?;
-                accounts.extend(catalog);
-                initialized_providers.insert(provider.to_owned());
-            }
             registered.insert(provider.to_owned(), driver);
         }
-        sort_accounts(&mut accounts);
         let provider_revisions = registered
             .keys()
             .map(|provider| (provider.clone(), 0))
@@ -116,11 +114,11 @@ impl LoginService {
             next_login_id: AtomicU64::new(1),
             state: Mutex::new(LoginServiceState {
                 account: AccountState {
-                    revision: u64::from(!accounts.is_empty()),
-                    accounts,
+                    revision: 0,
+                    accounts: Vec::new(),
                 },
                 active_logins: BTreeMap::new(),
-                initialized_providers,
+                initialized_providers: BTreeSet::new(),
                 provider_revisions,
             }),
             events: Mutex::new(None),
@@ -160,7 +158,7 @@ impl LoginService {
     }
 
     /// Refreshes display metadata only while the requested account is still current.
-    pub fn refresh_account_metadata(
+    pub async fn refresh_account_metadata(
         &self,
         provider: &str,
         account_id: &str,
@@ -181,7 +179,7 @@ impl LoginService {
         let state = if initialized {
             self.read()?
         } else {
-            self.refresh_providers(&[provider])?
+            self.refresh_providers(&[provider]).await?
         };
         if !state.accounts.iter().any(|account| {
             account.account.provider == provider
@@ -193,8 +191,8 @@ impl LoginService {
                 "subscription account is no longer ready",
             ));
         }
-        refresher.refresh_account(account_id, cancellation)?;
-        self.refresh_providers(&[provider])
+        refresher.refresh_account(account_id, cancellation).await?;
+        self.refresh_providers(&[provider]).await
     }
 
     pub fn install_events(&self, events: Arc<dyn LoginEvents>) -> Result<(), LoginError> {
@@ -207,7 +205,7 @@ impl LoginService {
     }
 
     /// Reads the canonical projection, performing deferred provider I/O once.
-    pub fn read_or_refresh(&self) -> Result<AccountState, LoginError> {
+    pub async fn read_or_refresh(&self) -> Result<AccountState, LoginError> {
         if self
             .state
             .lock()
@@ -218,17 +216,17 @@ impl LoginService {
         {
             self.read()
         } else {
-            self.refresh()
+            self.refresh().await
         }
     }
 
-    pub fn begin(&self, method: LoginMethod) -> Result<BeginLogin, LoginError> {
-        self.begin_with_identity(method, |_| Ok(()))
+    pub async fn begin(&self, method: LoginMethod) -> Result<BeginLogin, LoginError> {
+        self.begin_with_identity(method, |_| Ok(())).await
     }
 
     /// Registers the caller's routing before a driver can complete synchronously.
     /// The caller must retire that routing if starting the driver fails.
-    pub fn begin_with_identity(
+    pub async fn begin_with_identity(
         &self,
         method: LoginMethod,
         register: impl FnOnce(&LoginId) -> Result<(), LoginError>,
@@ -255,10 +253,13 @@ impl LoginService {
                 .remove(&login_id);
             return Err(error);
         }
-        let started = match driver.begin(BeginLoginRequest {
-            login_id: login_id.clone(),
-            method,
-        }) {
+        let started = match driver
+            .begin(BeginLoginRequest {
+                login_id: login_id.clone(),
+                method,
+            })
+            .await
+        {
             Ok(started) => started,
             Err(error) => {
                 self.state
@@ -270,7 +271,7 @@ impl LoginService {
             }
         };
         if started.login_id() != &login_id {
-            let _ = driver.cancel(&login_id);
+            let _ = driver.cancel(&login_id).await;
             self.state
                 .lock()
                 .map_err(lock_error)?
@@ -292,7 +293,7 @@ impl LoginService {
         Ok(started)
     }
 
-    pub fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    pub async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let provider = self
             .state
             .lock()
@@ -307,7 +308,7 @@ impl LoginService {
             .drivers
             .get(&provider)
             .expect("active login provider was registered");
-        let outcome = driver.cancel(login_id)?;
+        let outcome = driver.cancel(login_id).await?;
         if matches!(
             outcome,
             CancelLoginOutcome::Cancelled | CancelLoginOutcome::NotFound
@@ -322,26 +323,39 @@ impl LoginService {
     }
 
     pub fn complete(&self, completion: CompleteLogin) -> Result<(), LoginError> {
-        self.complete_with(completion.login_id, || completion.outcome)
+        let provider = self.claim(&completion.login_id)?;
+        self.publish_completion(completion.login_id, provider, completion.outcome)
     }
 
-    /// Commits a provider's local credentials only while its login is active.
-    /// The closure must not perform network I/O. Cancellation and connection
-    /// teardown cannot retire the login between this check and its local commit.
-    pub fn complete_with(
+    /// Claims an active login before committing local credentials. Cancellation and
+    /// completion race for the same entry. The provider serializes the commit with logout.
+    pub async fn complete_with(
         &self,
         login_id: LoginId,
-        commit: impl FnOnce() -> LoginCompletionOutcome,
+        commit: impl Future<Output = LoginCompletionOutcome>,
+    ) -> Result<(), LoginError> {
+        let provider = self.claim(&login_id)?;
+        let outcome = commit.await;
+        self.publish_completion(login_id, provider, outcome)
+    }
+
+    fn claim(&self, login_id: &LoginId) -> Result<String, LoginError> {
+        self.state
+            .lock()
+            .map_err(lock_error)?
+            .active_logins
+            .remove(login_id)
+            .ok_or_else(|| LoginError::new(LoginErrorKind::NotFound, "login attempt is not active"))
+    }
+
+    fn publish_completion(
+        &self,
+        login_id: LoginId,
+        provider: String,
+        outcome: LoginCompletionOutcome,
     ) -> Result<(), LoginError> {
         let event = {
             let mut state = self.state.lock().map_err(lock_error)?;
-            let Some(provider) = state.active_logins.remove(&login_id) else {
-                return Err(LoginError::new(
-                    LoginErrorKind::NotFound,
-                    "login attempt is not active",
-                ));
-            };
-            let outcome = commit();
             if let LoginCompletionOutcome::Succeeded { account } = &outcome {
                 validate_account_provider(&provider, account)?;
                 state.advance_provider(&provider);
@@ -368,16 +382,17 @@ impl LoginService {
         Ok(())
     }
 
-    pub fn refresh(&self) -> Result<AccountState, LoginError> {
-        self.refresh_matching(|_| true)
+    pub async fn refresh(&self) -> Result<AccountState, LoginError> {
+        self.refresh_matching(|_| true).await
     }
 
     /// Updates the canonical projection for the requested providers only.
-    pub fn refresh_providers(&self, providers: &[&str]) -> Result<AccountState, LoginError> {
+    pub async fn refresh_providers(&self, providers: &[&str]) -> Result<AccountState, LoginError> {
         self.refresh_matching(|provider| providers.contains(&provider))
+            .await
     }
 
-    fn refresh_matching(
+    async fn refresh_matching(
         &self,
         includes: impl Fn(&str) -> bool,
     ) -> Result<AccountState, LoginError> {
@@ -392,7 +407,7 @@ impl LoginService {
             if !includes(provider) {
                 continue;
             }
-            let account = driver.read_accounts().and_then(|accounts| {
+            let account = driver.read_accounts().await.and_then(|accounts| {
                 validate_catalog(provider, &accounts)?;
                 Ok(accounts)
             });
@@ -481,7 +496,7 @@ impl LoginService {
         Ok(updated)
     }
 
-    pub fn logout_provider(&self, provider: &str) -> Result<LogoutOutcome, LoginError> {
+    pub async fn logout_provider(&self, provider: &str) -> Result<LogoutOutcome, LoginError> {
         let driver = self.drivers.get(provider).ok_or_else(|| {
             LoginError::new(
                 LoginErrorKind::Unavailable,
@@ -489,13 +504,14 @@ impl LoginService {
             )
         })?;
         let accounts: Vec<_> = self
-            .read_or_refresh()?
+            .read_or_refresh()
+            .await?
             .accounts
             .into_iter()
             .filter(|account| account.account.provider == provider)
             .map(|account| account.account)
             .collect();
-        driver.logout_provider(&accounts)?;
+        driver.logout_provider(&accounts).await?;
         let outcome = if accounts.is_empty() {
             LogoutOutcome::AlreadyLoggedOut
         } else {
@@ -519,7 +535,7 @@ impl LoginService {
     }
 
     /// Removes one exact account without disturbing other accounts owned by its provider.
-    pub fn logout_account(&self, account: &AccountRef) -> Result<LogoutOutcome, LoginError> {
+    pub async fn logout_account(&self, account: &AccountRef) -> Result<LogoutOutcome, LoginError> {
         let driver = self.drivers.get(&account.provider).ok_or_else(|| {
             LoginError::new(
                 LoginErrorKind::Unavailable,
@@ -527,14 +543,15 @@ impl LoginService {
             )
         })?;
         if !self
-            .read_or_refresh()?
+            .read_or_refresh()
+            .await?
             .accounts
             .iter()
             .any(|entry| entry.account == *account)
         {
             return Ok(LogoutOutcome::AlreadyLoggedOut);
         }
-        driver.logout(account)?;
+        driver.logout(account).await?;
         let updated = {
             let mut state = self.state.lock().map_err(lock_error)?;
             state.advance_provider(&account.provider);
@@ -552,7 +569,7 @@ impl LoginService {
     }
 
     /// Logs out the only registered provider for compatibility with single-driver hosts.
-    pub fn logout(&self) -> Result<LogoutOutcome, LoginError> {
+    pub async fn logout(&self) -> Result<LogoutOutcome, LoginError> {
         if self.drivers.len() != 1 {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -565,6 +582,7 @@ impl LoginService {
                 .next()
                 .expect("single driver has a provider"),
         )
+        .await
     }
 
     fn events(&self) -> Result<Option<Arc<dyn LoginEvents>>, LoginError> {

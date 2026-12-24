@@ -47,13 +47,13 @@ struct Target {
 /// Coordinates the existing owners needed by the network adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait NetworkRequestProcessorContext: Send + Sync {
-    fn account_read(&self) -> Result<serde_json::Value, super::RpcError>;
-    fn account_rate_limits_read(
+    async fn account_read(&self) -> Result<serde_json::Value, super::RpcError>;
+    async fn account_rate_limits_read(
         &self,
         params: &serde_json::Value,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<serde_json::Value, super::RpcError>;
-    fn provider_list(&self) -> Result<serde_json::Value, super::RpcError>;
+    async fn provider_list(&self) -> Result<serde_json::Value, super::RpcError>;
 }
 
 pub(super) struct NetworkRequestProcessor<'ctx, C: NetworkRequestProcessorContext + ?Sized> {
@@ -80,10 +80,14 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
 }
 
 impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'ctx, C> {
-    fn network_targets(&self, config: &ResolvedConfigSnapshot) -> Result<Vec<Target>, RpcError> {
+    async fn network_targets(
+        &self,
+        config: &ResolvedConfigSnapshot,
+    ) -> Result<Vec<Target>, RpcError> {
         let diagnostics = self.network_diagnostics.as_ref().ok_or_else(unavailable)?;
         let providers: ProviderListResult =
-            serde_json::from_value(self.context.provider_list()?).map_err(|_| unavailable())?;
+            serde_json::from_value(self.context.provider_list().await?)
+                .map_err(|_| unavailable())?;
         let runtime = self.provider_runtime.as_ref().ok_or_else(unavailable)?;
         let mut targets = Vec::new();
         for provider in providers
@@ -192,7 +196,7 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn network_read(&self) -> Result<Value, RpcError> {
+    pub(super) async fn network_read(&self) -> Result<Value, RpcError> {
         let config = self
             .config
             .as_ref()
@@ -203,14 +207,15 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             revision: config.revision.get(),
             http_mode: http_mode_dto(config.values.network.http_mode),
             targets: self
-                .network_targets(&config)?
+                .network_targets(&config)
+                .await?
                 .into_iter()
                 .map(|target| target.dto)
                 .collect(),
         })
     }
 
-    pub(super) fn network_diagnostics_run(
+    pub(super) async fn network_diagnostics_run(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
@@ -221,7 +226,7 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             .ok_or_else(unavailable)?
             .read_snapshot()
             .map_err(|_| unavailable())?;
-        let targets = self.network_targets(&config)?;
+        let targets = self.network_targets(&config).await?;
         let mut checks = Vec::new();
         for target in &targets {
             check_cancelled(cancellation)?;
@@ -231,7 +236,8 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
                 .map_err(|_| unavailable())?;
             let outcome = match diagnostics
                 .http
-                .execute_with_cancellation(&request, cancellation)
+                .send_async(&request, cancellation, None)
+                .await
             {
                 Ok(response) => NetworkCheckOutcomeDto::Reachable {
                     http_status: response.status(),
@@ -247,7 +253,8 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             });
         }
         let accounts: AccountReadResult =
-            serde_json::from_value(self.context.account_read()?).map_err(|_| unavailable())?;
+            serde_json::from_value(self.context.account_read().await?)
+                .map_err(|_| unavailable())?;
         for account in accounts
             .accounts
             .into_iter()
@@ -262,7 +269,11 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             check_cancelled(cancellation)?;
             let params =
                 serde_json::json!({"provider":account.provider,"accountId":account.account_id});
-            let outcome = match self.context.account_rate_limits_read(&params, cancellation) {
+            let outcome = match self
+                .context
+                .account_rate_limits_read(&params, cancellation)
+                .await
+            {
                 Ok(_) => NetworkCheckOutcomeDto::AccountAvailable,
                 Err(error) => NetworkCheckOutcomeDto::Failed {
                     failure: account_failure(error),

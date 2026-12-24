@@ -53,11 +53,14 @@ impl<'a> CallRequestProcessor<'a> {
                 AppServerErrorName::PermissionRequired,
             ));
         }
-        let state = connection
-            .state
-            .lock()
-            .map_err(|_| failure("Connection state unavailable".into()))?;
-        if state.closed {
+        let closed = || {
+            connection
+                .state
+                .lock()
+                .map(|state| state.closed)
+                .map_err(|_| failure("Connection state unavailable".into()))
+        };
+        if closed()? {
             return Err(RpcError::new(-32800, AppServerErrorName::RequestCancelled));
         }
         let owner = connection.connection_id;
@@ -92,6 +95,7 @@ impl<'a> CallRequestProcessor<'a> {
                     use ash_app_server_protocol::protocol::call::CallScreenSource;
                     use ash_app_server_protocol::protocol::call::CallScreenSources;
                     let sources = livekit_client::screen_sources(&media)
+                        .await
                         .map_err(|error| failure(error.to_string()))?
                         .into_iter()
                         .map(|source| CallScreenSource {
@@ -138,18 +142,25 @@ impl<'a> CallRequestProcessor<'a> {
                     .home
                     .as_ref()
                     .ok_or_else(|| failure("Call storage unavailable".into()))?;
-                result(
-                    &self
-                        .calls
-                        .start(
-                            owner,
-                            params,
-                            home.root(),
-                            connection.outbound_notifications.clone(),
-                        )
-                        .await
-                        .map_err(failure)?,
-                )
+                if closed()? {
+                    return Err(RpcError::new(-32800, AppServerErrorName::RequestCancelled));
+                }
+                let started = self
+                    .calls
+                    .start(
+                        owner,
+                        params,
+                        home.root(),
+                        connection.outbound_notifications.clone(),
+                    )
+                    .await
+                    .map_err(failure)?;
+                // Disconnect may race a device opening before the session has been published.
+                if closed()? {
+                    self.calls.close(owner).await;
+                    return Err(RpcError::new(-32800, AppServerErrorName::RequestCancelled));
+                }
+                result(&started)
             }
             ClientMethod::CallControl => {
                 let params: CallControlParams = decode(params)?;
@@ -203,6 +214,7 @@ impl<'a> CallRequestProcessor<'a> {
                 if let Some(ending) = ending {
                     client
                         .end(&ending.operation_id, ending.revision)
+                        .await
                         .map_err(|e| failure(e.to_string()))?;
                     result(
                         &self
@@ -235,6 +247,7 @@ impl<'a> CallRequestProcessor<'a> {
                 };
                 status.call = client
                     .update_document(&params.operation_id, params.revision, &params.change)
+                    .await
                     .map_err(|error| failure(error.to_string()))?;
                 result(&status)
             }
@@ -254,6 +267,7 @@ impl<'a> CallRequestProcessor<'a> {
                     .clone();
                 let credential = client
                     .invite_member(&params.operation_id, params.revision, params.role)
+                    .await
                     .map_err(|error| match error {
                         call::InvitationError::OperationConflict => {
                             RpcError::new(-32004, AppServerErrorName::CommandConflict)
@@ -267,47 +281,51 @@ impl<'a> CallRequestProcessor<'a> {
             }
             ClientMethod::CallRemove => {
                 let params: CallMemberParams = decode(params)?;
-                let sessions = self
-                    .calls
-                    .sessions
-                    .lock()
-                    .map_err(|_| failure("Call state unavailable".into()))?;
-                let session = sessions
-                    .get(&(owner, params.resource_id))
-                    .ok_or_else(|| failure("Call not found".into()))?;
-                session
-                    .client
+                let (client, state) = {
+                    let sessions = self
+                        .calls
+                        .sessions
+                        .lock()
+                        .map_err(|_| failure("Call state unavailable".into()))?;
+                    let session = sessions
+                        .get(&(owner, params.resource_id))
+                        .ok_or_else(|| failure("Call not found".into()))?;
+                    (session.client.clone(), session.state.clone())
+                };
+                client
                     .remove(&params.operation_id, params.revision, &params.member_id)
+                    .await
                     .map_err(|e| failure(e.to_string()))?;
                 result(
-                    &*session
-                        .state
+                    &*state
                         .lock()
                         .map_err(|_| failure("Call state unavailable".into()))?,
                 )
             }
             ClientMethod::CallRole => {
                 let params: CallRoleParams = decode(params)?;
-                let sessions = self
-                    .calls
-                    .sessions
-                    .lock()
-                    .map_err(|_| failure("Call state unavailable".into()))?;
-                let session = sessions
-                    .get(&(owner, params.resource_id))
-                    .ok_or_else(|| failure("Call not found".into()))?;
-                session
-                    .client
+                let (client, state) = {
+                    let sessions = self
+                        .calls
+                        .sessions
+                        .lock()
+                        .map_err(|_| failure("Call state unavailable".into()))?;
+                    let session = sessions
+                        .get(&(owner, params.resource_id))
+                        .ok_or_else(|| failure("Call not found".into()))?;
+                    (session.client.clone(), session.state.clone())
+                };
+                client
                     .set_role(
                         &params.operation_id,
                         params.revision,
                         &params.member_id,
                         params.role,
                     )
+                    .await
                     .map_err(|e| failure(e.to_string()))?;
                 result(
-                    &*session
-                        .state
+                    &*state
                         .lock()
                         .map_err(|_| failure("Call state unavailable".into()))?,
                 )

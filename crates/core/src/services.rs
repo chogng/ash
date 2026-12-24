@@ -73,52 +73,28 @@ pub type ToolInteractionFuture<'a, T> =
 /// wait for the exact response or cancellation. Tool services must never mutate Thread state or
 /// contact product clients directly.
 pub trait ToolInteractionService: Send + Sync {
-    /// Applies the Turn's final policy to a live network request and, when needed, awaits one
-    /// exact durable approval. Approval never changes the running process's sandbox.
-    fn approve_network(
-        &self,
-        request: &ash_action_policy::ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ash_protocol::ActionApprovalDecision, CoreError>;
-
-    /// Requests a temporary permission subset from the current Turn's user interaction owner.
-    fn request_permissions(
-        &self,
-        _: ash_protocol::PermissionRequest,
-    ) -> Result<Option<ash_protocol::PermissionResponse>, CoreError> {
-        Err(CoreError::Policy(
-            "permission requests are unavailable in this host".into(),
-        ))
-    }
-
-    fn request_user_input(
-        &self,
-        request: RequestUserInput,
-    ) -> Result<ToolUserInputOutcome, CoreError>;
-
     fn request_permissions_async<'a>(
         &'a self,
-        request: ash_protocol::PermissionRequest,
+        _: ash_protocol::PermissionRequest,
     ) -> ToolInteractionFuture<'a, Option<ash_protocol::PermissionResponse>> {
-        Box::pin(async move { core_api::run_sync_callback(|| self.request_permissions(request)) })
+        Box::pin(async move {
+            Err(CoreError::Policy(
+                "permission requests are unavailable in this host".into(),
+            ))
+        })
     }
 
     fn request_user_input_async<'a>(
         &'a self,
         request: RequestUserInput,
-    ) -> ToolInteractionFuture<'a, ToolUserInputOutcome> {
-        Box::pin(async move { core_api::run_sync_callback(|| self.request_user_input(request)) })
-    }
+    ) -> ToolInteractionFuture<'a, ToolUserInputOutcome>;
 
+    /// Waits for a durable decision without changing the running process sandbox.
     fn approve_network_async<'a>(
         &'a self,
         request: &'a ash_action_policy::ActionReviewRequest,
         cancellation: &'a CancellationToken,
-    ) -> ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
-        Box::pin(async move {
-            core_api::run_sync_callback(|| self.approve_network(request, cancellation))
-        })
-    }
+    ) -> ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision>;
 }
 
 /// Update sink used by hosts that do not expose live Thread subscriptions.
@@ -245,15 +221,16 @@ impl OneTimeToolGrant {
     }
 }
 
-/// A streaming invocation may borrow the sink until the handler finishes.
-pub type ToolServiceFuture<'a> =
-    std::pin::Pin<Box<dyn Future<Output = Result<ToolExecutionOutput, CoreError>> + Send + 'a>>;
+/// Preparation and execution borrow their inputs until the service finishes.
+pub type ToolServiceFuture<'a, T = ToolExecutionOutput> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, CoreError>> + Send + 'a>>;
 
 /// Executes tools selected and durably recorded by Core.
 ///
 /// Implementations expose immutable definitions and execute only the exact materialized call
 /// passed by Core. They must enforce their sandbox and resource policy, preserve the call ID, and
 /// never mutate Thread state directly.
+#[async_trait::async_trait]
 pub trait ToolService: Send + Sync {
     /// Opt in only when this resolved handler can run alongside other readers.
     fn supports_parallel(&self, _call: &ToolCall) -> bool {
@@ -399,7 +376,7 @@ pub trait ToolService: Send + Sync {
 
     /// Reads a user-selected resource through a validated originating tool service.
     /// Non-resource providers reject this optional capability; callers must validate the frozen binding first.
-    fn read_resource(
+    async fn read_resource(
         &self,
         _call: &ToolCall,
         _uri: &str,
@@ -556,23 +533,16 @@ pub trait ToolService: Send + Sync {
         Ok(None)
     }
 
-    /// Materializes every security-relevant field before policy review.
-    ///
-    /// Implementations must resolve aliases, paths, executable identity, provenance, required
-    /// capabilities, and sandbox compatibility without causing the requested side effect.
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError>;
-
     /// Materializes a call using the durable Session and Turn identity that will execute it.
     ///
     /// Session-scoped services use this hook when their authorized resource set cannot be selected
     /// safely from the Tool Call alone. Other services retain the ordinary preparation path.
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        self.prepare(call)
-    }
+    /// Materializes a review bound to the current call and its execution facts.
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ToolServiceFuture<'a, ActionReviewRequest>;
 
     /// Collects bounded, secret-free evidence needed to interpret an otherwise opaque action.
     ///
@@ -583,61 +553,8 @@ pub trait ToolService: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Executes under the exact selected authority and reports a protocol-owned outcome.
-    ///
-    /// `SandboxDenied` is valid only for `Sandboxed` authority and must distinguish an ordinary
-    /// command failure from backend enforcement. `SafeToRetry` additionally guarantees that the
-    /// requested child action did not begin; otherwise implementations must report
-    /// `MayHaveSideEffects` or `OutcomeUnknown`. An `Err` after invocation begins is treated as an
-    /// unknown outcome and is never automatically replayed.
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError>;
-
-    /// Executes a Tool Call with durable facts derived from the current Thread transcript.
-    ///
-    /// File-mutating implementations use these facts to enforce read-before-write without
-    /// coupling the tool layer to Thread storage. Existing tools may retain the default bridge.
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        _: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute(call, authorization, cancellation)
-    }
-
-    /// Executes a Tool Call while optionally publishing typed transient output.
-    ///
-    /// Services without an incremental transport retain the default terminal-only behavior.
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute(call, authorization, cancellation)
-    }
-
-    /// Streaming counterpart to [`ToolService::execute_with_facts`].
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let _ = facts;
-        self.execute_streaming(call, authorization, cancellation, sink)
-    }
-
     /// Async execution boundary for Core and forwarding services.
+    /// Executes an authorized call and streams output until completion or cancellation.
     fn execute_async<'a>(
         &'a self,
         call: &'a ToolCall,
@@ -646,35 +563,7 @@ pub trait ToolService: Send + Sync {
         facts: &'a ToolExecutionFacts,
         interactions: Arc<dyn ToolInteractionService>,
         sink: &'a mut dyn ToolOutputSink,
-    ) -> ToolServiceFuture<'a> {
-        Box::pin(async move {
-            core_api::run_sync_callback(|| {
-                self.execute_streaming_with_facts_and_interactions(
-                    call,
-                    authorization,
-                    cancellation,
-                    facts,
-                    interactions,
-                    sink,
-                )
-            })
-        })
-    }
-
-    /// Executes with durable facts, transient output, and Core-owned live interaction routing.
-    ///
-    /// Services that do not initiate interactions retain the existing streaming bridge.
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: Arc<dyn ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_streaming_with_facts(call, authorization, cancellation, facts, sink)
-    }
+    ) -> ToolServiceFuture<'a>;
 }
 
 /// Tool service used by hosts that expose no tools.
@@ -685,22 +574,33 @@ impl ToolService for NoTools {
         Vec::new()
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Failure(format!(
-            "tool is not available: {}",
-            call.name
-        )))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            Ok(ToolExecutionOutput::Failure(format!(
+                "tool is not available: {}",
+                call.name
+            )))
+        })
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Err(CoreError::Policy(format!(
-            "tool is not available for policy review: {}",
-            call.name
-        )))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Err(CoreError::Policy(format!(
+                "tool is not available for policy review: {}",
+                call.name
+            )))
+        })
     }
 }

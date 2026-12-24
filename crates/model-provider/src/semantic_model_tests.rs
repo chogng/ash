@@ -1,5 +1,4 @@
 use super::*;
-use ash_client::ClientError;
 use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
@@ -29,18 +28,30 @@ impl Default for SemanticTransport {
 }
 
 impl OperationClient for SemanticTransport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        let response: Value = if request.url().ends_with("/embeddings") {
-            json!({"data": [{"index": 0, "embedding": [0.25, 0.75]}]})
-        } else {
-            json!({"results": [{"index": 0, "relevance_score": 0.9}]})
-        };
-        Ok(ClientResponse::new(
-            200,
-            Vec::new(),
-            serde_json::to_vec(&response).unwrap(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            let response: Value = if request.url().ends_with("/embeddings") {
+                json!({"data": [{"index": 0, "embedding": [0.25, 0.75]}]})
+            } else {
+                json!({"results": [{"index": 0, "relevance_score": 0.9}]})
+            };
+            Ok(ClientResponse::new(
+                200,
+                Vec::new(),
+                serde_json::to_vec(&response).unwrap(),
+            ))
+        })
     }
 }
 
@@ -51,8 +62,8 @@ fn semantic_model(provider: &str, model: &str) -> ModelRef {
     )
 }
 
-#[test]
-fn semantic_runtime_invokes_concrete_embedding_and_rerank_endpoints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn semantic_runtime_invokes_concrete_embedding_and_rerank_endpoints() {
     let transport = Arc::new(SemanticTransport::default());
     let runtime =
         ModelProviderRuntime::with_client(ProviderConfigRegistry::builtin(), transport.clone());
@@ -65,7 +76,11 @@ fn semantic_runtime_invokes_concrete_embedding_and_rerank_endpoints() {
         .unwrap();
     assert_eq!(
         embedding
-            .embed(&EmbeddingRequest::new(vec!["source".into()]).unwrap())
+            .embed(
+                &EmbeddingRequest::new(vec!["source".into()]).unwrap(),
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
             .unwrap()
             .vectors()[0]
             .values(),
@@ -81,7 +96,11 @@ fn semantic_runtime_invokes_concrete_embedding_and_rerank_endpoints() {
         .unwrap();
     assert_eq!(
         rerank
-            .rerank(&RerankRequest::new("query", vec!["candidate".into()]).unwrap())
+            .rerank(
+                &RerankRequest::new("query", vec!["candidate".into()]).unwrap(),
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
             .unwrap()
             .scores(),
         &[0.9]
@@ -120,8 +139,8 @@ fn semantic_runtime_reports_loopback_endpoints_as_device_local() {
     );
 }
 
-#[test]
-fn openai_semantic_runtime_requires_and_materializes_its_secret() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_semantic_runtime_requires_and_materializes_its_secret() {
     let transport = Arc::new(SemanticTransport::default());
     let secrets = Arc::new(MemorySecretStore::default());
     let config = ModelProviderConfig::new(ProviderId::new("openai").unwrap());
@@ -146,7 +165,11 @@ fn openai_semantic_runtime_requires_and_materializes_its_secret() {
     unavailable
         .embedding_runtime(request)
         .unwrap()
-        .embed(&EmbeddingRequest::new(vec!["source".into()]).unwrap())
+        .embed(
+            &EmbeddingRequest::new(vec!["source".into()]).unwrap(),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
         .unwrap();
     let requests = transport.requests.lock().unwrap();
     assert!(requests[0].headers().iter().any(|header| {

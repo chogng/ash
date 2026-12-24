@@ -57,18 +57,22 @@ fn listener_authenticates_and_isolates_connections() {
         let listener = start_websocket_acceptor(
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             token_digest(),
-            |reader, mut writer| {
-                let mut reader = BufReader::new(reader);
-                loop {
-                    let mut request = String::new();
-                    match reader.read_line(&mut request) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            writer.write_all(request.as_bytes()).unwrap();
-                            writer.flush().unwrap();
+            |reader, mut writer| async move {
+                tokio::task::spawn_blocking(move || {
+                    let mut reader = BufReader::new(reader);
+                    loop {
+                        let mut request = String::new();
+                        match reader.read_line(&mut request) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                writer.write_all(request.as_bytes()).unwrap();
+                                writer.flush().unwrap();
+                            }
                         }
                     }
-                }
+                })
+                .await
+                .unwrap()
             },
         )
         .await
@@ -122,21 +126,25 @@ fn a_backpressured_connection_preserves_frames_and_does_not_block_another_connec
         let listener = start_websocket_acceptor(
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             token_digest(),
-            |reader, mut writer| {
-                let mut reader = BufReader::new(reader);
-                loop {
-                    let mut request = String::new();
-                    match reader.read_line(&mut request) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) if request.trim() == "slow" => {
-                            std::thread::sleep(std::time::Duration::from_millis(200));
-                        }
-                        Ok(_) => {
-                            writer.write_all(request.as_bytes()).unwrap();
-                            writer.flush().unwrap();
+            |reader, mut writer| async move {
+                tokio::task::spawn_blocking(move || {
+                    let mut reader = BufReader::new(reader);
+                    loop {
+                        let mut request = String::new();
+                        match reader.read_line(&mut request) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if request.trim() == "slow" => {
+                                std::thread::sleep(std::time::Duration::from_millis(200));
+                            }
+                            Ok(_) => {
+                                writer.write_all(request.as_bytes()).unwrap();
+                                writer.flush().unwrap();
+                            }
                         }
                     }
-                }
+                })
+                .await
+                .unwrap()
             },
         )
         .await
@@ -171,7 +179,10 @@ async fn websocket_does_not_start_handler_after_shutdown_sender_drops() {
     drop(shutdown);
 
     let (started, mut observed_start) = mpsc::unbounded_channel();
-    let handler = Arc::new(move |_, _| started.send(()).unwrap());
+    let handler = Arc::new(move |_, _| {
+        started.send(()).unwrap();
+        async {}
+    });
     serve_websocket(websocket, handler, stopping).await;
 
     assert_eq!(observed_start.recv().await, None);
@@ -187,9 +198,16 @@ fn stalled_websocket_writes_release_the_connection_on_deadline_or_shutdown() {
             let (handler_closed, mut observed_close) = mpsc::channel(1);
             let handler = Arc::new(
                 move |mut reader: WebSocketReader, mut writer: WebSocketWriter| {
-                    writeln!(writer, "{}", "x".repeat(4096)).unwrap();
-                    let error = reader.read(&mut [0]).unwrap_err();
-                    handler_closed.blocking_send(error.kind()).unwrap();
+                    let handler_closed = handler_closed.clone();
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            writeln!(writer, "{}", "x".repeat(4096)).unwrap();
+                            let error = reader.read(&mut [0]).unwrap_err();
+                            handler_closed.blocking_send(error.kind()).unwrap();
+                        })
+                        .await
+                        .unwrap()
+                    }
                 },
             );
             let connection = tokio::spawn(serve_websocket(websocket, handler, stopping));
@@ -229,7 +247,7 @@ fn stalled_websocket_close_has_a_write_deadline() {
 
         timeout(
             WRITE_TIMEOUT + Duration::from_secs(2),
-            serve_websocket(websocket, Arc::new(|_, _| {}), stopping),
+            serve_websocket(websocket, Arc::new(|_, _| async { {} }), stopping),
         )
         .await
         .expect("stalled Close frame kept the connection open");
@@ -247,8 +265,15 @@ async fn idle_websocket_accepts_a_matching_pong_and_expires_on_a_stale_pong() {
     let (_shutdown, stopping) = watch::channel(false);
     let (handler_closed, observed_close) = std::sync::mpsc::channel();
     let handler = Arc::new(move |mut reader: WebSocketReader, _| {
-        let error = reader.read(&mut [0]).unwrap_err();
-        handler_closed.send(error.kind()).unwrap();
+        let handler_closed = handler_closed.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let error = reader.read(&mut [0]).unwrap_err();
+                handler_closed.send(error.kind()).unwrap();
+            })
+            .await
+            .unwrap()
+        }
     });
     let connection = tokio::spawn(serve_websocket(websocket, handler, stopping));
 
@@ -295,15 +320,22 @@ async fn inbound_backpressure_can_outlast_the_liveness_deadline() {
     let (mut sender, mut receiver) = peer.split();
     let (shutdown, stopping) = watch::channel(false);
     let (resume, blocked) = std::sync::mpsc::channel();
-    let blocked = std::sync::Mutex::new(blocked);
+    let blocked = Arc::new(std::sync::Mutex::new(blocked));
     let handler = Arc::new(
         move |reader: WebSocketReader, mut writer: WebSocketWriter| {
-            if blocked.lock().unwrap().recv().is_ok() {
-                for line in BufReader::new(reader).lines().map_while(Result::ok) {
-                    if writeln!(writer, "{line}").is_err() {
-                        break;
+            let blocked = Arc::clone(&blocked);
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    if blocked.lock().unwrap().recv().is_ok() {
+                        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+                            if writeln!(writer, "{line}").is_err() {
+                                break;
+                            }
+                        }
                     }
-                }
+                })
+                .await
+                .unwrap()
             }
         },
     );
@@ -362,15 +394,19 @@ fn accepts_a_single_frame_larger_than_the_library_default() {
         let listener = start_websocket_acceptor(
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             token_digest(),
-            |reader, mut writer| {
-                for line in BufReader::new(reader).lines() {
-                    let Ok(line) = line else {
-                        break;
-                    };
-                    if writeln!(writer, "{}", line.len()).is_err() {
-                        break;
+            |reader, mut writer| async move {
+                tokio::task::spawn_blocking(move || {
+                    for line in BufReader::new(reader).lines() {
+                        let Ok(line) = line else {
+                            break;
+                        };
+                        if writeln!(writer, "{}", line.len()).is_err() {
+                            break;
+                        }
                     }
-                }
+                })
+                .await
+                .unwrap()
             },
         )
         .await

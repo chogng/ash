@@ -47,6 +47,7 @@ pub trait DynamicSkillSourceProvider: Send + Sync {
 }
 
 /// Supplies Session-authorized session-dir Skill roots.
+#[async_trait::async_trait]
 pub trait SessionSkillSourceProvider: Send + Sync {
     fn snapshot(&self, session_id: &SessionId) -> Result<DynamicSkillSourceSnapshot, String>;
 
@@ -57,7 +58,7 @@ pub trait SessionSkillSourceProvider: Send + Sync {
 
     /// Resolves directory sources for automatic model context. Returning no snapshot also
     /// omits the runtime's default directory; explicit skill selection uses `snapshot`.
-    fn automatic_snapshot(
+    async fn automatic_snapshot(
         &self,
         session_id: &SessionId,
     ) -> Result<Option<DynamicSkillSourceSnapshot>, String> {
@@ -155,11 +156,6 @@ enum SourceKind {
     BuiltIn,
     User,
     Directory,
-}
-
-enum SessionCatalogUse {
-    Explicit,
-    Automatic,
 }
 
 impl SkillRuntime {
@@ -262,11 +258,12 @@ impl SkillRuntime {
             .map(|(_, snapshot)| snapshot)
     }
 
-    pub(crate) fn list_context_for_session(
+    pub(crate) async fn list_context_for_session(
         &self,
         session_id: &SessionId,
     ) -> Result<Arc<SkillRuntimeSnapshot>, String> {
-        self.session_catalog_for(session_id, SessionCatalogUse::Automatic)
+        self.automatic_catalog(session_id)
+            .await
             .map(|(_, snapshot)| snapshot)
     }
 
@@ -342,14 +339,13 @@ impl SkillRuntime {
         .map(Some)
     }
 
-    pub(crate) fn select_automatic_for_session(
+    pub(crate) async fn select_automatic_for_session(
         &self,
         session_id: &SessionId,
         input: &[UserInput],
         excluded: &[SkillId],
     ) -> Result<Option<ActivatedSkill>, String> {
-        let (catalog, snapshot) =
-            self.session_catalog_for(session_id, SessionCatalogUse::Automatic)?;
+        let (catalog, snapshot) = self.automatic_catalog(session_id).await?;
         let Some(selected) = crate::selector::select(snapshot.as_ref(), input, excluded) else {
             return Ok(None);
         };
@@ -523,42 +519,53 @@ impl SkillRuntime {
         })
     }
 
+    fn session_provider(&self) -> Result<Option<Arc<dyn SessionSkillSourceProvider>>, String> {
+        Ok(self
+            .session_sources
+            .lock()
+            .map_err(|_| "Session Skill source lock poisoned".to_string())?
+            .clone())
+    }
+
     fn session_catalog(
         &self,
         session_id: &SessionId,
     ) -> Result<(SkillCatalog, Arc<SkillRuntimeSnapshot>), String> {
-        self.session_catalog_for(session_id, SessionCatalogUse::Explicit)
+        let provider = self.session_provider()?;
+        let session = provider
+            .as_ref()
+            .map(|provider| provider.snapshot(session_id))
+            .transpose()?;
+        self.prepare_session_catalog(session_id, provider.as_deref(), session)
     }
 
-    fn session_catalog_for(
+    async fn automatic_catalog(
         &self,
         session_id: &SessionId,
-        purpose: SessionCatalogUse,
+    ) -> Result<(SkillCatalog, Arc<SkillRuntimeSnapshot>), String> {
+        // Resolve workspace authority before taking the synchronous discovery lock.
+        let provider = self.session_provider()?;
+        let session = match &provider {
+            Some(provider) => provider.automatic_snapshot(session_id).await?,
+            None => None,
+        };
+        self.prepare_session_catalog(session_id, provider.as_deref(), session)
+    }
+
+    fn prepare_session_catalog(
+        &self,
+        session_id: &SessionId,
+        provider: Option<&dyn SessionSkillSourceProvider>,
+        session: Option<DynamicSkillSourceSnapshot>,
     ) -> Result<(SkillCatalog, Arc<SkillRuntimeSnapshot>), String> {
         let _preparation = self
             .preparation
             .lock()
             .map_err(|_| "Skill preparation lock poisoned".to_string())?;
-        let provider = self
-            .session_sources
-            .lock()
-            .map_err(|_| "Session Skill source lock poisoned".to_string())?
-            .clone();
-        let checkout = provider
-            .as_ref()
-            .and_then(|provider| provider.workspace_directory(session_id));
         let config = self.config.snapshot()?;
-        let session = match (provider, purpose) {
-            (Some(provider), SessionCatalogUse::Explicit) => Some(provider.snapshot(session_id)?),
-            (Some(provider), SessionCatalogUse::Automatic) => {
-                provider.automatic_snapshot(session_id)?
-            }
-            (None, _) => Some(DynamicSkillSourceSnapshot {
-                generation: 1,
-                roots: Vec::new(),
-            }),
-        };
-        let dir_root = if session.is_some() {
+        // A configured provider returning no automatic snapshot excludes the default workspace too.
+        let dir_root = if provider.is_none() || session.is_some() {
+            let checkout = provider.and_then(|provider| provider.workspace_directory(session_id));
             self.dir_root
                 .lock()
                 .map_err(|_| "Directory Skill source lock poisoned".to_string())?

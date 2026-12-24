@@ -27,11 +27,11 @@ pub trait AgentCatalogProvider: Send + Sync {
 
 /// Resolves a member authorized for the caller session at delegation time.
 pub trait SessionMemberResolver: Send + Sync {
-    fn member(
-        &self,
-        session: &protocol::SessionId,
-        member: &protocol::AgentId,
-    ) -> Result<ash_teams::TeamMember, core_api::CoreError>;
+    fn member<'a>(
+        &'a self,
+        session: &'a protocol::SessionId,
+        member: &'a protocol::AgentId,
+    ) -> futures::future::BoxFuture<'a, Result<ash_teams::TeamMember, core_api::CoreError>>;
 }
 
 #[deny(dead_code)]

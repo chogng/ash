@@ -33,9 +33,18 @@ impl Invoker {
 }
 
 impl ToolInvoker for Invoker {
-    fn invoke(&self, call: NestedToolCall) -> Result<serde_json::Value, String> {
-        self.calls.lock().unwrap().push(call);
-        Ok(serde_json::json!(self.answer))
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        call: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        std::thread::spawn(move || {
+            let result = (|| -> Result<serde_json::Value, String> {
+                self.calls.lock().unwrap().push(call);
+                Ok(serde_json::json!(self.answer))
+            })();
+            reply.complete(result);
+        });
     }
     fn cancel_cell(&self, id: &CellId) {
         self.cancelled.lock().unwrap().push(id.clone());

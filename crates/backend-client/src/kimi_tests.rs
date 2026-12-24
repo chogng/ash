@@ -15,8 +15,8 @@ fn target() -> ResolvedApiTarget {
     )
 }
 
-#[test]
-fn account_and_usage_use_the_coding_origin_and_preserve_quota_windows() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_and_usage_use_the_coding_origin_and_preserve_quota_windows() {
     let account_transport = Transport::response(
         200,
         r#"{"user_id":"user-1","nickname":"Ada","email":"ada@example.test","user_level_name":"Allegro"}"#,
@@ -25,6 +25,7 @@ fn account_and_usage_use_the_coding_origin_and_preserve_quota_windows() {
     let account = Client::new(&account_transport, &target)
         .unwrap()
         .read_account(&CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(account.user_level_name.as_deref(), Some("Allegro"));
     let request = &account_transport.requests.lock().unwrap()[0];
@@ -44,6 +45,7 @@ fn account_and_usage_use_the_coding_origin_and_preserve_quota_windows() {
     let usage = Client::new(&usage_transport, &target)
         .unwrap()
         .read_usage(&CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(usage.usages.limit_5h.unwrap().used_ratio, 0.125);
     assert_eq!(usage.usages.limit_7d, None);
@@ -54,14 +56,14 @@ fn account_and_usage_use_the_coding_origin_and_preserve_quota_windows() {
     );
 }
 
-#[test]
-fn quota_requests_preserve_status_cancellation_and_invalid_data() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quota_requests_preserve_status_cancellation_and_invalid_data() {
     for status in [401, 403, 429, 503] {
         let transport = Transport::response(status, "{}");
         let target = target();
         let client = Client::new(&transport, &target).unwrap();
         assert_eq!(
-            client.read_usage(&CancellationSource::new().token()),
+            client.read_usage(&CancellationSource::new().token()).await,
             Err(RequestError::HttpStatus(status))
         );
         assert_eq!(transport.requests.lock().unwrap().len(), 1);
@@ -70,7 +72,7 @@ fn quota_requests_preserve_status_cancellation_and_invalid_data() {
     let target = target();
     let client = Client::new(&transport, &target).unwrap();
     assert_eq!(
-        client.read_usage(&CancellationSource::new().token()),
+        client.read_usage(&CancellationSource::new().token()).await,
         Err(RequestError::InvalidResponse)
     );
     let malformed_time = Transport::response(
@@ -80,27 +82,29 @@ fn quota_requests_preserve_status_cancellation_and_invalid_data() {
     assert_eq!(
         Client::new(&malformed_time, &target)
             .unwrap()
-            .read_usage(&CancellationSource::new().token()),
+            .read_usage(&CancellationSource::new().token())
+            .await,
         Err(RequestError::InvalidResponse)
     );
     let missing_usage = Transport::response(200, r#"{}"#);
     assert_eq!(
         Client::new(&missing_usage, &target)
             .unwrap()
-            .read_usage(&CancellationSource::new().token()),
+            .read_usage(&CancellationSource::new().token())
+            .await,
         Err(RequestError::InvalidResponse)
     );
     let cancelled = CancellationSource::new();
     cancelled.cancel();
     assert_eq!(
-        client.read_usage(&cancelled.token()),
+        client.read_usage(&cancelled.token()).await,
         Err(RequestError::Cancelled)
     );
     assert_eq!(transport.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn desktop_quota_normalizes_a_positive_total_and_preserves_the_reset_time() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_quota_normalizes_a_positive_total_and_preserves_the_reset_time() {
     let target = target();
     let cancellation = CancellationSource::new().token();
     let transport = Transport::response(
@@ -110,6 +114,7 @@ fn desktop_quota_normalizes_a_positive_total_and_preserves_the_reset_time() {
     let quota = Client::new(&transport, &target)
         .unwrap()
         .read_desktop_usage(&cancellation)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(quota.used_ratio, 0.25);
@@ -122,13 +127,14 @@ fn desktop_quota_normalizes_a_positive_total_and_preserves_the_reset_time() {
         let transport = Transport::response(200, body);
         let result = Client::new(&transport, &target)
             .unwrap()
-            .read_desktop_usage(&cancellation);
+            .read_desktop_usage(&cancellation)
+            .await;
         assert_eq!(result, Ok(None));
     }
 }
 
-#[test]
-fn desktop_quota_uses_remaining_when_used_is_omitted() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_quota_uses_remaining_when_used_is_omitted() {
     let target = target();
     let cancellation = CancellationSource::new().token();
     for (remaining, expected) in [("400", 0.0), ("300", 0.25), ("0", 1.0)] {
@@ -139,6 +145,7 @@ fn desktop_quota_uses_remaining_when_used_is_omitted() {
         let quota = Client::new(&transport, &target)
             .unwrap()
             .read_desktop_usage(&cancellation)
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(quota.used_ratio, expected);
@@ -146,8 +153,8 @@ fn desktop_quota_uses_remaining_when_used_is_omitted() {
     }
 }
 
-#[test]
-fn desktop_quota_rejects_missing_or_invalid_usage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_quota_rejects_missing_or_invalid_usage() {
     let target = target();
     let cancellation = CancellationSource::new().token();
     for body in [
@@ -160,14 +167,15 @@ fn desktop_quota_rejects_missing_or_invalid_usage() {
         assert_eq!(
             Client::new(&transport, &target)
                 .unwrap()
-                .read_desktop_usage(&cancellation),
+                .read_desktop_usage(&cancellation)
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }
 }
 
-#[test]
-fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
     let target = target();
     let token = CancellationSource::new().token();
     for (body, expected) in [
@@ -192,6 +200,7 @@ fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
         let plan = Client::new(&transport, &target)
             .unwrap()
             .read_subscription(&token)
+            .await
             .unwrap();
         assert_eq!(plan.as_deref(), expected);
     }
@@ -202,6 +211,7 @@ fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
     let balance = Client::new(&transport, &target)
         .unwrap()
         .read_subscription_stats(&token)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(balance.amount_used_ratio, 0.125);
@@ -212,6 +222,7 @@ fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
         Client::new(&empty, &target)
             .unwrap()
             .read_subscription_stats(&token)
+            .await
             .unwrap()
             .is_none()
     );
@@ -219,7 +230,8 @@ fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
     assert!(matches!(
         Client::new(&invalid, &target)
             .unwrap()
-            .read_subscription_stats(&token),
+            .read_subscription_stats(&token)
+            .await,
         Err(RequestError::InvalidResponse)
     ));
 }

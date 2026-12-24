@@ -4,20 +4,25 @@ struct CancellableHttp {
     started: std::sync::mpsc::Sender<()>,
 }
 impl ash_http_client::HttpClient for CancellableHttp {
-    fn execute(&self, _: &HttpRequest) -> std::result::Result<HttpResponse, HttpClientError> {
-        panic!("GitHub must use cancellable HTTP")
-    }
-    fn execute_with_cancellation(
-        &self,
-        _: &HttpRequest,
-        cancellation: &ash_async_utils::CancellationToken,
-    ) -> std::result::Result<HttpResponse, HttpClientError> {
-        self.started.send(()).unwrap();
-        tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .block_on(cancellation.cancelled());
-        Err(HttpClientError::Transport("private-token".into()))
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        cancellation: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.started.send(()).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(cancellation.cancelled());
+            Err(HttpClientError::Transport("private-token".into()))
+        })
     }
 }
 
@@ -31,6 +36,7 @@ async fn cancelling_live_http_ends_reads_and_marks_dispatched_writes_uncertain()
             Arc::new(CancellableHttp { started }),
             source.token(),
         )
+        .await
         .unwrap();
         let canceller = std::thread::spawn(move || {
             entered.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -125,8 +131,20 @@ fn structured_graphql_refusals_do_not_copy_private_server_messages() {
 struct FailedResponseHttp(HttpClientError);
 
 impl ash_http_client::HttpClient for FailedResponseHttp {
-    fn execute(&self, _: &HttpRequest) -> std::result::Result<HttpResponse, HttpClientError> {
-        Err(self.0.clone())
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Err(self.0.clone())
+        })
     }
 }
 
@@ -143,6 +161,7 @@ async fn bounded_response_failures_keep_reads_unavailable_and_dispatched_writes_
                 Arc::new(FailedResponseHttp(error.clone())),
                 source.token(),
             )
+            .await
             .unwrap();
             let repository = crate::tests::repository();
             let response = client

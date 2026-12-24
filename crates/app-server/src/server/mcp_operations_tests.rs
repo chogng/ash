@@ -33,8 +33,9 @@ struct TestOAuthProvider {
     fail_revocation: Mutex<bool>,
 }
 
+#[async_trait::async_trait]
 impl McpOAuthProvider for TestOAuthProvider {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _: &McpOAuthTarget,
         challenge: McpOAuthChallenge<'_>,
@@ -49,7 +50,7 @@ impl McpOAuthProvider for TestOAuthProvider {
         Ok(url.to_string())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthExchangeRequest<'_>,
@@ -61,7 +62,7 @@ impl McpOAuthProvider for TestOAuthProvider {
         })
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthRefreshRequest<'_>,
@@ -74,7 +75,7 @@ impl McpOAuthProvider for TestOAuthProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthRevokeRequest<'_>,
@@ -91,7 +92,7 @@ impl McpOAuthProvider for TestOAuthProvider {
     }
 }
 
-fn server() -> (AppServer, Arc<TestOAuthProvider>, tempfile::TempDir) {
+async fn server() -> (AppServer, Arc<TestOAuthProvider>, tempfile::TempDir) {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let threads = Arc::new(ThreadController::with_store(Arc::new(
@@ -109,12 +110,14 @@ fn server() -> (AppServer, Arc<TestOAuthProvider>, tempfile::TempDir) {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_config_store(config)
     .with_mcp_oauth_service(oauth);
     (server, provider, profile)
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut crate::server::ConnectionState,
     id: u64,
@@ -127,10 +130,13 @@ fn call(
         "method": method,
         "params": params,
     });
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-fn initialize_and_configure(server: &AppServer, connection: &mut crate::server::ConnectionState) {
+async fn initialize_and_configure(
+    server: &AppServer,
+    connection: &mut crate::server::ConnectionState,
+) {
     let initialized = call(
         server,
         connection,
@@ -140,7 +146,8 @@ fn initialize_and_configure(server: &AppServer, connection: &mut crate::server::
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert_eq!(initialized["result"]["capabilities"]["mcpOAuth"], true);
     let configured = call(
         server,
@@ -158,42 +165,43 @@ fn initialize_and_configure(server: &AppServer, connection: &mut crate::server::
                 "enablement": "enabled"
             }
         }),
-    );
+    ).await;
     assert_eq!(configured["result"]["revision"], 1);
 }
 
-#[test]
-fn chat_provider_rejects_malformed_requests_and_servers_without_an_app_route() {
-    let (server, _, _profile) = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_provider_rejects_malformed_requests_and_servers_without_an_app_route() {
+    let (server, _, _profile) = server().await;
     let mut connection = server.connection();
-    initialize_and_configure(&server, &mut connection);
+    initialize_and_configure(&server, &mut connection).await;
     let request = serde_json::json!({
         "serverId": "user:mcp:calendar",
         "catalogGeneration": 1,
         "inputJson": r#"{"version":1,"operation":"describe","data":{}}"#,
     });
     let mut id = 2;
-    let mut run = |params| {
+    let mut run = async |params| {
         id += 1;
-        call(&server, &mut connection, id, "mcp/chatProvider", params)["error"]["code"].clone()
+        call(&server, &mut connection, id, "mcp/chatProvider", params).await["error"]["code"]
+            .clone()
     };
-    assert_eq!(run(request.clone()), -32090);
+    assert_eq!(run(request.clone()).await, -32090);
     let mut missing = request.clone();
     missing["serverId"] = "marketplace:marketplace.missing@ash:mcp:chat-archive".into();
-    assert_eq!(run(missing), -32090);
+    assert_eq!(run(missing).await, -32090);
     let mut arbitrary = request.clone();
     arbitrary["tool"] = "another_tool".into();
-    assert_eq!(run(arbitrary), -32602);
+    assert_eq!(run(arbitrary).await, -32602);
     for input in ["[".to_owned(), "[]".to_owned(), " ".repeat(262_143) + "{}"] {
         let mut invalid = request.clone();
         invalid["inputJson"] = input.into();
-        assert_eq!(run(invalid), -32602);
+        assert_eq!(run(invalid).await, -32602);
     }
 }
 
-#[test]
-fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
-    let (server, _, _profile) = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
+    let (server, _, _profile) = server().await;
     let server = server.with_mcp_status_snapshot(McpRuntimeStatusSnapshot {
         catalog_generation: 7,
         servers: vec![McpServerRuntimeStatus {
@@ -208,7 +216,7 @@ fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
         }],
     });
     let mut connection = server.connection();
-    initialize_and_configure(&server, &mut connection);
+    initialize_and_configure(&server, &mut connection).await;
     let http = call(
         &server,
         &mut connection,
@@ -225,7 +233,7 @@ fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
                 "enablement": "disabled"
             }
         }),
-    );
+    ).await;
     assert_eq!(http["result"]["revision"], 2, "{http}");
     let stdio = call(
         &server,
@@ -243,7 +251,8 @@ fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
                 "enablement": "disabled"
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(stdio["result"]["revision"], 3);
     let status = call(
         &server,
@@ -251,7 +260,8 @@ fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
         5,
         "mcp/server/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let origins = status["result"]["servers"]
         .as_array()
         .unwrap()
@@ -280,12 +290,12 @@ fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
     assert!(!status.to_string().contains("private"));
 }
 
-#[test]
-fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
-    let (server, provider, _profile) = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
+    let (server, provider, _profile) = server().await;
     let changes = server.mcp_runtime.subscribe();
     let mut connection = server.connection();
-    initialize_and_configure(&server, &mut connection);
+    initialize_and_configure(&server, &mut connection).await;
 
     let invalid_redirect = call(
         &server,
@@ -296,7 +306,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
             "serverId": "user:mcp:calendar",
             "redirectUri": "http://remote.example.test/oauth/callback"
         }),
-    );
+    )
+    .await;
     assert_eq!(invalid_redirect["error"]["message"], "InvalidParams");
 
     let started = call(
@@ -308,7 +319,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
             "serverId": "user:mcp:calendar",
             "redirectUri": "http://127.0.0.1:43117/oauth/callback"
         }),
-    );
+    )
+    .await;
     let authorization_url = started["result"]["authorizationUrl"].as_str().unwrap();
     let state = Url::parse(authorization_url)
         .unwrap()
@@ -325,7 +337,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
             "state": state,
             "authorizationCode": "one-shot-code"
         }),
-    );
+    )
+    .await;
     assert_eq!(completed["result"]["serverId"], "user:mcp:calendar");
     assert_eq!(changes.recv().unwrap(), ());
 
@@ -339,7 +352,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
             "state": "wrong",
             "authorizationCode": "one-shot-code"
         }),
-    );
+    )
+    .await;
     assert_eq!(replayed["error"]["message"], "McpOAuthInvalidCallback");
 
     let refreshed = call(
@@ -348,7 +362,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
         6,
         "mcp/oauth/refresh",
         serde_json::json!({"serverId": "user:mcp:calendar"}),
-    );
+    )
+    .await;
     assert_eq!(refreshed["result"]["serverId"], "user:mcp:calendar");
     assert_eq!(*provider.refreshes.lock().unwrap(), 1);
 
@@ -359,7 +374,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
         7,
         "mcp/oauth/revoke",
         serde_json::json!({"serverId": "user:mcp:calendar"}),
-    );
+    )
+    .await;
     assert_eq!(failed_revoke["error"]["message"], "McpOAuthOperationFailed");
     assert_eq!(
         server
@@ -377,7 +393,8 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
         8,
         "mcp/oauth/revoke",
         serde_json::json!({"serverId": "user:mcp:calendar"}),
-    );
+    )
+    .await;
     assert_eq!(revoked["result"]["serverId"], "user:mcp:calendar");
     assert_eq!(*provider.revocations.lock().unwrap(), 2);
     assert_eq!(
@@ -390,18 +407,18 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
     );
 }
 
-#[test]
-fn mcp_oauth_flow_is_connection_owned_and_logout_rejects_an_old_callback() {
-    let (server, _, _profile) = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_oauth_flow_is_connection_owned_and_logout_rejects_an_old_callback() {
+    let (server, _, _profile) = server().await;
     let mut owner = server.connection();
-    initialize_and_configure(&server, &mut owner);
+    initialize_and_configure(&server, &mut owner).await;
     let started = call(
         &server,
         &mut owner,
         50,
         "mcp/oauth/start",
         serde_json::json!({"serverId":"user:mcp:calendar", "redirectUri":"http://127.0.0.1:3333/callback"}),
-    );
+    ).await;
     let state = Url::parse(started["result"]["authorizationUrl"].as_str().unwrap())
         .unwrap()
         .query_pairs()
@@ -415,7 +432,8 @@ fn mcp_oauth_flow_is_connection_owned_and_logout_rejects_an_old_callback() {
         51,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"other","version":"test"}}),
-    );
+    )
+    .await;
     assert!(
         call(
             &server,
@@ -424,11 +442,13 @@ fn mcp_oauth_flow_is_connection_owned_and_logout_rejects_an_old_callback() {
             "mcp/oauth/complete",
             callback.clone()
         )
+        .await
         .get("error")
         .is_some()
     );
     assert!(
         call(&server, &mut owner, 53, "mcp/oauth/complete", callback)
+            .await
             .get("result")
             .is_some()
     );
@@ -438,7 +458,7 @@ fn mcp_oauth_flow_is_connection_owned_and_logout_rejects_an_old_callback() {
         54,
         "mcp/oauth/start",
         serde_json::json!({"serverId":"user:mcp:calendar", "redirectUri":"http://127.0.0.1:3333/callback"}),
-    );
+    ).await;
     let state = Url::parse(pending["result"]["authorizationUrl"].as_str().unwrap())
         .unwrap()
         .query_pairs()
@@ -452,18 +472,19 @@ fn mcp_oauth_flow_is_connection_owned_and_logout_rejects_an_old_callback() {
             "mcp/oauth/logout",
             serde_json::json!({"serverId":"user:mcp:calendar"})
         )
+        .await
         .get("result")
         .is_some()
     );
-    assert!(call(&server, &mut owner, 56, "mcp/oauth/complete", serde_json::json!({"flowId":pending["result"]["flowId"],"state":state,"authorizationCode":"one-shot-code"})).get("error").is_some());
+    assert!(call(&server, &mut owner, 56, "mcp/oauth/complete", serde_json::json!({"flowId":pending["result"]["flowId"],"state":state,"authorizationCode":"one-shot-code"})).await.get("error").is_some());
 }
 
-#[test]
-fn oauth_mutation_rpc_waits_for_retired_transport_before_reply_and_remote_revocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oauth_mutation_rpc_waits_for_retired_transport_before_reply_and_remote_revocation() {
     for method in ["mcp/oauth/logout", "mcp/oauth/revoke"] {
-        let (server, provider, _profile) = server();
+        let (server, provider, _profile) = server().await;
         let mut connection = server.connection();
-        initialize_and_configure(&server, &mut connection);
+        initialize_and_configure(&server, &mut connection).await;
         let started = call(
             &server,
             &mut connection,
@@ -472,7 +493,7 @@ fn oauth_mutation_rpc_waits_for_retired_transport_before_reply_and_remote_revoca
             serde_json::json!({
                 "serverId":"user:mcp:calendar", "redirectUri":"http://127.0.0.1:43117/oauth/callback"
             }),
-        );
+        ).await;
         let state = Url::parse(started["result"]["authorizationUrl"].as_str().unwrap())
             .unwrap()
             .query_pairs()
@@ -480,7 +501,7 @@ fn oauth_mutation_rpc_waits_for_retired_transport_before_reply_and_remote_revoca
             .unwrap();
         assert!(call(&server, &mut connection, 61, "mcp/oauth/complete", serde_json::json!({
             "flowId":started["result"]["flowId"], "state":state, "authorizationCode":"one-shot-code"
-        })).get("result").is_some());
+        })).await.get("result").is_some());
         assert!(
             call(
                 &server,
@@ -489,6 +510,7 @@ fn oauth_mutation_rpc_waits_for_retired_transport_before_reply_and_remote_revoca
                 "mcp/oauth/refresh",
                 serde_json::json!({"serverId":"user:mcp:calendar"})
             )
+            .await
             .get("result")
             .is_some()
         );
@@ -501,35 +523,42 @@ fn oauth_mutation_rpc_waits_for_retired_transport_before_reply_and_remote_revoca
             .as_ref()
             .unwrap()
             .authorization(target)
+            .await
             .unwrap();
         let lifetime = credential.scope().unwrap();
         let pending = lifetime.acquire().unwrap();
-        let (done, received) = std::sync::mpsc::channel();
-        std::thread::scope(|threads| {
-            threads.spawn(|| {
-                done.send(call(
+        {
+            let request = async {
+                call(
                     &server,
                     &mut connection,
                     63,
                     method,
                     serde_json::json!({"serverId":"user:mcp:calendar"}),
-                ))
-                .unwrap();
-            });
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while !lifetime.is_closed() {
-                assert!(std::time::Instant::now() < deadline);
-                std::thread::yield_now();
+                )
+                .await
+            };
+            let release = async {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while !lifetime.is_closed() {
+                    assert!(std::time::Instant::now() < deadline);
+                    tokio::task::yield_now().await;
+                }
+
+                assert_eq!(*provider.revocations.lock().unwrap(), 0);
+                assert!(credential.bearer(None).await.is_err());
+                drop(pending);
+            };
+            tokio::pin!(request);
+            tokio::select! {
+               _ = &mut request => panic!("credential mutation completed before its lease was released"),
+               () = release => {},
             }
-            assert!(received.try_recv().is_err());
-            assert_eq!(*provider.revocations.lock().unwrap(), 0);
-            assert!(credential.bearer(None).is_err());
-            drop(pending);
-            let response = received
-                .recv_timeout(std::time::Duration::from_secs(3))
+            let response = tokio::time::timeout(std::time::Duration::from_secs(3), request)
+                .await
                 .unwrap();
             assert_eq!(response["result"]["serverId"], "user:mcp:calendar");
-        });
+        };
         assert_eq!(
             *provider.revocations.lock().unwrap(),
             usize::from(method.ends_with("revoke"))

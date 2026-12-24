@@ -109,11 +109,11 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     ) -> Option<std::sync::Arc<ash_codebase::CodebaseSemanticService>> {
         AppServer::codebase_semantic_service(self)
     }
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError> {
-        AppServer::emit_hook_event(self, request)
+        AppServer::emit_hook_event(self, request).await
     }
     fn environment_runtime_control(
         &self,
@@ -131,10 +131,10 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::reconcile_active_directory_grant(self, config).await
     }
-    fn reconcile_codebase_runtime(
+    async fn reconcile_codebase_runtime(
         &self,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
-        AppServer::reconcile_codebase_runtime(self)
+        AppServer::reconcile_codebase_runtime(self).await
     }
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig) {
         if let Ok(mut runtime) = self.language.lock() {
@@ -170,11 +170,11 @@ impl super::debug_operations::DebugRequestProcessorContext for AppServer {
         })
     }
 
-    fn debug_adapter_service_for(
+    async fn debug_adapter_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<ash_debug_manager::DebugManager>, super::RpcError> {
-        AppServer::debug_adapter_service_for(self, dir_id)
+        AppServer::debug_adapter_service_for(self, dir_id).await
     }
 }
 
@@ -303,11 +303,11 @@ impl super::extension_config_operations::ExtensionConfigRequestProcessorContext 
 }
 
 impl super::extension_host_operations::ExtensionHostRequestProcessorContext for AppServer {
-    fn file_system_service_for(
+    async fn file_system_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError> {
-        AppServer::file_system_service_for(self, dir_id)
+        AppServer::file_system_service_for(self, dir_id).await
     }
 }
 
@@ -386,6 +386,10 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
 }
 
 impl super::git_operations::GitRequestProcessorContext for AppServer {
+    fn git_executor(&self) -> &tokio::runtime::Handle {
+        self.executor()
+    }
+
     fn git_previews(&self) -> &super::git_previews::GitPreviews {
         &self.git_previews
     }
@@ -422,11 +426,11 @@ impl super::git_operations::GitRequestProcessorContext for AppServer {
             .delete_worktree_session(owner_thread_id, command_id)
             .await
     }
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError> {
-        AppServer::emit_hook_event(self, request)
+        AppServer::emit_hook_event(self, request).await
     }
     fn git_runtime_service(
         &self,
@@ -480,11 +484,11 @@ impl super::instruction_import::InstructionImportRequestProcessorContext for App
 }
 
 impl super::language_operations::LanguageRequestProcessorContext for AppServer {
-    fn file_system_service_for(
+    async fn file_system_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError> {
-        AppServer::file_system_service_for(self, dir_id)
+        AppServer::file_system_service_for(self, dir_id).await
     }
     async fn language_dir_root_for(
         &self,
@@ -553,7 +557,7 @@ impl super::mcp_operations::McpRequestProcessorContext for AppServer {
         self.turn_executor_snapshot()
             .resolve_app_tool_call(origin, binding, name, arguments, id)
     }
-    fn read_tool_resource(
+    async fn read_tool_resource(
         &self,
         call: &ash_protocol::ToolCall,
         binding: &ash_protocol::ToolCallBinding,
@@ -562,6 +566,7 @@ impl super::mcp_operations::McpRequestProcessorContext for AppServer {
     ) -> Result<ash_protocol::ToolOutputArtifact, core_api::CoreError> {
         self.turn_executor_snapshot()
             .read_tool_resource(call, binding, uri, cancellation)
+            .await
     }
     async fn completed_tool_result(
         &self,
@@ -596,28 +601,29 @@ impl super::memories_operations::MemoriesRequestProcessorContext for AppServer {
 }
 
 impl super::network_operations::NetworkRequestProcessorContext for AppServer {
-    fn account_read(&self) -> Result<serde_json::Value, super::RpcError> {
-        self.account_processor().account_read()
+    async fn account_read(&self) -> Result<serde_json::Value, super::RpcError> {
+        self.account_processor().account_read().await
     }
-    fn account_rate_limits_read(
+    async fn account_rate_limits_read(
         &self,
         params: &serde_json::Value,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<serde_json::Value, super::RpcError> {
         self.account_processor()
             .account_rate_limits_read(params, cancellation)
+            .await
     }
-    fn provider_list(&self) -> Result<serde_json::Value, super::RpcError> {
-        self.provider_processor().provider_list()
+    async fn provider_list(&self) -> Result<serde_json::Value, super::RpcError> {
+        self.provider_processor().provider_list().await
     }
 }
 
 impl super::search_operations::SearchRequestProcessorContext for AppServer {
-    fn content_search_service_for(
+    async fn content_search_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError> {
-        AppServer::content_search_service_for(self, dir_id)
+        AppServer::content_search_service_for(self, dir_id).await
     }
     async fn content_search_service_for_session_directory(
         &self,
@@ -659,8 +665,8 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     ) {
         AppServer::cancel_lost_dynamic_tool_owners(self, requests).await
     }
-    fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId) {
-        AppServer::clear_session_dirs(self, session_id)
+    async fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId) {
+        AppServer::clear_session_dirs(self, session_id).await
     }
     async fn collect_message_checkpoints(
         &self,
@@ -668,11 +674,11 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     ) -> Result<(), core_api::CoreError> {
         AppServer::collect_message_checkpoints(self, source).await
     }
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError> {
-        AppServer::emit_hook_event(self, request)
+        AppServer::emit_hook_event(self, request).await
     }
     fn git_turn_changes_runtime(
         &self,
@@ -700,11 +706,11 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
             .read_session_thread_snapshot(session_id, thread_id)
             .await
     }
-    fn resolve_root_agent(
+    async fn resolve_root_agent(
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError> {
-        AppServer::resolve_root_agent(self, selection)
+        AppServer::resolve_root_agent(self, selection).await
     }
     async fn session_catalog_view(
         &self,
@@ -826,11 +832,11 @@ impl super::team_operations::TeamRequestProcessorContext for AppServer {
     ) -> Result<(), core_api::CoreError> {
         AppServer::bind_session_runtime(self, session_id)
     }
-    fn resolve_root_agent(
+    async fn resolve_root_agent(
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError> {
-        AppServer::resolve_root_agent(self, selection)
+        AppServer::resolve_root_agent(self, selection).await
     }
     async fn start_agent_turn_request(
         &self,
@@ -873,7 +879,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         AppServer::resolve_code_review_agent(self)
     }
 
-    fn resolve_project_bot(
+    async fn resolve_project_bot(
         &self,
         project_id: &ash_protocol::ProjectId,
         session_id: &ash_protocol::SessionId,
@@ -885,14 +891,17 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             .project_agents()
             .ok_or_else(unauthorized)?
             .resolve(Some(project_id), session_id, member_id)
+            .await
             .map_err(|_| unauthorized())?;
-        self.resolve_root_agent(&member.role).map_err(|error| {
-            let mut response = super::core_error(error.clone());
-            if let core_api::CoreError::InvalidInput(detail) = error {
-                response.detail = Some(detail);
-            }
-            response
-        })
+        self.resolve_root_agent(&member.role)
+            .await
+            .map_err(|error| {
+                let mut response = super::core_error(error.clone());
+                if let core_api::CoreError::InvalidInput(detail) = error {
+                    response.detail = Some(detail);
+                }
+                response
+            })
     }
     async fn resolve_turn_approval_mode(
         &self,
@@ -931,24 +940,24 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
         let _slot = SLOTS.try_acquire().ok()?;
         let config = self.config.as_ref()?.read_snapshot().ok()?;
-        let selected = LightweightTask::ActivityTitle.resolve(
-            &config.values,
-            self.model_catalog.as_ref(),
-            self.model.as_ref(),
-            &request.conversation_model,
-        )?;
+        let selected = LightweightTask::ActivityTitle
+            .resolve(
+                &config.values,
+                self.model_catalog.as_ref(),
+                self.model.as_ref(),
+                &request.conversation_model,
+            )
+            .await?;
         let source = cancellation.child_source();
-        let timeout = super::request_dispatch::runtime().ok()?.spawn({
-            let source = source.clone();
-            async move {
-                tokio::time::sleep(std::time::Duration::from_secs(6)).await;
-                source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
-            }
-        });
-        let result = request
-            .generate(&self.threads, &selected, &source.token())
+        let result = self
+            .background
+            .handle()
+            .with_deadline(
+                &source,
+                std::time::Duration::from_secs(6),
+                request.generate(&self.threads, &selected, &source.token()),
+            )
             .await;
-        timeout.abort();
         let title = result.ok().flatten()?;
         Some(ActivityTitleResult {
             active: title.active,
@@ -975,17 +984,19 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             .change_directory(mutation, change)
             .await
     }
-    fn read_host_context(
+    async fn read_host_context(
         &self,
         owner: u64,
         resource: &ash_app_server_protocol::protocol::host_resource::HostResourceRef,
     ) -> Result<String, super::RpcError> {
-        crate::host_resource_host::read_context(&self.client_host, owner, resource).map_err(|_| {
-            super::RpcError::new(
-                -32602,
-                ash_app_server_protocol::protocol::error::AppServerErrorName::InvalidParams,
-            )
-        })
+        crate::host_resource_host::read_context(&self.client_host, owner, resource)
+            .await
+            .map_err(|_| {
+                super::RpcError::new(
+                    -32602,
+                    ash_app_server_protocol::protocol::error::AppServerErrorName::InvalidParams,
+                )
+            })
     }
     async fn submit_bound_turn_with_ide(
         &self,
@@ -1053,11 +1064,11 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             .delete_session_request(mutation)
             .await
     }
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError> {
-        AppServer::emit_hook_event(self, request)
+        AppServer::emit_hook_event(self, request).await
     }
     async fn fork_session_request(
         &self,
@@ -1284,7 +1295,7 @@ impl super::queue_operations::QueueRequestProcessorContext for AppServer {
     ) -> Result<(), core_api::CoreError> {
         AppServer::bind_session_runtime(self, session_id)
     }
-    fn normalize_input(
+    async fn normalize_input(
         &self,
         owner: Option<u64>,
         session_id: &ash_protocol::SessionId,
@@ -1292,6 +1303,7 @@ impl super::queue_operations::QueueRequestProcessorContext for AppServer {
     ) -> Result<Vec<ash_protocol::UserInput>, super::RpcError> {
         self.agent_processor()
             .normalize_input(owner, session_id, input)
+            .await
     }
     async fn read_session_thread(
         &self,

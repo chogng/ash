@@ -17,8 +17,8 @@ use ash_protocol::SessionRuntimeResult;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-#[test]
-fn real_provider_registration_roundtrip_authorization_and_release() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_provider_registration_roundtrip_authorization_and_release() {
     let profile = tempfile::tempdir().unwrap();
     let policy = Arc::new(EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap());
     let installation = host::SessionRuntimeInstallation {
@@ -26,6 +26,7 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
         environment: BTreeMap::new(),
     };
     let runtime = host::SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
         profile.path(),
         policy.clone(),
         Some(installation),
@@ -44,6 +45,7 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
                     },
                     &token
                 )
+                .await
                 .unwrap(),
             SessionRuntimeResult::Availability { available: false }
         ));
@@ -57,6 +59,7 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
                 },
                 &token
             )
+            .await
             .is_err()
     );
     assert!(
@@ -68,6 +71,7 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
                 },
                 &token
             )
+            .await
             .is_err()
     );
     let cancelled = CancellationSource::new();
@@ -81,6 +85,7 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
                 },
                 &cancelled.token()
             )
+            .await
             .is_err()
     );
     assert!(runtime.environment().is_empty());
@@ -101,6 +106,7 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
                 },
                 &token
             )
+            .await
             .unwrap(),
         SessionRuntimeResult::Availability { available: false }
     ));
@@ -108,8 +114,8 @@ fn real_provider_registration_roundtrip_authorization_and_release() {
     drop(runtime); // Supervisor closes/reaps the real child even when activation was disabled.
 }
 
-#[test]
-fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     let profile = tempfile::tempdir().unwrap();
     let workspace = profile.path().join("project");
     std::fs::create_dir_all(workspace.join(".devcontainer")).unwrap();
@@ -149,6 +155,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     environment.insert("ASH_DEVCONTAINER_CLI".into(), cli.into_os_string());
     environment.insert("ASH_DOCKER_PATH".into(), docker.clone().into_os_string());
     let runtime = host::SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
         profile.path(),
         policy,
         Some(host::SessionRuntimeInstallation {
@@ -160,25 +167,23 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     .unwrap();
     let source = CancellationSource::new();
     let second_window = CancellationSource::new();
-    let observe = |token| {
+    let observe = async |token| {
         runtime
             .invoke(
                 "ash.dev-containers",
                 SessionRuntimeRequest::ObserveEngineAvailability { available: None },
                 &token,
             )
+            .await
             .unwrap()
     };
-    std::thread::scope(|scope| {
-        let first = scope.spawn(|| observe(source.token()));
-        let second = scope.spawn(|| observe(second_window.token()));
-        for response in [first.join().unwrap(), second.join().unwrap()] {
-            assert!(matches!(
-                response,
-                SessionRuntimeResult::Availability { available: false }
-            ));
-        }
-    });
+    let (first, second) = tokio::join!(observe(source.token()), observe(second_window.token()));
+    for response in [first, second] {
+        assert!(matches!(
+            response,
+            SessionRuntimeResult::Availability { available: false }
+        ));
+    }
     assert!(matches!(
         runtime
             .invoke(
@@ -188,6 +193,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
                 },
                 &source.token(),
             )
+            .await
             .unwrap(),
         SessionRuntimeResult::Availability { available: true }
     ));
@@ -200,7 +206,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
         1
     );
 
-    let available = || {
+    let available = async || {
         matches!(
             runtime
                 .invoke(
@@ -210,15 +216,16 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
                     },
                     &source.token(),
                 )
+                .await
                 .unwrap(),
             SessionRuntimeResult::Availability { available: true }
         )
     };
-    assert!(!available());
+    assert!(!available().await);
     std::fs::write(&daemon_ready, "").unwrap();
-    assert!(available());
+    assert!(available().await);
     std::fs::remove_file(&daemon_ready).unwrap();
-    assert!(!available());
+    assert!(!available().await);
 
     let target = match runtime
         .invoke(
@@ -228,6 +235,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
             },
             &source.token(),
         )
+        .await
         .unwrap()
     {
         SessionRuntimeResult::Target { target } => target,
@@ -246,6 +254,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
                 },
                 &source.token()
             )
+            .await
             .unwrap(),
         SessionRuntimeResult::Released
     ));
@@ -263,6 +272,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     }
     environment.insert("ASH_DOCKER_PATH".into(), docker.into_os_string());
     let runtime = host::SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
         profile.path(),
         policy,
         Some(host::SessionRuntimeInstallation {
@@ -274,7 +284,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     .unwrap();
     assert!(!runtime.is_admitted(&target));
     assert!(
-        matches!(runtime.invoke("ash.dev-containers", SessionRuntimeRequest::List, &source.token()).unwrap(), SessionRuntimeResult::Targets { targets } if targets == vec![target.clone()])
+        matches!(runtime.invoke("ash.dev-containers", SessionRuntimeRequest::List, &source.token()).await.unwrap(), SessionRuntimeResult::Targets { targets } if targets == vec![target.clone()])
     );
     assert!(matches!(
         runtime
@@ -285,6 +295,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
                 },
                 &source.token()
             )
+            .await
             .unwrap(),
         SessionRuntimeResult::Released
     ));
@@ -309,8 +320,8 @@ fn tool(directory: &std::path::Path, name: &str, source: &str) -> std::path::Pat
     path
 }
 
-#[test]
-fn cancelling_a_running_build_releases_its_tool_process_tree() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_running_build_releases_its_tool_process_tree() {
     let profile = tempfile::tempdir().unwrap();
     let workspace = profile.path().join("project");
     std::fs::create_dir_all(workspace.join(".devcontainer")).unwrap();
@@ -337,6 +348,7 @@ fn cancelling_a_running_build_releases_its_tool_process_tree() {
     }
     environment.insert("ASH_DEVCONTAINER_CLI".into(), cli.into_os_string());
     let runtime = host::SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
         profile.path(),
         policy,
         Some(host::SessionRuntimeInstallation {
@@ -348,13 +360,16 @@ fn cancelling_a_running_build_releases_its_tool_process_tree() {
     .unwrap();
     let source = CancellationSource::new();
     let token = source.token();
-    std::thread::scope(|scope| {
-        let request = scope.spawn(|| {
-            runtime.invoke(
-                "ash.dev-containers",
-                SessionRuntimeRequest::Prepare { workspace },
-                &token,
-            )
+    {
+        let provider = runtime.clone();
+        let request = tokio::spawn(async move {
+            provider
+                .invoke(
+                    "ash.dev-containers",
+                    SessionRuntimeRequest::Prepare { workspace },
+                    &token,
+                )
+                .await
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !started.is_file() {
@@ -362,15 +377,15 @@ fn cancelling_a_running_build_releases_its_tool_process_tree() {
                 std::time::Instant::now() < deadline,
                 "the real Provider never launched its tool"
             );
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
         source.cancel();
-        assert!(request.join().unwrap().is_err());
+        assert!(request.await.unwrap().is_err());
         assert!(
             std::time::Instant::now() < deadline,
             "cancellation waited for the build to finish"
         );
-    });
+    }
     assert!(runtime.targets().is_empty());
 }
 

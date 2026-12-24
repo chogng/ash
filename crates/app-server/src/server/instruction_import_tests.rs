@@ -15,13 +15,14 @@ use std::sync::Arc;
 
 struct Model;
 impl core_api::ModelService for Model {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        _: &ash_protocol::ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, core_api::CoreError> {
-        unreachable!("Import must not invoke a model")
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        _: &'a ash_protocol::ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move { unreachable!("Import must not invoke a model") })
     }
 }
 
@@ -32,7 +33,9 @@ async fn setup(root: &Path) -> (AppServer, Value) {
         ))),
         Arc::new(Model),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
             access: ash_protocol::SessionAccess::Workspace,
@@ -84,19 +87,24 @@ fn fixture(root: &Path) {
     .unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_overwriting() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
     let (server, directory) = setup(root.path()).await;
     let mut connection = server.connection();
     let mut request_id = 0;
-    let mut rpc = |method: &str, params: Value| -> Value {
+    let mut rpc = async |method: &str, params: Value| -> Value {
         request_id += 1;
-        let response: Value = serde_json::from_str(&server.handle_json(
-            &mut connection,
-            &json!({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}).to_string(),
-        ))
+        let response: Value = serde_json::from_str(
+            &server
+                .handle_json(
+                    &mut connection,
+                    &json!({"jsonrpc":"2.0","id":request_id,"method":method,"params":params})
+                        .to_string(),
+                )
+                .await,
+        )
         .unwrap();
         assert!(response.get("error").is_none(), "{response}");
         response["result"].clone()
@@ -104,15 +112,17 @@ async fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_ove
     rpc(
         "initialize",
         json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     let preview = rpc(
         "instructions/importPreview",
         json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
-    );
+    )
+    .await;
     assert_eq!(preview["items"].as_array().unwrap().len(), 2);
     assert!(!root.path().join("ASH.md").exists());
     let params = json!({"scope":"directory","source":"copilot","directory":directory,"sources":[],"digest":preview["digest"]});
-    let applied = rpc("instructions/import", params.clone());
+    let applied = rpc("instructions/import", params.clone()).await;
     assert!(
         applied["items"]
             .as_array()
@@ -144,7 +154,7 @@ async fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_ove
             .unwrap()
             .contains("Rust imported rule.")
     );
-    let retried = rpc("instructions/import", params.clone());
+    let retried = rpc("instructions/import", params.clone()).await;
     assert!(
         retried["items"]
             .as_array()
@@ -153,7 +163,7 @@ async fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_ove
             .all(|item| item["status"] == "unchanged")
     );
     std::fs::write(root.path().join("ASH.md"), "User edited rule").unwrap();
-    let conflict = rpc("instructions/import", params);
+    let conflict = rpc("instructions/import", params).await;
     assert_eq!(conflict["items"][0]["status"], "conflict");
     assert_eq!(
         std::fs::read_to_string(root.path().join("ASH.md")).unwrap(),
@@ -161,7 +171,7 @@ async fn instruction_import_rpc_publishes_reviewed_files_and_retries_without_ove
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
@@ -217,7 +227,7 @@ async fn instruction_import_rejects_stale_sources_and_revoked_write_permission()
     assert!(!root.path().join("ASH.md").exists());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
@@ -274,7 +284,7 @@ async fn instruction_import_preserves_manual_selection_and_rejects_invalid_targe
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_refuses_symlink_targets_even_within_the_project() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
@@ -304,7 +314,7 @@ async fn instruction_import_refuses_symlink_targets_even_within_the_project() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_binds_source_identity_and_reports_colliding_rule_names() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
@@ -372,7 +382,7 @@ fn grant_target(server: &AppServer, directory: &Value, root: &Path, permissions:
         .unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_user_catalog() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
@@ -410,12 +420,16 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
     );
     let mut connection = server.connection();
     let mut id = 0;
-    let mut rpc = |method: &str, params: Value| {
+    let mut rpc = async |method: &str, params: Value| {
         id += 1;
-        let response: Value = serde_json::from_str(&server.handle_json(
-            &mut connection,
-            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-        ))
+        let response: Value = serde_json::from_str(
+            &server
+                .handle_json(
+                    &mut connection,
+                    &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
+                )
+                .await,
+        )
         .unwrap();
         assert!(response.get("error").is_none(), "{response}");
         response["result"].clone()
@@ -423,11 +437,13 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
     rpc(
         "initialize",
         json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     let preview = rpc(
         "instructions/importPreview",
         json!({"scope":"user","source":"claude","directory":directory,"sources":[]}),
-    );
+    )
+    .await;
     assert_eq!(
         PathBuf::from(preview["targetDirectory"].as_str().unwrap()),
         dunce::canonicalize(target.path()).unwrap()
@@ -455,7 +471,7 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
         dunce::canonicalize(source.path().join(".claude/notes.md")).unwrap()
     );
     let params = json!({"scope":"user","source":"claude","directory":directory,"sources":[],"digest":preview["digest"]});
-    let applied = rpc("instructions/import", params.clone());
+    let applied = rpc("instructions/import", params.clone()).await;
     assert!(
         applied["items"]
             .as_array()
@@ -484,7 +500,8 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
     let listing = rpc(
         "instructions/list",
         json!({"sessionId":directory["sessionId"]}),
-    );
+    )
+    .await;
     assert!(
         listing["instructions"]
             .as_array()
@@ -493,7 +510,7 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
             .all(|item| item["scope"] == "user")
     );
     assert_eq!(listing["instructions"].as_array().unwrap().len(), 3);
-    let retry = rpc("instructions/import", params.clone());
+    let retry = rpc("instructions/import", params.clone()).await;
     assert!(
         retry["items"]
             .as_array()
@@ -502,7 +519,7 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
             .all(|item| item["status"] == "unchanged")
     );
     std::fs::write(target.path().join("ASH.md"), "User edits").unwrap();
-    let conflict = rpc("instructions/import", params);
+    let conflict = rpc("instructions/import", params).await;
     assert_eq!(conflict["items"][0]["status"], "conflict");
     assert_eq!(
         std::fs::read_to_string(target.path().join("ASH.md")).unwrap(),
@@ -510,7 +527,7 @@ async fn instruction_import_user_rpc_publishes_to_selected_home_and_refreshes_us
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_user_checks_separate_target_permissions_scope_and_home_identity() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
@@ -630,7 +647,7 @@ async fn instruction_import_user_checks_separate_target_permissions_scope_and_ho
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_import_user_rejects_symlink_rule_directory() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();

@@ -156,12 +156,13 @@ impl SshAppServerConnectionOptions {
     }
 
     /// Starts OpenSSH and returns a ready, schema-checked remote App Server session.
-    pub fn connect(
+    pub async fn connect(
         &self,
         client_info: ClientInfo,
         capabilities: ClientCapabilities,
     ) -> Result<AppServerSession, RemoteConnectionError> {
         AppServerSession::start_stdio(self.stdio_command(), client_info, capabilities)
+            .await
             .map_err(RemoteConnectionError::from_client_error)
     }
 
@@ -171,17 +172,18 @@ impl SshAppServerConnectionOptions {
     /// speaks the current typed protocol. It performs no Session, Thread, filesystem, or terminal
     /// operation and is intended for host-owned install/upgrade decisions before a product UI
     /// starts.
-    pub fn probe_compatibility(
+    pub async fn probe_compatibility(
         &self,
         client_info: ClientInfo,
         capabilities: ClientCapabilities,
     ) -> Result<InitializeResult, RemoteConnectionError> {
-        let session = self.connect(client_info, capabilities)?;
+        let session = self.connect(client_info, capabilities).await?;
         let client = session.client();
         let initialization = client.initialization().cloned();
         drop(client);
         let shutdown = session
             .shutdown()
+            .await
             .map_err(|error| RemoteConnectionError::transport(error.to_string()));
         let initialization = initialization.map_err(RemoteConnectionError::from_client_error)?;
         shutdown?;

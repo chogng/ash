@@ -50,8 +50,9 @@ struct OneShotActivation {
     calls: Arc<AtomicU64>,
 }
 
+#[async_trait::async_trait]
 impl ash_extension_api::SkillActivationContributor for OneShotActivation {
-    fn contribute(
+    async fn contribute(
         &self,
         _: ash_extension_api::SkillActivationContext<'_>,
     ) -> Result<Vec<ash_protocol::FrozenSkillActivation>, ash_extension_api::ExtensionError> {
@@ -64,8 +65,9 @@ struct AutomaticActivation {
     calls: Arc<AtomicU64>,
 }
 
+#[async_trait::async_trait]
 impl ash_extension_api::SkillActivationContributor for AutomaticActivation {
-    fn contribute(
+    async fn contribute(
         &self,
         _: ash_extension_api::SkillActivationContext<'_>,
     ) -> Result<Vec<ash_protocol::FrozenSkillActivation>, ash_extension_api::ExtensionError> {
@@ -5130,26 +5132,29 @@ async fn background_usage_counts_responses_without_changing_turn_context_or_jour
     use ash_protocol::ModelUsagePurpose;
     struct BackgroundModel;
     impl core_api::ModelService for BackgroundModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            _: &ash_protocol::ModelRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, CoreError> {
-            Ok(ash_protocol::ModelResponse {
-                output: vec![],
-                stop_reason: ash_protocol::StopReason::MaxOutputTokens,
-                usage: Some(ModelUsage {
-                    input_tokens: Some(10),
-                    output_tokens: Some(3),
-                    cached_input_tokens: Some(4),
-                    reasoning_tokens: Some(2),
-                    ..Default::default()
-                }),
-                billing: Some(ModelResponseBilling {
-                    resolved_model: Some(ModelId::new("actual").unwrap()),
-                    applied_service_tier: None,
-                }),
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            _: &'a ash_protocol::ModelRequest,
+            _: &'a ash_async_utils::CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                Ok(ash_protocol::ModelResponse {
+                    output: vec![],
+                    stop_reason: ash_protocol::StopReason::MaxOutputTokens,
+                    usage: Some(ModelUsage {
+                        input_tokens: Some(10),
+                        output_tokens: Some(3),
+                        cached_input_tokens: Some(4),
+                        reasoning_tokens: Some(2),
+                        ..Default::default()
+                    }),
+                    billing: Some(ModelResponseBilling {
+                        resolved_model: Some(ModelId::new("actual").unwrap()),
+                        applied_service_tier: None,
+                    }),
+                })
             })
         }
     }

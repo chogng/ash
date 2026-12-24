@@ -73,18 +73,23 @@ impl ConnectorCredentialService {
     }
 
     /// Keeps lifecycle credential access inside the exact provider definition and connection lease.
-    pub(crate) fn with_connected_oauth_credential<T>(
+    pub(crate) async fn with_connected_oauth_credential<
+        T,
+        F: Future<Output = Result<T, ConnectorOAuthError>>,
+    >(
         &self,
         connector_id: &ConnectorId,
         connection_generation: ConnectorConnectionGeneration,
         definition: &ConnectorDefinition,
-        invoke: impl FnOnce(SecretValue) -> Result<T, ConnectorOAuthError>,
+        invoke: impl FnOnce(SecretValue) -> F,
     ) -> Option<Result<T, ConnectorOAuthError>> {
-        self.authority.with_account_invocation(
+        let _lease = self.authority.acquire_account_invocation(
             connector_id,
             connection_generation,
             &definition.digest(),
-            || {
+        )?;
+        Some(
+            async {
                 let credential = {
                     let _guard = self
                         .authority
@@ -92,8 +97,9 @@ impl ConnectorCredentialService {
                         .map_err(ConnectorCredentialServiceError::from)?;
                     self.load_connected_credential(connector_id, connection_generation)?
                 };
-                invoke(credential)
-            },
+                invoke(credential).await
+            }
+            .await,
         )
     }
 

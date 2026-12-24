@@ -1,16 +1,15 @@
 use super::*;
 use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
-#[test]
-fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
     let servers = Mutex::new(BTreeMap::new());
     let mut released = Vec::new();
     let mut connected = None;
     let mut admitted = None;
     for index in 0..8 {
-        let server = Arc::new(crate::server::request_dispatch::tests::server());
+        let server = Arc::new(crate::server::request_dispatch::tests::server().await);
         released.push(Arc::downgrade(&server));
         let runtime = Arc::new(DirRuntime::default());
         runtime.last_used.store(index, Ordering::Relaxed);
@@ -29,7 +28,9 @@ fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
             runtime,
         );
     }
-    prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY).unwrap();
+    prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY)
+        .await
+        .unwrap();
     assert_eq!(servers.lock().unwrap().len(), 6);
     assert!(released[0].upgrade().is_some());
     assert!(released[1].upgrade().is_some());
@@ -43,7 +44,9 @@ fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
 
     drop(connected);
     drop(admitted);
-    prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY).unwrap();
+    prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY)
+        .await
+        .unwrap();
     assert_eq!(servers.lock().unwrap().len(), IDLE_DIRECTORY_CACHE_CAPACITY);
     assert!(
         released[..4]
@@ -57,15 +60,19 @@ fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
     );
 }
 
-#[test]
-fn disconnect_retires_only_unreferenced_directory_services() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_retires_only_unreferenced_directory_services() {
     let servers = Mutex::new(BTreeMap::new());
     let mut leases = Vec::new();
     for dir_root in [None, Some("connected"), Some("opening"), Some("idle")] {
         let runtime = Arc::new(DirRuntime::default());
         runtime
             .server
-            .get_or_init(|| Arc::new(crate::server::request_dispatch::tests::server()));
+            .set(Arc::new(
+                crate::server::request_dispatch::tests::server().await,
+            ))
+            .ok()
+            .expect("empty directory slot");
         let key = DirRuntimeKey {
             dir_root: dir_root.map(PathBuf::from),
             dir_grant_source: GrantSource::HostConfiguration,
@@ -77,17 +84,17 @@ fn disconnect_retires_only_unreferenced_directory_services() {
     let connected = Arc::clone(leases[1].server.get().unwrap());
     let opening = Arc::clone(&leases[2]);
     drop(leases);
-    prune_idle_directories(&servers, 0).unwrap();
+    prune_idle_directories(&servers, 0).await.unwrap();
     assert_eq!(servers.lock().unwrap().len(), 3);
     drop((connected, opening));
-    prune_idle_directories(&servers, 0).unwrap();
+    prune_idle_directories(&servers, 0).await.unwrap();
     let remaining = servers.lock().unwrap();
     assert_eq!(remaining.len(), 1);
     assert!(remaining.keys().next().unwrap().dir_root.is_none());
 }
 
-#[test]
-fn evicted_directory_releases_its_agent_tool_graph() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn evicted_directory_releases_its_agent_tool_graph() {
     let profile = tempfile::tempdir().unwrap();
     let roots = (0..7)
         .map(|_| tempfile::tempdir().unwrap())
@@ -96,6 +103,7 @@ fn evicted_directory_releases_its_agent_tool_graph() {
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let first = registry
         .server_for(ConnectionOptions::new(
@@ -104,6 +112,7 @@ fn evicted_directory_releases_its_agent_tool_graph() {
             GrantSource::HostConfiguration,
             None,
         ))
+        .await
         .unwrap();
     let server = Arc::downgrade(&first);
     let agent_tools = Arc::downgrade(&first.multi_agent);
@@ -117,6 +126,7 @@ fn evicted_directory_releases_its_agent_tool_graph() {
                     GrantSource::HostConfiguration,
                     None,
                 ))
+                .await
                 .unwrap(),
         );
     }
@@ -166,8 +176,8 @@ fn omitted_product_services_reuses_the_profile_configuration_and_directory_runti
     assert!(!Arc::ptr_eq(&inherited, &separate));
 }
 
-#[test]
-fn open_rejects_invalid_product_services_before_managed_endpoint_startup() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_rejects_invalid_product_services_before_managed_endpoint_startup() {
     let root = tempfile::tempdir().unwrap();
     let product_services = root.path().join("product-services.json");
     fs::write(&product_services, "{}\n").unwrap();
@@ -178,7 +188,7 @@ fn open_rejects_invalid_product_services_before_managed_endpoint_startup() {
         Some(product_services),
     );
 
-    let Err(error) = ProfileAppServerRegistry::open(host, crate::TEST_ADAPTERS) else {
+    let Err(error) = ProfileAppServerRegistry::open(host, crate::TEST_ADAPTERS).await else {
         panic!("invalid product services were accepted");
     };
 
@@ -195,11 +205,12 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let opening = Arc::new(DirRuntime::default());
     let ready = Arc::new(DirRuntime::default());
-    let server = Arc::new(crate::server::request_dispatch::tests::server());
+    let server = Arc::new(crate::server::request_dispatch::tests::server().await);
     ready.server.get_or_init(|| Arc::clone(&server));
     for (root, runtime) in [(first.path(), Arc::clone(&opening)), (second.path(), ready)] {
         registry.servers.lock().unwrap().insert(
@@ -220,9 +231,9 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
         GrantSource::HostConfiguration,
         None,
     );
-    let first_open = thread::spawn(move || {
+    let first_open = tokio::spawn(async move {
         entered.send(()).unwrap();
-        first_registry.server_for(first_options)
+        first_registry.server_for(first_options).await
     });
     waiting.recv_timeout(Duration::from_secs(3)).unwrap();
     let (done, completed) = mpsc::channel();
@@ -234,7 +245,7 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
         None,
     );
     let lookup = tokio::spawn(async move {
-        let found = second_registry.server_for(second_options).unwrap();
+        let found = second_registry.server_for(second_options).await.unwrap();
         assert_eq!(second_registry.active_terminal_count(), 0);
         assert!(!second_registry.queue_needs_host().await.unwrap());
         done.send(found).unwrap();
@@ -243,11 +254,11 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
     drop(held);
     assert!(Arc::ptr_eq(&found.unwrap(), &server));
     lookup.await.unwrap();
-    first_open.join().unwrap().unwrap();
+    first_open.await.unwrap().unwrap();
 }
 
-#[test]
-fn concurrent_directory_openers_share_one_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_directory_openers_share_one_runtime() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let registry = Arc::new(
@@ -255,6 +266,7 @@ fn concurrent_directory_openers_share_one_runtime() {
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let options = ConnectionOptions::new(
@@ -263,23 +275,20 @@ fn concurrent_directory_openers_share_one_runtime() {
         GrantSource::HostConfiguration,
         None,
     );
-    let gate = Arc::new(std::sync::Barrier::new(3));
+    let gate = Arc::new(tokio::sync::Barrier::new(3));
     let opening = (0..2)
         .map(|_| {
             let registry = Arc::clone(&registry);
             let options = options.clone();
             let gate = Arc::clone(&gate);
-            thread::spawn(move || {
-                gate.wait();
-                registry.server_for(options).unwrap()
+            tokio::spawn(async move {
+                gate.wait().await;
+                registry.server_for(options).await.unwrap()
             })
         })
         .collect::<Vec<_>>();
-    gate.wait();
-    let servers = opening
-        .into_iter()
-        .map(|opener| opener.join().unwrap())
-        .collect::<Vec<_>>();
+    gate.wait().await;
+    let servers = futures::future::try_join_all(opening).await.unwrap();
     assert!(Arc::ptr_eq(&servers[0], &servers[1]));
     assert_eq!(registry.ready_servers().unwrap().len(), 1);
 }
@@ -287,18 +296,25 @@ fn concurrent_directory_openers_share_one_runtime() {
 #[cfg(unix)]
 struct Gateway {
     client: crate::server::request_dispatch::tests::Client,
-    served: Option<thread::JoinHandle<io::Result<()>>>,
+    served: Option<tokio::task::JoinHandle<io::Result<()>>>,
     completed: mpsc::Receiver<()>,
     closed: bool,
 }
 
 #[cfg(unix)]
 impl Gateway {
-    fn start(registry: Arc<ProfileAppServerRegistry>) -> Self {
+    async fn shutdown(mut self) {
+        if !self.closed {
+            self.client.close();
+            self.closed = true;
+        }
+        self.served.take().unwrap().await.unwrap().unwrap();
+    }
+    async fn start(registry: Arc<ProfileAppServerRegistry>) -> Self {
         let (client, host) = crate::server::request_dispatch::tests::Client::pair();
-        let server = Arc::new(crate::server::request_dispatch::tests::server());
+        let server = Arc::new(crate::server::request_dispatch::tests::server().await);
         let (done, completed) = mpsc::channel();
-        let served = thread::spawn(move || {
+        let served = tokio::spawn(async move {
             let (reader, writer) = ash_app_server_transport::LocalStream::pair(host).unwrap();
             let result = super::super::gateway::serve(
                 registry,
@@ -306,7 +322,8 @@ impl Gateway {
                 std::io::BufReader::new(reader),
                 writer,
                 super::super::gateway::RemoteLaunch::from_environment(),
-            );
+            )
+            .await;
             let result = match result {
                 Err(error) if crate::managed::is_peer_disconnect(&error) => Ok(()),
                 result => result,
@@ -331,16 +348,12 @@ impl Drop for Gateway {
         if !self.closed {
             self.client.close();
         }
-        let result = self.served.take().unwrap().join();
-        if !thread::panicking() {
-            result.unwrap().unwrap();
-        }
     }
 }
 
 #[cfg(unix)]
-#[test]
-fn gateway_resolves_managed_files_across_conversations_without_granting_other_paths() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gateway_resolves_managed_files_across_conversations_without_granting_other_paths() {
     use serde_json::json;
 
     let profile = tempfile::tempdir().unwrap();
@@ -391,9 +404,10 @@ fn gateway_resolves_managed_files_across_conversations_without_granting_other_pa
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
-    let mut gateway = Gateway::start(registry);
+    let mut gateway = Gateway::start(registry).await;
     let mut id = 1;
     let mut rpc = |method: &str, params: serde_json::Value| {
         id += 1;
@@ -472,11 +486,12 @@ fn gateway_resolves_managed_files_across_conversations_without_granting_other_pa
     assert_eq!(traversal["error"]["code"], -32602);
     assert!(!source.path().join("hundred.txt").exists());
     assert!(!outside.path().join("unknown.txt").exists());
+    gateway.shutdown().await;
 }
 
 #[cfg(unix)]
-#[test]
-fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
     let profile = tempfile::tempdir().unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
@@ -485,10 +500,12 @@ fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     registry
         .server_for(registry.local_options(second.path()))
+        .await
         .unwrap();
     let opening = Arc::new(DirRuntime::default());
     registry.servers.lock().unwrap().insert(
@@ -499,7 +516,7 @@ fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
         },
         Arc::clone(&opening),
     );
-    let mut gateway = Gateway::start(registry);
+    let mut gateway = Gateway::start(registry).await;
     // Declared after the gateway so a failed read releases startup before joining its owner.
     let held = opening.opening.lock().unwrap();
     gateway.client.send(
@@ -540,11 +557,12 @@ fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
             break;
         }
     }
+    gateway.shutdown().await;
 }
 
 #[cfg(unix)]
-#[test]
-fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let registry = Arc::new(
@@ -552,6 +570,7 @@ fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let opening = Arc::new(DirRuntime::default());
@@ -563,7 +582,7 @@ fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
         },
         Arc::clone(&opening),
     );
-    let mut gateway = Gateway::start(Arc::clone(&registry));
+    let mut gateway = Gateway::start(Arc::clone(&registry)).await;
     let held = opening.opening.lock().unwrap();
     for id in 2..=66 {
         gateway.client.send(
@@ -589,16 +608,21 @@ fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
         .recv_timeout(Duration::from_secs(3))
         .unwrap();
     drop(held);
-    drop(gateway);
+    gateway.shutdown().await;
     let server = registry
         .server_for(registry.local_options(directory.path()))
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
-    server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"verify","version":"1"},"capabilities":{}}}"#);
-    let response: serde_json::Value = serde_json::from_str(&server.handle_json(
-        &mut connection,
-        r#"{"jsonrpc":"2.0","id":2,"method":"session/list","params":{}}"#,
-    ))
+    server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"verify","version":"1"},"capabilities":{}}}"#).await;
+    let response: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(
+                &mut connection,
+                r#"{"jsonrpc":"2.0","id":2,"method":"session/list","params":{}}"#,
+            )
+            .await,
+    )
     .unwrap();
     assert!(
         response["result"]["sessions"]
@@ -607,21 +631,22 @@ fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
             .is_empty(),
         "{response}"
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn gateway_directory_startup_failure_completes_requests_and_preserves_the_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gateway_directory_startup_failure_completes_requests_and_preserves_the_connection() {
     let profile = tempfile::tempdir().unwrap();
     let registry = Arc::new(
         ProfileAppServerRegistry::open(
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
-    let mut gateway = Gateway::start(registry);
+    let mut gateway = Gateway::start(registry).await;
     gateway.client.send(
         2,
         "session/create",
@@ -645,9 +670,10 @@ fn gateway_directory_startup_failure_completes_requests_and_preserves_the_connec
     let response = gateway.client.read();
     assert_eq!(response["id"], 4);
     assert!(response["result"].is_object());
+    gateway.shutdown().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelling_one_directory_waiter_preserves_initialization_for_another_waiter() {
     use ash_async_utils::CancellationSource;
     let profile = tempfile::tempdir().unwrap();
@@ -657,6 +683,7 @@ async fn cancelling_one_directory_waiter_preserves_initialization_for_another_wa
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let opening = Arc::new(DirRuntime::default());
@@ -693,13 +720,14 @@ async fn cancelling_one_directory_waiter_preserves_initialization_for_another_wa
             .unwrap();
         let found = registry
             .server_for(registry.local_options(directory.path()))
+            .await
             .unwrap();
         assert!(Arc::ptr_eq(&server, &found));
         assert_eq!(registry.ready_servers().unwrap().len(), 1);
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_directories() {
     use ash_async_utils::CancellationSource;
     let profile = tempfile::tempdir().unwrap();
@@ -709,6 +737,7 @@ async fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_director
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let shared = blocked_directory(&registry, blocked.path());
     let cancellation = CancellationSource::new();
@@ -744,6 +773,7 @@ async fn shared_directory_waiters_do_not_occupy_workers_needed_by_other_director
             &found,
             &registry
                 .server_for(registry.local_options(other.path()))
+                .await
                 .unwrap()
         ));
     }
@@ -776,7 +806,7 @@ async fn wait_for_directory_waiters(directory: &DirRuntime, count: usize) {
     .expect("directory requests did not register");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelling_directory_wait_removes_registration_without_further_traffic() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -784,6 +814,7 @@ async fn cancelling_directory_wait_removes_registration_without_further_traffic(
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let directory = blocked_directory(&registry, root.path());
     let cancellation = ash_async_utils::CancellationSource::new();
@@ -805,7 +836,7 @@ async fn cancelling_directory_wait_removes_registration_without_further_traffic(
     assert_eq!(registry.startup.waiters.load(Ordering::Acquire), 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_directory_wait_removes_registration_and_preserves_other_waiters() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -813,6 +844,7 @@ async fn dropping_directory_wait_removes_registration_and_preserves_other_waiter
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let directory = blocked_directory(&registry, root.path());
     let cancellation = ash_async_utils::CancellationSource::new();
@@ -831,13 +863,13 @@ async fn dropping_directory_wait_removes_registration_and_preserves_other_waiter
         matches!(&*directory.opening.lock().unwrap(), DirectoryOpening::Running { waiters } if waiters.len() == 1)
     );
     assert_eq!(registry.startup.waiters.load(Ordering::Acquire), 1);
-    let server = Arc::new(crate::server::request_dispatch::tests::server());
+    let server = Arc::new(crate::server::request_dispatch::tests::server().await);
     finish_directory(&directory, Ok(Arc::clone(&server))).unwrap();
     assert!(Arc::ptr_eq(&remaining.await.unwrap(), &server));
     assert_eq!(registry.startup.waiters.load(Ordering::Acquire), 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_directory_initialization_completes_waiters_and_allows_a_new_attempt() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -845,6 +877,7 @@ async fn failed_directory_initialization_completes_waiters_and_allows_a_new_atte
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let directory = blocked_directory(&registry, root.path());
     let cancellation = ash_async_utils::CancellationSource::new();
@@ -860,9 +893,10 @@ async fn failed_directory_initialization_completes_waiters_and_allows_a_new_atte
         wait.await.err().map(io_error).as_deref(),
         Some("initialization failed")
     );
-    assert!(
-        matches!(&*directory.opening.lock().unwrap(), DirectoryOpening::Failed(error) if error == "initialization failed")
-    );
+    assert!(matches!(
+        &*directory.opening.lock().unwrap(),
+        DirectoryOpening::Idle
+    ));
     assert_eq!(registry.startup.waiters.load(Ordering::Acquire), 0);
 
     // The retry creates a real directory runtime. Bound I/O without treating its cold
@@ -880,12 +914,13 @@ async fn failed_directory_initialization_completes_waiters_and_allows_a_new_atte
     ));
     let found = registry
         .server_for(registry.local_options(root.path()))
+        .await
         .unwrap();
     assert!(Arc::ptr_eq(&server, &found));
     assert_eq!(registry.ready_servers().unwrap().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
     let profile = tempfile::tempdir().unwrap();
     let first = tempfile::tempdir().unwrap();
@@ -896,6 +931,7 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let editor_server = registry
         .server_for(ConnectionOptions::new(
@@ -904,6 +940,7 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
             GrantSource::HostConfiguration,
             None,
         ))
+        .await
         .unwrap();
     let tui_server = registry
         .server_for(ConnectionOptions::new(
@@ -912,6 +949,7 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
             GrantSource::HostConfiguration,
             None,
         ))
+        .await
         .unwrap();
     assert!(!Arc::ptr_eq(&editor_server, &tui_server));
     let mut editor = editor_server.product_host_connection();
@@ -921,20 +959,21 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
             server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"ide-test","version":"1"}}}),
-        );
+        ).await;
         assert!(initialized.get("error").is_none(), "{initialized}");
     }
     let registered = crate::tests::call(
         &editor_server,
         &mut editor,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"ide/request","params":{"type":"register","title":"First project","roots":[first.path()],"windowKey":"01234567890123456789012345678901"}}),
-    );
+    ).await;
     assert!(registered.get("error").is_none(), "{registered}");
     let listed = crate::tests::call(
         &tui_server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"ide/request","params":{"type":"list"}}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["windows"][0]["id"],
         registered["result"]["window"]["id"]
@@ -945,25 +984,25 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
         &editor_server,
         &mut another_editor,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"other-ide","version":"1"}}}),
-    );
+    ).await;
     assert!(response.get("error").is_none(), "{response}");
     let another = crate::tests::call(
         &editor_server,
         &mut another_editor,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"ide/request","params":{"type":"register","title":"Another window in the same project","roots":[first.path()],"windowKey":"01234567890123456789012345678902"}}),
-    );
+    ).await;
     assert!(another.get("error").is_none(), "{another}");
     let connected = crate::tests::call(
         &tui_server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"ide/request","params":{"type":"attach","windowKey":"01234567890123456789012345678901"}}),
-    );
+    ).await;
     assert!(connected.get("error").is_none(), "{connected}");
     let session = crate::tests::call(
         &tui_server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/create","params":{"commandId":"ide-context-session","title":"IDE context","access":"workspace", "executionTarget":{"type":"local","root":second.path()}}}),
-    );
+    ).await;
     assert!(session.get("error").is_none(), "{session}");
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread_id = tui_server
@@ -977,35 +1016,40 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
         .thread_id;
     let params = serde_json::json!({"type":"context","sessionId":session_id,"threadId":thread_id});
     let notifications = editor_server.connection_notifications(&editor);
-    std::thread::scope(|scope| {
-        let context = scope.spawn(|| {
-            let response = tui_server.handle_json(
+    {
+        let (context, requested) = tokio::join!(
+            async {
+                let response = tui_server.handle_json(
                 &mut tui,
                 &serde_json::json!({"jsonrpc":"2.0","id":5,"method":"ide/request","params":params})
                     .to_string(),
-            );
-            // A failed context request must also wake the test's reverse-RPC reader.
-            notifications.close();
-            response
-        });
-        let mut requested = false;
-        while notifications.wait() {
-            for raw in notifications.drain() {
-                let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
-                if request["method"] != "ide/hostRequest" {
-                    continue;
+            ).await;
+                // A failed context request must also wake the test's reverse-RPC reader.
+                notifications.close();
+                response
+            },
+            async {
+                let mut requested = false;
+                while notifications.wait().await {
+                    for raw in notifications.drain() {
+                        let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                        if request["method"] != "ide/hostRequest" {
+                            continue;
+                        }
+                        requested = true;
+                        assert_eq!(
+                            request["params"]["roots"],
+                            serde_json::json!([ash_file_access::Dir::open_local(second.path())
+                                .unwrap()
+                                .canonical_path()])
+                        );
+                        editor_server.handle_product_host_response(&editor, serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{"type":"context","context":{"activeFile":{"path":active_file,"version":2,"selections":[{"startLine":1,"startColumn":1,"endLine":1,"endColumn":8,"text":"unsaved","truncated":false}]},"openTabs":[active_file],"dirtyFiles":[active_file]}}})).unwrap();
+                    }
                 }
-                requested = true;
-                assert_eq!(
-                    request["params"]["roots"],
-                    serde_json::json!([ash_file_access::Dir::open_local(second.path())
-                        .unwrap()
-                        .canonical_path()])
-                );
-                editor_server.handle_product_host_response(&editor, serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{"type":"context","context":{"activeFile":{"path":active_file,"version":2,"selections":[{"startLine":1,"startColumn":1,"endLine":1,"endColumn":8,"text":"unsaved","truncated":false}]},"openTabs":[active_file],"dirtyFiles":[active_file]}}})).unwrap();
+                requested
             }
-        }
-        let response: serde_json::Value = serde_json::from_str(&context.join().unwrap()).unwrap();
+        );
+        let response: serde_json::Value = serde_json::from_str(&context).unwrap();
         assert!(response.get("error").is_none(), "{response}");
         assert!(requested, "IDE context must reach the selected window");
         assert_eq!(
@@ -1024,13 +1068,14 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
             response["result"]["window"]["id"],
             registered["result"]["window"]["id"]
         );
-    });
-    editor_server.close_connection(editor);
+    };
+    editor_server.close_connection(editor).await;
     let listed = crate::tests::call(
         &tui_server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"ide/request","params":{"type":"list"}}),
-    );
+    )
+    .await;
     assert!(listed.get("error").is_none(), "{listed}");
     assert_eq!(listed["result"]["preferred"]["type"], "unavailable");
     assert_eq!(
@@ -1041,27 +1086,28 @@ async fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
         &tui_server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":7,"method":"ide/request","params":{"type":"disconnect"}}),
-    );
+    ).await;
     assert_eq!(disconnected["result"]["window"], serde_json::Value::Null);
     assert_eq!(
         listed["result"]["windows"][0]["id"],
         another["result"]["window"]["id"]
     );
-    editor_server.close_connection(another_editor);
+    editor_server.close_connection(another_editor).await;
     let listed = crate::tests::call(
         &tui_server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":8,"method":"ide/request","params":{"type":"list"}}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["windows"], serde_json::json!([]));
-    tui_server.close_connection(tui);
+    tui_server.close_connection(tui).await;
 }
 
-#[test]
-fn idle_deadline_resets_on_use_and_pressure_never_evicts_a_live_directory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idle_deadline_resets_on_use_and_pressure_never_evicts_a_live_directory() {
     let servers = Mutex::new(BTreeMap::new());
     let runtime = Arc::new(DirRuntime::default());
-    let server = Arc::new(crate::server::request_dispatch::tests::server());
+    let server = Arc::new(crate::server::request_dispatch::tests::server().await);
     let weak = Arc::downgrade(&server);
     runtime.server.get_or_init(|| server);
     servers.lock().unwrap().insert(
@@ -1073,24 +1119,26 @@ fn idle_deadline_resets_on_use_and_pressure_never_evicts_a_live_directory() {
         runtime,
     );
     let start = Instant::now();
-    let sweep = |minute, grace| {
-        retire_directories(&servers, 0, start + Duration::from_secs(minute * 60), grace).unwrap()
+    let sweep = async |minute, grace| {
+        retire_directories(&servers, 0, start + Duration::from_secs(minute * 60), grace)
+            .await
+            .unwrap()
     };
-    sweep(0u64, DIRECTORY_IDLE_TIMEOUT);
-    sweep(29, DIRECTORY_IDLE_TIMEOUT);
+    sweep(0u64, DIRECTORY_IDLE_TIMEOUT).await;
+    sweep(29, DIRECTORY_IDLE_TIMEOUT).await;
     let window = weak.upgrade().unwrap();
-    sweep(30, Duration::ZERO);
+    sweep(30, Duration::ZERO).await;
     drop(window);
-    sweep(31, DIRECTORY_IDLE_TIMEOUT);
-    sweep(60, DIRECTORY_IDLE_TIMEOUT);
+    sweep(31, DIRECTORY_IDLE_TIMEOUT).await;
+    sweep(60, DIRECTORY_IDLE_TIMEOUT).await;
     assert!(weak.upgrade().is_some());
-    sweep(61, DIRECTORY_IDLE_TIMEOUT);
+    sweep(61, DIRECTORY_IDLE_TIMEOUT).await;
     assert!(weak.upgrade().is_none());
 }
 
 #[cfg(unix)]
-#[test]
-fn dormant_directory_reopens_the_durable_session_and_releases_its_tools() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dormant_directory_reopens_the_durable_session_and_releases_its_tools() {
     use serde_json::json;
 
     let profile = tempfile::tempdir().unwrap();
@@ -1100,10 +1148,11 @@ fn dormant_directory_reopens_the_durable_session_and_releases_its_tools() {
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let options = registry.local_options(root.path());
-    let mut gateway = Gateway::start(Arc::clone(&registry));
+    let mut gateway = Gateway::start(Arc::clone(&registry)).await;
     gateway.client.send(
         2,
         "session/create",
@@ -1120,25 +1169,28 @@ fn dormant_directory_reopens_the_durable_session_and_releases_its_tools() {
     };
     let session = &created["result"]["session"];
     assert!(session["sessionId"].is_string(), "{created}");
-    let server = registry.server_for(options).unwrap();
+    let server = registry.server_for(options).await.unwrap();
     let mcp = Arc::downgrade(&server.mcp_runtime);
     let tools = Arc::downgrade(&server.multi_agent);
     drop(server);
-    prune_idle_directories(&registry.servers, 0).unwrap();
+    prune_idle_directories(&registry.servers, 0).await.unwrap();
     assert!(mcp.upgrade().is_some());
-    drop(gateway);
+    gateway.shutdown().await;
     let start = Instant::now();
-    retire_directories(&registry.servers, 0, start, DIRECTORY_IDLE_TIMEOUT).unwrap();
+    retire_directories(&registry.servers, 0, start, DIRECTORY_IDLE_TIMEOUT)
+        .await
+        .unwrap();
     retire_directories(
         &registry.servers,
         0,
         start + DIRECTORY_IDLE_TIMEOUT,
         DIRECTORY_IDLE_TIMEOUT,
     )
+    .await
     .unwrap();
     assert!(mcp.upgrade().is_none());
     assert!(tools.upgrade().is_none());
-    let mut gateway = Gateway::start(registry);
+    let mut gateway = Gateway::start(registry).await;
     gateway.client.send(
         2,
         "session/thread/read",

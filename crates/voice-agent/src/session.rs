@@ -145,7 +145,7 @@ impl VoiceAgent {
                         result?;
                     }
                     Some(AgentCommand::Stop) | None => return Ok(()),
-                    Some(AgentCommand::StopPlayback) => { self.audio.stop_playback(); self.room.mute()?; }
+                    Some(AgentCommand::StopPlayback) => { self.audio.stop_playback(); self.room.mute().await?; }
                     Some(AgentCommand::Commentary { delegation_id, text }) => {
                         // A byte bound also bounds byte-level tokens for non-ASCII commentary.
                         if !delegations.contains(&delegation_id) || text.is_empty() || text.len() > 500 { return Err(AgentError::Consumer); }

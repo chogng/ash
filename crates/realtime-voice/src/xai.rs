@@ -57,7 +57,7 @@ fn append(target: &mut String, text: &str) {
 pub(super) async fn run(
     request: CloudDictationRequest,
     stopped: &mut oneshot::Receiver<()>,
-    on_event: &dyn Fn(DictationEvent),
+    on_event: &(dyn Fn(DictationEvent) + Sync),
     input: Option<AudioReceiver>,
 ) -> Result<(), String> {
     let model = ModelRef::new(

@@ -40,7 +40,7 @@ fn ide_discovery_across_directory_hosts_does_not_merge_equal_connection_ids() {
     assert!(registry.get(&b.id).is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_turn_binding_keeps_initiator_and_selected_window_when_selection_changes() {
     let registry = IdeRegistry::default();
     let tui = Arc::new(ClientHost::default());
@@ -145,8 +145,8 @@ fn ide_workspace_change_retires_old_window_identity_and_binding() {
     assert_eq!(registry.list(), vec![next]);
 }
 
-#[test]
-fn ide_requests_return_only_from_the_owning_connection_and_disconnect_wakes_waiters() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_requests_return_only_from_the_owning_connection_and_disconnect_wakes_waiters() {
     let registry = IdeRegistry::default();
     let host = Arc::new(ClientHost::default());
     let outgoing = NotificationQueue::default();
@@ -163,42 +163,47 @@ fn ide_requests_return_only_from_the_owning_connection_and_disconnect_wakes_wait
         )
         .unwrap();
     let target = registry.get(&window.id).unwrap();
-    std::thread::scope(|scope| {
-        let call = scope.spawn(|| {
-            target.request(
-                &IdeHostRequest::OpenFile {
-                    path: "/project/a.rs".into(),
-                    line: Some(4),
-                },
-                &ash_async_utils::CancellationSource::new().token(),
-            )
-        });
+    {
         let listener = outgoing.listener();
-        assert!(listener.wait());
-        let request = listener.drain().remove(0);
-        assert_eq!(request["method"], "ide/hostRequest");
-        assert_eq!(request["params"]["line"], 4);
-        let response =
-            serde_json::json!({"jsonrpc":"2.0", "id":request["id"], "result":{"type":"opened"}});
-        assert!(host.handle_response(2, response.clone()).is_err());
-        assert!(host.handle_response(1, response).unwrap());
-        assert_eq!(call.join().unwrap().unwrap(), IdeHostResult::Opened {});
-        let call = scope.spawn(|| {
-            target.request(
-                &IdeHostRequest::OpenReview {
-                    original: "/project/a.rs".into(),
-                    modified: "/project/b.rs".into(),
-                },
-                &ash_async_utils::CancellationSource::new().token(),
-            )
+        let call = async {
+            target
+                .request(
+                    &IdeHostRequest::OpenFile {
+                        path: "/project/a.rs".into(),
+                        line: Some(4),
+                    },
+                    &ash_async_utils::CancellationSource::new().token(),
+                )
+                .await
+        };
+        let (call, ()) = tokio::join!(call, async {
+            assert!(listener.wait().await);
+            let request = listener.drain().remove(0);
+            assert_eq!(request["method"], "ide/hostRequest");
+            assert_eq!(request["params"]["line"], 4);
+            let response = serde_json::json!({"jsonrpc":"2.0", "id":request["id"], "result":{"type":"opened"}});
+            assert!(host.handle_response(2, response.clone()).is_err());
+            assert!(host.handle_response(1, response).unwrap());
         });
-        assert!(listener.wait());
-        let request = listener.drain().remove(0);
-        host.unregister(1);
-        assert!(matches!(
-            call.join().unwrap(),
-            Err(ClientHostError::CapabilityUnavailable)
-        ));
+        assert_eq!(call.unwrap(), IdeHostResult::Opened {});
+        let call = async {
+            target
+                .request(
+                    &IdeHostRequest::OpenReview {
+                        original: "/project/a.rs".into(),
+                        modified: "/project/b.rs".into(),
+                    },
+                    &ash_async_utils::CancellationSource::new().token(),
+                )
+                .await
+        };
+        let (call, request) = tokio::join!(call, async {
+            assert!(listener.wait().await);
+            let request = listener.drain().remove(0);
+            host.unregister(1);
+            request
+        });
+        assert!(matches!(call, Err(ClientHostError::CapabilityUnavailable)));
         // Late responses to abandoned requests are retired by the existing host transport.
         assert!(
             host.handle_response(
@@ -207,10 +212,10 @@ fn ide_requests_return_only_from_the_owning_connection_and_disconnect_wakes_wait
             )
             .unwrap()
         );
-    });
+    };
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_window_on_the_same_directory_host_can_be_pinned_without_recursive_locking() {
     let registry = IdeRegistry::default();
     let host = Arc::new(ClientHost::default());
@@ -328,7 +333,7 @@ fn ide_terminal_origin_survives_reconnect_without_retargeting_old_turns() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_desktop_handoff_observes_turn_bindings_in_other_directory_peers_and_isolates_clients()
 {
     let first = Arc::new(ClientHost::default());

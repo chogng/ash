@@ -13,6 +13,8 @@ name = "ash-github-authentication"
 path = "src/main.rs"
 
 [dependencies]
+tokio = {workspace=true,features=["rt-multi-thread","macros","time","sync"]}
+async-trait.workspace = true
 external-ext-sdk = { package = "ash-external-ext-sdk", path = "../../sdk/rust" }
 github.workspace = true
 ash-http-client.workspace = true

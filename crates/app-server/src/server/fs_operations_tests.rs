@@ -9,7 +9,7 @@ use serde_json::json;
 use std::fs;
 use std::sync::Arc;
 
-fn server(root: &std::path::Path) -> AppServer {
+async fn server(root: &std::path::Path) -> AppServer {
     AppServer::new(
         Arc::new(ash_core::ThreadController::with_store(Arc::new(
             ash_core::InMemoryThreadStore::default(),
@@ -19,6 +19,8 @@ fn server(root: &std::path::Path) -> AppServer {
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_file_system(Arc::new(LocalFileSystem::new(Grant::for_environment(
         Dir::open_local(root).unwrap(),
@@ -27,10 +29,10 @@ fn server(root: &std::path::Path) -> AppServer {
     ))))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn editor_encoding_requests_write_exact_bytes_and_protect_revisions() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let server = server(dir.path());
+    let server = server(dir.path()).await;
     let connection = server.connection();
     for encoding in ["utf8bom", "utf16le", "utf16be", "gbk", "shiftjis"] {
         let text = "中文";
@@ -53,10 +55,10 @@ async fn editor_encoding_requests_write_exact_bytes_and_protect_revisions() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let server = server(dir.path());
+    let server = server(dir.path()).await;
     let connection = server.connection();
     fs::write(dir.path().join("text"), b"original").unwrap_or_else(|error| panic!("{error}"));
     let error = server
@@ -100,10 +102,10 @@ async fn encoding_failures_do_not_publish_and_legacy_reads_remain_compatible() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn encoded_write_options_keep_unlock_authorization_and_creation_policy() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let server = server(dir.path());
+    let server = server(dir.path()).await;
     let connection = server.connection();
     fs::write(dir.path().join("text"), b"original").unwrap_or_else(|error| panic!("{error}"));
     assert!(server.fs_processor().fs_write_file(&connection, &json!({"path":"text","content":"new","encoding":"utf16le","options":{"mode":"create"}})).await.is_err());
@@ -112,10 +114,10 @@ async fn encoded_write_options_keep_unlock_authorization_and_creation_policy() {
     assert_eq!(fs::read(dir.path().join("text")).unwrap(), b"original");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
     let directory = tempfile::tempdir().unwrap();
-    let server = server(directory.path());
+    let server = server(directory.path()).await;
     let text = "一般中文\n";
     std::fs::write(
         directory.path().join("text"),
@@ -161,7 +163,7 @@ async fn automatic_encoding_read_uses_backend_bytes_and_validates_options() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_boundary() {
     use ash_async_utils::CancellationSource;
     use ash_file_access::PathAccess;
@@ -178,7 +180,7 @@ async fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_bound
     fs::create_dir(root.join("restricted")).unwrap();
     fs::write(root.join("visible/file"), "public").unwrap();
     fs::write(root.join("restricted/file"), "secret").unwrap();
-    let server = server(root);
+    let server = server(root).await;
     let connection = server.connection();
     let owner = connection.connection_id;
     let outbound = crate::server::notification_queue::NotificationQueue::default();
@@ -198,6 +200,7 @@ async fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_bound
                 })
             },
         )
+        .await
         .unwrap();
     // The editor's ordinary filesystem grant covers the whole tree. Only the current
     // document operation adds the Agent's denied subtree, beyond the directory grant.
@@ -225,11 +228,13 @@ async fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_bound
         }],
     )
     .unwrap();
-    let worker = std::thread::spawn(move || {
-        documents.read_with_policy(&worker_path, &policy, &CancellationSource::new().token())
+    let worker = tokio::spawn(async move {
+        documents
+            .read_with_policy(&worker_path, &policy, &CancellationSource::new().token())
+            .await
     });
     let listener = outbound.listener();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     let request = listener.drain().into_iter().next().unwrap();
     let params =
         json!({"path":path, "readAccess":request["params"]["readAccess"], "encoding":"utf8"});
@@ -291,7 +296,7 @@ async fn editor_forwarded_reads_keep_the_agent_proof_at_the_filesystem_rpc_bound
         "result":{"kind":"failed", "message":"denied"}}),
         )
         .unwrap();
-    assert!(worker.join().unwrap().is_err());
+    assert!(worker.await.unwrap().is_err());
     assert!(
         server
             .fs_processor()

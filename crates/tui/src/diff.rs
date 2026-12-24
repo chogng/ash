@@ -92,7 +92,7 @@ pub(crate) enum FileError {
     Unavailable(String),
 }
 
-pub(crate) fn execute<T: JsonRpcTransport>(
+pub(crate) async fn execute<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     command: Command,
 ) -> Event {
@@ -103,6 +103,7 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                     session_id: scope.session_id,
                     thread_id: scope.thread_id,
                 })
+                .await
                 .map(|result| Summary {
                     revision: result.revision,
                     warning: (!result.warnings.is_empty()).then(|| result.warnings.join(" · ")),
@@ -144,6 +145,7 @@ pub(crate) fn execute<T: JsonRpcTransport>(
                     repository_id: repository,
                     path,
                 })
+                .await
                 .map_err(|error| match &error {
                     ClientError::Server { message, .. }
                         if message

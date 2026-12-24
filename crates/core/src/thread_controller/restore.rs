@@ -113,7 +113,14 @@ impl ThreadController {
                 let source = source.ok_or_else(|| CoreError::Journal("Thread file checkpoint owner is unavailable".into()))?;
                 Some(source.restore(&request, &previous.workspace, &target.workspace).await?)
             };
-            self.commit_batch(&batch).await?;
+            if let Err(error) = self.commit_batch(&batch).await {
+                if let Some(restoration) = &mut restoration {
+                    restoration.rollback().await.map_err(|rollback| {
+                        CoreError::Journal(format!("history commit failed ({error}), workspace rollback failed ({rollback})"))
+                    })?;
+                }
+                return Err(error);
+            }
             *snapshot = next;
             if let Some(restoration) = &mut restoration { restoration.commit(); }
             Ok(snapshot.clone())

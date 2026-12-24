@@ -288,6 +288,7 @@ struct PluginRuntimeInvocationFence {
     tool_set: String,
 }
 
+#[async_trait::async_trait]
 impl RuntimeInvocationFence for PluginRuntimeInvocationFence {
     fn chat_session_digest(&self) -> Option<&str> {
         self.digest.as_deref()
@@ -303,7 +304,7 @@ impl RuntimeInvocationFence for PluginRuntimeInvocationFence {
             .is_none_or(PluginInvocationFence::authorizes)
     }
 
-    fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+    async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
         // A fixed activation has no live manager to lease. A live activation
         // must still acquire the exact grant before every dispatch.
         let lease = match &self.activation {

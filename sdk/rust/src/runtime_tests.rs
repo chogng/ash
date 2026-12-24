@@ -63,8 +63,8 @@ impl Extension for CommandsOnly {
     }
 }
 
-#[test]
-fn oversized_callback_returns_a_quota_error_and_keeps_the_runtime_usable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oversized_callback_returns_a_quota_error_and_keeps_the_runtime_usable() {
     let buffer = Buffer::default();
     let options = RuntimeOptions {
         protocol: external_ext_protocol::ProtocolLimits {
@@ -96,9 +96,10 @@ fn oversized_callback_returns_a_quota_error_and_keeps_the_runtime_usable() {
         registrations: Default::default(),
         invocations: Default::default(),
     };
-    runtime.dispatch(initialize(1, 1)).unwrap();
+    runtime.dispatch(initialize(1, 1)).await.unwrap();
     runtime
         .dispatch(activate(2, vec![ExtensionCapability::Command]))
+        .await
         .unwrap();
     for (id, argument) in [(3, "expand"), (5, "small")] {
         runtime
@@ -118,17 +119,18 @@ fn oversized_callback_returns_a_quota_error_and_keeps_the_runtime_usable() {
         while runtime
             .invocations
             .values()
-            .any(|invocation| !invocation.thread.is_finished())
+            .any(|invocation| !invocation.task.is_finished())
         {
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
-        runtime.reap_finished().unwrap();
+        runtime.reap_finished().await.unwrap();
         runtime
             .dispatch(ExtensionHostRequest {
                 context: RequestContext::new(id + 1, 2, 3),
                 request: HostRequestKind::Ping,
             })
+            .await
             .unwrap();
     }
     let replies = responses(&buffer);
@@ -142,7 +144,7 @@ fn oversized_callback_returns_a_quota_error_and_keeps_the_runtime_usable() {
     assert!(
         matches!(&replies[4].response, HostResponseKind::Success(external_ext_protocol::HostSuccess::Invoked(result)) if result.payload == serde_json::json!(["small"]))
     );
-    runtime.deactivate().unwrap();
+    runtime.deactivate().await.unwrap();
 }
 
 fn initialize(id: u64, runtime_api_version: u16) -> ExtensionHostRequest {
@@ -339,8 +341,8 @@ impl Extension for BackgroundWaiter {
     }
 }
 
-#[test]
-fn deactivation_and_failed_activation_unblock_services_before_joining_extension_tasks() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deactivation_and_failed_activation_unblock_services_before_joining_extension_tasks() {
     for fail_activation in [false, true] {
         let buffer = Buffer::default();
         let options = RuntimeOptions::default();
@@ -370,12 +372,14 @@ fn deactivation_and_failed_activation_unblock_services_before_joining_extension_
             registrations: Default::default(),
             invocations: Default::default(),
         };
-        runtime.dispatch(initialize(1, 1)).unwrap();
+        runtime.dispatch(initialize(1, 1)).await.unwrap();
         let (done, finished) = std::sync::mpsc::channel();
-        let cleanup = std::thread::spawn(move || {
-            let outcome = runtime
-                .dispatch(activate(2, vec![]))
-                .and_then(|()| runtime.deactivate());
+        let cleanup = tokio::spawn(async move {
+            let outcome = async {
+                runtime.dispatch(activate(2, vec![])).await?;
+                runtime.deactivate().await
+            }
+            .await;
             done.send(outcome).unwrap();
         });
         let services = services
@@ -396,7 +400,7 @@ fn deactivation_and_failed_activation_unblock_services_before_joining_extension_
                 })
                 .unwrap();
         }
-        cleanup.join().unwrap();
+        cleanup.await.unwrap();
         result
             .expect("deactivation waited on an unclosed SDK service")
             .unwrap();
@@ -406,8 +410,8 @@ fn deactivation_and_failed_activation_unblock_services_before_joining_extension_
     }
 }
 
-#[test]
-fn eof_releases_the_active_extension_exactly_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn eof_releases_the_active_extension_exactly_once() {
     let deactivations = Arc::new(AtomicUsize::new(0));
     let buffer = Buffer::default();
     let requests = [
@@ -422,6 +426,7 @@ fn eof_releases_the_active_extension_exactly_once() {
         buffer.clone(),
         RuntimeOptions::default(),
     )
+    .await
     .unwrap();
     let replies = responses(&buffer);
     for (reply, request) in replies.iter().zip(&requests) {
@@ -433,8 +438,8 @@ fn eof_releases_the_active_extension_exactly_once() {
     assert_eq!(replies.len(), 2);
 }
 
-#[test]
-fn unsupported_api_version_is_rejected_before_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupported_api_version_is_rejected_before_activation() {
     let buffer = Buffer::default();
     run(
         CommandsOnly {
@@ -444,14 +449,15 @@ fn unsupported_api_version_is_rejected_before_activation() {
         buffer.clone(),
         RuntimeOptions::default(),
     )
+    .await
     .unwrap();
     assert!(
         matches!(&responses(&buffer)[0].response, HostResponseKind::Failure(failure) if failure.code == HostErrorCode::UnsupportedRuntimeApiVersion)
     );
 }
 
-#[test]
-fn activation_cannot_publish_undeclared_commands() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activation_cannot_publish_undeclared_commands() {
     let buffer = Buffer::default();
     let deactivations = Arc::new(AtomicUsize::new(0));
     run(
@@ -465,6 +471,7 @@ fn activation_cannot_publish_undeclared_commands() {
         buffer.clone(),
         RuntimeOptions::default(),
     )
+    .await
     .unwrap();
     assert!(
         matches!(&responses(&buffer)[1].response, HostResponseKind::Failure(failure) if failure.code == HostErrorCode::ActivationFailed)
@@ -472,8 +479,8 @@ fn activation_cannot_publish_undeclared_commands() {
     assert_eq!(deactivations.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn malformed_input_and_changed_process_identity_end_the_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_input_and_changed_process_identity_end_the_runtime() {
     for reader in [Cursor::new(b"{}\n".to_vec()), Cursor::new(b"{}".to_vec())] {
         assert!(
             run(
@@ -484,6 +491,7 @@ fn malformed_input_and_changed_process_identity_end_the_runtime() {
                 Buffer::default(),
                 RuntimeOptions::default()
             )
+            .await
             .is_err()
         );
     }
@@ -498,23 +506,21 @@ fn malformed_input_and_changed_process_identity_end_the_runtime() {
             Buffer::default(),
             RuntimeOptions::default()
         )
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn async_cancellation_observes_early_signals_and_deadlines() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn async_cancellation_observes_early_signals_and_deadlines() {
     let token =
         crate::CancellationToken::new(1_900_000_000_000, RequestContext::new(1, 2, 3)).unwrap();
     let pending = token.cancelled();
     token.cancel(crate::CancelReason::Caller);
-    assert_eq!(
-        async_io::block_on(pending).code,
-        crate::HostErrorCode::Cancelled
-    );
+    assert_eq!(pending.await.code, crate::HostErrorCode::Cancelled);
     let expired = crate::CancellationToken::new(1, RequestContext::new(1, 2, 3)).unwrap();
     assert_eq!(
-        async_io::block_on(expired.cancelled()).code,
+        expired.cancelled().await.code,
         crate::HostErrorCode::DeadlineExceeded
     );
 }

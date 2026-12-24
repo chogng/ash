@@ -9,7 +9,6 @@ use crate::CreateThreadRequest;
 use crate::InMemoryThreadStore;
 use crate::ModelSelection;
 use crate::ModelService;
-use crate::ModelStreamSink;
 use crate::SequenceExpectation;
 use crate::StartContextCompactionRequest;
 use crate::StartTurnRequest;
@@ -152,7 +151,7 @@ fn assert_same_start(a: ash_utils_critical_path::Snapshot, b: ash_utils_critical
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn completes_a_text_turn_from_durable_context() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("answer"))]));
@@ -188,7 +187,7 @@ async fn completes_a_text_turn_from_durable_context() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn populates_configured_reasoning_on_model_request() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let reasoning = ReasoningConfig {
@@ -216,7 +215,7 @@ async fn populates_configured_reasoning_on_model_request() {
     assert_eq!(model.requests()[0].reasoning, Some(reasoning));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn turn_reasoning_effort_overrides_the_model_default() {
     let (threads, thread_id, previous_turn_id) = started_turn().await;
     threads
@@ -279,7 +278,7 @@ async fn turn_reasoning_effort_overrides_the_model_default() {
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tool_mode_controls_the_model_facing_catalog() {
     for (mode, expected) in [
         (
@@ -314,7 +313,7 @@ async fn tool_mode_controls_the_model_facing_catalog() {
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
     let (threads, thread_id, turn_id) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
@@ -357,7 +356,7 @@ async fn code_mode_exec_runs_javascript_through_the_durable_tool_path() {
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_scheduler() {
     let (threads, thread_id, turn_id) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
@@ -447,7 +446,7 @@ async fn code_mode_only_runs_concurrent_nested_tools_through_the_durable_schedul
 }
 
 #[cfg(not(feature = "code-mode"))]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn explicit_code_mode_fails_closed_when_the_runtime_feature_is_absent() {
     let (threads, thread_id, turn_id) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
@@ -470,7 +469,7 @@ async fn explicit_code_mode_fails_closed_when_the_runtime_feature_is_absent() {
     assert!(model.requests().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
@@ -628,7 +627,7 @@ async fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() 
     assert_eq!(model.requests().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() {
     let (threads, thread_id, history_turn_id) = started_turn().await;
     let model_ref = ModelRef::new(
@@ -753,12 +752,13 @@ struct CompactionHooks {
     events: std::sync::Mutex<Vec<ash_protocol::HookEvent>>,
 }
 
+#[async_trait::async_trait]
 impl core_api::HookService for CompactionHooks {
     fn has_enabled_event(&self, _: ash_protocol::HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         request: &core_api::HookEventRequest,
         _: &ash_async_utils::CancellationToken,
@@ -767,7 +767,7 @@ impl core_api::HookService for CompactionHooks {
         Ok(core_api::HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &core_api::BeforeToolHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -775,7 +775,7 @@ impl core_api::HookService for CompactionHooks {
         Ok(core_api::BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         _: &core_api::AfterToolHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -783,7 +783,7 @@ impl core_api::HookService for CompactionHooks {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &core_api::TurnCompletedHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -792,7 +792,7 @@ impl core_api::HookService for CompactionHooks {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
     let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
@@ -877,7 +877,7 @@ async fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_windo
     assert_eq!(snapshot.usage.model_invocations, 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
     let (threads, thread_id, history_turn_id) = started_turn().await;
     threads
@@ -934,7 +934,7 @@ async fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
     assert_eq!(snapshot.turns.last().unwrap().status, TurnStatus::Failed);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
     let (threads, thread_id, history_turn_id) = started_turn().await;
     threads
@@ -994,7 +994,7 @@ async fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
     assert!(snapshot.context_checkpoints.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn steering_during_a_model_call_discards_its_stale_completion_and_replans() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) =
@@ -1068,7 +1068,7 @@ async fn steering_during_a_model_call_discards_its_stale_completion_and_replans(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([]));
@@ -1136,7 +1136,7 @@ async fn code_mode_nested_call_is_durable_and_reenters_the_ordinary_scheduler() 
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_invocation_injects_untrusted_evidence_once() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
@@ -1198,7 +1198,7 @@ async fn first_invocation_injects_untrusted_evidence_once() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn final_answer_may_complete_when_goal_usage_reaches_the_budget() {
     let (threads, thread_id, turn_id) = started_turn().await;
     threads
@@ -1233,7 +1233,7 @@ async fn final_answer_may_complete_when_goal_usage_reaches_the_budget() {
     assert_eq!(goal.status, ash_protocol::ThreadGoalStatus::BudgetLimited);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn successful_tool_search_result_loads_deferred_definition_for_next_model_step() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
@@ -1282,7 +1282,7 @@ async fn successful_tool_search_result_loads_deferred_definition_for_next_model_
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
     let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
@@ -1382,7 +1382,7 @@ async fn compacts_durable_history_then_replans_with_the_verified_checkpoint() {
     assert_eq!(requests[1].max_output_tokens, Some(200));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() {
     let (threads, thread_id, first_turn_id) = started_turn().await;
     threads
@@ -1448,12 +1448,12 @@ async fn provider_preflight_tightens_the_budget_and_rechecks_after_compaction() 
     assert!(request_contains(&requests[1], "measured checkpoint"));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn explicit_skill_selection_uses_frozen_digest_and_layered_body() {
     assert_skill_load(ash_extension_api::SKILL_TURN_INPUT_CONTRIBUTOR).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fragment_cannot_impersonate_the_registered_skill_contributor() {
     assert_skill_load("other-extension").await;
 }
@@ -1462,24 +1462,21 @@ async fn assert_skill_load(contributor: &'static str) {
     struct StreamingSkillModel(ScriptedModel);
 
     impl ModelService for StreamingSkillModel {
-        fn invoke(
-            &self,
-            selection: ModelSelection<'_>,
-            request: &ModelRequest,
-            cancellation: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            self.0.invoke(selection, request, cancellation)
-        }
-
-        fn stream(
-            &self,
-            selection: ModelSelection<'_>,
-            request: &ModelRequest,
-            cancellation: &CancellationToken,
-            sink: &mut dyn ModelStreamSink,
-        ) -> Result<ModelResponse, CoreError> {
-            sink.emit(ModelStreamEvent::TextDelta("done".into()))?;
-            self.invoke(selection, request, cancellation)
+        fn execute_async<'a>(
+            &'a self,
+            selection: ModelSelection<'a>,
+            request: &'a ModelRequest,
+            cancellation: &'a CancellationToken,
+            sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                if let Some(sink) = sink {
+                    sink.emit(ModelStreamEvent::TextDelta("done".into()))?;
+                }
+                self.0
+                    .execute_async(selection, request, cancellation, None)
+                    .await
+            })
         }
     }
 
@@ -1613,7 +1610,7 @@ async fn assert_skill_load(contributor: &'static str) {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn executes_a_durable_tool_loop_before_the_next_model_invocation() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let call = ToolCall {
@@ -1669,7 +1666,7 @@ async fn executes_a_durable_tool_loop_before_the_next_model_invocation() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let mut responses = (1..=5)
@@ -1735,7 +1732,7 @@ async fn repeated_identical_tool_failures_stop_at_five_with_a_stable_turn_error(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rejects_a_model_tool_call_outside_the_invocation_capability_scope() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
@@ -1767,7 +1764,7 @@ async fn rejects_a_model_tool_call_outside_the_invocation_capability_scope() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn durable_turn_instructions_stay_frozen_while_harness_context_refreshes() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let instructions = Arc::new(MutableInstructions::new("first instructions"));
@@ -1821,7 +1818,7 @@ async fn durable_turn_instructions_stay_frozen_while_harness_context_refreshes()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn continues_beyond_two_hundred_model_invocations() {
     const TOOL_ROUNDS: usize = 200;
 
@@ -1854,7 +1851,7 @@ async fn continues_beyond_two_hundred_model_invocations() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancellation_interrupts_the_turn_before_invoking_the_model() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("unused"))]));
@@ -1899,7 +1896,7 @@ impl ash_extension_api::TurnInputContributor for CancelInputContribution {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancellation_during_input_contribution_interrupts_without_invoking_the_model() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("unused"))]));
@@ -1924,7 +1921,7 @@ async fn cancellation_during_input_contribution_interrupts_without_invoking_the_
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancellation_after_a_model_response_preserves_its_usage() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let cancellation = CancellationSource::new();
@@ -1952,7 +1949,7 @@ async fn cancellation_after_a_model_response_preserves_its_usage() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_failure_durably_fails_the_turn() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Err(CoreError::Model(
@@ -1981,7 +1978,7 @@ async fn model_failure_durably_fails_the_turn() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retries_transient_model_failures_before_completing() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
@@ -2006,7 +2003,7 @@ async fn retries_transient_model_failures_before_completing() {
     assert_eq!(model.requests().len(), 3);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retries_an_invalid_model_response_once_before_failing_stably() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
@@ -2029,7 +2026,7 @@ async fn retries_an_invalid_model_response_once_before_failing_stably() {
     assert!(failure.retryable);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
     let cases = [
         (
@@ -2072,7 +2069,7 @@ async fn semantic_model_failures_do_not_retry_and_keep_stable_turn_codes() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
     let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
@@ -2101,7 +2098,7 @@ async fn critical_path_keeps_failed_sampling_and_compaction_before_the_retry() {
     assert_same_start(first_text.snapshot, path);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
@@ -2127,7 +2124,7 @@ async fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
     assert!(milestones.try_recv().is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_snapshot() {
     let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let model = Arc::new(CheckpointObservingModel::new(
@@ -2157,7 +2154,7 @@ async fn context_overflow_commits_one_checkpoint_before_retrying_with_the_new_sn
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_context_overflow_fails_stably_without_another_compaction() {
     let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let model = Arc::new(CheckpointObservingModel::new(
@@ -2186,7 +2183,7 @@ async fn a_second_context_overflow_fails_stably_without_another_compaction() {
     assert_eq!(failure.code, StableTurnErrorCode::ContextOverflow);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancellation_during_overflow_compaction_prevents_the_checkpoint_and_retry() {
     let (threads, thread_id, turn_id) = started_turn_with_history().await;
     let model = Arc::new(CheckpointObservingModel::new(
@@ -2224,11 +2221,12 @@ async fn cancellation_during_overflow_compaction_prevents_the_checkpoint_and_ret
     assert!(snapshot.context_overflow_recoveries.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_restart() {
     struct RecoveryModel(Arc<ScriptedModel>);
+    #[async_trait::async_trait]
     impl ModelService for RecoveryModel {
-        fn snapshot(
+        async fn snapshot(
             &self,
             selection: ModelSelection<'_>,
         ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
@@ -2237,13 +2235,14 @@ async fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_rest
                 ModelSelection::Session(_) => Ok(Some(self.0.clone())),
             }
         }
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            unreachable!("model selection failed before dispatch")
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { unreachable!("model selection failed before dispatch") })
         }
     }
     let store = Arc::new(InMemoryThreadStore::default());
@@ -2391,23 +2390,25 @@ async fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_rest
     assert!(unused.requests().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
     struct UnavailableModel;
+    #[async_trait::async_trait]
     impl ModelService for UnavailableModel {
-        fn snapshot(
+        async fn snapshot(
             &self,
             _: ModelSelection<'_>,
         ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
             Err(CoreError::ModelAuthFailed)
         }
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            unreachable!("model selection failed before dispatch")
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { unreachable!("model selection failed before dispatch") })
         }
     }
     struct Guard;
@@ -2463,7 +2464,7 @@ async fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_sta
     assert!(updates.updates().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = Arc::new(ThreadController::with_store(store.clone()));
@@ -2602,7 +2603,7 @@ async fn restart_after_overflow_checkpoint_commit_does_not_replay_the_model_call
     assert_eq!(snapshot.context_overflow_recoveries.len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([
@@ -2659,7 +2660,7 @@ async fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
     assert_eq!(snapshot.turns[0].usage, snapshot.usage);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_usage() {
     let store = Arc::new(InMemoryThreadStore::default());
     let model = ModelRef::new(
@@ -2727,7 +2728,7 @@ async fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_us
     assert_eq!(usage.output_tokens.reported, 40);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restored_usage_baseline_counts_only_new_input_after_restart() {
     let store = Arc::new(InMemoryThreadStore::default());
     let model = ModelRef::new(
@@ -2806,7 +2807,7 @@ async fn restored_usage_baseline_counts_only_new_input_after_restart() {
     assert!(!usage.input_tokens.complete);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_usage_and_goal_projection_are_identical_after_recovery() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = Arc::new(ThreadController::with_store(store.clone()));
@@ -2916,7 +2917,7 @@ async fn model_usage_and_goal_projection_are_identical_after_recovery() {
     assert_eq!(after_restart.goal, before_restart.goal);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unary_turns_commit_the_final_message_without_incremental_updates() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let updates = Arc::new(RecordingUpdates::default());
@@ -2946,7 +2947,7 @@ async fn unary_turns_commit_the_final_message_without_incremental_updates() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn streaming_delta_and_final_item_share_one_identity() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let updates = Arc::new(RecordingUpdates::default());
@@ -3014,7 +3015,7 @@ async fn streaming_delta_and_final_item_share_one_identity() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |candidate| candidate.text == "lo");
@@ -3070,7 +3071,7 @@ async fn streaming_hidden_markup_is_filtered_across_chunk_boundaries() {
     assert!(!streamed_text.contains("private-source"));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() {
     let (threads, slow_thread_id, slow_turn_id) = started_turn().await;
     let (milestones, profiles) =
@@ -3188,7 +3189,7 @@ async fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() 
     )));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn interrupt_propagates_to_the_active_tool_call() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let call = ToolCall {
@@ -3240,7 +3241,7 @@ async fn interrupt_propagates_to_the_active_tool_call() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
@@ -3333,7 +3334,7 @@ struct ScriptedModel {
     reasoning: Option<ReasoningConfig>,
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn abandoned_network_request_cancels_approval_without_restarting_the_tool() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let (milestones, profiles) = observe_milestones(&threads, |_| true);
@@ -3424,25 +3425,28 @@ impl ActionPolicyService for NetworkPromptPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        if request.action().kind() == &ActionKind::NetworkRequest {
-            Ok(ExecutionDecision::AskUser(
-                ash_action_policy::ApprovalRequest::new(
-                    request.action().digest().clone(),
-                    request.action().required_capabilities().clone(),
-                    "approve this destination",
-                ),
-            ))
-        } else {
-            Ok(ExecutionDecision::RunSandboxed(SandboxPolicy::new(
-                FileSystemAccess::ReadOnly,
-                NetworkAccess::Managed,
-            )))
-        }
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            if request.action().kind() == &ActionKind::NetworkRequest {
+                Ok(ExecutionDecision::AskUser(
+                    ash_action_policy::ApprovalRequest::new(
+                        request.action().digest().clone(),
+                        request.action().required_capabilities().clone(),
+                        "approve this destination",
+                    ),
+                ))
+            } else {
+                Ok(ExecutionDecision::RunSandboxed(SandboxPolicy::new(
+                    FileSystemAccess::ReadOnly,
+                    NetworkAccess::Managed,
+                )))
+            }
+        })
     }
 }
 
@@ -3456,67 +3460,67 @@ impl ToolService for NetworkApprovalTool {
         vec![tool_definition("network-tool")]
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(b"network-parent"),
-                ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
-                "run a network command",
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "network-tool"),
-            SandboxCompatibility::Supported(SandboxPolicy::new(
-                FileSystemAccess::ReadOnly,
-                NetworkAccess::Managed,
-            )),
-            ActionPolicyRevision::new("test-policy-v1"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(b"network-parent"),
+                    ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
+                    "run a network command",
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "network-tool"),
+                SandboxCompatibility::Supported(SandboxPolicy::new(
+                    FileSystemAccess::ReadOnly,
+                    NetworkAccess::Managed,
+                )),
+                ActionPolicyRevision::new("test-policy-v1"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        panic!("network tool requires its live interaction context")
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-        _: &ToolExecutionFacts,
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ToolExecutionFacts,
         interactions: Arc<dyn ToolInteractionService>,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.executions.fetch_add(1, Ordering::Relaxed);
-        let review = ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(b"network-request"),
-                ActionKind::NetworkRequest,
-                "connect to example.com:443",
-                CapabilitySet::new([Capability::new(
-                    CapabilityKind::Network,
-                    "https://example.com:443",
-                )]),
-            )
-            .with_network_target("https", "example.com", Some(443)),
-            ActionProvenance::new(ActionSource::BuiltInTool, "network-tool"),
-            SandboxCompatibility::NotApplicable {
-                reason: "the proxy controls the network request".into(),
-            },
-            ActionPolicyRevision::new("test-policy-v1"),
-        );
-        assert!(
-            interactions
-                .approve_network(&review, &self.request_lifetime.token())
-                .is_err()
-        );
-        Ok(ToolExecutionOutput::Failure(
-            "network request abandoned".into(),
-        ))
+        _: &'a mut dyn ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            self.executions.fetch_add(1, Ordering::Relaxed);
+            let review = ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(b"network-request"),
+                    ActionKind::NetworkRequest,
+                    "connect to example.com:443",
+                    CapabilitySet::new([Capability::new(
+                        CapabilityKind::Network,
+                        "https://example.com:443",
+                    )]),
+                )
+                .with_network_target("https", "example.com", Some(443)),
+                ActionProvenance::new(ActionSource::BuiltInTool, "network-tool"),
+                SandboxCompatibility::NotApplicable {
+                    reason: "the proxy controls the network request".into(),
+                },
+                ActionPolicyRevision::new("test-policy-v1"),
+            );
+            assert!(
+                interactions
+                    .approve_network_async(&review, &self.request_lifetime.token())
+                    .await
+                    .is_err()
+            );
+            Ok(ToolExecutionOutput::Failure(
+                "network request abandoned".into(),
+            ))
+        })
     }
 }
 
@@ -3525,8 +3529,9 @@ struct BatchedCompactionModel {
     requests: Mutex<Vec<ModelRequest>>,
 }
 
+#[async_trait::async_trait]
 impl ModelService for BatchedCompactionModel {
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         Ok(ContextBudget::core_managed(
             ContextTokenCount::new(2_400),
             ContextTokenCount::new(200),
@@ -3535,22 +3540,25 @@ impl ModelService for BatchedCompactionModel {
         ))
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        let mut response = text_response("batch checkpoint");
-        response.usage = Some(ModelUsage {
-            input_tokens: Some(100),
-            output_tokens: Some(8),
-            cached_input_tokens: None,
-            cache_write_input_tokens: None,
-            reasoning_tokens: None,
-        });
-        Ok(response)
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            let mut response = text_response("batch checkpoint");
+            response.usage = Some(ModelUsage {
+                input_tokens: Some(100),
+                output_tokens: Some(8),
+                cached_input_tokens: None,
+                cache_write_input_tokens: None,
+                reasoning_tokens: None,
+            });
+            Ok(response)
+        })
     }
 }
 
@@ -3559,35 +3567,28 @@ struct CancellingResponseModel {
 }
 
 impl ModelService for CancellingResponseModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.cancellation.cancel();
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("discarded after cancellation".into())],
-            usage: Some(ModelUsage {
-                input_tokens: Some(9),
-                output_tokens: Some(2),
-                cached_input_tokens: None,
-                cache_write_input_tokens: None,
-                reasoning_tokens: None,
-            }),
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.cancellation.cancel();
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("discarded after cancellation".into())],
+                usage: Some(ModelUsage {
+                    input_tokens: Some(9),
+                    output_tokens: Some(2),
+                    cached_input_tokens: None,
+                    cache_write_input_tokens: None,
+                    reasoning_tokens: None,
+                }),
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
-    }
-
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        _: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        self.invoke(selection, request, cancellation)
     }
 }
 
@@ -3599,64 +3600,59 @@ struct SteeringModel {
 }
 
 impl ModelService for SteeringModel {
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        let first = self.requests.lock().unwrap().is_empty();
-        sink.emit(if first {
-            ModelStreamEvent::ReasoningDelta("stale reasoning".into())
-        } else {
-            ModelStreamEvent::TextDelta("steered answer".into())
-        })?;
-        self.invoke(selection, request, cancellation)
-    }
-
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let invocation = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(request.clone());
-            requests.len()
-        };
-        if invocation == 1 {
-            let sequence =
-                ash_async_utils::block_on(self.threads.read_thread(&self.thread_id))?.sequence;
-            ash_async_utils::block_on(self.threads.steer_turn(
-                &self.thread_id,
-                SteerTurnRequest {
-                    command_id: CommandId::new("steer-during-model").unwrap(),
-                    expected_sequence: SequenceExpectation::Exact(sequence),
-                    turn_id: self.turn_id.clone(),
-                    input: vec![UserInput::Text {
-                        text: "steer toward tests".into(),
-                    }],
-                },
-            ))?;
-            Ok(ModelResponse {
-                output: vec![
-                    ResponseItem::Reasoning("stale reasoning".into()),
-                    ResponseItem::Text("stale answer".into()),
-                    ResponseItem::ToolCall(ToolCall {
-                        id: ToolCallId::new("stale-call").unwrap(),
-                        name: ToolName::new("stale-tool").unwrap(),
-                        arguments: json!({}),
-                    }),
-                ],
-                usage: None,
-                billing: None,
-                stop_reason: StopReason::ToolUse,
-            })
-        } else {
-            Ok(text_response("steered answer"))
-        }
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            if let Some(sink) = sink {
+                let first = self.requests.lock().unwrap().is_empty();
+                sink.emit(if first {
+                    ModelStreamEvent::ReasoningDelta("stale reasoning".into())
+                } else {
+                    ModelStreamEvent::TextDelta("steered answer".into())
+                })?;
+            }
+            let invocation = {
+                let mut requests = self.requests.lock().unwrap();
+                requests.push(request.clone());
+                requests.len()
+            };
+            if invocation == 1 {
+                let sequence =
+                    ash_async_utils::block_on(self.threads.read_thread(&self.thread_id))?.sequence;
+                ash_async_utils::block_on(self.threads.steer_turn(
+                    &self.thread_id,
+                    SteerTurnRequest {
+                        command_id: CommandId::new("steer-during-model").unwrap(),
+                        expected_sequence: SequenceExpectation::Exact(sequence),
+                        turn_id: self.turn_id.clone(),
+                        input: vec![UserInput::Text {
+                            text: "steer toward tests".into(),
+                        }],
+                    },
+                ))?;
+                Ok(ModelResponse {
+                    output: vec![
+                        ResponseItem::Reasoning("stale reasoning".into()),
+                        ResponseItem::Text("stale answer".into()),
+                        ResponseItem::ToolCall(ToolCall {
+                            id: ToolCallId::new("stale-call").unwrap(),
+                            name: ToolName::new("stale-tool").unwrap(),
+                            arguments: json!({}),
+                        }),
+                    ],
+                    usage: None,
+                    billing: None,
+                    stop_reason: StopReason::ToolUse,
+                })
+            } else {
+                Ok(text_response("steered answer"))
+            }
+        })
     }
 }
 
@@ -3690,41 +3686,44 @@ impl CheckpointObservingModel {
 }
 
 impl ModelService for CheckpointObservingModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let invocation = {
-            let mut requests = self.requests.lock().unwrap();
-            let invocation = requests.len();
-            requests.push(request.clone());
-            invocation
-        };
-        if invocation == 0 {
-            return Err(CoreError::ModelContextOverflow);
-        }
-        assert_eq!(invocation, 1, "overflow recovery may retry only once");
-        let snapshot =
-            ash_async_utils::block_on(self.threads.read_thread(&self.thread_id)).unwrap();
-        let checkpoint_id = snapshot
-            .context_overflow_recoveries
-            .get(&self.turn_id)
-            .expect("recovery marker must be durable before the retry");
-        assert_eq!(
-            Some(checkpoint_id),
-            snapshot
-                .context_checkpoints
-                .last()
-                .map(|checkpoint| &checkpoint.checkpoint_id)
-        );
-        assert!(request_contains(request, "overflow checkpoint"));
-        self.second_response
-            .lock()
-            .unwrap()
-            .take()
-            .expect("second response is configured")
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let invocation = {
+                let mut requests = self.requests.lock().unwrap();
+                let invocation = requests.len();
+                requests.push(request.clone());
+                invocation
+            };
+            if invocation == 0 {
+                return Err(CoreError::ModelContextOverflow);
+            }
+            assert_eq!(invocation, 1, "overflow recovery may retry only once");
+            let snapshot =
+                ash_async_utils::block_on(self.threads.read_thread(&self.thread_id)).unwrap();
+            let checkpoint_id = snapshot
+                .context_overflow_recoveries
+                .get(&self.turn_id)
+                .expect("recovery marker must be durable before the retry");
+            assert_eq!(
+                Some(checkpoint_id),
+                snapshot
+                    .context_checkpoints
+                    .last()
+                    .map(|checkpoint| &checkpoint.checkpoint_id)
+            );
+            assert!(request_contains(request, "overflow checkpoint"));
+            self.second_response
+                .lock()
+                .unwrap()
+                .take()
+                .expect("second response is configured")
+        })
     }
 }
 
@@ -3733,15 +3732,13 @@ struct FixedOverflowCompaction {
     calls: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl ContextCompactionService for FixedOverflowCompaction {
-    fn compact(
+    async fn compact(
         &self,
         request: &ContextCompactionRequest,
         _: &CancellationToken,
-        _: &mut dyn FnMut(
-            Option<ModelUsage>,
-            Option<ash_protocol::ModelInvocationTiming>,
-        ) -> Result<core_api::ModelInvocationReceipt, CoreError>,
+        _: &mut dyn crate::CompactionUsageRecorder,
     ) -> Result<crate::ContextCompactionResult, CoreError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         assert!(!request.source_items().is_empty());
@@ -3775,25 +3772,19 @@ impl BlockingOverflowCompaction {
     }
 }
 
+#[async_trait::async_trait]
 impl ContextCompactionService for BlockingOverflowCompaction {
-    fn compact(
+    async fn compact(
         &self,
         _: &ContextCompactionRequest,
         cancellation: &CancellationToken,
-        _: &mut dyn FnMut(
-            Option<ModelUsage>,
-            Option<ash_protocol::ModelInvocationTiming>,
-        ) -> Result<core_api::ModelInvocationReceipt, CoreError>,
+        _: &mut dyn crate::CompactionUsageRecorder,
     ) -> Result<crate::ContextCompactionResult, CoreError> {
         self.entered.store(true, Ordering::Relaxed);
         self.entered_changed.notify_all();
-        loop {
-            if let Err(signal) = cancellation.check() {
-                self.was_cancelled.store(true, Ordering::Relaxed);
-                return Err(CoreError::Cancelled(signal.reason().to_string()));
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
+        let signal = cancellation.cancelled().await;
+        self.was_cancelled.store(true, Ordering::Relaxed);
+        Err(CoreError::Cancelled(signal.reason().to_string()))
     }
 }
 
@@ -3866,8 +3857,9 @@ struct PreflightCompactingModel {
     requests: Mutex<Vec<ModelRequest>>,
 }
 
+#[async_trait::async_trait]
 impl ModelService for PreflightCompactingModel {
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         Ok(ContextBudget::core_managed(
             ContextTokenCount::new(15_000),
             ContextTokenCount::new(200),
@@ -3876,59 +3868,66 @@ impl ModelService for PreflightCompactingModel {
         ))
     }
 
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
         Ok(ContextTokenMeasurementCapability::Remote)
     }
 
-    fn measure_input(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        self.measurements.fetch_add(1, Ordering::Relaxed);
-        let count = if request
-            .instructions
-            .as_deref()
-            .is_some_and(|instructions| instructions.contains("durable context checkpoint"))
-        {
-            9_000
-        } else if request_contains(request, "measured checkpoint") {
-            1_000
-        } else {
-            12_000
-        };
-        let source =
-            ContextTokenMeasurementSource::provider_preflight("test-provider-count-v1").unwrap();
-        Ok(ContextTokenMeasurementOutcome::Measured(
-            ContextTokenMeasurement::exact(ContextTokenCount::new(count), source),
-        ))
+    fn measure_input_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            self.measurements.fetch_add(1, Ordering::Relaxed);
+            let count = if request
+                .instructions
+                .as_deref()
+                .is_some_and(|instructions| instructions.contains("durable context checkpoint"))
+            {
+                9_000
+            } else if request_contains(request, "measured checkpoint") {
+                1_000
+            } else {
+                12_000
+            };
+            let source =
+                ContextTokenMeasurementSource::provider_preflight("test-provider-count-v1")
+                    .unwrap();
+            Ok(ContextTokenMeasurementOutcome::Measured(
+                ContextTokenMeasurement::exact(ContextTokenCount::new(count), source),
+            ))
+        })
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        if request
-            .instructions
-            .as_deref()
-            .is_some_and(|body| body.contains("durable context checkpoint"))
-        {
-            Ok(text_response("measured checkpoint"))
-        } else {
-            Ok(text_response("done"))
-        }
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            if request
+                .instructions
+                .as_deref()
+                .is_some_and(|body| body.contains("durable context checkpoint"))
+            {
+                Ok(text_response("measured checkpoint"))
+            } else {
+                Ok(text_response("done"))
+            }
+        })
     }
 }
 
+#[async_trait::async_trait]
 impl ModelService for CompactingModel {
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         Ok(ContextBudget::core_managed(
             ContextTokenCount::new(2_100),
             ContextTokenCount::new(200),
@@ -3937,30 +3936,33 @@ impl ModelService for CompactingModel {
         ))
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        let is_compaction = request
-            .instructions
-            .as_deref()
-            .is_some_and(|body| body.contains("durable context checkpoint"));
-        let mut response = if is_compaction {
-            text_response("bounded checkpoint")
-        } else {
-            text_response("done")
-        };
-        response.usage = Some(ModelUsage {
-            input_tokens: Some(if is_compaction { 100 } else { 50 }),
-            output_tokens: Some(if is_compaction { 10 } else { 5 }),
-            cached_input_tokens: None,
-            cache_write_input_tokens: None,
-            reasoning_tokens: None,
-        });
-        Ok(response)
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            let is_compaction = request
+                .instructions
+                .as_deref()
+                .is_some_and(|body| body.contains("durable context checkpoint"));
+            let mut response = if is_compaction {
+                text_response("bounded checkpoint")
+            } else {
+                text_response("done")
+            };
+            response.usage = Some(ModelUsage {
+                input_tokens: Some(if is_compaction { 100 } else { 50 }),
+                output_tokens: Some(if is_compaction { 10 } else { 5 }),
+                cached_input_tokens: None,
+                cache_write_input_tokens: None,
+                reasoning_tokens: None,
+            });
+            Ok(response)
+        })
     }
 }
 
@@ -3994,8 +3996,9 @@ impl MutableInstructions {
     }
 }
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for MutableInstructions {
-    fn snapshot(
+    async fn snapshot(
         &self,
         request: &crate::HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
@@ -4044,28 +4047,31 @@ struct InstructionRefreshingModel {
 }
 
 impl ModelService for InstructionRefreshingModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let mut requests = self.requests.lock().unwrap();
-        requests.push(request.clone());
-        if requests.len() == 1 {
-            self.instructions.replace("second instructions");
-            return Ok(ModelResponse {
-                output: vec![ResponseItem::ToolCall(ToolCall {
-                    id: ToolCallId::new("refresh_instructions").unwrap(),
-                    name: ToolName::new("read_file").unwrap(),
-                    arguments: json!({"path": "src/lib.rs"}),
-                })],
-                usage: None,
-                billing: None,
-                stop_reason: StopReason::ToolUse,
-            });
-        }
-        Ok(text_response("done"))
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(request.clone());
+            if requests.len() == 1 {
+                self.instructions.replace("second instructions");
+                return Ok(ModelResponse {
+                    output: vec![ResponseItem::ToolCall(ToolCall {
+                        id: ToolCallId::new("refresh_instructions").unwrap(),
+                        name: ToolName::new("read_file").unwrap(),
+                        arguments: json!({"path": "src/lib.rs"}),
+                    })],
+                    usage: None,
+                    billing: None,
+                    stop_reason: StopReason::ToolUse,
+                });
+            }
+            Ok(text_response("done"))
+        })
     }
 }
 
@@ -4083,25 +4089,28 @@ impl LongRunningToolModel {
 }
 
 impl ModelService for LongRunningToolModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let invocation = self.invocations.fetch_add(1, Ordering::Relaxed);
-        if invocation == self.tool_rounds {
-            return Ok(text_response("done"));
-        }
-        Ok(ModelResponse {
-            output: vec![ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new(format!("call_{invocation}")).unwrap(),
-                name: ToolName::new("weather").unwrap(),
-                arguments: json!({"city": "Paris"}),
-            })],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::ToolUse,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let invocation = self.invocations.fetch_add(1, Ordering::Relaxed);
+            if invocation == self.tool_rounds {
+                return Ok(text_response("done"));
+            }
+            Ok(ModelResponse {
+                output: vec![ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new(format!("call_{invocation}")).unwrap(),
+                    name: ToolName::new("weather").unwrap(),
+                    arguments: json!({"city": "Paris"}),
+                })],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::ToolUse,
+            })
         })
     }
 }
@@ -4138,32 +4147,26 @@ fn chunked_model_citations() -> Vec<ash_protocol::ResponseCitation> {
 }
 
 impl ModelService for ChunkedModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        unreachable!("stream is overridden")
-    }
-
-    fn stream(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        sink.emit(ModelStreamEvent::TextDelta("hel".into()))?;
-        sink.emit(ModelStreamEvent::TextDelta("lo".into()))?;
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Message(ash_protocol::AssistantMessage {
-                id: "completion".into(),
-                text: "hello".into(),
-                phase: None,
-                citations: Some(chunked_model_citations()),
-            })],
-            ..text_response("hello")
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let sink = sink.expect("streaming invocation");
+            sink.emit(ModelStreamEvent::TextDelta("hel".into()))?;
+            sink.emit(ModelStreamEvent::TextDelta("lo".into()))?;
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Message(ash_protocol::AssistantMessage {
+                    id: "completion".into(),
+                    text: "hello".into(),
+                    phase: None,
+                    citations: Some(chunked_model_citations()),
+                })],
+                ..text_response("hello")
+            })
         })
     }
 }
@@ -4171,30 +4174,24 @@ impl ModelService for ChunkedModel {
 struct HiddenMarkupChunkedModel;
 
 impl ModelService for HiddenMarkupChunkedModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        unreachable!("stream is overridden")
-    }
-
-    fn stream(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        sink.emit(ModelStreamEvent::TextDelta("hel<oai-mem-".into()))?;
-        sink.emit(ModelStreamEvent::TextDelta(
-            "citation>private-source</oai-mem-cit".into(),
-        ))?;
-        sink.emit(ModelStreamEvent::TextDelta("ation>lo<".into()))?;
-        Ok(text_response(
-            "hel<oai-mem-citation>private-source</oai-mem-citation>lo<",
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let sink = sink.expect("streaming invocation");
+            sink.emit(ModelStreamEvent::TextDelta("hel<oai-mem-".into()))?;
+            sink.emit(ModelStreamEvent::TextDelta(
+                "citation>private-source</oai-mem-cit".into(),
+            ))?;
+            sink.emit(ModelStreamEvent::TextDelta("ation>lo<".into()))?;
+            Ok(text_response(
+                "hel<oai-mem-citation>private-source</oai-mem-citation>lo<",
+            ))
+        })
     }
 }
 
@@ -4221,59 +4218,53 @@ impl BlockingFirstModel {
 }
 
 impl ModelService for BlockingFirstModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        unreachable!("stream is overridden")
-    }
-
-    fn stream(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        let prompt = request
-            .input
-            .iter()
-            .find_map(|input| match input {
-                InputItem::Message(message) => {
-                    message.content.iter().find_map(|content| match content {
-                        ContentPart::Text(text) => Some(text.as_str()),
-                        ContentPart::ImageAttachment { .. }
-                        | ContentPart::Artifact { .. }
-                        | ContentPart::AudioAttachment { .. }
-                        | ContentPart::AudioUrl { .. } => None,
-                        ContentPart::ImageUrl { .. } => None,
-                    })
-                }
-                InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
-            })
-            .unwrap_or_default();
-        if prompt == "fast" {
-            sink.emit(ModelStreamEvent::TextDelta("fast result".into()))?;
-            return Ok(text_response("fast result"));
-        }
-        sink.emit(ModelStreamEvent::TextDelta("partial".into()))?;
-        self.slow_has_entered.store(true, Ordering::Relaxed);
-        self.entered.notify_all();
-        while !cancellation.is_cancelled() {
-            thread::sleep(Duration::from_millis(1));
-        }
-        // A provider callback can arrive after interruption but before its invocation returns.
-        self.late_delta_rejected.store(
-            matches!(
-                sink.emit(ModelStreamEvent::TextDelta("late result".into())),
-                Err(CoreError::Cancelled(_))
-            ),
-            Ordering::Relaxed,
-        );
-        self.slow_was_cancelled.store(true, Ordering::Relaxed);
-        Err(CoreError::Cancelled("cancelled during stream".into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let sink = sink.expect("streaming invocation");
+            let prompt = request
+                .input
+                .iter()
+                .find_map(|input| match input {
+                    InputItem::Message(message) => {
+                        message.content.iter().find_map(|content| match content {
+                            ContentPart::Text(text) => Some(text.as_str()),
+                            ContentPart::ImageAttachment { .. }
+                            | ContentPart::Artifact { .. }
+                            | ContentPart::AudioAttachment { .. }
+                            | ContentPart::AudioUrl { .. } => None,
+                            ContentPart::ImageUrl { .. } => None,
+                        })
+                    }
+                    InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+                })
+                .unwrap_or_default();
+            if prompt == "fast" {
+                sink.emit(ModelStreamEvent::TextDelta("fast result".into()))?;
+                return Ok(text_response("fast result"));
+            }
+            sink.emit(ModelStreamEvent::TextDelta("partial".into()))?;
+            self.slow_has_entered.store(true, Ordering::Relaxed);
+            self.entered.notify_all();
+            while !cancellation.is_cancelled() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            // A provider callback can arrive after interruption but before its invocation returns.
+            self.late_delta_rejected.store(
+                matches!(
+                    sink.emit(ModelStreamEvent::TextDelta("late result".into())),
+                    Err(CoreError::Cancelled(_))
+                ),
+                Ordering::Relaxed,
+            );
+            self.slow_was_cancelled.store(true, Ordering::Relaxed);
+            Err(CoreError::Cancelled("cancelled during stream".into()))
+        })
     }
 }
 
@@ -4296,8 +4287,9 @@ impl ScriptedModel {
     }
 }
 
+#[async_trait::async_trait]
 impl ModelService for ScriptedModel {
-    fn reasoning_config(
+    async fn reasoning_config(
         &self,
         _: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
@@ -4310,18 +4302,21 @@ impl ModelService for ScriptedModel {
             .or_else(|| self.reasoning.clone()))
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("script contains a response")
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("script contains a response")
+        })
     }
 }
 
@@ -4347,17 +4342,24 @@ impl ToolService for MutableDefinitionsTool {
         }]
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Err(CoreError::Execution("not used".into()))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move { Err(CoreError::Execution("not used".into())) })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution("not used".into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move { Err(CoreError::Execution("not used".into())) })
     }
 }
 
@@ -4388,40 +4390,51 @@ impl ToolService for DeferredWeatherTools {
         }
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
-                "search tools",
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "tool-search"),
-            SandboxCompatibility::Supported(SandboxPolicy::new(
-                FileSystemAccess::ReadOnly,
-                NetworkAccess::Denied,
-            )),
-            ActionPolicyRevision::new("test-policy"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
+                    "search tools",
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "tool-search"),
+                SandboxCompatibility::Supported(SandboxPolicy::new(
+                    FileSystemAccess::ReadOnly,
+                    NetworkAccess::Denied,
+                )),
+                ActionPolicyRevision::new("test-policy"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        match call.name.as_str() {
-            "tool_search" => Ok(ToolExecutionOutput::Success("weather loaded".into())),
-            "weather" => Ok(ToolExecutionOutput::Success(
-                if call.arguments.get("large") == Some(&json!(true)) {
-                    "raw-only-marker".repeat(4096)
-                } else {
-                    "sunny".into()
-                },
-            )),
-            _ => panic!("unexpected tool"),
-        }
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            match call.name.as_str() {
+                "tool_search" => Ok(ToolExecutionOutput::Success("weather loaded".into())),
+                "weather" => Ok(ToolExecutionOutput::Success(
+                    if call.arguments.get("large") == Some(&json!(true)) {
+                        "raw-only-marker".repeat(4096)
+                    } else {
+                        "sunny".into()
+                    },
+                )),
+                _ => panic!("unexpected tool"),
+            }
+        })
     }
 }
 
@@ -4449,63 +4462,62 @@ impl ToolService for InteractiveTool {
         vec![tool_definition("interactive")]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::SystemOperation,
-                "request user input",
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "interactive"),
-            SandboxCompatibility::Supported(SandboxPolicy::new(
-                FileSystemAccess::ReadOnly,
-                NetworkAccess::Denied,
-            )),
-            ActionPolicyRevision::new("test-policy"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::SystemOperation,
+                    "request user input",
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "interactive"),
+                SandboxCompatibility::Supported(SandboxPolicy::new(
+                    FileSystemAccess::ReadOnly,
+                    NetworkAccess::Denied,
+                )),
+                ActionPolicyRevision::new("test-policy"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "interactive execution context is required".into(),
-        ))
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-        _: &ToolExecutionFacts,
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ToolExecutionFacts,
         interactions: Arc<dyn ToolInteractionService>,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let outcome = interactions.request_user_input(RequestUserInput {
-            plan_review: None,
-            questions: vec![UserInputQuestion {
-                required: true,
-                id: "city".into(),
-                header: "City".into(),
-                question: "Which city?".into(),
-                options: Vec::new(),
-                allow_free_form: true,
-                validation: None,
-            }],
-        })?;
-        match outcome {
-            ToolUserInputOutcome::Answered(response) => Ok(ToolExecutionOutput::Success(
-                response.answers["city"].value.clone(),
-            )),
-            ToolUserInputOutcome::Cancelled(reason) => Ok(ToolExecutionOutput::Failure(format!(
-                "interaction cancelled: {reason:?}"
-            ))),
-        }
+        _: &'a mut dyn ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            let outcome = interactions
+                .request_user_input_async(RequestUserInput {
+                    plan_review: None,
+                    questions: vec![UserInputQuestion {
+                        required: true,
+                        id: "city".into(),
+                        header: "City".into(),
+                        question: "Which city?".into(),
+                        options: Vec::new(),
+                        allow_free_form: true,
+                        validation: None,
+                    }],
+                })
+                .await?;
+            match outcome {
+                ToolUserInputOutcome::Answered(response) => Ok(ToolExecutionOutput::Success(
+                    response.answers["city"].value.clone(),
+                )),
+                ToolUserInputOutcome::Cancelled(reason) => Ok(ToolExecutionOutput::Failure(
+                    format!("interaction cancelled: {reason:?}"),
+                )),
+            }
+        })
     }
 }
 
@@ -4532,38 +4544,49 @@ impl ToolService for BlockingTool {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
-                "wait for cancellation",
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "blocking"),
-            SandboxCompatibility::Supported(SandboxPolicy::new(
-                FileSystemAccess::ReadOnly,
-                NetworkAccess::Denied,
-            )),
-            ActionPolicyRevision::new("test-policy"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
+                    "wait for cancellation",
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "blocking"),
+                SandboxCompatibility::Supported(SandboxPolicy::new(
+                    FileSystemAccess::ReadOnly,
+                    NetworkAccess::Denied,
+                )),
+                ActionPolicyRevision::new("test-policy"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.entered.store(true, Ordering::Relaxed);
-        self.entered_changed.notify_all();
-        while !cancellation.is_cancelled() {
-            thread::sleep(Duration::from_millis(1));
-        }
-        self.was_cancelled.store(true, Ordering::Relaxed);
-        Err(CoreError::Cancelled(
-            "cancelled during tool execution".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            self.entered.store(true, Ordering::Relaxed);
+            self.entered_changed.notify_all();
+            while !cancellation.is_cancelled() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            self.was_cancelled.store(true, Ordering::Relaxed);
+            Err(CoreError::Cancelled(
+                "cancelled during tool execution".into(),
+            ))
+        })
     }
 }
 
@@ -4577,32 +4600,43 @@ impl ToolService for WeatherTool {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        let capabilities =
-            CapabilitySet::new([Capability::new(CapabilityKind::Network, "weather.example")]);
-        let sandbox = SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Allowed);
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::NetworkRequest,
-                "read weather",
-                capabilities,
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "weather"),
-            SandboxCompatibility::Supported(sandbox),
-            ActionPolicyRevision::new("test-policy"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            let capabilities =
+                CapabilitySet::new([Capability::new(CapabilityKind::Network, "weather.example")]);
+            let sandbox = SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Allowed);
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::NetworkRequest,
+                    "read weather",
+                    capabilities,
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "weather"),
+                SandboxCompatibility::Supported(sandbox),
+                ActionPolicyRevision::new("test-policy"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        assert!(matches!(authorization, ToolAuthorization::Sandboxed(_)));
-        assert_eq!(call.arguments["city"], "Paris");
-        Ok(ToolExecutionOutput::Success("sunny".into()))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            assert!(matches!(authorization, ToolAuthorization::Sandboxed(_)));
+            assert_eq!(call.arguments["city"], "Paris");
+            Ok(ToolExecutionOutput::Success("sunny".into()))
+        })
     }
 }
 
@@ -4616,32 +4650,46 @@ impl ToolService for ReadInstructionTargetTool {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::NetworkRequest,
-                "read a test file",
-                CapabilitySet::new([Capability::new(CapabilityKind::Network, "weather.example")]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "read_file"),
-            SandboxCompatibility::Supported(SandboxPolicy::new(
-                FileSystemAccess::ReadOnly,
-                NetworkAccess::Allowed,
-            )),
-            ActionPolicyRevision::new("test-policy"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::NetworkRequest,
+                    "read a test file",
+                    CapabilitySet::new([Capability::new(
+                        CapabilityKind::Network,
+                        "weather.example",
+                    )]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "read_file"),
+                SandboxCompatibility::Supported(SandboxPolicy::new(
+                    FileSystemAccess::ReadOnly,
+                    NetworkAccess::Allowed,
+                )),
+                ActionPolicyRevision::new("test-policy"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        assert!(matches!(authorization, ToolAuthorization::Sandboxed(_)));
-        assert_eq!(call.arguments["path"], "src/lib.rs");
-        Ok(ToolExecutionOutput::Success("source".into()))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            assert!(matches!(authorization, ToolAuthorization::Sandboxed(_)));
+            assert_eq!(call.arguments["path"], "src/lib.rs");
+            Ok(ToolExecutionOutput::Success("source".into()))
+        })
     }
 }
 
@@ -4650,18 +4698,31 @@ impl ToolService for FailingWeatherTool {
         WeatherTool.definitions()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        WeatherTool.prepare(call)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            WeatherTool
+                .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                .await
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        authorization: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        assert!(matches!(authorization, ToolAuthorization::Sandboxed(_)));
-        Ok(ToolExecutionOutput::Failure("weather unavailable".into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            assert!(matches!(authorization, ToolAuthorization::Sandboxed(_)));
+            Ok(ToolExecutionOutput::Failure("weather unavailable".into()))
+        })
     }
 }
 
@@ -4674,21 +4735,24 @@ impl ActionPolicyService for RejectingReviewPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::Block(
-            ash_action_policy::BlockReason::ReviewerDenied {
-                assessment_id: ash_protocol::AssessmentId::new("rejected-action"),
-                reason: "review denied".into(),
-            },
-        ))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::Block(
+                ash_action_policy::BlockReason::ReviewerDenied {
+                    assessment_id: ash_protocol::AssessmentId::new("rejected-action"),
+                    reason: "review denied".into(),
+                },
+            ))
+        })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repeated_review_rejections_persist_a_non_retryable_policy_interruption() {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, thread_id, turn_id) =
@@ -4746,15 +4810,18 @@ impl ActionPolicyService for SandboxActionPolicyService {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        let SandboxCompatibility::Supported(policy) = request.sandbox() else {
-            return Err(CoreError::Policy("test action has no sandbox".into()));
-        };
-        Ok(ExecutionDecision::RunSandboxed(*policy))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            let SandboxCompatibility::Supported(policy) = request.sandbox() else {
+                return Err(CoreError::Policy("test action has no sandbox".into()));
+            };
+            Ok(ExecutionDecision::RunSandboxed(*policy))
+        })
     }
 }
 
@@ -4767,18 +4834,27 @@ impl ActionPolicyService for CodeModeControlPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        match request.sandbox() {
-            SandboxCompatibility::Supported(policy) => Ok(ExecutionDecision::RunSandboxed(*policy)),
-            SandboxCompatibility::NotApplicable { .. } => Ok(ExecutionDecision::RunUnsandboxed {
-                grant_id: ash_action_policy::GrantId::new("code-mode-test-grant"),
-            }),
-            SandboxCompatibility::Unsupported { reason } => Err(CoreError::Policy(reason.clone())),
-        }
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            match request.sandbox() {
+                SandboxCompatibility::Supported(policy) => {
+                    Ok(ExecutionDecision::RunSandboxed(*policy))
+                }
+                SandboxCompatibility::NotApplicable { .. } => {
+                    Ok(ExecutionDecision::RunUnsandboxed {
+                        grant_id: ash_action_policy::GrantId::new("code-mode-test-grant"),
+                    })
+                }
+                SandboxCompatibility::Unsupported { reason } => {
+                    Err(CoreError::Policy(reason.clone()))
+                }
+            }
+        })
     }
 }
 
@@ -4897,7 +4973,7 @@ async fn started_turn_with_history() -> (Arc<ThreadController>, ThreadId, TurnId
     (threads, thread_id, turn_id)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "offline model step benchmark; run with --ignored --nocapture --test-threads=1"]
 async fn long_thread_model_step_benchmark() {
     const SAMPLES: usize = 50;
@@ -5172,7 +5248,7 @@ fn wait_for_flag(flag: &AtomicBool, message: &str) {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_failure_details_survive_retry_exhaustion() {
     for stable in [
         ash_protocol::StableTurnError::rate_limited(),
@@ -5239,7 +5315,7 @@ impl ash_extension_api::ContextContributor for NamedContextSource {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn independent_context_sources_survive_rebinding_and_removal() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
@@ -5274,7 +5350,7 @@ async fn independent_context_sources_survive_rebinding_and_removal() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn context_cancellation_and_failure_never_invoke_the_model_with_partial_evidence() {
     for name in ["cancel", "fail"] {
         let (threads, thread_id, turn_id) = started_turn().await;
@@ -5321,8 +5397,9 @@ impl ash_extension_api::ToolLifecycleContributor for ToolLifecycleLog {
 
 struct MissingToolInstructions;
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for MissingToolInstructions {
-    fn snapshot(
+    async fn snapshot(
         &self,
         _: &crate::HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
@@ -5339,7 +5416,7 @@ impl HarnessContextProvider for MissingToolInstructions {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn missing_instructions_return_to_model_without_starting_tool_or_requesting_approval() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let call_id = ToolCallId::new("requires-instructions").unwrap();
@@ -5376,8 +5453,9 @@ async fn missing_instructions_return_to_model_without_starting_tool_or_requestin
 
 struct InstructionReadBarrier;
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for InstructionReadBarrier {
-    fn snapshot(
+    async fn snapshot(
         &self,
         _: &crate::HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
@@ -5405,24 +5483,39 @@ impl ToolService for InstructionBarrierTools {
         definitions.extend(ReadInstructionTargetTool.definitions());
         definitions
     }
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        WeatherTool.prepare(call)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            WeatherTool
+                .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                .await
+        })
     }
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if call.name.as_str() == "read_file" {
-            return Ok(ToolExecutionOutput::Success("Rules".into()));
-        }
-        self.0.fetch_add(1, Ordering::SeqCst);
-        WeatherTool.execute(call, authorization, cancellation)
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a crate::ToolExecutionFacts,
+        interactions: std::sync::Arc<dyn crate::ToolInteractionService>,
+        sink: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            if call.name.as_str() == "read_file" {
+                return Ok(ToolExecutionOutput::Success("Rules".into()));
+            }
+            self.0.fetch_add(1, Ordering::SeqCst);
+            WeatherTool
+                .execute_async(call, authorization, cancellation, facts, interactions, sink)
+                .await
+        })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let tools = Arc::new(InstructionBarrierTools(AtomicUsize::new(0)));
@@ -5482,13 +5575,13 @@ async fn a_read_in_the_same_model_batch_does_not_satisfy_instruction_preflight()
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_publishes_nested_approval_while_the_parent_cell_is_waiting() {
     run_nested_approval(TurnExecutionTerminalState::Completed).await;
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn interrupt_in_nested_approval_retains_the_active_wait_without_a_cell_result() {
     run_nested_approval(TurnExecutionTerminalState::Interrupted).await;
 }
@@ -5500,22 +5593,27 @@ async fn run_nested_approval(end: TurnExecutionTerminalState) {
         fn revision(&self) -> String {
             "test-policy-v1".into()
         }
-        fn decide(
-            &self,
-            request: &ActionReviewRequest,
-            cancellation: &CancellationToken,
-        ) -> Result<ExecutionDecision, CoreError> {
-            if request.action().kind() == &ActionKind::NetworkRequest {
-                Ok(ExecutionDecision::AskUser(
-                    ash_action_policy::ApprovalRequest::new(
-                        request.action().digest().clone(),
-                        request.action().required_capabilities().clone(),
-                        "approve nested weather",
-                    ),
-                ))
-            } else {
-                CodeModeControlPolicy.decide(request, cancellation)
-            }
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            request: &'a ActionReviewRequest,
+            cancellation: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+            Box::pin(async move {
+                if request.action().kind() == &ActionKind::NetworkRequest {
+                    Ok(ExecutionDecision::AskUser(
+                        ash_action_policy::ApprovalRequest::new(
+                            request.action().digest().clone(),
+                            request.action().required_capabilities().clone(),
+                            "approve nested weather",
+                        ),
+                    ))
+                } else {
+                    CodeModeControlPolicy
+                        .decide_async(None, request, cancellation)
+                        .await
+                }
+            })
         }
     }
     struct ApprovedWeather;
@@ -5523,16 +5621,27 @@ async fn run_nested_approval(end: TurnExecutionTerminalState) {
         fn definitions(&self) -> Vec<ToolDefinition> {
             WeatherTool.definitions()
         }
-        fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-            WeatherTool.prepare(call)
+        fn prepare_with_facts<'a>(
+            &'a self,
+            call: &'a ToolCall,
+            _: &'a crate::ToolExecutionFacts,
+        ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+            Box::pin(async move {
+                WeatherTool
+                    .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                    .await
+            })
         }
-        fn execute(
-            &self,
-            _: &ToolCall,
-            _: &ToolAuthorization,
-            _: &CancellationToken,
-        ) -> Result<ToolExecutionOutput, CoreError> {
-            Ok(ToolExecutionOutput::Success("approved weather".into()))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ToolCall,
+            _: &'a ToolAuthorization,
+            _: &'a CancellationToken,
+            _: &'a crate::ToolExecutionFacts,
+            _: std::sync::Arc<dyn crate::ToolInteractionService>,
+            _: &'a mut dyn crate::ToolOutputSink,
+        ) -> crate::ToolServiceFuture<'a> {
+            Box::pin(async move { Ok(ToolExecutionOutput::Success("approved weather".into())) })
         }
     }
     let (threads, thread_id, turn_id) =
@@ -5635,7 +5744,7 @@ async fn run_nested_approval(end: TurnExecutionTerminalState) {
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_nested_results() {
     let (threads, thread_id, turn_id) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
@@ -5696,7 +5805,7 @@ async fn code_mode_search_activates_tools_for_the_next_cell_without_replaying_ne
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority() {
     let (threads, thread_id, first_turn) =
         started_turn_with_tool_mode(ash_protocol::ToolMode::CodeModeOnly).await;
@@ -5774,7 +5883,7 @@ async fn code_mode_thread_values_survive_turn_completion_and_new_turn_authority(
     )));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn encrypted_reasoning_survives_tool_results_and_reloading_thread_history() {
     let store = Arc::new(InMemoryThreadStore::default());
     let (threads, thread_id, turn_id) =
@@ -5861,7 +5970,7 @@ async fn encrypted_reasoning_survives_tool_results_and_reloading_thread_history(
     assert!(model.requests()[0].input.contains(&expected));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_finishes() {
     enum Backlog {
         Superseded,
@@ -5872,52 +5981,58 @@ async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_f
         release: Mutex<std::sync::mpsc::Receiver<()>>,
     }
     impl ModelService for FrozenModel {
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            self.entered.send(()).unwrap();
-            self.release
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
-            Ok(text_response("done"))
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                self.entered.send(()).unwrap();
+                self.release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                Ok(text_response("done"))
+            })
         }
     }
     struct Selector {
         snapshots: AtomicUsize,
         frozen: Arc<dyn ModelService>,
     }
+    #[async_trait::async_trait]
     impl ModelService for Selector {
-        fn snapshot(
+        async fn snapshot(
             &self,
             _: ModelSelection<'_>,
         ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
             self.snapshots.fetch_add(1, Ordering::SeqCst);
             Ok(Some(self.frozen.clone()))
         }
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            unreachable!("the selected connection must execute the Turn")
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { unreachable!("the selected connection must execute the Turn") })
         }
     }
     struct Observer {
         starts: AtomicUsize,
         finished: std::sync::mpsc::Sender<()>,
     }
+    #[async_trait::async_trait]
     impl crate::TurnExecutionObserver for Observer {
-        fn will_execute(&self, _: &crate::TurnExecutionStarted) -> Result<(), CoreError> {
+        async fn will_execute(&self, _: &crate::TurnExecutionStarted) -> Result<(), CoreError> {
             self.starts.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
-        fn did_finish(&self, _: &crate::TurnExecutionFinished) {
+        async fn did_finish(&self, _: &crate::TurnExecutionFinished) {
             let _ = self.finished.send(());
         }
     }
@@ -5926,12 +6041,16 @@ async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_f
         let (blocker_entered_tx, blocker_entered_rx) = std::sync::mpsc::channel();
         let (blocker_release_tx, blocker_release_rx) = std::sync::mpsc::channel();
         threads
-            .enqueue_turn_execution(&thread_id, &TurnId::new("blocker").unwrap(), move |_| {
-                blocker_entered_tx.send(()).unwrap();
-                blocker_release_rx
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap();
-            })
+            .enqueue_turn_execution(
+                &thread_id,
+                &TurnId::new("blocker").unwrap(),
+                move |_| async move {
+                    blocker_entered_tx.send(()).unwrap();
+                    blocker_release_rx
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                },
+            )
             .await
             .unwrap();
         blocker_entered_rx
@@ -5965,7 +6084,7 @@ async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_f
                         .enqueue_turn_execution(
                             &thread_id,
                             &TurnId::new(format!("filler-{index}")).unwrap(),
-                            move |_| {
+                            move |_| async move {
                                 let _ = drained.send(());
                             },
                         )
@@ -5993,9 +6112,13 @@ async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_f
         }
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         threads
-            .enqueue_turn_execution(&thread_id, &TurnId::new("drained").unwrap(), move |_| {
-                let _ = done_tx.send(());
-            })
+            .enqueue_turn_execution(
+                &thread_id,
+                &TurnId::new("drained").unwrap(),
+                move |_| async move {
+                    let _ = done_tx.send(());
+                },
+            )
             .await
             .unwrap();
         done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -6008,14 +6131,15 @@ async fn superseded_and_rejected_wakeups_reuse_the_frozen_model_until_the_turn_f
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
     struct Selector {
         snapshots: AtomicUsize,
         frozen: Mutex<std::sync::Weak<ScriptedModel>>,
     }
+    #[async_trait::async_trait]
     impl ModelService for Selector {
-        fn snapshot(
+        async fn snapshot(
             &self,
             _: ModelSelection<'_>,
         ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
@@ -6034,13 +6158,14 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             Ok(Some(frozen))
         }
 
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            unreachable!("only the frozen model executes the Turn")
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { unreachable!("only the frozen model executes the Turn") })
         }
     }
 
@@ -6053,17 +6178,28 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             WeatherTool.definitions()
         }
 
-        fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-            WeatherTool.prepare(call)
+        fn prepare_with_facts<'a>(
+            &'a self,
+            call: &'a ToolCall,
+            _: &'a crate::ToolExecutionFacts,
+        ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+            Box::pin(async move {
+                WeatherTool
+                    .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                    .await
+            })
         }
 
-        fn execute(
-            &self,
-            _: &ToolCall,
-            _: &ToolAuthorization,
-            _: &CancellationToken,
-        ) -> Result<ToolExecutionOutput, CoreError> {
-            unreachable!("the interrupted tool was never approved")
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ToolCall,
+            _: &'a ToolAuthorization,
+            _: &'a CancellationToken,
+            _: &'a crate::ToolExecutionFacts,
+            _: std::sync::Arc<dyn crate::ToolInteractionService>,
+            _: &'a mut dyn crate::ToolOutputSink,
+        ) -> crate::ToolServiceFuture<'a> {
+            Box::pin(async move { unreachable!("the interrupted tool was never approved") })
         }
 
         fn finish_turn(&self, _: &ThreadId, _: &TurnId) {
@@ -6091,9 +6227,13 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
         } else {
             let (unblock, blocked) = std::sync::mpsc::channel();
             threads
-                .enqueue_turn_execution(&thread_id, &TurnId::new("blocker").unwrap(), move |_| {
-                    blocked.recv_timeout(Duration::from_secs(5)).unwrap();
-                })
+                .enqueue_turn_execution(
+                    &thread_id,
+                    &TurnId::new("blocker").unwrap(),
+                    move |_| async move {
+                        blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+                    },
+                )
                 .await
                 .unwrap();
             Some(unblock)
@@ -6103,9 +6243,13 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
         let drain_mailbox = async || {
             let (drained_tx, drained_rx) = std::sync::mpsc::channel();
             threads
-                .enqueue_turn_execution(&thread_id, &TurnId::new("drained").unwrap(), move |_| {
-                    drained_tx.send(()).unwrap();
-                })
+                .enqueue_turn_execution(
+                    &thread_id,
+                    &TurnId::new("drained").unwrap(),
+                    move |_| async move {
+                        drained_tx.send(()).unwrap();
+                    },
+                )
                 .await
                 .unwrap();
             drained_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -6162,7 +6306,7 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_turn() {
     struct Selector {
         selected: AtomicUsize,
@@ -6176,8 +6320,9 @@ async fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_
         release: Arc<std::sync::Barrier>,
         used: Arc<Mutex<Vec<usize>>>,
     }
+    #[async_trait::async_trait]
     impl ModelService for Selector {
-        fn snapshot(
+        async fn snapshot(
             &self,
             _: ModelSelection<'_>,
         ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
@@ -6188,28 +6333,32 @@ async fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_
                 used: self.used.clone(),
             })))
         }
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            panic!("the mutable selector must not execute a Turn")
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { panic!("the mutable selector must not execute a Turn") })
         }
     }
     impl ModelService for Fixed {
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            if self.connection == 1 {
-                self.entered.wait();
-                self.release.wait();
-            }
-            self.used.lock().unwrap().push(self.connection);
-            Ok(text_response("done"))
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                if self.connection == 1 {
+                    self.entered.wait();
+                    self.release.wait();
+                }
+                self.used.lock().unwrap().push(self.connection);
+                Ok(text_response("done"))
+            })
         }
     }
     let (threads, thread_id, turn_id) = started_turn().await;
@@ -6254,6 +6403,7 @@ async fn connection_selection_is_frozen_at_turn_start_and_released_for_the_next_
     let mut continuation = executor.clone();
     continuation.model = model
         .snapshot(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap()
         .unwrap();
     model.selected.store(3, Ordering::SeqCst);
@@ -6331,7 +6481,7 @@ async fn scoped_tool_turn(
     (threads, thread_id, turn.turn_id, executor)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execution() {
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
         output: vec![ResponseItem::ToolCall(ToolCall {
@@ -6376,7 +6526,7 @@ async fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_deferred_tools_cannot_be_reactivated_by_search_results() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -6415,7 +6565,7 @@ async fn disabled_deferred_tools_cannot_be_reactivated_by_search_results() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
     let (threads, thread_id, turn_id, _) = selected_tool_turn(
@@ -6447,7 +6597,7 @@ async fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_code_mode_brokers_stay_absent_after_catalog_augmentation() {
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
     let (_, thread_id, turn_id, executor) = selected_tool_turn(
@@ -6465,7 +6615,7 @@ async fn disabled_code_mode_brokers_stay_absent_after_catalog_augmentation() {
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -6502,7 +6652,7 @@ async fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, is_error: true, text, .. } if tool_call_id.as_str() == "disabled-code-cell" && text.contains("weather"))));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn positive_tool_scope_rejects_direct_calls_and_keeps_empty_scope_empty() {
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
         output: vec![ResponseItem::ToolCall(ToolCall {
@@ -6531,7 +6681,7 @@ async fn positive_tool_scope_rejects_direct_calls_and_keeps_empty_scope_empty() 
     assert!(model.requests()[0].tools.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegation() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -6587,7 +6737,7 @@ async fn positive_tool_scope_cannot_be_expanded_by_search_activation_or_delegati
 }
 
 #[cfg(feature = "code-mode")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn positive_tool_scope_hides_nested_tools_even_when_model_calls_their_names() {
     let model = Arc::new(ScriptedModel::new([
         Ok(ModelResponse {
@@ -6622,7 +6772,7 @@ async fn positive_tool_scope_hides_nested_tools_even_when_model_calls_their_name
     assert!(snapshot.items.iter().any(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, is_error: true, text, .. } if tool_call_id.as_str() == "scoped-cell" && text.contains("weather"))));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn positive_tool_scope_preserves_code_mode_controls_under_agent_ceiling() {
     let (threads, thread, turn, _) = scoped_tool_turn(
         Arc::new(DeferredWeatherTools),
@@ -6663,55 +6813,51 @@ async fn positive_tool_scope_preserves_code_mode_controls_under_agent_ceiling() 
 
 struct ToolArgumentStreamModel;
 impl ModelService for ToolArgumentStreamModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        if request
-            .input
-            .iter()
-            .any(|item| matches!(item, InputItem::ToolResult(_)))
-        {
-            return Ok(text_response("done"));
-        }
-        Ok(ModelResponse {
-            output: vec![ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("stream-call").unwrap(),
-                name: ToolName::new("weather").unwrap(),
-                arguments: json!({"city":"Paris"}),
-            })],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::ToolUse,
-        })
-    }
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        if !request
-            .input
-            .iter()
-            .any(|item| matches!(item, InputItem::ToolResult(_)))
-        {
-            for arguments in ["{\"city\":", "\"Paris\"}"] {
-                sink.emit(ModelStreamEvent::ToolCallDelta {
-                    id: "stream-call".into(),
-                    name: "weather".into(),
-                    arguments: arguments.into(),
-                })?;
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            if let Some(sink) = sink {
+                if !request
+                    .input
+                    .iter()
+                    .any(|item| matches!(item, InputItem::ToolResult(_)))
+                {
+                    for arguments in ["{\"city\":", "\"Paris\"}"] {
+                        sink.emit(ModelStreamEvent::ToolCallDelta {
+                            id: "stream-call".into(),
+                            name: "weather".into(),
+                            arguments: arguments.into(),
+                        })?;
+                    }
+                }
             }
-        }
-        self.invoke(selection, request, cancellation)
+            if request
+                .input
+                .iter()
+                .any(|item| matches!(item, InputItem::ToolResult(_)))
+            {
+                return Ok(text_response("done"));
+            }
+            Ok(ModelResponse {
+                output: vec![ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("stream-call").unwrap(),
+                    name: ToolName::new("weather").unwrap(),
+                    arguments: json!({"city":"Paris"}),
+                })],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::ToolUse,
+            })
+        })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tool_argument_stream_keeps_one_identity_and_executes_only_after_final_binding() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let updates = Arc::new(RecordingUpdates::default());

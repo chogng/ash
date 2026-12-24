@@ -12,7 +12,7 @@ use ash_client::ResolvedApiTarget;
 use ash_client::RetryPolicy;
 use ash_http_client::HttpHeader;
 use ash_http_client::HttpMethod;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_login::AccountRef;
 use ash_login::AccountSnapshot;
 use ash_login::AccountStatus;
@@ -37,7 +37,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::Weak;
-use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -174,7 +173,8 @@ impl GlmOAuth {
         provider: GlmProvider,
         secrets: Arc<dyn SecretStore>,
     ) -> Result<Arc<Self>, LoginError> {
-        let transport = UreqHttpClient::new().map_err(|_| unavailable())?;
+        let transport =
+            ReqwestHttpClient::with_config(Default::default()).map_err(|_| unavailable())?;
         Self::with_zcode_credentials(
             provider,
             secrets,
@@ -271,7 +271,7 @@ impl GlmOAuth {
 
     /// Balance, policy and generation use one snapshot. Re-reading after preflight
     /// would allow an unchecked credential to replace the identity we just checked.
-    pub fn model_api_target(
+    pub async fn model_api_target(
         &self,
         model: &str,
         cancellation: &CancellationToken,
@@ -280,6 +280,7 @@ impl GlmOAuth {
         if self.is_start_plan() {
             let usage = self
                 .start_plan_for(&credential, cancellation)
+                .await
                 .map_err(|_| unavailable())?;
             if !usage.models().contains(&model.to_ascii_lowercase()) {
                 return Err(LoginError::new(
@@ -293,6 +294,7 @@ impl GlmOAuth {
                 &target,
                 cancellation,
             )
+            .await
             .map_err(|_| unavailable())?
             {
                 return Err(LoginError::new(
@@ -353,7 +355,7 @@ impl GlmOAuth {
         Ok(headers)
     }
 
-    pub fn read_start_plan(
+    pub async fn read_start_plan(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
@@ -368,10 +370,10 @@ impl GlmOAuth {
         if credential.account_id != account_id {
             return Err(GlmUsageError::AccountChanged);
         }
-        self.start_plan_for(&credential, cancellation)
+        self.start_plan_for(&credential, cancellation).await
     }
 
-    fn start_plan_for(
+    async fn start_plan_for(
         &self,
         credential: &Credential,
         cancellation: &CancellationToken,
@@ -381,6 +383,7 @@ impl GlmOAuth {
             .map_err(|_| GlmUsageError::Unavailable)?;
         let balance =
             backend_client::start_plan::read_balance(self.client.as_ref(), &target, cancellation)
+                .await
                 .map_err(usage_error)?;
         cancellation.check().map_err(|_| GlmUsageError::Cancelled)?;
         self.ensure_current(credential)?;
@@ -404,7 +407,7 @@ impl GlmOAuth {
 
     /// Queries the account bound to the current request key, then checks that the
     /// credential is still current before publishing its result.
-    pub fn read_usage(
+    pub async fn read_usage(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
@@ -434,12 +437,13 @@ impl GlmOAuth {
         let limits = match self.provider {
             GlmProvider::BigModel => {
                 backend_client::bigmodel::read_quota(self.client.as_ref(), &target, cancellation)
+                    .await
             }
             GlmProvider::BigModelStartPlan | GlmProvider::ZaiStartPlan => {
                 return Err(GlmUsageError::Unavailable);
             }
             GlmProvider::Zai => {
-                backend_client::zai::read_quota(self.client.as_ref(), &target, cancellation)
+                backend_client::zai::read_quota(self.client.as_ref(), &target, cancellation).await
             }
         }
         .map_err(usage_error)?;
@@ -497,15 +501,17 @@ impl GlmOAuth {
         }
     }
 
-    fn init(&self, poll_token: &str) -> Result<InitData, LoginError> {
-        let response = self.request(
-            HttpMethod::Post,
-            format!("{OAUTH_BASE_URL}/init"),
-            poll_token,
-            serde_json::to_vec(&serde_json::json!({"provider": self.provider.oauth_id()}))
-                .map_err(|_| unavailable())?,
-            &CancellationSource::new().token(),
-        )?;
+    async fn init(&self, poll_token: &str) -> Result<InitData, LoginError> {
+        let response = self
+            .request(
+                HttpMethod::Post,
+                format!("{OAUTH_BASE_URL}/init"),
+                poll_token,
+                serde_json::to_vec(&serde_json::json!({"provider": self.provider.oauth_id()}))
+                    .map_err(|_| unavailable())?,
+                &CancellationSource::new().token(),
+            )
+            .await?;
         let data: InitData = decode(response)?;
         if !Url::parse(&data.authorize_url)
             .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some())
@@ -518,7 +524,7 @@ impl GlmOAuth {
         Ok(data)
     }
 
-    fn poll(
+    async fn poll(
         &self,
         init: &InitData,
         poll_token: &str,
@@ -530,7 +536,8 @@ impl GlmOAuth {
             wait(
                 Duration::from_secs(init.poll_interval_sec.min(remaining)),
                 cancel,
-            )?;
+            )
+            .await?;
             if now_seconds() >= deadline {
                 break;
             }
@@ -538,13 +545,15 @@ impl GlmOAuth {
             url.path_segments_mut()
                 .expect("static OAuth URL accepts path segments")
                 .extend(["poll", init.flow_id.as_str()]);
-            let response = self.request(
-                HttpMethod::Get,
-                url.to_string(),
-                poll_token,
-                Vec::new(),
-                cancel,
-            )?;
+            let response = self
+                .request(
+                    HttpMethod::Get,
+                    url.to_string(),
+                    poll_token,
+                    Vec::new(),
+                    cancel,
+                )
+                .await?;
             let status: PollData = decode(response)?;
             match status.status.as_str() {
                 "pending" => continue,
@@ -575,26 +584,32 @@ impl GlmOAuth {
                         .filter(|token| !token.trim().is_empty())
                         .ok_or_else(unavailable)?;
                         match self.provider {
-                            GlmProvider::BigModel => backend_client::bigmodel::issue_api_key(
-                                self.client.as_ref(),
-                                &ResolvedApiTarget::new(
-                                    backend_client::bigmodel::BUSINESS_URL,
-                                    vec![HttpHeader::new("Authorization", &token)],
-                                    ash_client::RequestBinding::new(
-                                        ash_client::RequestPurpose::Account,
-                                        ash_client::RequestIdentity::connection(
-                                            self.connection_id(),
-                                            token.as_bytes(),
+                            GlmProvider::BigModel => {
+                                backend_client::bigmodel::issue_api_key(
+                                    self.client.as_ref(),
+                                    &ResolvedApiTarget::new(
+                                        backend_client::bigmodel::BUSINESS_URL,
+                                        vec![HttpHeader::new("Authorization", &token)],
+                                        ash_client::RequestBinding::new(
+                                            ash_client::RequestPurpose::Account,
+                                            ash_client::RequestIdentity::connection(
+                                                self.connection_id(),
+                                                token.as_bytes(),
+                                            ),
                                         ),
                                     ),
-                                ),
-                                cancel,
-                            ),
-                            GlmProvider::Zai => backend_client::zai::issue_api_key(
-                                self.client.as_ref(),
-                                &token,
-                                cancel,
-                            ),
+                                    cancel,
+                                )
+                                .await
+                            }
+                            GlmProvider::Zai => {
+                                backend_client::zai::issue_api_key(
+                                    self.client.as_ref(),
+                                    &token,
+                                    cancel,
+                                )
+                                .await
+                            }
                             GlmProvider::BigModelStartPlan | GlmProvider::ZaiStartPlan => {
                                 unreachable!("handled above")
                             }
@@ -618,7 +633,7 @@ impl GlmOAuth {
         Err(unavailable())
     }
 
-    fn request(
+    async fn request(
         &self,
         method: HttpMethod,
         url: String,
@@ -640,7 +655,8 @@ impl GlmOAuth {
         .without_redirects();
         let response = self
             .client
-            .execute_with_cancellation(&request, cancel)
+            .execute_async(&request, cancel, None)
+            .await
             .map_err(|_| unavailable())?;
         if !response.is_success() {
             return Err(unavailable());
@@ -686,16 +702,17 @@ impl GlmOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for GlmOAuth {
     fn provider_id(&self) -> &'static str {
         self.provider.provider_id()
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         Ok(self.load()?.map(|credential| self.snapshot(&credential)))
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         if request.method != self.provider.login_method() {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -720,7 +737,7 @@ impl InteractiveLoginDriver for GlmOAuth {
             });
         }
         let poll_token = random_token()?;
-        let init = self.init(&poll_token)?;
+        let init = self.init(&poll_token).await?;
         self.secrets
             .delete(&self.provider.disconnected_key())
             .map_err(|_| unavailable())?;
@@ -737,11 +754,11 @@ impl InteractiveLoginDriver for GlmOAuth {
         let weak = self.self_weak.clone();
         let login_id = request.login_id.clone();
         let authorization_url = init.authorize_url.clone();
-        thread::spawn(move || {
+        tokio::spawn(async move {
             let Some(owner) = weak.upgrade() else {
                 return;
             };
-            let result = owner.poll(&init, &poll_token, &cancellation.token());
+            let result = owner.poll(&init, &poll_token, &cancellation.token()).await;
             owner.complete(login_id, result);
         });
         Ok(BeginLogin::Browser {
@@ -750,7 +767,7 @@ impl InteractiveLoginDriver for GlmOAuth {
         })
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let source = self
             .active
             .lock()
@@ -763,7 +780,7 @@ impl InteractiveLoginDriver for GlmOAuth {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         if account.provider != self.provider.provider_id() {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -868,12 +885,12 @@ fn now_seconds() -> u64 {
         .as_secs()
 }
 
-fn wait(duration: Duration, cancel: &CancellationToken) -> Result<(), LoginError> {
+async fn wait(duration: Duration, cancel: &CancellationToken) -> Result<(), LoginError> {
     let mut remaining = duration;
     while !remaining.is_zero() {
         cancel.check().map_err(|_| unavailable())?;
         let slice = remaining.min(Duration::from_millis(100));
-        thread::sleep(slice);
+        tokio::time::sleep(slice).await;
         remaining = remaining.saturating_sub(slice);
     }
     cancel.check().map_err(|_| unavailable())

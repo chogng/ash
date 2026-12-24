@@ -18,15 +18,35 @@ use ts_rs::TS;
 mod output;
 pub use output::limit_output;
 
-/// Bridge from JavaScript to Core's durable tool broker.
-///
-/// The runtime calls this method on a worker thread and resolves the JavaScript Promise back on
-/// the owning V8 thread. Implementations may therefore block for approval or Tool completion
-/// without blocking the cell, and independent calls may execute concurrently.
+/// A single reply to a JavaScript tool call. Dropping the sender fails the pending promise.
+pub struct ToolCompletion(Option<Box<dyn FnOnce(Result<Value, String>) + Send>>);
+
+impl ToolCompletion {
+    pub fn new(reply: impl FnOnce(Result<Value, String>) + Send + 'static) -> Self {
+        Self(Some(Box::new(reply)))
+    }
+
+    pub fn complete(mut self, result: Result<Value, String>) {
+        if let Some(reply) = self.0.take() {
+            reply(result);
+        }
+    }
+}
+
+impl Drop for ToolCompletion {
+    fn drop(&mut self) {
+        if let Some(reply) = self.0.take() {
+            reply(Err(
+                "Code Mode tool callback stopped before completion".into()
+            ));
+        }
+    }
+}
+
+/// Dispatches JavaScript calls to the host that owns approval, cancellation and execution.
+/// The caller keeps processing other cells while the reply is pending.
 pub trait ToolInvoker: Send + Sync {
-    /// Executes one projected ordinary tool call. The implementation owns approval, audit,
-    /// cancellation, and durable outcome handling; the runtime only supplies the call payload.
-    fn invoke(&self, call: NestedToolCall) -> Result<Value, String>;
+    fn invoke(self: std::sync::Arc<Self>, call: NestedToolCall, reply: ToolCompletion);
 
     /// Publishes a bounded transient notification without exposing the underlying transport.
     fn notify(&self, _: RuntimeNotification) -> Result<(), String> {

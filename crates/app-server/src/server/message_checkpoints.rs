@@ -15,6 +15,7 @@ use std::sync::atomic::Ordering;
 use worktree::ManagedDirKind;
 
 struct CapturedWorkspace {
+    background: crate::host_runtime::BackgroundHandle,
     ledger: TurnChangeLedger,
     workspace: WorkspaceCheckpoint,
     committed: AtomicBool,
@@ -40,15 +41,26 @@ impl Drop for CapturedWorkspace {
             return;
         }
         if let WorkspaceCheckpoint::Git { repositories, .. } = &self.workspace {
-            for checkpoint in repositories {
-                if let Err(error) = self.ledger.release_message(checkpoint.clone()) {
-                    log::error!("failed to release uncommitted message checkpoint: {error}");
+            let checkpoints = repositories.clone();
+            let ledger = self.ledger.clone();
+            let lease = self
+                .lease
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            self.background.cleanup(async move {
+                let _lease = lease;
+                for checkpoint in checkpoints {
+                    if let Err(error) = ledger.release_message(checkpoint).await {
+                        log::error!("failed to release uncommitted message checkpoint: {error}");
+                    }
                 }
-            }
+            });
         }
     }
 }
 
+#[async_trait::async_trait]
 impl MessageCheckpointSource for GitTurnChangesRuntime {
     fn restore<'a>(
         &'a self,
@@ -65,7 +77,7 @@ impl MessageCheckpointSource for GitTurnChangesRuntime {
     > {
         Box::pin(self.prepare_history_restore(request, expected, target))
     }
-    fn capture(
+    async fn capture(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
@@ -85,10 +97,10 @@ impl MessageCheckpointSource for GitTurnChangesRuntime {
                 }),
             _ => None,
         };
-        self.capture_workspace(thread_id, event_id, refresh)
+        self.capture_workspace(thread_id, event_id, refresh).await
     }
 
-    fn release(&self, checkpoint: &RepositoryCheckpoint) -> Result<(), CoreError> {
+    async fn release(&self, checkpoint: &RepositoryCheckpoint) -> Result<(), CoreError> {
         if !checkpoint.reference.starts_with("refs/ash/messages/") {
             return Err(CoreError::Journal(
                 "checkpoint ref is outside the message namespace".into(),
@@ -96,15 +108,36 @@ impl MessageCheckpointSource for GitTurnChangesRuntime {
         }
         self.ledger
             .release_message(checkpoint.clone())
+            .await
             .map_err(|error| CoreError::Journal(error.to_string()))
     }
 }
 
 impl GitTurnChangesRuntime {
-    pub(super) fn capture_workspace(
+    pub(super) async fn capture_workspace(
         &self,
         thread_id: &ThreadId,
         event_id: &str,
+        refresh: Option<MessageCaptureTurn>,
+    ) -> Result<Box<dyn CheckpointCapture>, CoreError> {
+        let runtime = self
+            .weak
+            .upgrade()
+            .ok_or_else(|| CoreError::Journal("checkpoint source was disposed".into()))?;
+        let thread_id = thread_id.clone();
+        let event_id = event_id.to_owned();
+        // Keep the write lease through pinning and construction of the rollback guard,
+        // even when the caller abandons the message while waiting for Git.
+        self.background
+            .complete(async move { runtime.capture_owned(&thread_id, event_id, refresh).await })
+            .await
+            .map_err(|error| CoreError::Journal(error.to_string()))?
+    }
+
+    async fn capture_owned(
+        &self,
+        thread_id: &ThreadId,
+        event_id: String,
         mut refresh: Option<MessageCaptureTurn>,
     ) -> Result<Box<dyn CheckpointCapture>, CoreError> {
         if self
@@ -131,11 +164,11 @@ impl GitTurnChangesRuntime {
                 reason: "File checkpoints require an isolated working directory.".into(),
             }
         } else if binding.kind() == ManagedDirKind::Directory {
-            match self
-                .dirs
-                .worktrees
-                .capture_directory_checkpoint(binding.dir())
-            {
+            match crate::host_runtime::blocking(|| {
+                self.dirs
+                    .worktrees
+                    .capture_directory_checkpoint(binding.dir())
+            }) {
                 Ok(digest) => WorkspaceCheckpoint::Directory {
                     source_dir_id: self.dirs.id.to_string(),
                     digest,
@@ -159,7 +192,8 @@ impl GitTurnChangesRuntime {
                 .collect();
             match self
                 .ledger
-                .capture_message(event_id.to_string(), targets, refresh.clone())
+                .capture_message(event_id, targets, refresh.clone())
+                .await
             {
                 Ok(capture) => {
                     refresh = None;
@@ -182,12 +216,14 @@ impl GitTurnChangesRuntime {
             match self
                 .ledger
                 .refresh_turn(turn.session_id, turn.thread_id, turn.turn_id)
+                .await
             {
                 Ok(records) => self.publish(&records),
                 Err(error) => log::warn!("Tool Result ChangeSet refresh failed: {error}"),
             }
         }
         Ok(Box::new(CapturedWorkspace {
+            background: self.background.clone(),
             ledger: self.ledger.clone(),
             workspace,
             committed: AtomicBool::new(false),

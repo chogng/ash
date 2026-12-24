@@ -185,44 +185,56 @@ impl ToolService for DynamicToolService {
         }))
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        if !call.arguments.is_object() {
-            return Err(CoreError::Policy(
-                "dynamic tool arguments must be a JSON object".into(),
-            ));
-        }
-        let binding = self.binding(&call.name)?;
-        let canonical = serde_json::to_vec(&json!({
-            "tool": call.name.as_str(),
-            "definition_digest": binding.definition_digest,
-            "arguments": call.arguments,
-        }))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::ExternalServiceMutation,
-                format!("call client-hosted dynamic tool '{}'", call.name),
-                binding.capabilities.clone(),
-            ),
-            ActionProvenance::new(ActionSource::DynamicTool, call.name.as_str()),
-            SandboxCompatibility::NotApplicable {
-                reason: "client-hosted side effects cannot be enforced by the local sandbox".into(),
-            },
-            ActionPolicyRevision::new(DYNAMIC_TOOL_POLICY_REVISION),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if !call.arguments.is_object() {
+                return Err(CoreError::Policy(
+                    "dynamic tool arguments must be a JSON object".into(),
+                ));
+            }
+            let binding = self.binding(&call.name)?;
+            let canonical = serde_json::to_vec(&json!({
+                "tool": call.name.as_str(),
+                "definition_digest": binding.definition_digest,
+                "arguments": call.arguments,
+            }))
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::ExternalServiceMutation,
+                    format!("call client-hosted dynamic tool '{}'", call.name),
+                    binding.capabilities.clone(),
+                ),
+                ActionProvenance::new(ActionSource::DynamicTool, call.name.as_str()),
+                SandboxCompatibility::NotApplicable {
+                    reason: "client-hosted side effects cannot be enforced by the local sandbox"
+                        .into(),
+                },
+                ActionPolicyRevision::new(DYNAMIC_TOOL_POLICY_REVISION),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(format!(
-            "dynamic tool '{}' must execute through its client interaction owner",
-            call.name
-        )))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            Err(CoreError::Execution(format!(
+                "dynamic tool '{}' must execute through its client interaction owner",
+                call.name
+            )))
+        })
     }
 }
 
@@ -235,37 +247,41 @@ impl ActionPolicyService for DynamicToolPolicy {
         DYNAMIC_TOOL_POLICY_REVISION.into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let binding = ToolName::new(request.provenance().source_id())
-            .ok()
-            .and_then(|name| self.bindings.get(&name));
-        if request.action_policy_revision().as_str() != DYNAMIC_TOOL_POLICY_REVISION
-            || request.provenance().source() != &ActionSource::DynamicTool
-            || binding.map(|binding| &binding.capabilities)
-                != Some(request.action().required_capabilities())
-            || request.action().kind() != &ActionKind::ExternalServiceMutation
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-        {
-            return Err(CoreError::Policy(
-                "dynamic tool policy rejected an action outside its exact review contract".into(),
-            ));
-        }
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            request.action().required_capabilities().clone(),
-            "client-hosted dynamic tools execute outside the local sandbox and require one-time approval",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let binding = ToolName::new(request.provenance().source_id())
+                .ok()
+                .and_then(|name| self.bindings.get(&name));
+            if request.action_policy_revision().as_str() != DYNAMIC_TOOL_POLICY_REVISION
+                || request.provenance().source() != &ActionSource::DynamicTool
+                || binding.map(|binding| &binding.capabilities)
+                    != Some(request.action().required_capabilities())
+                || request.action().kind() != &ActionKind::ExternalServiceMutation
+                || !matches!(request.phase(), ActionReviewPhase::Initial)
+                || !matches!(
+                    request.sandbox(),
+                    SandboxCompatibility::NotApplicable { .. }
+                )
+            {
+                return Err(CoreError::Policy(
+                    "dynamic tool policy rejected an action outside its exact review contract"
+                        .into(),
+                ));
+            }
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "client-hosted dynamic tools execute outside the local sandbox and require one-time approval",
+            )))
+        })
     }
 }
 

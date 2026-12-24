@@ -29,18 +29,30 @@ impl ScriptedClient {
 }
 
 impl OperationClient for ScriptedClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a client::ClientRequest,
+        _: &'a client::CancellationToken,
+        sink: Option<&'a mut dyn client::OperationStreamSink>,
+    ) -> client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+        })
     }
 }
 
-#[test]
-fn bigmodel_login_resolves_an_internal_coding_plan_credential() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bigmodel_login_resolves_an_internal_coding_plan_credential() {
     let client = ScriptedClient::new([
         r#"{"code":200,"data":{"organizations":[{"organizationName":"默认机构","organizationId":"org","projects":[{"projectName":"默认项目","projectId":"project"}]}]}}"#,
         r#"{"code":200,"data":[]}"#,
@@ -57,6 +69,7 @@ fn bigmodel_login_resolves_an_internal_coding_plan_credential() {
     );
     let credential =
         crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token())
+            .await
             .unwrap();
     assert_eq!(credential, "key-id.secret");
     let requests = client.requests.lock().unwrap();
@@ -85,8 +98,8 @@ fn bigmodel_login_resolves_an_internal_coding_plan_credential() {
     );
 }
 
-#[test]
-fn zai_login_exchanges_account_token_and_uses_business_token() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zai_login_exchanges_account_token_and_uses_business_token() {
     let client = ScriptedClient::new([
         r#"{"code":200,"data":{"access_token":"biz-token"}}"#,
         r#"{"code":200,"data":{"organizations":[{"organizationName":"默认机构","organizationId":"org","projects":[{"projectName":"默认项目","projectId":"project"}]}]}}"#,
@@ -95,6 +108,7 @@ fn zai_login_exchanges_account_token_and_uses_business_token() {
     ]);
     let credential =
         crate::zai::issue_api_key(&client, "oauth-token", &CancellationSource::new().token())
+            .await
             .unwrap();
     assert_eq!(credential, "key-id.secret");
     let requests = client.requests.lock().unwrap();
@@ -111,8 +125,8 @@ fn zai_login_exchanges_account_token_and_uses_business_token() {
     }));
 }
 
-#[test]
-fn zai_requires_a_copyable_secret() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zai_requires_a_copyable_secret() {
     let client = ScriptedClient::new([
         r#"{"code":200,"data":{"access_token":"biz-token"}}"#,
         r#"{"code":200,"data":{"organizations":[{"organizationId":"org","projects":[{"projectId":"project"}]}]}}"#,
@@ -120,13 +134,13 @@ fn zai_requires_a_copyable_secret() {
         r#"{"code":200,"data":{}}"#,
     ]);
     assert_eq!(
-        crate::zai::issue_api_key(&client, "oauth-token", &CancellationSource::new().token()),
+        crate::zai::issue_api_key(&client, "oauth-token", &CancellationSource::new().token()).await,
         Err(RequestError::InvalidResponse)
     );
 }
 
-#[test]
-fn coding_plan_rejects_ambiguous_organizations_before_creating_a_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coding_plan_rejects_ambiguous_organizations_before_creating_a_key() {
     let client = ScriptedClient::new([
         r#"{"code":200,"data":{"organizations":[{"organizationName":"Team A","organizationId":"a","projects":[]},{"organizationName":"Team B","organizationId":"b","projects":[]}]}}"#,
     ]);
@@ -139,14 +153,14 @@ fn coding_plan_rejects_ambiguous_organizations_before_creating_a_key() {
         ),
     );
     assert_eq!(
-        crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token()),
+        crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token()).await,
         Err(RequestError::InvalidResponse)
     );
     assert_eq!(client.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn both_coding_plan_regions_query_their_own_quota_endpoint_with_the_request_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn both_coding_plan_regions_query_their_own_quota_endpoint_with_the_request_key() {
     for (bigmodel, expected_url) in [
         (
             true,
@@ -170,9 +184,9 @@ fn both_coding_plan_regions_query_their_own_quota_endpoint_with_the_request_key(
             ),
         );
         let limits = if bigmodel {
-            crate::bigmodel::read_quota(&client, &target, &CancellationSource::new().token())
+            crate::bigmodel::read_quota(&client, &target, &CancellationSource::new().token()).await
         } else {
-            crate::zai::read_quota(&client, &target, &CancellationSource::new().token())
+            crate::zai::read_quota(&client, &target, &CancellationSource::new().token()).await
         }
         .unwrap();
         assert_eq!(limits.len(), 1);
@@ -188,8 +202,8 @@ fn both_coding_plan_regions_query_their_own_quota_endpoint_with_the_request_key(
     }
 }
 
-#[test]
-fn coding_plan_rejects_ambiguous_projects_before_creating_a_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coding_plan_rejects_ambiguous_projects_before_creating_a_key() {
     let client = ScriptedClient::new([
         r#"{"code":200,"data":{"organizations":[{"organizationName":"默认机构","organizationId":"org","projects":[{"projectName":"默认项目备份","projectId":"a"},{"projectName":"Team","projectId":"b"}]}]}}"#,
     ]);
@@ -202,14 +216,14 @@ fn coding_plan_rejects_ambiguous_projects_before_creating_a_key() {
         ),
     );
     assert_eq!(
-        crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token()),
+        crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token()).await,
         Err(RequestError::InvalidResponse)
     );
     assert_eq!(client.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn coding_plan_selects_only_the_exact_default_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coding_plan_selects_only_the_exact_default_scope() {
     let client = ScriptedClient::new([
         r#"{"code":200,"data":{"organizations":[{"organizationName":"默认机构备份","organizationId":"wrong","projects":[]},{"organizationName":"默认机构","organizationId":"org","projects":[{"projectName":"默认项目备份","projectId":"wrong"},{"projectName":"默认项目","projectId":"project"}]}]}}"#,
         r#"{"code":200,"data":[{"name":"ash-coding-plan","apiKey":"key-id"}]}"#,
@@ -224,7 +238,7 @@ fn coding_plan_selects_only_the_exact_default_scope() {
         ),
     );
     assert_eq!(
-        crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token()),
+        crate::bigmodel::issue_api_key(&client, &target, &CancellationSource::new().token()).await,
         Ok("key-id.secret".into())
     );
     assert!(
@@ -234,8 +248,8 @@ fn coding_plan_selects_only_the_exact_default_scope() {
     );
 }
 
-#[test]
-fn coding_plan_quota_checks_business_status_and_requires_typed_data() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coding_plan_quota_checks_business_status_and_requires_typed_data() {
     let target = ResolvedApiTarget::new(
         "https://bigmodel.cn",
         Vec::new(),
@@ -254,6 +268,7 @@ fn coding_plan_quota_checks_business_status_and_requires_typed_data() {
         let client = ScriptedClient::new([body]);
         assert!(
             crate::coding_plan::read_quota(&client, &target, &token)
+                .await
                 .unwrap()
                 .is_empty()
         );
@@ -270,15 +285,15 @@ fn coding_plan_quota_checks_business_status_and_requires_typed_data() {
     ] {
         let client = ScriptedClient::new([body]);
         assert_eq!(
-            crate::coding_plan::read_quota(&client, &target, &token),
+            crate::coding_plan::read_quota(&client, &target, &token).await,
             Err(RequestError::InvalidResponse)
         );
         assert_eq!(client.requests.lock().unwrap().len(), 1);
     }
 }
 
-#[test]
-fn malformed_coding_plan_identity_stops_before_credential_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_coding_plan_identity_stops_before_credential_requests() {
     let target = ResolvedApiTarget::new(
         "https://bigmodel.cn",
         Vec::new(),
@@ -296,7 +311,7 @@ fn malformed_coding_plan_identity_stops_before_credential_requests() {
     ] {
         let client = ScriptedClient::new([body]);
         assert_eq!(
-            crate::bigmodel::issue_api_key(&client, &target, &token),
+            crate::bigmodel::issue_api_key(&client, &target, &token).await,
             Err(RequestError::InvalidResponse)
         );
         assert_eq!(client.requests.lock().unwrap().len(), 1);

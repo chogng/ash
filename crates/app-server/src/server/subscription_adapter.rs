@@ -16,6 +16,7 @@ use ash_subscriptions::SubscriptionObserver;
 use std::sync::Arc;
 
 pub(super) fn start(
+    executor: &tokio::runtime::Handle,
     login: Arc<LoginService>,
     connections: Vec<&'static str>,
     catalog: Arc<dyn ModelCatalog>,
@@ -26,22 +27,25 @@ pub(super) fn start(
     let events: Arc<dyn SubscriptionEvents<ModelCatalogEntry, ModelCatalogRefreshError>> =
         Arc::new(EventsAdapter(updates));
     SubscriptionObserver::start(
+        executor,
         login,
         connections,
         vec!["kimi-desktop", "kimi-cli"],
         catalog,
         events,
     )
+    .expect("validated App Server runtime")
 }
 
 struct CatalogAdapter(Arc<dyn ModelCatalog>);
 
+#[async_trait::async_trait]
 impl SubscriptionCatalog<ModelCatalogEntry, ModelCatalogRefreshError> for CatalogAdapter {
-    fn external_scope(
+    async fn external_scope(
         &self,
         connection: &ModelConnectionId,
     ) -> Result<Option<String>, ModelCatalogRefreshError> {
-        self.0.external_scope(connection)
+        self.0.external_scope(connection).await
     }
     fn retry_initial_discovery(&self, error: &ModelCatalogRefreshError) -> bool {
         matches!(
@@ -50,12 +54,14 @@ impl SubscriptionCatalog<ModelCatalogEntry, ModelCatalogRefreshError> for Catalo
         )
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         connection: &ModelConnectionId,
         cancellation: &CancellationToken,
     ) -> Result<Vec<ModelCatalogEntry>, ModelCatalogRefreshError> {
-        self.0.refresh_with_cancellation(connection, cancellation)
+        self.0
+            .refresh_with_cancellation(connection, cancellation)
+            .await
     }
 }
 

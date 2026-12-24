@@ -198,7 +198,7 @@ impl MultiAgentCoordinator {
         Ok(())
     }
 
-    fn notify_agent_event(
+    async fn notify_agent_event(
         &self,
         event: HookEvent,
         session_id: &SessionId,
@@ -212,19 +212,21 @@ impl MultiAgentCoordinator {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let cancellation = CancellationSource::new();
-        let _ = hooks.event(
-            &HookEventRequest {
-                event,
-                scope: HookEventScope::Turn {
-                    session_id: session_id.clone(),
-                    thread_id: thread_id.clone(),
-                    turn_id: turn_id.clone(),
+        let _ = hooks
+            .event(
+                &HookEventRequest {
+                    event,
+                    scope: HookEventScope::Turn {
+                        session_id: session_id.clone(),
+                        thread_id: thread_id.clone(),
+                        turn_id: turn_id.clone(),
+                    },
+                    subject: Some(delegation_id.to_string()),
+                    tool_name: None,
                 },
-                subject: Some(delegation_id.to_string()),
-                tool_name: None,
-            },
-            &cancellation.token(),
-        );
+                &cancellation.token(),
+            )
+            .await;
     }
 
     /// Installs this coordinator's environment authority before accepting Agent spawns.
@@ -417,14 +419,16 @@ impl MultiAgentCoordinator {
             &child_thread_id,
             &last_turn.turn_id,
             &result.delegation_id,
-        );
+        )
+        .await;
         self.notify_agent_event(
             HookEvent::SubagentStop,
             &child.session_id,
             &child_thread_id,
             &last_turn.turn_id,
             &result.delegation_id,
-        );
+        )
+        .await;
         self.deliver_result(&request.parent_thread_id, result.clone())
             .await?;
         Ok(result)
@@ -810,7 +814,8 @@ impl MultiAgentCoordinator {
                 &spawned.thread_id,
                 &initial_turn.turn_id,
                 &seed.delegation_id,
-            );
+            )
+            .await;
         }
         Ok(SpawnedAgent {
             delegation_id: seed.delegation_id.clone(),

@@ -1,5 +1,4 @@
 use super::*;
-use ash_http_client::HttpClientError;
 use ash_http_client::HttpResponse;
 use serde_json::json;
 use sha2::Digest;
@@ -24,8 +23,8 @@ fn executable_release(bytes: &[u8], format: ExecutableArchive) -> ExecutableRele
     }
 }
 
-#[test]
-fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers() {
     use std::io::Write;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     encoder.write_all(b"verified executable").unwrap();
@@ -37,33 +36,28 @@ fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers()
     };
     let home = tempfile::tempdir().unwrap();
     let downloads = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..3)
-            .map(|_| {
-                scope.spawn(|| {
-                    install_executable(
-                        home.path(),
-                        "rust-analyzer",
-                        "rust-analyzer",
-                        &release,
-                        |request| {
-                            assert_eq!(http.calls.load(Ordering::SeqCst), 0);
-                            downloads.fetch_add(1, Ordering::SeqCst);
-                            http.download(request)
-                        },
-                    )
-                    .unwrap()
-                })
-            })
-            .collect();
-        for handle in handles {
-            let installed = handle.join().unwrap();
-            assert_eq!(
-                std::fs::read(installed.path).unwrap(),
-                b"verified executable"
-            );
-        }
-    });
+    let install = async || {
+        install_executable(
+            home.path(),
+            "rust-analyzer",
+            "rust-analyzer",
+            &release,
+            async |request| {
+                assert_eq!(http.calls.load(Ordering::SeqCst), 0);
+                downloads.fetch_add(1, Ordering::SeqCst);
+                http.download(request).await
+            },
+        )
+        .await
+        .unwrap()
+    };
+    let (a, b, c) = tokio::join!(install(), install(), install());
+    for installed in [a, b, c] {
+        assert_eq!(
+            std::fs::read(installed.path).unwrap(),
+            b"verified executable"
+        );
+    }
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
     assert_eq!(downloads.load(Ordering::SeqCst), 1);
     install_executable(
@@ -71,8 +65,9 @@ fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers()
         "rust-analyzer",
         "rust-analyzer",
         &release,
-        |_| panic!("cache reuse must not report a download"),
+        async |_| panic!("cache reuse must not report a download"),
     )
+    .await
     .unwrap();
     let store = PackageStore::open(home.path().join("capabilities/rust-analyzer")).unwrap();
     let previous = store.current().unwrap().unwrap().package_root;
@@ -84,19 +79,20 @@ fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers()
             "rust-analyzer",
             "rust-analyzer",
             &corrupt,
-            |request| {
+            async |request| {
                 downloads.fetch_add(1, Ordering::SeqCst);
-                http.download(request)
+                http.download(request).await
             },
-        ),
+        )
+        .await,
         Err(CapabilityInstallError::Invalid)
     ));
     assert_eq!(store.current().unwrap().unwrap().package_root, previous);
     assert_eq!(downloads.load(Ordering::SeqCst), 2);
 }
 
-#[test]
-fn damaged_executable_cache_is_restored_from_the_pinned_release() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn damaged_executable_cache_is_restored_from_the_pinned_release() {
     use std::io::Write;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let executable = b"verified executable";
@@ -108,31 +104,33 @@ fn damaged_executable_cache_is_restored_from_the_pinned_release() {
         calls: AtomicUsize::new(0),
     };
     let home = tempfile::tempdir().unwrap();
-    let install = || {
-        install_executable(home.path(), "ty", "ty", &release, |request| {
-            http.download(request)
+    let install = async || {
+        install_executable(home.path(), "ty", "ty", &release, async |request| {
+            http.download(request).await
         })
+        .await
     };
-    let first = install().unwrap();
+    let first = install().await.unwrap();
     let store = PackageStore::open(home.path().join("capabilities/ty")).unwrap();
     let selected = store.current().unwrap().unwrap();
     let path = first.path.clone();
     std::fs::write(&path, b"damaged bytes").unwrap();
     assert!(matches!(
-        install(),
+        install().await,
         Err(CapabilityInstallError::Unavailable)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), b"damaged bytes");
     drop(first);
 
     assert!(matches!(
-        install_executable(home.path(), "ty", "ty", &release, |_| {
+        install_executable(home.path(), "ty", "ty", &release, async |_| {
             Err(CapabilityInstallError::Connection)
-        }),
+        })
+        .await,
         Err(CapabilityInstallError::Connection)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), b"damaged bytes");
-    let repaired = install().unwrap();
+    let repaired = install().await.unwrap();
     assert_eq!(repaired.path, path);
     assert_eq!(std::fs::read(&path).unwrap(), executable);
     assert_eq!(
@@ -142,7 +140,7 @@ fn damaged_executable_cache_is_restored_from_the_pinned_release() {
     drop(repaired);
 
     std::fs::remove_dir_all(&selected.package_root).unwrap();
-    let restored = install().unwrap();
+    let restored = install().await.unwrap();
     assert_eq!(restored.path, path);
     assert_eq!(std::fs::read(&path).unwrap(), executable);
     assert_eq!(
@@ -152,8 +150,8 @@ fn damaged_executable_cache_is_restored_from_the_pinned_release() {
     assert_eq!(http.calls.load(Ordering::SeqCst), 4);
 }
 
-#[test]
-fn executable_tar_reads_only_the_declared_regular_entry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executable_tar_reads_only_the_declared_regular_entry() {
     let home = tempfile::tempdir().unwrap();
     for executable_kind in [tar::EntryType::Regular, tar::EntryType::Symlink] {
         let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
@@ -177,9 +175,10 @@ fn executable_tar_reads_only_the_declared_regular_entry() {
             bytes: archive,
             calls: AtomicUsize::new(0),
         };
-        let result = install_executable(home.path(), "ty", "ty", &release, |request| {
-            http.download(request)
-        });
+        let result = install_executable(home.path(), "ty", "ty", &release, async |request| {
+            http.download(request).await
+        })
+        .await;
         if executable_kind.is_file() {
             assert_eq!(std::fs::read(result.unwrap().path).unwrap(), data);
         } else {
@@ -188,8 +187,8 @@ fn executable_tar_reads_only_the_declared_regular_entry() {
     }
 }
 
-#[test]
-fn executable_zip_accepts_only_the_expected_regular_entry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executable_zip_accepts_only_the_expected_regular_entry() {
     use std::io::Write;
     let home = tempfile::tempdir().unwrap();
     for name in [
@@ -211,15 +210,16 @@ fn executable_zip_accepts_only_the_expected_regular_entry() {
             "rust-analyzer",
             "rust-analyzer",
             &release,
-            |request| http.download(request),
-        );
+            async |request| http.download(request).await,
+        )
+        .await;
         assert_eq!(result.is_ok(), !name.contains(".."));
     }
     assert!(!home.path().join("escape").exists());
 }
 
-#[test]
-fn executable_zip_installs_the_binary_without_companion_debug_symbols() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executable_zip_installs_the_binary_without_companion_debug_symbols() {
     use std::io::Write;
     let home = tempfile::tempdir().unwrap();
     let name = format!("rust-analyzer{}", std::env::consts::EXE_SUFFIX);
@@ -246,8 +246,9 @@ fn executable_zip_installs_the_binary_without_companion_debug_symbols() {
         "rust-analyzer",
         "rust-analyzer",
         &release,
-        |request| http.download(request),
+        async |request| http.download(request).await,
     )
+    .await
     .unwrap();
     assert_eq!(
         std::fs::read(&installed.path).unwrap(),
@@ -262,8 +263,8 @@ fn executable_zip_installs_the_binary_without_companion_debug_symbols() {
     assert!(!home.path().join("escape").exists());
 }
 
-#[test]
-fn executable_zip_rejects_a_symlink_in_place_of_the_binary() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executable_zip_rejects_a_symlink_in_place_of_the_binary() {
     let home = tempfile::tempdir().unwrap();
     let name = format!("rust-analyzer{}", std::env::consts::EXE_SUFFIX);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -281,8 +282,9 @@ fn executable_zip_rejects_a_symlink_in_place_of_the_binary() {
             "rust-analyzer",
             "rust-analyzer",
             &release,
-            |request| http.download(request),
-        ),
+            async |request| http.download(request).await,
+        )
+        .await,
         Err(CapabilityInstallError::Invalid)
     ));
     assert!(
@@ -294,17 +296,33 @@ fn executable_zip_rejects_a_symlink_in_place_of_the_binary() {
     );
 }
 impl Download {
-    fn download(&self, request: &HttpRequest) -> Result<HttpResponse, CapabilityInstallError> {
+    async fn download(
+        &self,
+        request: &HttpRequest,
+    ) -> Result<HttpResponse, CapabilityInstallError> {
         self.execute(request)
+            .await
             .map_err(|_| CapabilityInstallError::Connection)
     }
 }
 
 impl HttpClient for Download {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        assert_eq!(request.url(), "https://example.test/livekit.tar.gz");
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(HttpResponse::new(200, Vec::new(), self.bytes.clone()))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            assert_eq!(request.url(), "https://example.test/livekit.tar.gz");
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(HttpResponse::new(200, Vec::new(), self.bytes.clone()))
+        })
     }
 }
 fn target() -> &'static str {
@@ -375,8 +393,8 @@ fn archive(root: &Path) -> Vec<u8> {
     }
     tar.into_inner().unwrap().finish().unwrap()
 }
-#[test]
-fn downloads_only_on_demand_reuses_selection_and_rejects_corrupt_update() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn downloads_only_on_demand_reuses_selection_and_rejects_corrupt_update() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     let release = package(&source, b"server generation one");
@@ -390,7 +408,9 @@ fn downloads_only_on_demand_reuses_selection_and_rejects_corrupt_update() {
     let mut release = read_release(&manifest).unwrap();
     let home = root.path().join("profile");
     assert!(!home.exists());
-    let first = install(&home, Some(&release), &http, "livekit").unwrap();
+    let first = install(&home, Some(&release), &http, "livekit")
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read(
             first
@@ -401,7 +421,9 @@ fn downloads_only_on_demand_reuses_selection_and_rejects_corrupt_update() {
         b"server generation one"
     );
     assert_eq!(
-        install(&home, Some(&release), &http, "livekit").unwrap(),
+        install(&home, Some(&release), &http, "livekit")
+            .await
+            .unwrap(),
         first
     );
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
@@ -416,7 +438,7 @@ fn downloads_only_on_demand_reuses_selection_and_rejects_corrupt_update() {
         *sha256 = "0".repeat(64);
     }
     assert!(matches!(
-        install(&home, Some(&release), &http, "livekit"),
+        install(&home, Some(&release), &http, "livekit").await,
         Err(CapabilityInstallError::Invalid)
     ));
     assert_eq!(
@@ -429,8 +451,8 @@ fn downloads_only_on_demand_reuses_selection_and_rejects_corrupt_update() {
         previous
     );
 }
-#[test]
-fn offline_install_keeps_source_and_validates_the_exact_package_generation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn offline_install_keeps_source_and_validates_the_exact_package_generation() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     let mut release = package(&source, b"offline server");
@@ -445,6 +467,7 @@ fn offline_install_keeps_source_and_validates_the_exact_package_generation() {
         CapabilitySource::Directory(&source),
         &http,
     )
+    .await
     .unwrap();
     assert!(source.exists());
     assert!(
@@ -457,13 +480,13 @@ fn offline_install_keeps_source_and_validates_the_exact_package_generation() {
     assert_eq!(http.calls.load(Ordering::SeqCst), 0);
     release.build_id = "wrong-generation".into();
     assert!(matches!(
-        install(&home, Some(&release), &http, "livekit"),
+        install(&home, Some(&release), &http, "livekit").await,
         Err(CapabilityInstallError::Invalid)
     ));
 }
 
-#[test]
-fn rejects_untrusted_transport_and_oversized_download_before_fetching() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_untrusted_transport_and_oversized_download_before_fetching() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     let mut release = package(&source, b"server");
@@ -487,15 +510,16 @@ fn rejects_untrusted_transport_and_oversized_download_before_fetching() {
                 Some(&release),
                 &http,
                 "livekit"
-            ),
+            )
+            .await,
             Err(CapabilityInstallError::Invalid)
         ));
     }
     assert_eq!(http.calls.load(Ordering::SeqCst), 0);
 }
 
-#[test]
-fn media_download_is_separate_from_hosting_and_serialized_across_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn media_download_is_separate_from_hosting_and_serialized_across_requests() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     let mut release = capability_package(&source, b"media provider", "media");
@@ -511,13 +535,15 @@ fn media_download_is_separate_from_hosting_and_serialized_across_requests() {
     };
     let home = root.path().join("profile");
     assert!(!home.exists());
-    std::thread::scope(|scope| {
-        let tasks: Vec<_> = (0..4)
-            .map(|_| scope.spawn(|| install(&home, Some(&release), &http, "media").unwrap()))
-            .collect();
-        let results: Vec<_> = tasks.into_iter().map(|task| task.join().unwrap()).collect();
-        assert!(results.iter().all(|path| path == &results[0]));
-    });
+    let fetch = async || {
+        install(&home, Some(&release), &http, "media")
+            .await
+            .unwrap()
+    };
+    let (a, b, c, d) = tokio::join!(fetch(), fetch(), fetch(), fetch());
+    assert_eq!(a, b);
+    assert_eq!(a, c);
+    assert_eq!(a, d);
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
     assert!(!home.join("capabilities/livekit").exists());
     assert!(
@@ -529,8 +555,8 @@ fn media_download_is_separate_from_hosting_and_serialized_across_requests() {
     );
 }
 
-#[test]
-fn wrong_capability_and_target_do_not_publish_or_touch_hosting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wrong_capability_and_target_do_not_publish_or_touch_hosting() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     let mut release = package(&source, b"server");
@@ -540,14 +566,14 @@ fn wrong_capability_and_target_do_not_publish_or_touch_hosting() {
     };
     let home = root.path().join("profile");
     assert!(matches!(
-        install(&home, Some(&release), &http, "media"),
+        install(&home, Some(&release), &http, "media").await,
         Err(CapabilityInstallError::Invalid)
     ));
     let media_source = root.path().join("media");
     release = capability_package(&media_source, b"media", "media");
     release.target = "wrong-target".into();
     assert!(matches!(
-        install(&home, Some(&release), &http, "media"),
+        install(&home, Some(&release), &http, "media").await,
         Err(CapabilityInstallError::Invalid)
     ));
     assert!(
@@ -561,8 +587,8 @@ fn wrong_capability_and_target_do_not_publish_or_touch_hosting() {
     assert_eq!(http.calls.load(Ordering::SeqCst), 0);
 }
 
-#[test]
-fn public_installer_rejects_store_path_escape_and_wrong_offline_kind_before_installing() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn public_installer_rejects_store_path_escape_and_wrong_offline_kind_before_installing() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     package(&source, b"server");
@@ -579,12 +605,12 @@ fn public_installer_rejects_store_path_escape_and_wrong_offline_kind_before_inst
         "livekit\\other",
     ] {
         assert!(matches!(
-            install_capability(&home, kind, CapabilitySource::Directory(&source), &http),
+            install_capability(&home, kind, CapabilitySource::Directory(&source), &http).await,
             Err(CapabilityInstallError::Invalid)
         ));
     }
     assert!(matches!(
-        install_capability(&home, "media", CapabilitySource::Directory(&source), &http),
+        install_capability(&home, "media", CapabilitySource::Directory(&source), &http).await,
         Err(CapabilityInstallError::Invalid)
     ));
     assert!(matches!(
@@ -593,7 +619,8 @@ fn public_installer_rejects_store_path_escape_and_wrong_offline_kind_before_inst
             "livekit",
             CapabilitySource::Directory(Path::new("relative")),
             &http
-        ),
+        )
+        .await,
         Err(CapabilityInstallError::Unavailable)
     ));
     assert!(!home.exists());

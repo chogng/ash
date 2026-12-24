@@ -15,9 +15,10 @@ name = "ash_package_store"
 path = "src/lib.rs"
 
 [features]
-installation = ["dep:ash-http-client", "dep:ash-install-context", "dep:ash-product-update", "dep:flate2", "dep:tar", "dep:zip", "dep:tempfile", "dep:thiserror", "dep:url"]
+installation = ["dep:tokio", "dep:ash-http-client", "dep:ash-install-context", "dep:ash-product-update", "dep:flate2", "dep:tar", "dep:zip", "dep:tempfile", "dep:thiserror", "dep:url"]
 
 [dependencies]
+tokio = { workspace = true, features = ["rt"], optional=true }
 flate2 = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
 zip = { workspace = true, optional = true }
@@ -36,6 +37,7 @@ sha2 = { workspace = true }
 windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 flate2.workspace = true
 tar.workspace = true
 tempfile = { workspace = true }

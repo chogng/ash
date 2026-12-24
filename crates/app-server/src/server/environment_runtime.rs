@@ -150,6 +150,25 @@ impl FileSystemRoute {
     }
 }
 
+/// Restores detached routes on an error or a cancelled directory transition.
+/// The transition gate is held until the routes are installed or this guard drops.
+struct RetainedDirectories<'a> {
+    runtime: &'a RwLock<EnvironmentRuntime>,
+    dirs: BTreeMap<String, DirRuntime>,
+}
+
+impl Drop for RetainedDirectories<'_> {
+    fn drop(&mut self) {
+        if !self.dirs.is_empty() {
+            self.runtime
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .dirs
+                .append(&mut self.dirs);
+        }
+    }
+}
+
 impl DirRuntime {
     /// Reconciliation installs file routes before an explicit rebind initializes
     /// search and execution. Equal grants alone cannot retain that partial runtime.
@@ -400,8 +419,16 @@ impl Default for EnvironmentRuntimeConfig {
     }
 }
 
+/// Effects that must finish after the old directory grant is no longer routable.
+/// A failed tool refresh must not skip revocation of running turns or cloud data.
+struct GrantRevocation {
+    cloud_codebase: Option<Arc<CloudCodebaseController>>,
+    tool_result: Result<(), EnvironmentRuntimeError>,
+}
+
 #[derive(Clone)]
 pub(crate) struct EnvironmentRuntimeControl {
+    executor: tokio::runtime::Handle,
     text_document_host: Arc<crate::text_document_host::TextDocumentHost>,
     authority_gate: Arc<async_lock::Mutex<()>>,
     runtime: Arc<RwLock<EnvironmentRuntime>>,
@@ -426,16 +453,20 @@ pub(crate) struct EnvironmentRuntimeControl {
 }
 
 impl EnvironmentRuntimeControl {
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        &self.executor
+    }
+
     pub(super) fn is_web_session(&self) -> bool {
         self.grant_policy.is_web_session()
     }
 
-    pub(crate) fn reconcile_grep_backend(
+    pub(crate) async fn reconcile_grep_backend(
         &self,
         config: ash_config::GrepBackend,
     ) -> Result<(), EnvironmentRuntimeError> {
         let backend = search_backend(config);
-        let _authority = self.authority_gate.lock_blocking();
+        let _authority = self.authority_gate.lock().await;
         let search = self
             .runtime
             .read()
@@ -480,11 +511,11 @@ impl EnvironmentRuntimeControl {
         result.map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
     }
 
-    pub(crate) fn reconcile_environment_config(
+    pub(crate) async fn reconcile_environment_config(
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock_blocking();
+        let _authority = self.authority_gate.lock().await;
         let environment_config = EnvironmentRuntimeConfig::from_resolved(config);
         let tool_policy_changed = self
             .environment_config
@@ -590,11 +621,11 @@ impl EnvironmentRuntimeControl {
         Ok(())
     }
 
-    pub(crate) fn reconcile_hooks(
+    pub(crate) async fn reconcile_hooks(
         &self,
         config: &ash_config::HooksConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock_blocking();
+        let _authority = self.authority_gate.lock().await;
         self.hooks.replace_config(config.clone());
         let dir = self
             .runtime
@@ -620,8 +651,8 @@ impl EnvironmentRuntimeControl {
         }
     }
 
-    pub(crate) fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock_blocking();
+    pub(crate) async fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
+        let _authority = self.authority_gate.lock().await;
         let (authorization, codebase, symbol_index, cloud, customizations) = {
             let runtime = self
                 .runtime
@@ -655,24 +686,20 @@ impl EnvironmentRuntimeControl {
         };
         // Prepare the complete replacement before retiring any active tools, indexing job,
         // or file watcher. A storage or composition failure leaves the current generation intact.
-        let (semantic, semantic_job) = ash_async_utils::block_on(async {
-            let semantic = open_codebase_semantic_runtime(
-                &codebase,
-                self.codebase_models.as_ref(),
-                self.semantic_model_provider.as_ref(),
-                self.config.as_ref(),
-            )
-            .await?;
-            let job = match &semantic {
-                Some(service) => Some(
-                    SemanticIndexJobController::start(Arc::clone(service))
-                        .await
-                        .map_err(EnvironmentRuntimeError::Failed)?,
-                ),
-                None => None,
-            };
-            Ok::<_, EnvironmentRuntimeError>((semantic, job))
-        })?;
+        let semantic = open_codebase_semantic_runtime(
+            &codebase,
+            self.codebase_models.as_ref(),
+            self.semantic_model_provider.as_ref(),
+            self.config.as_ref(),
+        )
+        .await?;
+        let semantic_job = match &semantic {
+            Some(service) => {
+                Some(SemanticIndexJobController::start(&self.executor, Arc::clone(service)).await)
+            }
+            None => None,
+        };
+
         let environment_config = self
             .environment_config
             .read()
@@ -731,6 +758,7 @@ impl EnvironmentRuntimeControl {
         );
         let watcher = if authorization.permissions().allows(Permission::WatchFiles) {
             FileSystemWatcher::start_with_observers(
+                &self.executor,
                 authorization.dir().clone(),
                 Arc::clone(&self.updates),
                 Arc::clone(&codebase),
@@ -791,16 +819,17 @@ impl EnvironmentRuntimeControl {
     }
 
     /// Replaces changed non-selected file routes before cached services can reuse old grants.
-    pub(crate) fn reconcile_user_directory_routes(
+    pub(crate) async fn reconcile_user_directory_routes(
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
         super::browser_workspace::ConfigurationFile::reconcile(
+            &self.executor,
             &self.web_configuration,
             config,
             &self.updates,
         )?;
-        let _authority = self.authority_gate.lock_blocking();
+        let _authority = self.authority_gate.lock().await;
         let mut runtime = self
             .runtime
             .write()
@@ -862,27 +891,52 @@ impl EnvironmentRuntimeControl {
         Ok(())
     }
 
-    pub(crate) fn reconcile_user_directory_grants(
+    pub(crate) async fn reconcile_user_directory_grants(
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), EnvironmentRuntimeError> {
-        self.reconcile_user_directory_routes(config)?;
-        let _authority = self.authority_gate.lock_blocking();
+        self.reconcile_user_directory_routes(config).await?;
+        let _authority = self.authority_gate.lock().await;
+        let Some(GrantRevocation {
+            cloud_codebase,
+            tool_result,
+        }) = crate::host_runtime::blocking(|| self.replace_selected_grant(config))?
+        else {
+            return Ok(());
+        };
+        if let Some(extension_hosts) = &self.extension_hosts {
+            extension_hosts.unbind_dir().await;
+        }
+        let interrupt_result = self.interrupt_active_turns().await;
+        if let Some(controller) = cloud_codebase
+            && controller.revoke().await.is_err()
+        {
+            log::warn!("cloud codebase deletion remains pending after permission revocation");
+        }
+        tool_result?;
+        interrupt_result?;
+        Ok(())
+    }
+
+    fn replace_selected_grant(
+        &self,
+        config: &ash_config::ResolvedConfig,
+    ) -> Result<Option<GrantRevocation>, EnvironmentRuntimeError> {
         let mut runtime = self
             .runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(authorization) = runtime.selected_grant.as_ref() else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(permissions) = self
             .grant_policy
             .reconciled_permissions(authorization, config)
         else {
-            return Ok(());
+            return Ok(None);
         };
         if authorization.permissions() == &permissions {
-            return Ok(());
+            return Ok(None);
         }
 
         let root = authorization.dir().clone();
@@ -897,11 +951,9 @@ impl EnvironmentRuntimeControl {
         let replacement_git = replacement
             .authorize(git_permission)
             .ok()
-            .map(|authorization| GitRuntime::new(authorization, Arc::clone(&self.updates)))
-            .transpose()
-            .map_err(|_| {
-                EnvironmentRuntimeError::Failed("failed to initialize Git runtime".into())
-            })?;
+            .map(|authorization| {
+                GitRuntime::new_deferred(&self.executor, authorization, Arc::clone(&self.updates))
+            });
         let replacement_git_watcher = replacement_git.as_ref().map(|git| {
             git.start_watching(
                 self.config.clone(),
@@ -928,9 +980,6 @@ impl EnvironmentRuntimeControl {
                 (id.clone(), route_grant)
             })
             .collect::<Vec<_>>();
-        if let Some(extension_hosts) = &self.extension_hosts {
-            extension_hosts.unbind_dir();
-        }
         let authorization = authorization.clone();
         runtime.workspace.search_maintenance.cancel();
         authorization.revoke();
@@ -987,6 +1036,7 @@ impl EnvironmentRuntimeControl {
         ) {
             (true, Some(codebase), Some(symbol_index), Some(customizations)) => {
                 FileSystemWatcher::start_with_observers(
+                    &self.executor,
                     root.clone(),
                     Arc::clone(&self.updates),
                     codebase,
@@ -1015,15 +1065,10 @@ impl EnvironmentRuntimeControl {
         }
         drop(git_watcher);
         drop(git);
-        let interrupt_result = ash_async_utils::block_on(self.interrupt_active_turns());
-        if let Some(controller) = cloud_codebase
-            && ash_async_utils::block_on(controller.revoke()).is_err()
-        {
-            log::warn!("cloud codebase deletion remains pending after permission revocation");
-        }
-        tool_result?;
-        interrupt_result?;
-        Ok(())
+        Ok(Some(GrantRevocation {
+            cloud_codebase,
+            tool_result,
+        }))
     }
 
     async fn interrupt_active_turns(&self) -> Result<(), EnvironmentRuntimeError> {
@@ -1286,7 +1331,7 @@ impl EnvironmentToolRuntime {
         self.reloadable.tools()
     }
 
-    fn new(
+    async fn new(
         updates: Arc<UpdateBroker>,
         host: ToolSource,
         desktop_tools: Option<ToolSource>,
@@ -1300,7 +1345,7 @@ impl EnvironmentToolRuntime {
         semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
     ) -> Result<Arc<Self>, EnvironmentRuntimeError> {
         let search =
-            resolve_tool_search(search_config, providers, semantic_model_provider.as_ref());
+            resolve_tool_search(search_config, providers, semantic_model_provider.as_ref()).await;
         let registry_generation = ToolRegistryGeneration::new(1);
         let sources = std::iter::once(&application)
             .chain(extension.iter())
@@ -1398,7 +1443,7 @@ impl EnvironmentToolRuntime {
         })
     }
 
-    pub(crate) fn reconcile_user_config(
+    pub(crate) async fn reconcile_user_config(
         &self,
         mcp: Option<ToolSource>,
         search_config: &ToolSearchConfig,
@@ -1408,7 +1453,8 @@ impl EnvironmentToolRuntime {
             search_config,
             providers,
             self.semantic_model_provider.as_ref(),
-        );
+        )
+        .await;
         let mut plugin_tools_changed = false;
         self.replace(|state| {
             let inventory = |source: &Option<ToolSource>| {
@@ -1725,14 +1771,14 @@ impl AppServer {
             .map(|authorization| authorization.dir().id())
     }
 
-    pub(super) fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
+    pub(super) async fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
         let Some(control) = self.environment_runtime_control() else {
             return Ok(());
         };
-        control.reconcile_codebase_runtime()
+        control.reconcile_codebase_runtime().await
     }
 
-    pub(crate) fn with_local_environment_host(
+    pub(crate) async fn with_local_environment_host(
         mut self,
         mcp: Option<ToolSource>,
         grants: DirGrantPolicy,
@@ -1780,7 +1826,8 @@ impl AppServer {
             &search_config,
             &providers,
             self.semantic_model_provider.clone(),
-        )?;
+        )
+        .await?;
         let base_policy = self.shared_action_policy(tools.reloadable.policy());
         let policy = Arc::new(match &self.approval_review_model {
             Some(factory) => {
@@ -1798,28 +1845,33 @@ impl AppServer {
             DeclarativeHookRuntime::new(hook_config, base_policy)
                 .with_tools_home(self.home.as_ref().map(|home| home.root().to_owned()))
                 .with_workspace_grant_resolver(move |session, thread| {
-                    let workspace = hook_environment
-                        .upgrade()?
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .selected_grant
-                        .clone()?;
-                    [
-                        Permission::DiscoverHooks,
-                        Permission::ExecuteCommands,
-                        Permission::ReadFiles,
-                    ]
-                    .into_iter()
-                    .all(|permission| workspace.permissions().allows(permission))
-                    .then_some(workspace)
-                    .and_then(|workspace| {
-                        ash_async_utils::block_on(
-                            hook_router.hook_workspace_grant(session, thread, workspace),
-                        )
+                    let hook_router = hook_router.clone();
+                    let hook_environment = hook_environment.clone();
+                    Box::pin(async move {
+                        let workspace = hook_environment
+                            .upgrade()?
+                            .read()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .selected_grant
+                            .clone()?;
+                        if ![
+                            Permission::DiscoverHooks,
+                            Permission::ExecuteCommands,
+                            Permission::ReadFiles,
+                        ]
+                        .into_iter()
+                        .all(|permission| workspace.permissions().allows(permission))
+                        {
+                            return None;
+                        }
+                        hook_router
+                            .hook_workspace_grant(session, thread, workspace)
+                            .await
                     })
                 }),
         );
         hooks.set_run_observer(Arc::new(super::hook_events::HookRunUpdates {
+            background: self.background.handle().clone(),
             threads: Arc::downgrade(&self.threads),
             updates: Arc::downgrade(&self.updates),
             published: std::sync::Mutex::new(BTreeMap::new()),
@@ -1827,7 +1879,8 @@ impl AppServer {
         self.multi_agent
             .install_hooks(hooks.clone())
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-        self.updates.bind_hooks(hooks.clone());
+        self.updates
+            .bind_hooks(self.background.handle(), hooks.clone());
         if let Some(watcher) = &self._config_watcher {
             watcher.bind_hooks(hooks.clone());
         }
@@ -1876,6 +1929,7 @@ impl AppServer {
         self.local_environment_host
             .as_ref()
             .map(|host| EnvironmentRuntimeControl {
+                executor: self.executor().clone(),
                 text_document_host: Arc::clone(&self.text_document_host),
                 authority_gate: Arc::clone(&self.environment_runtime_gate),
                 runtime: Arc::clone(&self.environment_runtime),
@@ -1915,11 +1969,12 @@ impl AppServer {
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let authorization = host.grants.grant(dir)?;
         self.activate_and_warm_dir_runtime(authorization, host)
+            .await
     }
 
     /// Installs the first Directory before recovered execution is resumed. Durable active
     /// Turns are not live work yet, and need these services to reconcile their tools.
-    pub(crate) fn initialize_local_dir_root(
+    pub(crate) async fn initialize_local_dir_root(
         &self,
         root: PathBuf,
         policy: InitialDirGrantPolicy,
@@ -1928,7 +1983,7 @@ impl AppServer {
             .local_environment_host
             .as_ref()
             .ok_or(EnvironmentRuntimeError::Unavailable)?;
-        let _environment_runtime = self.environment_runtime_gate.lock_blocking();
+        let _environment_runtime = self.environment_runtime_gate.lock().await;
         let grant_span = StartupTrace::span("directory-initial-grant");
         let dir = Dir::open_local(root)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
@@ -1991,6 +2046,7 @@ impl AppServer {
         };
         drop(grant_span);
         self.activate_and_warm_dir_runtime(authorization, host)
+            .await
     }
 
     /// Bring active directory routes and the selected runtime up to date with a committed configuration.
@@ -2002,9 +2058,9 @@ impl AppServer {
             return Ok(());
         };
         if runtime.is_web_session() {
-            return runtime.reconcile_user_directory_grants(config);
+            return runtime.reconcile_user_directory_grants(config).await;
         }
-        runtime.reconcile_user_directory_routes(config)?;
+        runtime.reconcile_user_directory_routes(config).await?;
         let active = self
             .environment_runtime
             .read()
@@ -2028,7 +2084,7 @@ impl AppServer {
                 Ok(())
             }
             None if active.source() == GrantSource::ExplicitUser => {
-                runtime.reconcile_user_directory_grants(config)
+                runtime.reconcile_user_directory_grants(config).await
             }
             _ => Ok(()),
         }
@@ -2049,6 +2105,7 @@ impl AppServer {
         let dir = Dir::open_local(root)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.activate_and_warm_dir_runtime(Grant::for_environment(dir, source, permissions), host)
+            .await
     }
 
     pub(crate) fn approve_web_directory(&self, dir: Dir) -> Result<Grant, EnvironmentRuntimeError> {
@@ -2246,7 +2303,7 @@ impl AppServer {
                     .map_err(EnvironmentRuntimeError::Failed)?;
             }
             if let Some(extension_hosts) = &self.extension_hosts {
-                extension_hosts.unbind_dir();
+                extension_hosts.unbind_dir().await;
             }
             let mut current = self
                 .environment_runtime
@@ -2292,8 +2349,9 @@ impl AppServer {
             .collect::<Vec<_>>();
         // Git requests discover repositories on demand. Binding file routes only
         // needs the authorized roots and can start discovery after preparation.
-        let git = (!git_dirs.is_empty())
-            .then(|| GitRuntime::new_for_dirs(git_dirs, Arc::clone(&self.updates)));
+        let git = (!git_dirs.is_empty()).then(|| {
+            GitRuntime::new_for_dirs(self.executor(), git_dirs, Arc::clone(&self.updates))
+        });
         let primary_id = primary_id.clone();
         let primary = primary.clone();
         let dirs = dirs.into_iter().collect::<BTreeMap<_, _>>();
@@ -2338,6 +2396,7 @@ impl AppServer {
                 let file_system_watcher =
                     if !is_primary && grant.permissions().allows(Permission::WatchFiles) {
                         FileSystemWatcher::start_for_workspace(
+                            self.executor(),
                             grant.dir().clone(),
                             Arc::clone(&self.updates),
                             Some(id.clone()),
@@ -2407,15 +2466,13 @@ impl AppServer {
                 .filter_map(|id| runtime.dirs.remove(&id).map(|directory| (id, directory)))
                 .collect::<BTreeMap<_, _>>()
         };
-        if let Err(error) = self.activate_dir_runtime(primary.clone(), host, Some(search.clone())) {
-            self.environment_runtime
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .dirs
-                .extend(retained);
-            return Err(error);
-        }
-        if !retained.contains_key(&primary_id) {
+        let mut retained = RetainedDirectories {
+            runtime: &self.environment_runtime,
+            dirs: retained,
+        };
+        self.activate_dir_runtime(primary.clone(), host, Some(search.clone()))
+            .await?;
+        if !retained.dirs.contains_key(&primary_id) {
             let runtime = self
                 .environment_runtime
                 .read()
@@ -2435,7 +2492,7 @@ impl AppServer {
                 },
             );
         }
-        directories.extend(retained);
+        directories.append(&mut retained.dirs);
         let watcher = git
             .as_ref()
             .filter(|_| !watch_dirs.is_empty())
@@ -2568,17 +2625,20 @@ impl AppServer {
             && let Some(hooks) = self.local_hook_runtime()
         {
             let cancellation = ash_async_utils::CancellationSource::new();
-            if let Err(error) = hooks.event(
-                &core_api::HookEventRequest {
-                    event: ash_protocol::HookEvent::DirectoryAdded,
-                    scope: core_api::HookEventScope::Session {
-                        session_id: session_id.clone(),
+            if let Err(error) = hooks
+                .event(
+                    &core_api::HookEventRequest {
+                        event: ash_protocol::HookEvent::DirectoryAdded,
+                        scope: core_api::HookEventScope::Session {
+                            session_id: session_id.clone(),
+                        },
+                        subject: Some(path.display().to_string()),
+                        tool_name: None,
                     },
-                    subject: Some(path.display().to_string()),
-                    tool_name: None,
-                },
-                &cancellation.token(),
-            ) {
+                    &cancellation.token(),
+                )
+                .await
+            {
                 log::warn!("DirectoryAdded Hook failed: {error}");
             }
         }
@@ -2629,6 +2689,7 @@ impl AppServer {
         };
         let environment = contributions
             .environment_for_directory(&path, inspection)
+            .await
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let (path, _, snapshots) = self.add_session_dir(session_id, path, permissions).await?;
         // Turn context is immutable once assembled; only later snapshots see this selection.
@@ -2637,17 +2698,20 @@ impl AppServer {
             && let Some(hooks) = self.local_hook_runtime()
         {
             let cancellation = ash_async_utils::CancellationSource::new();
-            if let Err(error) = hooks.event(
-                &core_api::HookEventRequest {
-                    event: ash_protocol::HookEvent::CwdChanged,
-                    scope: core_api::HookEventScope::Session {
-                        session_id: session_id.clone(),
+            if let Err(error) = hooks
+                .event(
+                    &core_api::HookEventRequest {
+                        event: ash_protocol::HookEvent::CwdChanged,
+                        scope: core_api::HookEventScope::Session {
+                            session_id: session_id.clone(),
+                        },
+                        subject: Some(path.display().to_string()),
+                        tool_name: None,
                     },
-                    subject: Some(path.display().to_string()),
-                    tool_name: None,
-                },
-                &cancellation.token(),
-            ) {
+                    &cancellation.token(),
+                )
+                .await
+            {
                 log::warn!("CwdChanged Hook failed: {error}");
             }
         }
@@ -2815,6 +2879,7 @@ impl AppServer {
                 continue;
             }
             let Some(watcher) = FileSystemWatcher::start_for_session_directory(
+                self.executor(),
                 dir.dir().clone(),
                 Arc::clone(&self.updates),
                 session_id.clone(),
@@ -2833,7 +2898,7 @@ impl AppServer {
         Ok(())
     }
 
-    pub(super) fn clear_session_dirs(&self, session_id: &SessionId) {
+    pub(super) async fn clear_session_dirs(&self, session_id: &SessionId) {
         let executor = self
             .environment_runtime
             .read()
@@ -2841,11 +2906,15 @@ impl AppServer {
             .turn_executor
             .clone();
         executor.close_code_mode_session(session_id);
-        self.release_session_directory_resources(session_id);
+        let transition = self.environment_runtime_gate.lock().await;
+        self.release_session_directory_resources(session_id, &transition);
     }
 
-    pub(super) fn release_session_directory_resources(&self, session_id: &SessionId) {
-        let _environment_runtime = self.environment_runtime_gate.lock_blocking();
+    pub(super) fn release_session_directory_resources(
+        &self,
+        session_id: &SessionId,
+        _transition: &async_lock::MutexGuard<'_, ()>,
+    ) {
         let mut runtime = self
             .environment_runtime
             .write()
@@ -2870,13 +2939,13 @@ impl AppServer {
         self.terminate_revoked_terminal_sessions();
     }
 
-    fn activate_and_warm_dir_runtime(
+    async fn activate_and_warm_dir_runtime(
         &self,
         authorization: Grant,
         host: &LocalEnvironmentHost,
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let current_root = authorization.dir().canonical_path().to_path_buf();
-        if let Some(root) = self.activate_dir_runtime(authorization, host, None)? {
+        if let Some(root) = self.activate_dir_runtime(authorization, host, None).await? {
             self.environment_runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2886,7 +2955,7 @@ impl AppServer {
         Ok(current_root)
     }
 
-    fn activate_dir_runtime(
+    async fn activate_dir_runtime(
         &self,
         authorization: Grant,
         host: &LocalEnvironmentHost,
@@ -2900,6 +2969,7 @@ impl AppServer {
             .allows(Permission::ExecuteCommands)
         {
             self.commit_limited_dir_runtime(authorization, host, prepared_search)
+                .await
         } else {
             let environment_config = self
                 .environment_config
@@ -2929,6 +2999,7 @@ impl AppServer {
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             drop(tools_span);
             self.commit_full_environment_runtime(authorization, local, search, host)
+                .await
         };
         if result.is_ok() {
             self.reset_language_dir_runtimes();
@@ -2947,7 +3018,7 @@ impl AppServer {
         }
     }
 
-    fn commit_limited_dir_runtime(
+    async fn commit_limited_dir_runtime(
         &self,
         authorization: Grant,
         host: &LocalEnvironmentHost,
@@ -2955,7 +3026,7 @@ impl AppServer {
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let dir = authorization.dir().clone();
         let canonical_root = dir.canonical_path().to_path_buf();
-        self.revoke_cloud_index_for_dir(&dir);
+        self.revoke_cloud_index_for_dir(&dir).await;
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
         let (search, content_search, codebase, symbol_index) =
@@ -2965,14 +3036,11 @@ impl AppServer {
                     None => self.open_search()?,
                 };
                 let jobs = content_search_jobs(&authorization, &service)?;
-                let (codebase, symbols) = ash_async_utils::block_on(async {
-                    let codebase = self
-                        .open_codebase_runtime(dir.clone(), Some(service.clone()))
-                        .await?;
-                    let symbols = self.open_symbol_index_runtime(&codebase).await?;
-                    self.retry_persisted_cloud_index_deletion(&codebase).await;
-                    Ok::<_, EnvironmentRuntimeError>((codebase, symbols))
-                })?;
+                let codebase = self
+                    .open_codebase_runtime(dir.clone(), Some(service.clone()))
+                    .await?;
+                let symbols = self.open_symbol_index_runtime(&codebase).await?;
+                self.retry_persisted_cloud_index_deletion(&codebase).await;
                 (Some(service), jobs, Some(codebase), Some(symbols))
             } else {
                 (prepared_search, None, None, None)
@@ -2982,7 +3050,9 @@ impl AppServer {
         let git = authorization
             .authorize(Permission::InspectRepository)
             .ok()
-            .map(|permission| GitRuntime::new_deferred(permission, Arc::clone(&self.updates)));
+            .map(|permission| {
+                GitRuntime::new_deferred(self.executor(), permission, Arc::clone(&self.updates))
+            });
         drop(git_span);
         let dir_grants = self
             .environment_runtime
@@ -3000,12 +3070,14 @@ impl AppServer {
                 .authorize(Permission::InspectRepository)
                 .map_or(RepositoryInspection::Omit, RepositoryInspection::OnSnapshot),
         )
+        .await
         .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         drop(contributions_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
             match (&codebase, &symbol_index) {
                 (Some(codebase), Some(symbol_index)) => FileSystemWatcher::start_with_observers(
+                    self.executor(),
                     dir,
                     Arc::clone(&self.updates),
                     Arc::clone(codebase),
@@ -3013,7 +3085,12 @@ impl AppServer {
                     None,
                     customizations.clone(),
                 ),
-                _ => FileSystemWatcher::start_for_workspace(dir, Arc::clone(&self.updates), None),
+                _ => FileSystemWatcher::start_for_workspace(
+                    self.executor(),
+                    dir,
+                    Arc::clone(&self.updates),
+                    None,
+                ),
             }
         } else {
             None
@@ -3024,7 +3101,7 @@ impl AppServer {
         host.tools.replace_executable(None, false)?;
         self.bind_dir_skills(&authorization)?;
         if let Some(extension_hosts) = &self.extension_hosts {
-            extension_hosts.unbind_dir();
+            extension_hosts.unbind_dir().await;
         }
         let mut current = self
             .environment_runtime
@@ -3075,7 +3152,7 @@ impl AppServer {
         Ok(canonical_root)
     }
 
-    fn commit_full_environment_runtime(
+    async fn commit_full_environment_runtime(
         &self,
         authorization: Grant,
         local: crate::local_tools::LocalToolComposition,
@@ -3092,30 +3169,20 @@ impl AppServer {
         let search_span = StartupTrace::span("directory-search");
         let (codebase, symbol_index, codebase_semantic, codebase_semantic_job, cloud_codebase) =
             if authorization.permissions().allows(Permission::SearchFiles) {
-                ash_async_utils::block_on(async {
-                    let codebase = self
-                        .open_codebase_runtime(dir.clone(), Some(search.clone()))
-                        .await?;
-                    let symbols = self.open_symbol_index_runtime(&codebase).await?;
-                    let semantic = self.open_codebase_semantic(&codebase).await?;
-                    let job = match &semantic {
-                        Some(service) => SemanticIndexJobController::start(Arc::clone(service))
-                            .await
-                            .map_err(|error| {
-                                log::warn!("semantic codebase job is unavailable: {error}")
-                            })
-                            .ok(),
-                        None => None,
-                    };
-                    let cloud = self.open_cloud_codebase_controller(&codebase).await;
-                    Ok::<_, EnvironmentRuntimeError>((
-                        Some(codebase),
-                        Some(symbols),
-                        semantic,
-                        job,
-                        cloud,
-                    ))
-                })?
+                let codebase = self
+                    .open_codebase_runtime(dir.clone(), Some(search.clone()))
+                    .await?;
+                let symbols = self.open_symbol_index_runtime(&codebase).await?;
+                let semantic = self.open_codebase_semantic(&codebase).await?;
+                let job = match &semantic {
+                    Some(service) => Some(
+                        SemanticIndexJobController::start(self.executor(), Arc::clone(service))
+                            .await,
+                    ),
+                    None => None,
+                };
+                let cloud = self.open_cloud_codebase_controller(&codebase).await;
+                (Some(codebase), Some(symbols), semantic, job, cloud)
             } else {
                 (None, None, None, None, None)
             };
@@ -3137,6 +3204,7 @@ impl AppServer {
                 .authorize(Permission::InspectRepository)
                 .map_or(RepositoryInspection::Omit, RepositoryInspection::OnSnapshot),
         )
+        .await
         .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         drop(contributions_span);
         let git_span = StartupTrace::span("directory-git");
@@ -3144,12 +3212,15 @@ impl AppServer {
             .authorize(Permission::MutateRepository)
             .ok()
             .or_else(|| authorization.authorize(Permission::InspectRepository).ok())
-            .map(|permission| GitRuntime::new_deferred(permission, Arc::clone(&self.updates)));
+            .map(|permission| {
+                GitRuntime::new_deferred(self.executor(), permission, Arc::clone(&self.updates))
+            });
         drop(git_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
             match (&codebase, &symbol_index) {
                 (Some(codebase), Some(symbol_index)) => FileSystemWatcher::start_with_observers(
+                    self.executor(),
                     dir.clone(),
                     Arc::clone(&self.updates),
                     Arc::clone(codebase),
@@ -3158,6 +3229,7 @@ impl AppServer {
                     customizations.clone(),
                 ),
                 _ => FileSystemWatcher::start_for_workspace(
+                    self.executor(),
                     dir.clone(),
                     Arc::clone(&self.updates),
                     None,
@@ -3263,7 +3335,7 @@ impl AppServer {
         } else {
             host.hooks.unbind_dir();
         }
-        customizations.bind_hooks(Arc::clone(&host.hooks));
+        customizations.bind_hooks(self.background.handle(), Arc::clone(&host.hooks));
         host.tools.replace_executable(Some(local_port), true)?;
         let skills_span = StartupTrace::span("directory-skills");
         self.bind_dir_skills(&authorization)?;
@@ -3298,57 +3370,57 @@ impl AppServer {
             None
         };
         if let Some(extension_hosts) = &self.extension_hosts {
-            extension_hosts.unbind_dir();
+            extension_hosts.unbind_dir().await;
         }
-        let mut current = self
-            .environment_runtime
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        current.dir_grants.clear();
-        host.hooks.clear_session_dirs();
-        let next = EnvironmentRuntime {
-            selected_grant: Some(authorization),
-            selected_file_system: Some(file_system),
-            dirs: BTreeMap::new(),
-            primary_dir_id: None,
-            _dir_contributions: Some(Arc::clone(&customizations)),
-            dir_grants: Arc::clone(&current.dir_grants),
-            turn_executor: {
-                let router = SessionExecutionRouter::new(&self.threads);
-                let executor = current.turn_executor.clone().with_harness_context_provider(
-                    router.clone().harness(customizations, self.home.clone()),
-                );
-                match context_source {
-                    Some(source) => {
-                        executor.with_context_source("codebase", router.workspace_evidence(source))
+        let previous = {
+            let mut current = self
+                .environment_runtime
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            current.dir_grants.clear();
+            host.hooks.clear_session_dirs();
+            let next = EnvironmentRuntime {
+                selected_grant: Some(authorization),
+                selected_file_system: Some(file_system),
+                dirs: BTreeMap::new(),
+                primary_dir_id: None,
+                _dir_contributions: Some(Arc::clone(&customizations)),
+                dir_grants: Arc::clone(&current.dir_grants),
+                turn_executor: {
+                    let router = SessionExecutionRouter::new(&self.threads);
+                    let executor = current.turn_executor.clone().with_harness_context_provider(
+                        router.clone().harness(customizations, self.home.clone()),
+                    );
+                    match context_source {
+                        Some(source) => executor
+                            .with_context_source("codebase", router.workspace_evidence(source)),
+                        None => executor.without_context_source("codebase"),
                     }
-                    None => executor.without_context_source("codebase"),
-                }
-            },
-            workspace: WorkspaceRuntime {
-                _file_system_watcher: file_system_watcher,
-                session_dir_watchers: BTreeMap::new(),
-                _git_watcher: None,
-                git: git.clone(),
-                content_search: content_search.clone(),
-                session_dir_search: BTreeMap::new(),
-                search: Some(search),
-                search_maintenance: search::Maintenance::default(),
-                codebase,
-                symbol_index,
-                codebase_semantic,
-                codebase_semantic_job,
-                cloud_codebase,
-            },
-            execution: ExecutionRuntime {
-                terminals: Some(Arc::clone(&terminals)),
-                projectless_terminal_grant: None,
-                session_terminals: None,
-                debug_adapters: debug_adapters.clone(),
-            },
+                },
+                workspace: WorkspaceRuntime {
+                    _file_system_watcher: file_system_watcher,
+                    session_dir_watchers: BTreeMap::new(),
+                    _git_watcher: None,
+                    git: git.clone(),
+                    content_search: content_search.clone(),
+                    session_dir_search: BTreeMap::new(),
+                    search: Some(search),
+                    search_maintenance: search::Maintenance::default(),
+                    codebase,
+                    symbol_index,
+                    codebase_semantic,
+                    codebase_semantic_job,
+                    cloud_codebase,
+                },
+                execution: ExecutionRuntime {
+                    terminals: Some(Arc::clone(&terminals)),
+                    projectless_terminal_grant: None,
+                    session_terminals: None,
+                    debug_adapters: debug_adapters.clone(),
+                },
+            };
+            std::mem::replace(&mut *current, next)
         };
-        let previous = std::mem::replace(&mut *current, next);
-        drop(current);
         retire_environment_runtime(
             previous,
             content_search.as_ref(),
@@ -3357,7 +3429,10 @@ impl AppServer {
         );
         if let Some(extension_hosts) = &self.extension_hosts
             && let Some(extension_authorization) = extension_authorization
-            && extension_hosts.bind_dir(extension_authorization).is_err()
+            && extension_hosts
+                .bind_dir(extension_authorization)
+                .await
+                .is_err()
         {
             log::warn!("failed to bind executable Editor Extensions to the new dir");
         }
@@ -3621,26 +3696,24 @@ impl AppServer {
         }
     }
 
-    fn revoke_cloud_index_for_dir(&self, dir: &Dir) {
-        let mut runtime = self
-            .environment_runtime
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let same_root = runtime
-            .selected_grant
-            .as_ref()
-            .is_some_and(|authorization| authorization.dir() == dir);
-        let controller = if same_root {
-            if let Some(authorization) = runtime.selected_grant.as_ref() {
-                authorization.revoke();
-            }
+    async fn revoke_cloud_index_for_dir(&self, dir: &Dir) {
+        let controller = {
+            let mut runtime = self
+                .environment_runtime
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(authorization) = runtime
+                .selected_grant
+                .as_ref()
+                .filter(|grant| grant.dir() == dir)
+            else {
+                return;
+            };
+            authorization.revoke();
             runtime.workspace.cloud_codebase.take()
-        } else {
-            None
         };
-        drop(runtime);
         if let Some(controller) = controller
-            && ash_async_utils::block_on(controller.revoke()).is_err()
+            && controller.revoke().await.is_err()
         {
             log::warn!("cloud codebase deletion remains pending after directory access revocation");
         }
@@ -3696,7 +3769,7 @@ impl AppServer {
             .list_thread_catalog()
             .await
             .map_err(super::core_error)?;
-        let runtime = self.directory_runtime_for_request()?;
+        let runtime = self.directory_runtime_for_request().await;
         let mut candidates = Vec::new();
         let mut add = |dir: &Dir, target: FsDirectoryTarget| {
             // Match aliases of the granted root without resolving the leaf: creating a missing
@@ -3790,25 +3863,23 @@ impl AppServer {
     // Root changes temporarily extract retained routes while rebuilding the execution
     // owner. Requests must wait for that transaction, then keep its table stable with
     // the read guard until they have acquired the existing service instance.
-    fn directory_runtime_for_request(
-        &self,
-    ) -> Result<RwLockReadGuard<'_, EnvironmentRuntime>, RpcError> {
-        let _transition = self.environment_runtime_gate.lock_blocking();
-        Ok(self
-            .environment_runtime
+    async fn directory_runtime_for_request(&self) -> RwLockReadGuard<'_, EnvironmentRuntime> {
+        let _transition = self.environment_runtime_gate.lock().await;
+        self.environment_runtime
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner))
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(super) fn file_system_service_for(
+    pub(super) async fn file_system_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<Arc<dyn FileSystem>, RpcError> {
         self.environment_file_system_route(dir_id)
+            .await
             .map(FileSystemRoute::into_files)
     }
 
-    fn environment_file_system_route(
+    async fn environment_file_system_route(
         &self,
         dir_id: Option<&str>,
     ) -> Result<FileSystemRoute, RpcError> {
@@ -3826,6 +3897,7 @@ impl AppServer {
             self.environment_runtime_control()
                 .ok_or_else(|| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
                 .reconcile_user_directory_grants(&snapshot.values)
+                .await
                 .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?;
         }
         if self
@@ -3839,7 +3911,7 @@ impl AppServer {
         if let Some(files) = self.web_configuration_file_system(dir_id)? {
             return Ok(FileSystemRoute::ExactFile(files));
         }
-        let runtime = self.directory_runtime_for_request()?;
+        let runtime = self.directory_runtime_for_request().await;
         if let Some(dir_id) = dir_id {
             return runtime
                 .dirs
@@ -3861,7 +3933,7 @@ impl AppServer {
     ) -> Result<FileSystemRoute, RpcError> {
         match target {
             FileSystemTarget::Environment(dir_id) => {
-                let route = self.environment_file_system_route(dir_id)?;
+                let route = self.environment_file_system_route(dir_id).await?;
                 route
                     .files()
                     .ensure_permission(permission)
@@ -3991,11 +4063,11 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32060, AppServerErrorName::GitWorkspaceUnavailable))
     }
 
-    pub(super) fn content_search_service_for(
+    pub(super) async fn content_search_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<Arc<ContentSearchJobs>, RpcError> {
-        let runtime = self.directory_runtime_for_request()?;
+        let runtime = self.directory_runtime_for_request().await;
         if let Some(dir_id) = dir_id {
             return runtime
                 .dirs
@@ -4336,11 +4408,11 @@ impl AppServer {
         services
     }
 
-    pub(super) fn debug_adapter_service_for(
+    pub(super) async fn debug_adapter_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<Arc<ash_debug_manager::DebugManager>, RpcError> {
-        let runtime = self.directory_runtime_for_request()?;
+        let runtime = self.directory_runtime_for_request().await;
         if let Some(dir_id) = dir_id {
             return runtime
                 .dirs
@@ -4522,7 +4594,7 @@ fn append_multi_agent_tools(
     )));
     let local = match customizations {
         Some(catalogs) => local.with_service(Arc::new(
-            super::instruction_operations::InstructionToolService::new(
+            super::instruction_tool::InstructionToolService::new(
                 Arc::clone(catalogs),
                 action_policy_revision.clone(),
             ),

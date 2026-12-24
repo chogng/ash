@@ -26,7 +26,7 @@ use super::source;
 use super::source::EditorExtensionDeployment;
 
 impl RuntimeInner {
-    pub(super) fn reconcile_authority_locked(
+    pub(super) async fn reconcile_authority_locked(
         &self,
         force: bool,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
@@ -82,7 +82,7 @@ impl RuntimeInner {
         }
         let extension_count = source_snapshot.deployments.len();
         if extension_count > MAXIMUM_FLEET_EXTENSIONS {
-            self.retire_current(CancelReason::AuthorityRevoked)?;
+            self.retire_current(CancelReason::AuthorityRevoked).await?;
             return Err(ExtensionHostRuntimeError::QuotaExceeded);
         }
         let activation_generation = self
@@ -117,13 +117,16 @@ impl RuntimeInner {
                 })
                 .collect::<BTreeSet<_>>()
         };
-        self.retire_except(&retained, CancelReason::AuthorityRevoked)?;
+        self.retire_except(&retained, CancelReason::AuthorityRevoked)
+            .await?;
         let mut entries = BTreeMap::new();
         for deployment in &source_snapshot.deployments {
             if retained.contains(&deployment.id) {
                 continue;
             }
-            let entry = self.build_entry(authorization.as_ref(), deployment, generation);
+            let entry = self
+                .build_entry(authorization.as_ref(), deployment, generation)
+                .await;
             if entries.insert(entry.fallback.id.clone(), entry).is_some() {
                 return Err(ExtensionHostRuntimeError::Internal);
             }
@@ -142,7 +145,7 @@ impl RuntimeInner {
         Ok(self.snapshot())
     }
 
-    pub(super) fn build_entry(
+    pub(super) async fn build_entry(
         &self,
         authorization: Option<&Authorization>,
         deployment: &EditorExtensionDeployment,
@@ -166,7 +169,7 @@ impl RuntimeInner {
         };
         if let Some(message) = &deployment.activation_failure {
             return RuntimeEntry {
-                activation_gate: Arc::new(std::sync::Mutex::new(())),
+                activation_gate: Arc::new(tokio::sync::Mutex::new(())),
                 version,
                 scope: deployment.scope,
                 workspace_read: deployment.workspace_read,
@@ -291,11 +294,12 @@ impl RuntimeInner {
                 } else {
                     supervisor
                         .start()
+                        .await
                         .err()
                         .map(|error| runtime_failure(&error, nonzero_incarnation(&supervisor)))
                 };
                 RuntimeEntry {
-                    activation_gate: Arc::new(std::sync::Mutex::new(())),
+                    activation_gate: Arc::new(tokio::sync::Mutex::new(())),
                     version,
                     scope: deployment.scope,
                     workspace_read: deployment.workspace_read,
@@ -313,7 +317,7 @@ impl RuntimeInner {
                 }
             }
             Err(error) => RuntimeEntry {
-                activation_gate: Arc::new(std::sync::Mutex::new(())),
+                activation_gate: Arc::new(tokio::sync::Mutex::new(())),
                 version,
                 scope: deployment.scope,
                 workspace_read: deployment.workspace_read,
@@ -328,7 +332,7 @@ impl RuntimeInner {
         }
     }
 
-    pub(super) fn ensure_window_entry(
+    pub(super) async fn ensure_window_entry(
         &self,
         owner: u64,
         id: &str,
@@ -377,11 +381,13 @@ impl RuntimeInner {
             (authorization, deployment.clone())
         };
         // Recipes are immutable package facts; each window receives a fresh supervisor and lease.
-        let mut entry = self.build_entry(
-            recipe.0.as_ref(),
-            &recipe.1,
-            NonZeroU64::new(generation).ok_or(ExtensionHostRuntimeError::Stale)?,
-        );
+        let mut entry = self
+            .build_entry(
+                recipe.0.as_ref(),
+                &recipe.1,
+                NonZeroU64::new(generation).ok_or(ExtensionHostRuntimeError::Stale)?,
+            )
+            .await;
         entry.deployment = None;
         self.state
             .lock()
@@ -393,7 +399,7 @@ impl RuntimeInner {
         Ok(())
     }
 
-    pub(super) fn reconcile_health_locked(
+    pub(super) async fn reconcile_health_locked(
         &self,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
         let supervisors = self
@@ -404,13 +410,11 @@ impl RuntimeInner {
             .filter(|(_, entry)| entry.pending_activation.is_none())
             .filter_map(|(id, entry)| entry.supervisor.clone().map(|supervisor| (id, supervisor)))
             .collect::<Vec<_>>();
-        let outcomes = supervisors
-            .into_iter()
-            .map(|(id, supervisor)| {
-                let error = supervisor.reconcile().err();
-                (id, supervisor, error)
-            })
-            .collect::<Vec<_>>();
+        let mut outcomes = Vec::with_capacity(supervisors.len());
+        for (id, supervisor) in supervisors {
+            let error = supervisor.reconcile().await.err();
+            outcomes.push((id, supervisor, error));
+        }
         let published = {
             let mut state = self
                 .state
@@ -434,7 +438,7 @@ impl RuntimeInner {
         Ok(self.snapshot())
     }
 
-    pub(super) fn restart_failed_locked(
+    pub(super) async fn restart_failed_locked(
         &self,
         scope: ReconcileScope,
     ) -> Result<ExtensionHostFleetSnapshot, ExtensionHostRuntimeError> {
@@ -454,13 +458,11 @@ impl RuntimeInner {
                     .flatten()
             })
             .collect::<Vec<_>>();
-        let outcomes = supervisors
-            .into_iter()
-            .map(|(id, supervisor)| {
-                let error = supervisor.start().err();
-                (id, supervisor, error)
-            })
-            .collect::<Vec<_>>();
+        let mut outcomes = Vec::with_capacity(supervisors.len());
+        for (id, supervisor) in supervisors {
+            let error = supervisor.start().await.err();
+            outcomes.push((id, supervisor, error));
+        }
         let published = {
             let mut state = self
                 .state
@@ -484,14 +486,14 @@ impl RuntimeInner {
         Ok(self.snapshot())
     }
 
-    pub(super) fn retire_current(
+    pub(super) async fn retire_current(
         &self,
         reason: CancelReason,
     ) -> Result<(), ExtensionHostRuntimeError> {
-        self.retire_except(&BTreeSet::new(), reason)
+        self.retire_except(&BTreeSet::new(), reason).await
     }
 
-    fn retire_except(
+    async fn retire_except(
         &self,
         retained: &BTreeSet<String>,
         reason: CancelReason,
@@ -526,7 +528,7 @@ impl RuntimeInner {
         cancel_handles(handles, reason);
         for entry in entries {
             if let Some(supervisor) = entry.supervisor {
-                let _ = supervisor.shutdown();
+                let _ = supervisor.shutdown().await;
             }
         }
         Ok(())

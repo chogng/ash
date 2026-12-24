@@ -24,8 +24,8 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
 
-#[test]
-fn session_create_pins_a_pull_request_worktree_without_copying_source_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_create_pins_a_pull_request_worktree_without_copying_source_changes() {
     let profile = tempfile::tempdir().unwrap();
     let remote = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
@@ -83,26 +83,29 @@ fn session_create_pins_a_pull_request_worktree_without_copying_source_changes() 
             .with_session_state_mode(SessionStateMode::Ephemeral)
             .with_dir_root(source.path()),
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     let mut id = 0;
-    let mut call = |method: &str, params: serde_json::Value| -> serde_json::Value {
+    let mut call = async |method: &str, params: serde_json::Value| -> serde_json::Value {
         id += 1;
         serde_json::from_str(
-            &server.handle_json(
-                &mut connection,
-                &serde_json::json!({
-                    "jsonrpc":"2.0", "id":id, "method":method, "params":params,
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    &mut connection,
+                    &serde_json::json!({
+                        "jsonrpc":"2.0", "id":id, "method":method, "params":params,
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap()
     };
     call(
         "initialize",
         serde_json::json!({"clientInfo":{"name":"pr-worktree-test","version":"1"},"capabilities":{}}),
-    );
+    ).await;
     let mut params = serde_json::json!({
         "commandId":"new-pr-session",
         "title":"#7 Review",
@@ -112,12 +115,13 @@ fn session_create_pins_a_pull_request_worktree_without_copying_source_changes() 
     });
     assert!(
         call("session/create", params.clone())
+            .await
             .get("error")
             .is_some()
     );
     assert!(git(source.path(), &["branch", "--list", "ash/pr-7"]).is_empty());
     params["worktreeStart"]["commit"] = serde_json::json!(head);
-    let first = call("session/create", params.clone());
+    let first = call("session/create", params.clone()).await;
     assert!(first.get("error").is_none(), "{first}");
     assert_eq!(first["result"]["worktreeStartApplied"], true);
     let worktrees = git(source.path(), &["worktree", "list", "--porcelain"]);
@@ -138,7 +142,7 @@ fn session_create_pins_a_pull_request_worktree_without_copying_source_changes() 
         "unsaved source edit"
     );
     assert_eq!(
-        call("session/create", params)["result"]["session"]["sessionId"],
+        call("session/create", params).await["result"]["session"]["sessionId"],
         first["result"]["session"]["sessionId"]
     );
     assert!(git(source.path(), &["for-each-ref", "refs/ash/fetch"]).is_empty());

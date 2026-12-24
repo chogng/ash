@@ -27,7 +27,7 @@ use std::sync::mpsc;
 
 struct CaptureModel(mpsc::Sender<ModelRequest>);
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -41,16 +41,19 @@ async fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_history_store(store);
     let mut desktop = server.connection();
-    crate::tests::initialize(&server, &mut desktop);
+    crate::tests::initialize(&server, &mut desktop).await;
     let mut cli = server.connection();
     call(
         &server,
         &mut cli,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"ash-cli","version":"1"}}),
-    );
+    )
+    .await;
     let mut visible = Vec::new();
     let mut code = Vec::new();
     for (id, access, hidden) in [
@@ -66,7 +69,7 @@ async fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
             serde_json::json!({
                 "commandId": id, "access": access, "title": id, "executionTarget": null, "deferCatalog": hidden,
             }),
-        );
+        ).await;
         let session = created["result"]["session"]["sessionId"]
             .as_str()
             .unwrap()
@@ -91,7 +94,8 @@ async fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
                     "session/list"
                 },
                 serde_json::json!({"page": {"limit": 1, "after":cursor}}),
-            );
+            )
+            .await;
             let result = &response["result"];
             let rows = result["sessions"]
                 .as_array()
@@ -107,7 +111,7 @@ async fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
@@ -119,6 +123,8 @@ async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_history_store(store);
     let mut composer = server.connection();
     let mut observer = server.connection();
@@ -128,7 +134,8 @@ async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
             connection,
             "initialize",
             serde_json::json!({ "clientInfo": { "name": "first-request", "version": "1" } }),
-        );
+        )
+        .await;
     }
 
     for access in ["profile", "workspace"] {
@@ -139,7 +146,7 @@ async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
             serde_json::json!({
                 "commandId": format!("new-{access}"), "access": access, "title": "", "executionTarget": null, "deferCatalog": true,
             }),
-        );
+        ).await;
         let id = created["result"]["session"]["sessionId"]
             .as_str()
             .expect("prepared session identity");
@@ -148,11 +155,11 @@ async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
         let read = serde_json::json!({ "sessionId": id });
         let list = serde_json::json!({ "includedSessionIds": [id] });
         assert_eq!(
-            call(&server, &mut observer, "session/catalog/read", read.clone())["result"]["session"],
+            call(&server, &mut observer, "session/catalog/read", read.clone()).await["result"]["session"],
             serde_json::Value::Null
         );
         assert_eq!(
-            call(&server, &mut observer, "session/list", list.clone())["result"]["sessions"],
+            call(&server, &mut observer, "session/list", list.clone()).await["result"]["sessions"],
             serde_json::json!([])
         );
         let reopened = ThreadController::with_store(Arc::new(
@@ -180,7 +187,8 @@ async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
             &mut composer,
             "session/request",
             request(sequence + 10),
-        );
+        )
+        .await;
         assert!(rejected.get("error").is_some(), "{rejected}");
         assert!(
             threads
@@ -191,24 +199,24 @@ async fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
                 .is_empty()
         );
         assert_eq!(
-            call(&server, &mut observer, "session/catalog/read", read.clone())["result"]["session"],
+            call(&server, &mut observer, "session/catalog/read", read.clone()).await["result"]["session"],
             serde_json::Value::Null
         );
 
-        let accepted = call(&server, &mut composer, "session/request", request(sequence));
+        let accepted = call(&server, &mut composer, "session/request", request(sequence)).await;
         assert!(accepted.get("result").is_some(), "{accepted}");
         assert_eq!(
-            call(&server, &mut observer, "session/catalog/read", read)["result"]["session"]["sessionId"],
+            call(&server, &mut observer, "session/catalog/read", read).await["result"]["session"]["sessionId"],
             id
         );
         assert_eq!(
-            call(&server, &mut observer, "session/list", list)["result"]["sessions"][0]["sessionId"],
+            call(&server, &mut observer, "session/list", list).await["result"]["sessions"][0]["sessionId"],
             id
         );
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_other_connections()
 {
     let directory = tempfile::tempdir().unwrap();
@@ -233,6 +241,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_history_store(store.clone());
     let mut first = server.connection();
     let mut second = server.connection();
@@ -242,13 +252,15 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
             connection,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"pr-references","version":"1"}}),
-        );
+        )
+        .await;
         let subscribed = call(
             &server,
             connection,
             "session/catalog/subscribe",
             serde_json::json!({}),
-        );
+        )
+        .await;
         assert!(subscribed.get("result").is_some(), "{subscribed}");
     }
     let reference = serde_json::json!({"repository":{"host":"GHE.example","owner":"TEAM","name":"Repo"},"number":12});
@@ -259,7 +271,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut first,
         "github/session/pullRequest/attach",
         params.clone(),
-    );
+    )
+    .await;
     assert!(attached.get("result").is_some(), "{attached}");
     assert!(
         second
@@ -274,7 +287,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut second,
         "github/session/pullRequests",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["references"],
         serde_json::json!([{"repository":{"host":"ghe.example","owner":"team","name":"repo"},"number":12}])
@@ -286,6 +300,7 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
             "github/session/pullRequest/attach",
             params.clone()
         )
+        .await
         .get("error")
         .is_none()
     );
@@ -302,7 +317,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut first,
         "github/session/pullRequest/attach",
         serde_json::json!({"sessionId":"missing","reference":reference}),
-    );
+    )
+    .await;
     assert!(missing.get("error").is_some());
     let mut artifact = params.clone();
     artifact["reference"]["isArtifact"] = serde_json::json!(true);
@@ -311,7 +327,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut first,
         "github/session/pullRequest/attach",
         artifact,
-    );
+    )
+    .await;
     assert!(recorded.get("result").is_some(), "{recorded}");
     drop(server);
     let reopened = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
@@ -321,6 +338,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_history_store(reopened);
     let mut connection = restarted.connection();
     call(
@@ -328,13 +347,15 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"pr-references","version":"1"}}),
-    );
+    )
+    .await;
     let restored = call(
         &restarted,
         &mut connection,
         "github/session/pullRequests",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     let mut expected = listed["result"].clone();
     expected["references"][0]["isArtifact"] = serde_json::json!(true);
     let artifact_id = restored["result"]["references"][0]["artifactId"]
@@ -350,6 +371,7 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
             "github/session/pullRequest/detach",
             params
         )
+        .await
         .get("error")
         .is_none()
     );
@@ -358,7 +380,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut connection,
         "github/session/pullRequests",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     assert_eq!(empty["result"]["references"], serde_json::json!([]));
     restarted
         .app_tools_processor()
@@ -384,7 +407,8 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         &mut connection,
         "github/session/pullRequests",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     assert_ne!(
         produced["result"]["references"][0]["artifactId"],
         artifact_id
@@ -394,7 +418,7 @@ async fn pull_request_artifacts_and_references_use_durable_rpc_state_and_notify_
         serde_json::json!({"chat":"pr-session","turnId":"agent-turn"})
     );
 }
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connections() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
@@ -418,6 +442,8 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_history_store(store.clone());
     let mut first = server.connection();
     let mut second = server.connection();
@@ -427,13 +453,15 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
             connection,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"pr-references","version":"1"}}),
-        );
+        )
+        .await;
         let subscribed = call(
             &server,
             connection,
             "session/catalog/subscribe",
             serde_json::json!({}),
-        );
+        )
+        .await;
         assert!(subscribed.get("result").is_some(), "{subscribed}");
     }
     let reference = serde_json::json!({"repository":{"host":"GHE.example","owner":"TEAM","name":"Repo"},"number":12});
@@ -444,7 +472,8 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         &mut first,
         "github/session/issue/attach",
         params.clone(),
-    );
+    )
+    .await;
     assert!(attached.get("result").is_some(), "{attached}");
     assert!(
         second
@@ -459,7 +488,8 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         &mut second,
         "github/session/issues",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["references"],
         serde_json::json!([{"repository":{"host":"ghe.example","owner":"team","name":"repo"},"number":12}])
@@ -471,6 +501,7 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
             "github/session/issue/attach",
             params.clone()
         )
+        .await
         .get("error")
         .is_none()
     );
@@ -487,7 +518,8 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         &mut first,
         "github/session/issue/attach",
         serde_json::json!({"sessionId":"missing","reference":reference}),
-    );
+    )
+    .await;
     assert!(missing.get("error").is_some());
     drop(server);
     let reopened = Arc::new(ash_state::SqliteThreadStore::open(&path).await.unwrap());
@@ -497,6 +529,8 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_history_store(reopened);
     let mut connection = restarted.connection();
     call(
@@ -504,13 +538,15 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"pr-references","version":"1"}}),
-    );
+    )
+    .await;
     let restored = call(
         &restarted,
         &mut connection,
         "github/session/issues",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     assert_eq!(restored["result"], listed["result"]);
     assert!(
         call(
@@ -519,6 +555,7 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
             "github/session/issue/detach",
             params
         )
+        .await
         .get("error")
         .is_none()
     );
@@ -527,44 +564,49 @@ async fn manual_issue_references_use_durable_rpc_state_and_notify_other_connecti
         &mut connection,
         "github/session/issues",
         serde_json::json!({"sessionId":"pr-session"}),
-    );
+    )
+    .await;
     assert_eq!(empty["result"]["references"], serde_json::json!([]));
 }
 impl ModelService for CaptureModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.0.send(request.clone()).unwrap();
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("verified".into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.0.send(request.clone()).unwrap();
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("verified".into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
 struct TestModels;
+#[async_trait::async_trait]
 impl ModelCatalog for TestModels {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("this catalog fixture does not accept preference writes")
     }
 
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
         Ok(Vec::new())
     }
-    fn current_access(&self, _: &ModelRef) -> Result<ash_protocol::ModelAccess, CoreError> {
+    async fn current_access(&self, _: &ModelRef) -> Result<ash_protocol::ModelAccess, CoreError> {
         Ok(ash_protocol::ModelAccess::Unknown)
     }
-    fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
         Ok(Some(model()))
     }
 }
@@ -580,28 +622,31 @@ struct WorkflowModel(
     std::sync::Mutex<mpsc::Receiver<()>>,
 );
 impl ModelService for WorkflowModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.0.send(request.clone()).unwrap();
-        self.1
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap();
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("Search review complete".into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.0.send(request.clone()).unwrap();
+            self.1
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("Search review complete".into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
@@ -616,6 +661,8 @@ async fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_r
         )),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_tool_service(Arc::new(CatalogTools), Arc::new(UnusedPolicy));
     server.model_catalog = Arc::new(TestModels);
     let mut connection = server.connection();
@@ -624,20 +671,20 @@ async fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_r
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"workflow-test","version":"1"},"capabilities":{"textDocuments":{"version":2}}}),
-    );
+    ).await;
     let rejected = call(
         &server,
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"forbidden-role", "title":"No workflow bypass", "access":"workspace", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/coordinator"}}),
-    );
+    ).await;
     assert!(rejected.get("error").is_some(), "{rejected}");
     let created = call(
         &server,
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"workflow-root", "title":"Workflow", "access":"workspace", "executionTarget":null}),
-    );
+    ).await;
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let root = ThreadId::new(session).unwrap();
     let owner = connection.connection_id;
@@ -648,7 +695,7 @@ async fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_r
             &mut connection,
             "session/request",
             serde_json::json!({"commandId":id,"sessionId":session,"request":{"type":"startTurn","threadId":session,"expectedSequence":sequence,"input":[{"type":"text","text":text}]}}),
-        )
+        ).await
     };
     let start = submit("workflow-start", "/team inspect search changes").await;
     assert!(start.get("error").is_none(), "{start}");
@@ -753,16 +800,23 @@ impl ToolService for CatalogTools {
             name: ToolName::new(name).unwrap(), description: name.into(), parameters: serde_json::json!({"type":"object", "properties":{}, "additionalProperties":false}), strict: true,
         }).collect()
     }
-    fn prepare(&self, _: &ToolCall) -> Result<ash_action_policy::ActionReviewRequest, CoreError> {
-        Err(CoreError::Execution("unexpected tool preparation".into()))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ash_action_policy::ActionReviewRequest> {
+        Box::pin(async move { Err(CoreError::Execution("unexpected tool preparation".into())) })
     }
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ash_core::ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ash_core::ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution("unexpected tool execution".into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ash_core::ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move { Err(CoreError::Execution("unexpected tool execution".into())) })
     }
 }
 struct UnusedPolicy;
@@ -770,12 +824,13 @@ impl ActionPolicyService for UnusedPolicy {
     fn revision(&self) -> String {
         "test-policy-v1".into()
     }
-    fn decide(
-        &self,
-        _: &ash_action_policy::ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-        Err(CoreError::Policy("no tool calls are expected".into()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ash_action_policy::ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+        Box::pin(async move { Err(CoreError::Policy("no tool calls are expected".into())) })
     }
 }
 
@@ -810,32 +865,43 @@ impl ToolService for IssueMcpTools {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ash_protocol::ActionDigest::from_canonical_bytes(call.name.as_str().as_bytes()),
-                ash_protocol::ActionKind::SystemOperation,
-                "Read a fixture issue",
-                ash_protocol::CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::McpServer, "copilot"),
-            SandboxCompatibility::NotApplicable {
-                reason: "Local test fixture".into(),
-            },
-            ash_protocol::ActionPolicyRevision::new("test-mcp"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ash_protocol::ActionDigest::from_canonical_bytes(call.name.as_str().as_bytes()),
+                    ash_protocol::ActionKind::SystemOperation,
+                    "Read a fixture issue",
+                    ash_protocol::CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::McpServer, "copilot"),
+                SandboxCompatibility::NotApplicable {
+                    reason: "Local test fixture".into(),
+                },
+                ash_protocol::ActionPolicyRevision::new("test-mcp"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ash_core::ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ash_core::ToolExecutionOutput, CoreError> {
-        assert_eq!(call.name.as_str(), "copilot__issue_read");
-        Ok(ash_core::ToolExecutionOutput::Success(
-            "fixture issue details".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            assert_eq!(call.name.as_str(), "copilot__issue_read");
+            Ok(ash_core::ToolExecutionOutput::Success(
+                "fixture issue details".into(),
+            ))
+        })
     }
 }
 
@@ -844,14 +910,17 @@ impl ActionPolicyService for IssueMcpTools {
         "test-mcp".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        assert_eq!(request.provenance().source_id(), "copilot");
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: ash_action_policy::GrantId::new("read-fixture"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            assert_eq!(request.provenance().source_id(), "copilot");
+            Ok(ExecutionDecision::RunUnsandboxed {
+                grant_id: ash_action_policy::GrantId::new("read-fixture"),
+            })
         })
     }
 }
@@ -862,43 +931,46 @@ struct IssueModel {
 }
 
 impl ModelService for IssueModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.send(request.clone()).unwrap();
-        let call = match self.step.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
-            0 => Some((
-                "find-issue",
-                "tool_search",
-                serde_json::json!({
-                    "query": "issue_read$", "strategy": "regex", "limit": 8
-                }),
-            )),
-            1 => Some(("read-issue", "copilot__issue_read", serde_json::json!({}))),
-            _ => None,
-        };
-        let (item, stop_reason) = match call {
-            Some((id, name, arguments)) => (
-                ResponseItem::ToolCall(ToolCall {
-                    id: ash_protocol::ToolCallId::new(id).unwrap(),
-                    name: ToolName::new(name).unwrap(),
-                    arguments,
-                }),
-                StopReason::ToolUse,
-            ),
-            None => (
-                ResponseItem::Text("Verified the issue".into()),
-                StopReason::Completed,
-            ),
-        };
-        Ok(ModelResponse {
-            output: vec![item],
-            usage: None,
-            billing: None,
-            stop_reason,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.send(request.clone()).unwrap();
+            let call = match self.step.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                0 => Some((
+                    "find-issue",
+                    "tool_search",
+                    serde_json::json!({
+                        "query": "issue_read$", "strategy": "regex", "limit": 8
+                    }),
+                )),
+                1 => Some(("read-issue", "copilot__issue_read", serde_json::json!({}))),
+                _ => None,
+            };
+            let (item, stop_reason) = match call {
+                Some((id, name, arguments)) => (
+                    ResponseItem::ToolCall(ToolCall {
+                        id: ash_protocol::ToolCallId::new(id).unwrap(),
+                        name: ToolName::new(name).unwrap(),
+                        arguments,
+                    }),
+                    StopReason::ToolUse,
+                ),
+                None => (
+                    ResponseItem::Text("Verified the issue".into()),
+                    StopReason::Completed,
+                ),
+            };
+            Ok(ModelResponse {
+                output: vec![item],
+                usage: None,
+                billing: None,
+                stop_reason,
+            })
         })
     }
 }
@@ -906,7 +978,7 @@ impl ModelService for IssueModel {
 // Leave room for the fixed request IDs used by the shared initialization and creation fixtures.
 static REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1000);
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut ConnectionState,
     method: &str,
@@ -919,10 +991,10 @@ fn call(
         "method": method,
         "params": params,
     });
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     use crate::tool_composition::ToolSource;
     use crate::tool_composition::compose_test_tools;
@@ -1022,6 +1094,8 @@ async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         }),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_model_instructions(catalog)
     .unwrap()
     .with_skill_runtime(
@@ -1040,6 +1114,7 @@ async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
             "initialize",
             serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}})
         )
+        .await
         .get("result")
         .is_some()
     );
@@ -1048,7 +1123,7 @@ async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         name: "issue".into(),
     };
     let params = serde_json::json!({"commandId":"root-issue", "title":"Selected issues", "access":"workspace", "executionTarget":null, "agent":agent});
-    let created = call(&server, &mut connection, "session/create", params.clone());
+    let created = call(&server, &mut connection, "session/create", params.clone()).await;
     assert!(created.get("result").is_some(), "{created}");
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread_id = ThreadId::new(session_id).unwrap();
@@ -1092,7 +1167,8 @@ async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
             "request":{"type":"startTurn", "threadId":session_id, "expectedSequence":1,
                 "input":[{"type":"text","text":"Handle the selected issues."}]}
         }),
-    );
+    )
+    .await;
     assert!(started.get("result").is_some(), "{started}");
     let request = rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let rendered = serde_json::to_string(&request).unwrap();
@@ -1138,14 +1214,14 @@ async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         Some(ModelInstructionSelection::Specialized { .. })
     ));
     std::fs::remove_file(skill_path).unwrap();
-    let replayed = call(&server, &mut connection, "session/create", params);
+    let replayed = call(&server, &mut connection, "session/create", params).await;
     assert_eq!(replayed["result"]["session"]["sessionId"], session_id);
     let conflict = call(
         &server,
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"root-issue", "title":"Selected issues", "access":"workspace", "executionTarget":null, "agent":{"type":"default"}}),
-    );
+    ).await;
     assert!(conflict.get("error").is_some());
     let restored = ThreadController::with_store(store)
         .read_thread(&thread_id)
@@ -1163,7 +1239,7 @@ async fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_title() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
@@ -1173,20 +1249,23 @@ async fn missing_role_fails_before_a_session_is_created_and_default_never_routes
         threads.clone(),
         Arc::new(CaptureModel(tx)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut connection = server.connection();
     call(
         &server,
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     let rejected = call(
         &server,
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"missing-role", "title":"Issue work", "access":"workspace", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"missing"}}),
-    );
+    ).await;
     assert!(rejected.get("error").is_some());
     assert!(
         threads
@@ -1200,7 +1279,7 @@ async fn missing_role_fails_before_a_session_is_created_and_default_never_routes
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"default-role", "title":"issue coordinator implementation", "access":"workspace", "executionTarget":null}),
-    );
+    ).await;
     assert!(created.get("result").is_some(), "{created}");
     assert!(
         threads
@@ -1215,8 +1294,9 @@ async fn missing_role_fails_before_a_session_is_created_and_default_never_routes
 
 struct SessionActivation(std::sync::atomic::AtomicUsize);
 
+#[async_trait::async_trait]
 impl ash_extension_api::SkillActivationContributor for SessionActivation {
-    fn contribute(
+    async fn contribute(
         &self,
         _: ash_extension_api::SkillActivationContext<'_>,
     ) -> Result<Vec<ash_protocol::FrozenSkillActivation>, ash_extension_api::ExtensionError> {
@@ -1225,7 +1305,7 @@ impl ash_extension_api::SkillActivationContributor for SessionActivation {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
@@ -1235,7 +1315,9 @@ async fn fork_session_binds_extensions_and_delivers_approval_after_subscription(
         threads.clone(),
         Arc::new(CaptureModel(tx)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let activation = Arc::new(SessionActivation(std::sync::atomic::AtomicUsize::new(0)));
     let mut extensions = ash_extension_api::ExtensionRegistryBuilder::new();
     extensions.skill_activation_contributor(activation.clone());
@@ -1249,20 +1331,21 @@ async fn fork_session_binds_extensions_and_delivers_approval_after_subscription(
             "clientInfo":{"name":"fork-test","version":"1"},
             "capabilities":{"agentInteractions":{"version":1,"kinds":["approval"]}}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let created = call(
         &server,
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"source", "title":"Source", "access":"workspace", "executionTarget":null}),
-    );
+    ).await;
     let source_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let params = serde_json::json!({"commandId":"copy", "sessionId":source_id,
         "request":{"type":"forkSession", "parentThreadId":source_id, "title":"Copy"}});
-    let copied = call(&server, &mut connection, "session/request", params.clone());
+    let copied = call(&server, &mut connection, "session/request", params.clone()).await;
     assert!(copied.get("result").is_some(), "{copied}");
-    let repeated = call(&server, &mut connection, "session/request", params);
+    let repeated = call(&server, &mut connection, "session/request", params).await;
     assert_eq!(copied["result"], repeated["result"]);
     let session_id = ash_protocol::SessionId::new(
         copied["result"]["value"]["session"]["sessionId"]
@@ -1345,7 +1428,8 @@ async fn fork_session_binds_extensions_and_delivers_approval_after_subscription(
         serde_json::json!({
             "sessionId":session_id, "threadId":thread_id, "afterSequence":0
         }),
-    );
+    )
+    .await;
     assert!(subscribed.get("result").is_some(), "{subscribed}");
     assert!(
         server
@@ -1356,7 +1440,7 @@ async fn fork_session_binds_extensions_and_delivers_approval_after_subscription(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workbench_window_follows_the_sender_on_each_turn() {
     use ash_protocol::WorkbenchWindow::{AgentWindow, Ide};
 
@@ -1368,7 +1452,9 @@ async fn workbench_window_follows_the_sender_on_each_turn() {
         threads.clone(),
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     for (access, provider, model) in [
         ("workspace", "openai", "gpt-6-astra"),
         ("profile", "anthropic", "claude-sonnet-5-5"),
@@ -1381,7 +1467,8 @@ async fn workbench_window_follows_the_sender_on_each_turn() {
             serde_json::json!({
                 "clientInfo": {"name": "ash-desktop", "version": "1"}
             }),
-        );
+        )
+        .await;
         let created = call(
             &server,
             &mut creator,
@@ -1390,7 +1477,8 @@ async fn workbench_window_follows_the_sender_on_each_turn() {
                 "commandId": format!("create-{access}"), "title": "Window prompts",
                 "access": access, "executionTarget": null
             }),
-        );
+        )
+        .await;
         let id = created["result"]["session"]["sessionId"].as_str().unwrap();
         let thread_id = ThreadId::new(id).unwrap();
         for (index, window) in [Some(Ide), Some(AgentWindow), None].into_iter().enumerate() {
@@ -1406,7 +1494,7 @@ async fn workbench_window_follows_the_sender_on_each_turn() {
                 serde_json::json!({
                     "clientInfo": {"name": "ash-desktop", "version": "1"}, "capabilities": capabilities
                 }),
-            );
+            ).await;
             assert!(initialized.get("error").is_none(), "{initialized}");
             let sequence = threads.read_thread(&thread_id).await.unwrap().sequence;
             let started = call(
@@ -1419,7 +1507,8 @@ async fn workbench_window_follows_the_sender_on_each_turn() {
                         "model": {"provider": provider, "model": model},
                         "input": [{"type": "text", "text": "What window am I using?"}]}
                 }),
-            );
+            )
+            .await;
             assert!(started.get("error").is_none(), "{started}");
             let body = requests
                 .recv_timeout(Duration::from_secs(10))
@@ -1448,7 +1537,7 @@ async fn workbench_window_follows_the_sender_on_each_turn() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
     let selected_model = ModelRef::new(
         ProviderId::new("openai").unwrap(),
@@ -1482,20 +1571,22 @@ async fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
                 threads.clone(),
                 Arc::new(CaptureModel(sender)),
                 ash_app_server_diff::compute,
-            );
+            )
+            .await
+            .unwrap();
             let mut connection = server.connection();
             call(
                 &server,
                 &mut connection,
                 "initialize",
                 serde_json::json!({"clientInfo":{"name":"task-command-test","version":"1"},"capabilities":{}}),
-            );
+            ).await;
             let created = call(
                 &server,
                 &mut connection,
                 "session/create",
                 serde_json::json!({"commandId":"task-command-root","title":"Task execution","access":"workspace", "executionTarget":null}),
-            );
+            ).await;
             let id = created["result"]["session"]["sessionId"].as_str().unwrap();
             let mut start = serde_json::json!({"type":"startTurn","threadId":id,"expectedSequence":1,
                 "model":selected_model,"input":[{"type":"text","text":text}]});
@@ -1504,7 +1595,7 @@ async fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
                 &mut connection,
                 "session/request",
                 serde_json::json!({"commandId":"task-command-turn","sessionId":id,"request":start.clone()}),
-            );
+            ).await;
             assert!(response.get("error").is_none(), "{response}");
             let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
             let root = threads
@@ -1522,7 +1613,7 @@ async fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
                     &mut connection,
                     "session/request",
                     serde_json::json!({"commandId":"task-command-turn","sessionId":id,"request":start}),
-                );
+                ).await;
                 assert!(replay.get("error").is_some(), "{replay}");
             }
             assert_eq!(frozen.model_guidance(), Some(&expected));
@@ -1575,7 +1666,7 @@ async fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn analysis_modes_inspect_workflow_commands_without_launching_workflow_agents() {
     for (command, mode) in [
         ("/plan", ash_protocol::TaskExecution::Plan),
@@ -1589,20 +1680,23 @@ async fn analysis_modes_inspect_workflow_commands_without_launching_workflow_age
             threads.clone(),
             Arc::new(CaptureModel(sender)),
             ash_app_server_diff::compute,
-        );
+        )
+        .await
+        .unwrap();
         let mut connection = server.connection();
         call(
             &server,
             &mut connection,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"mode-test","version":"1"},"capabilities":{}}),
-        );
+        )
+        .await;
         let created = call(
             &server,
             &mut connection,
             "session/create",
             serde_json::json!({"commandId":"analysis-root","title":"Analysis","access":"workspace", "executionTarget":null}),
-        );
+        ).await;
         let id = created["result"]["session"]["sessionId"].as_str().unwrap();
         let response = call(
             &server,
@@ -1611,7 +1705,8 @@ async fn analysis_modes_inspect_workflow_commands_without_launching_workflow_age
             serde_json::json!({"commandId":"analysis-turn","sessionId":id,
                 "request":{"type":"startTurn","threadId":id,"expectedSequence":1,
                     "input":[{"type":"text","text":format!("{command} /team add search")}]}}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{response}");
         requests.recv_timeout(Duration::from_secs(10)).unwrap();
         let root = threads
@@ -1623,7 +1718,7 @@ async fn analysis_modes_inspect_workflow_commands_without_launching_workflow_age
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn catalog_only_connections_observe_branch_management_and_full_reads_share_its_facts() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
@@ -1647,20 +1742,24 @@ async fn catalog_only_connections_observe_branch_management_and_full_reads_share
         threads.clone(),
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut connection = server.connection();
     call(
         &server,
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"catalog-only","version":"1"}}),
-    );
+    )
+    .await;
     let initial = call(
         &server,
         &mut connection,
         "session/catalog/subscribe",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         initial["result"]["sessions"][0]["threads"][0]["manager"]["status"],
         "idle"
@@ -1719,13 +1818,15 @@ async fn catalog_only_connections_observe_branch_management_and_full_reads_share
         &mut connection,
         "session/catalog/read",
         serde_json::json!({"sessionId":session_id}),
-    );
+    )
+    .await;
     let full = call(
         &server,
         &mut connection,
         "session/read",
         serde_json::json!({"sessionId":session_id}),
-    );
+    )
+    .await;
     assert_eq!(
         catalog["result"]["session"]["threads"][0]["manager"]["status"],
         "working"
@@ -1740,13 +1841,15 @@ async fn catalog_only_connections_observe_branch_management_and_full_reads_share
         &mut connection,
         "session/catalog/read",
         serde_json::json!({"sessionId":session_id}),
-    );
+    )
+    .await;
     let full = call(
         &server,
         &mut connection,
         "session/read",
         serde_json::json!({"sessionId":session_id}),
-    );
+    )
+    .await;
     assert_eq!(
         catalog["result"]["session"]["threads"][0]["manager"]["status"],
         "readyForReview"
@@ -1754,7 +1857,7 @@ async fn catalog_only_connections_observe_branch_management_and_full_reads_share
     assert_eq!(full["result"]["session"], catalog["result"]["session"]);
 }
 
-fn subscription_test_thread(
+async fn subscription_test_thread(
     server: &AppServer,
     connection: &mut ConnectionState,
 ) -> (ash_protocol::SessionId, ThreadId) {
@@ -1765,7 +1868,7 @@ fn subscription_test_thread(
             "jsonrpc":"2.0","id":2,"method":"session/create",
             "params":{"commandId":"subscription-session","title":"task","access":"workspace", "executionTarget":null}
         }),
-    );
+    ).await;
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     (
         ash_protocol::SessionId::new(session_id).unwrap(),
@@ -1778,22 +1881,22 @@ fn subscription_test_thread(
     )
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_subscription_rejects_future_cursors_without_retaining_subscription() {
     for history in [
         None,
         Some(serde_json::json!({"type":"latest","turnLimit":1})),
     ] {
         for after_sequence in [2, u64::MAX] {
-            let server = crate::tests::server();
+            let server = crate::tests::server().await;
             let mut writer = server.connection();
-            crate::tests::initialize(&server, &mut writer);
+            crate::tests::initialize(&server, &mut writer).await;
             let (session_identity, thread_identity) =
-                subscription_test_thread(&server, &mut writer);
+                subscription_test_thread(&server, &mut writer).await;
             let session_id = session_identity.as_str();
             let thread_id = thread_identity.as_str();
             let mut observer = server.connection();
-            crate::tests::initialize(&server, &mut observer);
+            crate::tests::initialize(&server, &mut observer).await;
             let mut params = serde_json::json!({
                 "sessionId":session_id,"threadId":thread_id,"afterSequence":after_sequence
             });
@@ -1806,7 +1909,8 @@ async fn thread_subscription_rejects_future_cursors_without_retaining_subscripti
                 serde_json::json!({
                     "jsonrpc":"2.0","id":2,"method":"session/thread/subscribe","params":params
                 }),
-            );
+            )
+            .await;
             assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
             assert_eq!(rejected["error"]["message"], "InvalidParams");
 
@@ -1829,7 +1933,7 @@ async fn thread_subscription_rejects_future_cursors_without_retaining_subscripti
                     "jsonrpc":"2.0","id":3,"method":"session/thread/subscribe",
                     "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":archived.sequence}
                 }),
-            );
+            ).await;
             assert_eq!(accepted["result"]["thread"]["sequence"], archived.sequence);
             assert_eq!(accepted["result"]["updates"], serde_json::json!([]));
             server.drain_notifications(&mut observer);
@@ -1858,7 +1962,7 @@ async fn thread_subscription_rejects_future_cursors_without_retaining_subscripti
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_subscription_failed_resubscribe_preserves_pending_durable_update() {
     for (history, cursor_offset) in [
         (Some(serde_json::json!({"type":"latest","turnLimit":0})), 0),
@@ -1868,14 +1972,15 @@ async fn thread_subscription_failed_resubscribe_preserves_pending_durable_update
         ),
         (None, 1),
     ] {
-        let server = crate::tests::server();
+        let server = crate::tests::server().await;
         let mut writer = server.connection();
-        crate::tests::initialize(&server, &mut writer);
-        let (session_identity, thread_identity) = subscription_test_thread(&server, &mut writer);
+        crate::tests::initialize(&server, &mut writer).await;
+        let (session_identity, thread_identity) =
+            subscription_test_thread(&server, &mut writer).await;
         let session_id = session_identity.as_str();
         let thread_id = thread_identity.as_str();
         let mut observer = server.connection();
-        crate::tests::initialize(&server, &mut observer);
+        crate::tests::initialize(&server, &mut observer).await;
         let subscribed = crate::tests::call(
             &server,
             &mut observer,
@@ -1883,7 +1988,8 @@ async fn thread_subscription_failed_resubscribe_preserves_pending_durable_update
                 "jsonrpc":"2.0","id":2,"method":"session/thread/subscribe",
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1}
             }),
-        );
+        )
+        .await;
         assert_eq!(subscribed["result"]["thread"]["sequence"], 1);
         server.drain_notifications(&mut observer);
 
@@ -1900,7 +2006,7 @@ async fn thread_subscription_failed_resubscribe_preserves_pending_durable_update
                 "jsonrpc":"2.0","id":3,"method":"session/thread/subscribe",
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":archived.sequence + cursor_offset,"history":history}
             }),
-        );
+        ).await;
         assert_eq!(rejected["error"]["message"], "InvalidParams");
 
         server
@@ -1921,16 +2027,16 @@ async fn thread_subscription_failed_resubscribe_preserves_pending_durable_update
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_subscription_invalid_history_does_not_retain_new_subscription() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let mut writer = server.connection();
-    crate::tests::initialize(&server, &mut writer);
-    let (session_identity, thread_identity) = subscription_test_thread(&server, &mut writer);
+    crate::tests::initialize(&server, &mut writer).await;
+    let (session_identity, thread_identity) = subscription_test_thread(&server, &mut writer).await;
     let session_id = session_identity.as_str();
     let thread_id = thread_identity.as_str();
     let mut observer = server.connection();
-    crate::tests::initialize(&server, &mut observer);
+    crate::tests::initialize(&server, &mut observer).await;
     let rejected = crate::tests::call(
         &server,
         &mut observer,
@@ -1938,7 +2044,7 @@ async fn thread_subscription_invalid_history_does_not_retain_new_subscription() 
             "jsonrpc":"2.0","id":2,"method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1,"history":{"type":"latest","turnLimit":0}}
         }),
-    );
+    ).await;
     assert_eq!(rejected["error"]["message"], "InvalidParams");
 
     server
@@ -1954,17 +2060,17 @@ async fn thread_subscription_invalid_history_does_not_retain_new_subscription() 
     assert!(server.drain_notifications(&mut observer).is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction() {
     for dynamic in [false, true] {
         for history in [
             None,
             Some(serde_json::json!({"type":"latest","turnLimit":0})),
         ] {
-            let server = crate::tests::server();
+            let server = crate::tests::server().await;
             let mut writer = server.connection();
-            crate::tests::initialize(&server, &mut writer);
-            let (session_id, thread_id) = subscription_test_thread(&server, &mut writer);
+            crate::tests::initialize(&server, &mut writer).await;
+            let (session_id, thread_id) = subscription_test_thread(&server, &mut writer).await;
             let turn = server
                 .threads()
                 .start_turn(
@@ -2064,7 +2170,7 @@ async fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_inter
                     "capabilities":{"agentInteractions":{"version":1,"kinds":[if dynamic {"dynamicTool"} else {"approval"}],
                             "dynamicTools":if dynamic {Some(vec!["client_lookup"])} else {None}}}}
                 }),
-            );
+            ).await;
             assert!(initialized.get("result").is_some(), "{initialized}");
             let rejected = crate::tests::call(
                 &server,
@@ -2073,7 +2179,7 @@ async fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_inter
                     "jsonrpc":"2.0","id":2,"method":"session/thread/subscribe",
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":sequence + 1,"history":history}
                 }),
-            );
+            ).await;
             assert_eq!(rejected["error"]["message"], "InvalidParams");
             assert!(server.drain_notifications(&mut observer).is_empty());
             assert!(!server.updates.is_agent_interaction_owner(
@@ -2093,7 +2199,8 @@ async fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_inter
                     "jsonrpc":"2.0","id":3,"method":"session/thread/subscribe",
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":sequence}
                 }),
-            );
+            )
+            .await;
             assert!(accepted.get("result").is_some(), "{accepted}");
             let requests = server.drain_notifications(&mut observer);
             assert_eq!(
@@ -2108,7 +2215,7 @@ async fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_inter
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browsing_completed_threads_does_not_retain_execution_histories() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -2204,14 +2311,17 @@ async fn browsing_completed_threads_does_not_retain_execution_histories() {
         Arc::new(ThreadController::with_store(store)),
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut connection = server.connection();
     let initialized = call(
         &server,
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"cold-history","version":"1"}}),
-    );
+    )
+    .await;
     assert_eq!(initialized["result"]["capabilities"]["sessions"], true);
     assert!(server.threads().list_loaded_threads().unwrap().is_empty());
     for (session_id, thread_id, first_turn) in histories {
@@ -2222,7 +2332,7 @@ async fn browsing_completed_threads_does_not_retain_execution_histories() {
             serde_json::json!({
                 "sessionId":session_id,"threadId":thread_id,"afterSequence":0,"history":{"type":"latest","turnLimit":1}
             }),
-        );
+        ).await;
         assert!(subscribed.get("error").is_none(), "{}", subscribed["error"]);
         let result = &subscribed["result"];
         assert_eq!(result["thread"]["turns"].as_array().unwrap().len(), 1);
@@ -2243,7 +2353,8 @@ async fn browsing_completed_threads_does_not_retain_execution_histories() {
             &mut connection,
             "session/subscribe",
             serde_json::json!({ "sessionId": session_id, "threadTurnLimit": 1 }),
-        );
+        )
+        .await;
         assert!(session.get("result").is_some(), "{session}");
         assert_eq!(
             session["result"]["threadProjections"][0]["transcript"],
@@ -2258,7 +2369,8 @@ async fn browsing_completed_threads_does_not_retain_execution_histories() {
                 "sessionId":session_id,"threadId":thread_id,
                 "history":{"type":"before","turnId":result["history"]["oldestTurnId"],"turnLimit":1}
             }),
-        );
+        )
+        .await;
         assert!(older.get("error").is_none(), "{}", older["error"]);
         let turn = &older["result"]["thread"]["turns"][0];
         assert_eq!(turn["turnId"], first_turn.as_str());
@@ -2274,7 +2386,8 @@ async fn browsing_completed_threads_does_not_retain_execution_histories() {
             serde_json::json!({
                 "sessionId":session_id,"threadId":thread_id
             }),
-        );
+        )
+        .await;
         assert!(unsubscribed.get("result").is_some(), "{unsubscribed}");
     }
     let loaded = server.threads().list_loaded_threads().unwrap();
@@ -2296,12 +2409,12 @@ async fn browsing_completed_threads_does_not_retain_execution_histories() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let mut connection = server.connection();
-    crate::tests::initialize(&server, &mut connection);
-    let (session_id, thread_id) = subscription_test_thread(&server, &mut connection);
+    crate::tests::initialize(&server, &mut connection).await;
+    let (session_id, thread_id) = subscription_test_thread(&server, &mut connection).await;
     let mut turn_ids = Vec::new();
     for index in 0..2 {
         let before = server.threads().read_thread(&thread_id).await.unwrap();
@@ -2371,14 +2484,14 @@ async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_hi
     // The session list subscribes to the last Turn of every Thread, including its
     // current stream. Full subscribers still receive the historical replay.
     let mut observer = server.connection();
-    crate::tests::initialize(&server, &mut observer);
+    crate::tests::initialize(&server, &mut observer).await;
     let mut indexed_tree = None;
     for limit in [Some(1), None, Some(0), Some(100_001)] {
         let mut params = serde_json::json!({ "sessionId": session_id });
         if let Some(limit) = limit {
             params["threadTurnLimit"] = limit.into();
         }
-        let response = call(&server, &mut observer, "session/subscribe", params);
+        let response = call(&server, &mut observer, "session/subscribe", params).await;
         if matches!(limit, Some(0 | 100_001)) {
             assert_eq!(response["error"]["code"], -32602);
             continue;
@@ -2427,7 +2540,7 @@ async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_hi
                     "jsonrpc":"2.0", "id":request_id, "method":method,
                     "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0,"history":history}
                 }),
-            );
+            ).await;
             assert!(response.get("error").is_none(), "{response}");
             let transients = response["result"]["transcript"]["entries"]
                 .as_array()
@@ -2448,7 +2561,8 @@ async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_hi
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0,
                     "history":{"type":"before","turnId":turn_ids[0],"turnLimit":1}}
             }),
-        );
+        )
+        .await;
         assert_eq!(
             empty["result"]["transcript"]["entries"],
             serde_json::json!([]),
@@ -2470,7 +2584,8 @@ async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_hi
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0,
                     "history":{"type":"latest","turnLimit":1}}
             }),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{response}");
         let entries = response["result"]["transcript"]["entries"]
             .as_array()
@@ -2488,7 +2603,7 @@ async fn thread_read_and_subscribe_keep_transients_within_the_visible_running_hi
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -2501,10 +2616,12 @@ async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
         Arc::new(ThreadController::with_store(store)),
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut connection = server.connection();
-    crate::tests::initialize(&server, &mut connection);
-    let (session_id, thread_id) = subscription_test_thread(&server, &mut connection);
+    crate::tests::initialize(&server, &mut connection).await;
+    let (session_id, thread_id) = subscription_test_thread(&server, &mut connection).await;
     let threads = server.threads();
     let started = threads
         .start_turn(
@@ -2566,7 +2683,7 @@ async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
         .await
         .unwrap();
     let mut request_id = 10;
-    let mut request = |method: &str, params: Value| {
+    let mut request = async |method: &str, params: Value| {
         request_id += 1;
         crate::tests::call(
             &server,
@@ -2575,6 +2692,7 @@ async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
                 "jsonrpc":"2.0", "id":request_id, "method":method, "params":params
             }),
         )
+        .await
     };
     let history = |preview: bool| {
         serde_json::json!({
@@ -2582,10 +2700,10 @@ async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
             "history":{"type":"latest", "turnLimit":1, "previewToolResults":preview}
         })
     };
-    let full = request("session/thread/read", history(false));
+    let full = request("session/thread/read", history(false)).await;
     let mut subscription = history(true);
     subscription["afterSequence"] = 0.into();
-    let preview = request("session/thread/subscribe", subscription);
+    let preview = request("session/thread/subscribe", subscription).await;
     assert!(full.get("result").is_some(), "full history failed: {full}");
     assert!(
         preview.get("result").is_some(),
@@ -2621,7 +2739,8 @@ async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
             serde_json::json!({
                 "sessionId":session_id, "threadId":thread_id, "source":source, "offset":offset
             }),
-        );
+        )
+        .await;
         let text = page["result"]["text"]
             .as_str()
             .unwrap_or_else(|| panic!("detail page failed: {page}"));
@@ -2641,12 +2760,13 @@ async fn thread_tool_result_preview_reads_full_text_by_stable_byte_cursor() {
             serde_json::json!({
                 "sessionId":owner, "threadId":thread_id, "source":source, "offset":offset
             }),
-        );
+        )
+        .await;
         assert!(denied.get("error").is_some(), "{denied}");
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_opening_details() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("titles.sqlite3");
@@ -2669,7 +2789,9 @@ async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_ope
         threads,
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut first = server.connection();
     let mut second = server.connection();
     for connection in [&mut first, &mut second] {
@@ -2678,17 +2800,19 @@ async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_ope
             connection,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"titles","version":"1"}}),
-        );
+        )
+        .await;
         call(
             &server,
             connection,
             "session/catalog/subscribe",
             serde_json::json!({}),
-        );
+        )
+        .await;
     }
     second.outbound_notifications.drain();
     let request = serde_json::json!({"sessionId":"title-session","commandId":"rename-title","request":{"type":"renameThread","threadId":"title-session","title":"修复解析器","source":"manual"}});
-    let renamed = call(&server, &mut first, "session/request", request.clone());
+    let renamed = call(&server, &mut first, "session/request", request.clone()).await;
     assert_eq!(
         renamed["result"]["value"]["session"]["title"], "修复解析器",
         "{renamed}"
@@ -2706,10 +2830,12 @@ async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_ope
         &mut second,
         "session/catalog/read",
         serde_json::json!({"sessionId":"title-session"}),
-    );
+    )
+    .await;
     assert_eq!(catalog["result"]["session"]["title"], "修复解析器");
     assert!(
         call(&server, &mut first, "session/request", request)
+            .await
             .get("error")
             .is_none()
     );
@@ -2718,14 +2844,14 @@ async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_ope
         &mut first,
         "session/request",
         serde_json::json!({"sessionId":"title-session","commandId":"foreign-name","request":{"type":"renameThread","threadId":"foreign-thread","title":"Wrong owner"}}),
-    );
+    ).await;
     assert!(foreign.get("error").is_some());
     let renamed_session = call(
         &server,
         &mut first,
         "session/request",
         serde_json::json!({"sessionId":"title-session","commandId":"rename-session","request":{"type":"renameSession","title":"会话最终名"}}),
-    );
+    ).await;
     assert_eq!(
         renamed_session["result"]["value"]["session"]["title"],
         "会话最终名"
@@ -2735,7 +2861,7 @@ async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_ope
         &mut first,
         "session/request",
         serde_json::json!({"sessionId":"title-session","commandId":"late-name","request":{"type":"renameThread","threadId":"title-session","title":"Late automatic","source":"automatic"}}),
-    );
+    ).await;
     assert!(late_automatic.get("error").is_some());
     drop(server);
     let reopened = ash_state::SqliteThreadStore::open(path).await.unwrap();
@@ -2756,40 +2882,43 @@ struct TitleModel {
 }
 
 impl ModelService for TitleModel {
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let text = if request
-            .instructions
-            .as_deref()
-            .is_some_and(|instructions| instructions.starts_with("Write a short title"))
-        {
-            let ModelSelection::Session(model) = selection else {
-                panic!("title generation must use a selected model");
+    fn execute_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let text = if request
+                .instructions
+                .as_deref()
+                .is_some_and(|instructions| instructions.starts_with("Write a short title"))
+            {
+                let ModelSelection::Session(model) = selection else {
+                    panic!("title generation must use a selected model");
+                };
+                self.started.send((model.clone(), request.clone())).unwrap();
+                self.finish
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10))
+                    .unwrap();
+                "修复解析器"
+            } else {
+                "Done"
             };
-            self.started.send((model.clone(), request.clone())).unwrap();
-            self.finish
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(10))
-                .unwrap();
-            "修复解析器"
-        } else {
-            "Done"
-        };
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(text.into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(text.into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("title-state.sqlite3");
@@ -2816,6 +2945,8 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
         }),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_config_store(config)
     .with_model_catalog(Arc::new(TestModels));
     let mut first = server.connection();
@@ -2826,16 +2957,18 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
             connection,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"titles","version":"1"}}),
-        );
+        )
+        .await;
         call(
             &server,
             connection,
             "session/catalog/subscribe",
             serde_json::json!({}),
-        );
+        )
+        .await;
     }
     let params = serde_json::json!({"commandId":"unnamed", "title":"", "access":"workspace", "executionTarget":null});
-    let created = call(&server, &mut first, "session/create", params.clone());
+    let created = call(&server, &mut first, "session/create", params.clone()).await;
     let session = created["result"]["session"]["sessionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{created}"));
@@ -2846,7 +2979,7 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
         "request":{"type":"startTurn", "threadId":session, "expectedSequence":1,
             "input":[{"type":"text","text":"请修复解析器。\n\n处理空输入。"}]}
     });
-    let started = call(&server, &mut first, "session/request", submission.clone());
+    let started = call(&server, &mut first, "session/request", submission.clone()).await;
     assert!(started.get("result").is_some(), "{started}");
     let (model, request) = invoked.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_eq!(model.model.as_str(), "gpt-6-luna");
@@ -2863,7 +2996,8 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
             &mut second,
             "session/catalog/read",
             serde_json::json!({"sessionId":session}),
-        )["result"]["session"]["title"],
+        )
+        .await["result"]["session"]["title"],
         "请修复解析器。 处理空输入。"
     );
     assert!(
@@ -2874,7 +3008,7 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
             .title
             .is_empty()
     );
-    let replay = call(&server, &mut first, "session/request", submission);
+    let replay = call(&server, &mut first, "session/request", submission).await;
     assert_eq!(replay["result"], started["result"]);
     assert!(invoked.try_recv().is_err());
     second.outbound_notifications.drain();
@@ -2897,7 +3031,7 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    let recreated = call(&server, &mut first, "session/create", params);
+    let recreated = call(&server, &mut first, "session/create", params).await;
     assert_eq!(recreated["result"]["session"]["sessionId"], session);
     let restored = ThreadController::with_store(Arc::new(
         ash_state::SqliteThreadStore::open(&path).await.unwrap(),
@@ -2913,7 +3047,7 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("chat-access.sqlite3");
@@ -2933,15 +3067,18 @@ async fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation(
             threads,
             Arc::new(CaptureModel(sender)),
             ash_app_server_diff::compute,
-        );
+        )
+        .await
+        .unwrap();
         let mut connection = server.connection();
         call(
             &server,
             &mut connection,
             "initialize",
             serde_json::json!({"clientInfo":{"name":"chat-access","version":"1"}}),
-        );
-        let created = call(&server, &mut connection, "session/create", params.clone());
+        )
+        .await;
+        let created = call(&server, &mut connection, "session/create", params.clone()).await;
         assert_eq!(
             created["result"]["session"]["access"], "profile",
             "{created}"
@@ -2950,11 +3087,11 @@ async fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation(
             created["result"]["session"]["sessionId"].as_str().unwrap(),
         )
         .unwrap();
-        let replayed = call(&server, &mut connection, "session/create", params.clone());
+        let replayed = call(&server, &mut connection, "session/create", params.clone()).await;
         assert_eq!(replayed["result"]["session"], created["result"]["session"]);
         let mut conflicting = params;
         conflicting["access"] = serde_json::json!("workspace");
-        let rejected = call(&server, &mut connection, "session/create", conflicting);
+        let rejected = call(&server, &mut connection, "session/create", conflicting).await;
         assert!(rejected.get("error").is_some(), "{rejected}");
     }
     let reopened = ThreadController::with_store(Arc::new(
@@ -2976,7 +3113,7 @@ async fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = Arc::new(ThreadController::with_store(store));
@@ -3001,7 +3138,9 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
         threads,
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut desktop = server.connection();
     let mut cli = server.connection();
     for (connection, name) in [(&mut desktop, "ash-desktop-agents"), (&mut cli, "ash-cli")] {
@@ -3012,7 +3151,8 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
             serde_json::json!({
                 "clientInfo": {"name":name,"version":"1"}
             }),
-        );
+        )
+        .await;
         assert!(initialized.get("result").is_some(), "{initialized}");
     }
     let chat = call(
@@ -3022,7 +3162,7 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
         serde_json::json!({
             "commandId":"private-chat","title":"Desktop Chat","access":"profile","executionTarget":null
         }),
-    );
+    ).await;
     let chat_id = chat["result"]["session"]["sessionId"]
         .as_str()
         .expect("Chat Session ID");
@@ -3031,7 +3171,8 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
         &mut cli,
         "session/catalog/subscribe",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let sessions = cli_catalog["result"]["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0]["sessionId"], code.session_id.as_str());
@@ -3053,7 +3194,7 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
             }),
         ),
     ] {
-        let response = call(&server, &mut cli, method, params);
+        let response = call(&server, &mut cli, method, params).await;
         assert!(response.get("error").is_some(), "{method}: {response}");
     }
     for connection in [&mut desktop, &mut cli] {
@@ -3062,18 +3203,20 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
             connection,
             "session/subscribe",
             serde_json::json!({"sessionId":code.session_id}),
-        );
+        )
+        .await;
         assert!(subscribed.get("result").is_some(), "{subscribed}");
     }
     let goal = serde_json::json!({"threadId":code.thread_id,"objective":"Work from the terminal"});
-    let set = call(&server, &mut cli, "thread/goal/set", goal);
+    let set = call(&server, &mut cli, "thread/goal/set", goal).await;
     assert!(set.get("result").is_some(), "{set}");
     let read = call(
         &server,
         &mut desktop,
         "thread/goal/get",
         serde_json::json!({"threadId":code.thread_id}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["goal"]["objective"],
         "Work from the terminal"
@@ -3085,22 +3228,24 @@ async fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
         serde_json::json!({
             "threadId":code.thread_id,"objective":"Continue from the desktop"
         }),
-    );
+    )
+    .await;
     assert!(set.get("result").is_some(), "{set}");
     let read = call(
         &server,
         &mut cli,
         "thread/goal/get",
         serde_json::json!({"threadId":code.thread_id}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["goal"]["objective"],
         "Continue from the desktop"
     );
 }
 
-#[test]
-fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
     let (sender, _) = mpsc::channel();
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
@@ -3108,18 +3253,21 @@ fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
         ))),
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut desktop = server.connection();
-    crate::tests::initialize(&server, &mut desktop);
+    crate::tests::initialize(&server, &mut desktop).await;
     let mut observer = server.connection();
-    crate::tests::initialize(&server, &mut observer);
+    crate::tests::initialize(&server, &mut observer).await;
     call(
         &server,
         &mut observer,
         "session/catalog/subscribe",
         serde_json::json!({}),
-    );
-    let [chat, code] = ["profile", "workspace"].map(|access| {
+    )
+    .await;
+    let mut create = async |access: &str| {
         let created = call(
             &server,
             &mut desktop,
@@ -3127,13 +3275,15 @@ fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
             serde_json::json!({
                 "commandId": access, "access":access, "title":access, "executionTarget":null,
             }),
-        );
+        )
+        .await;
         created["result"]["session"]["sessionId"]
             .as_str()
             .unwrap()
             .to_owned()
-    });
-    let allow = |desktop: &mut ConnectionState, id: &str, thread: &str, at: u64| {
+    };
+    let [chat, code] = [create("profile").await, create("workspace").await];
+    let allow = async |desktop: &mut ConnectionState, id: &str, thread: &str, at: u64| {
         call(
             &server,
             desktop,
@@ -3143,18 +3293,25 @@ fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
                 "request":{"type":"allowHighMemory", "threadId":thread, "stoppedAtUnixMs":at}
             }),
         )
+        .await
     };
-    let read = |desktop: &mut ConnectionState, id: &str| {
+    let read = async |desktop: &mut ConnectionState, id: &str| {
         call(
             &server,
             desktop,
             "session/catalog/read",
             serde_json::json!({"sessionId":id}),
-        )["result"]["resourceStops"]
+        )
+        .await["result"]["resourceStops"]
             .clone()
     };
-    assert!(read(&mut desktop, &chat).is_null());
-    assert!(allow(&mut desktop, &chat, &chat, 1).get("error").is_some());
+    assert!(read(&mut desktop, &chat).await.is_null());
+    assert!(
+        allow(&mut desktop, &chat, &chat, 1)
+            .await
+            .get("error")
+            .is_some()
+    );
     if exec_server::execution::host_warn_only() {
         return;
     }
@@ -3172,7 +3329,7 @@ fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
         (32 << 30) + 1,
         16 << 30,
     );
-    let stops = read(&mut observer, &chat);
+    let stops = read(&mut observer, &chat).await;
     let at = stops[0]["stoppedAtUnixMs"].as_u64().unwrap();
     assert_eq!(stops[0]["threadId"], chat);
     assert_eq!(stops[0]["usedGb"], 33);
@@ -3187,17 +3344,23 @@ fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
                 && n["params"]["sessionId"] == chat
                 && n["params"]["resourceStops"] == stops)
     );
-    assert!(allow(&mut desktop, &chat, &code, at).get("error").is_some());
     assert!(
-        allow(&mut desktop, &chat, &chat, at + 1)
+        allow(&mut desktop, &chat, &code, at)
+            .await
             .get("error")
             .is_some()
     );
-    let response = allow(&mut desktop, &chat, &chat, at);
+    assert!(
+        allow(&mut desktop, &chat, &chat, at + 1)
+            .await
+            .get("error")
+            .is_some()
+    );
+    let response = allow(&mut desktop, &chat, &chat, at).await;
     assert_eq!(
         response["result"]["value"]["resourceStops"][0]["lifted"], true,
         "{response}"
     );
-    assert_eq!(read(&mut observer, &chat)[0]["lifted"], true);
-    assert!(read(&mut observer, &code).is_null());
+    assert_eq!(read(&mut observer, &chat).await[0]["lifted"], true);
+    assert!(read(&mut observer, &code).await.is_null());
 }

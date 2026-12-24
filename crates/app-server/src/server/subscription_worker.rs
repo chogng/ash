@@ -1,36 +1,52 @@
-use std::thread::JoinHandle;
+use std::sync::Mutex;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::task::JoinHandle;
 
-/// Owns a blocking consumer and its independent way to close the input.
-/// Disconnect before joining, even if the consumer holds a publisher clone.
+/// Owns one ordered subscription. Disconnect first so the consumer can drain
+/// committed generations while the host runtime is still available.
 pub(crate) struct SubscriptionWorker {
-    unsubscribe: Option<Box<dyn FnOnce() + Send + Sync>>,
-    thread: Option<JoinHandle<()>>,
+    unsubscribe: Mutex<Option<Box<dyn FnOnce() + Send + Sync>>>,
+    task: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl SubscriptionWorker {
-    pub(crate) fn start(
-        name: &str,
+    pub(crate) fn start<T: Send + 'static, F: Future<Output = ()> + Send + 'static>(
+        mut changes: UnboundedReceiver<T>,
         unsubscribe: impl FnOnce() + Send + Sync + 'static,
-        run: impl FnOnce() + Send + 'static,
+        mut on_change: impl FnMut(T) -> F + Send + 'static,
     ) -> Self {
-        let thread = std::thread::Builder::new().name(name.into()).spawn(run);
-        let mut worker = Self {
-            unsubscribe: Some(Box::new(unsubscribe)),
-            thread: None,
-        };
-        match thread {
-            Ok(thread) => worker.thread = Some(thread),
-            Err(error) => {
-                log::error!("failed to start {name}: {error}");
-                worker.disconnect();
+        let task = tokio::spawn(async move {
+            while let Some(change) = changes.recv().await {
+                on_change(change).await;
             }
+        });
+        Self {
+            unsubscribe: Mutex::new(Some(Box::new(unsubscribe))),
+            task: Mutex::new(Some(task)),
         }
-        worker
+    }
+    fn disconnect(&self) {
+        let unsubscribe = self
+            .unsubscribe
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(unsubscribe) = unsubscribe {
+            unsubscribe();
+        }
     }
 
-    fn disconnect(&mut self) {
-        if let Some(unsubscribe) = self.unsubscribe.take() {
-            unsubscribe();
+    pub(super) async fn shutdown(&self) {
+        self.disconnect();
+        let task = self
+            .task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(task) = task
+            && let Err(error) = task.await
+        {
+            log::warn!("Notification consumer stopped: {error}");
         }
     }
 }
@@ -38,8 +54,5 @@ impl SubscriptionWorker {
 impl Drop for SubscriptionWorker {
     fn drop(&mut self) {
         self.disconnect();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }

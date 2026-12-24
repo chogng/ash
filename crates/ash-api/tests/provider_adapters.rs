@@ -5,16 +5,13 @@ use ash_api::{
     ToolDefinition, ToolName, ToolResult,
 };
 use ash_async_utils::CancellationSource;
-use ash_client::{
-    ClientError, ClientRequest, ClientResponse, OperationClient, OperationStreamSink,
-    ResolvedApiTarget,
-};
+use ash_client::{ClientError, ClientResponse, OperationClient, ResolvedApiTarget};
 use ash_http_client::HttpHeader;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
-#[test]
-fn responses_preserves_ordered_message_phases_and_replays_them_only_to_responses() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn responses_preserves_ordered_message_phases_and_replays_them_only_to_responses() {
     use ash_protocol::AssistantMessage;
     use ash_protocol::MessagePhase;
     let messages = [
@@ -30,6 +27,7 @@ fn responses_preserves_ordered_message_phases_and_replays_them_only_to_responses
     }));
     let response = ApiEndpoint::OpenAiResponses
         .complete_with_client(&target(), "model", &ModelRequest::text("hello"), &transport)
+        .await
         .unwrap();
     assert_eq!(
         response.output,
@@ -46,6 +44,7 @@ fn responses_preserves_ordered_message_phases_and_replays_them_only_to_responses
     request.input.insert(0, InputItem::Message(input));
     ApiEndpoint::OpenAiResponses
         .complete_with_client(&target(), "model", &request, &transport)
+        .await
         .unwrap();
     assert_eq!(
         transport.request.lock().unwrap().as_ref().unwrap().2["input"][0]["phase"],
@@ -64,6 +63,7 @@ fn responses_preserves_ordered_message_phases_and_replays_them_only_to_responses
         let transport = CapturingTransport::new(body);
         endpoint
             .complete_with_client(&target(), "model", &request, &transport)
+            .await
             .unwrap();
         assert!(
             !transport
@@ -79,8 +79,8 @@ fn responses_preserves_ordered_message_phases_and_replays_them_only_to_responses
     }
 }
 
-#[test]
-fn provider_stops_are_not_overwritten_by_tool_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_stops_are_not_overwritten_by_tool_requests() {
     for (endpoint, body) in [
         (
             ApiEndpoint::OpenAiResponses,
@@ -98,14 +98,15 @@ fn provider_stops_are_not_overwritten_by_tool_requests() {
         let transport = CapturingTransport::new(body);
         let response = endpoint
             .complete_with_client(&target(), "model", &tool_request(), &transport)
+            .await
             .unwrap();
         assert_eq!(response.stop_reason, StopReason::MaxOutputTokens);
         assert_eq!(response.tool_calls().count(), 1);
     }
 }
 
-#[test]
-fn responses_rejects_malformed_phase_and_duplicate_message_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn responses_rejects_malformed_phase_and_duplicate_message_identity() {
     for output in [
         json!([{"type":"message","id":"id","phase":false,"content":[{"type":"output_text","text":"done"}]}]),
         json!([{"type":"message","id":42,"content":[{"type":"output_text","text":"done"}]}]),
@@ -113,12 +114,9 @@ fn responses_rejects_malformed_phase_and_duplicate_message_identity() {
     ] {
         let transport = CapturingTransport::new(json!({"status":"completed","output":output}));
         assert!(matches!(
-            ApiEndpoint::OpenAiResponses.complete_with_client(
-                &target(),
-                "model",
-                &ModelRequest::text("hello"),
-                &transport
-            ),
+            ApiEndpoint::OpenAiResponses
+                .complete_with_client(&target(), "model", &ModelRequest::text("hello"), &transport)
+                .await,
             Err(ApiError::InvalidResponse(_))
         ));
     }
@@ -139,14 +137,27 @@ impl CapturingTransport {
 }
 
 impl OperationClient for CapturingTransport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        let body = serde_json::from_slice(request.body())
-            .map_err(|_| ClientError::InvalidRequest("API codec did not produce JSON".into()))?;
-        *self.request.lock().unwrap() =
-            Some((request.url().into(), request.headers().to_vec(), body));
-        let response = serde_json::to_vec(&self.response)
-            .map_err(|_| ClientError::InvalidResponse("test response did not encode".into()))?;
-        Ok(ClientResponse::new(200, Vec::new(), response))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            let body = serde_json::from_slice(request.body()).map_err(|_| {
+                ClientError::InvalidRequest("API codec did not produce JSON".into())
+            })?;
+            *self.request.lock().unwrap() =
+                Some((request.url().into(), request.headers().to_vec(), body));
+            let response = serde_json::to_vec(&self.response)
+                .map_err(|_| ClientError::InvalidResponse("test response did not encode".into()))?;
+            Ok(ClientResponse::new(200, Vec::new(), response))
+        })
     }
 }
 
@@ -155,28 +166,35 @@ struct StreamingResponsesTransport {
 }
 
 impl OperationClient for StreamingResponsesTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("Responses streaming must not use unary execution")
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        *self.request.lock().unwrap() = Some(serde_json::from_slice(request.body()).unwrap());
-        let payload = concat!(
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hel\"}\n\n",
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"lo\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\"}]}]}}\n\n",
-        );
-        for chunk in payload.as_bytes().chunks(37) {
-            sink.emit(chunk)?;
-        }
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    *self.request.lock().unwrap() =
+                        Some(serde_json::from_slice(request.body()).unwrap());
+                    let payload = concat!(
+                        "event: response.output_text.delta\n",
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hel\"}\n\n",
+                        "event: response.output_text.delta\n",
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"lo\"}\n\n",
+                        "event: response.completed\n",
+                        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\"}]}]}}\n\n",
+                    );
+                    for chunk in payload.as_bytes().chunks(37) {
+                        sink.emit(chunk)?;
+                    }
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("Responses streaming must not use unary execution")
+                }
+            }
+        })
     }
 }
 
@@ -197,20 +215,27 @@ impl StreamingPayloadTransport {
 }
 
 impl OperationClient for StreamingPayloadTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("native streaming must not use unary execution")
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        *self.request.lock().unwrap() = Some(serde_json::from_slice(request.body()).unwrap());
-        for chunk in self.payload.as_bytes().chunks(self.chunk_size) {
-            sink.emit(chunk)?;
-        }
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    *self.request.lock().unwrap() =
+                        Some(serde_json::from_slice(request.body()).unwrap());
+                    for chunk in self.payload.as_bytes().chunks(self.chunk_size) {
+                        sink.emit(chunk)?;
+                    }
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("native streaming must not use unary execution")
+                }
+            }
+        })
     }
 }
 
@@ -269,8 +294,8 @@ fn tool_request() -> ModelRequest {
     request
 }
 
-#[test]
-fn openai_strict_tools_reject_invalid_object_schemas_before_transport() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_strict_tools_reject_invalid_object_schemas_before_transport() {
     let missing_budget = json!({
         "type": "object",
         "properties": {
@@ -316,6 +341,7 @@ fn openai_strict_tools_reject_invalid_object_schemas_before_transport() {
             let transport = CapturingTransport::new(json!({}));
             let error = endpoint
                 .complete_with_client(&target(), "model-test", &request, &transport)
+                .await
                 .unwrap_err();
             assert!(
                 matches!(error, ApiError::InvalidRequest(ref message) if message.contains("create_goal") && message.contains(detail)),
@@ -331,6 +357,7 @@ fn openai_strict_tools_reject_invalid_object_schemas_before_transport() {
                     &CancellationSource::new().token(),
                     &mut events,
                 )
+                .await
                 .unwrap_err();
             assert_eq!(stream_error, error);
             assert!(events.events.is_empty());
@@ -339,8 +366,8 @@ fn openai_strict_tools_reject_invalid_object_schemas_before_transport() {
     }
 }
 
-#[test]
-fn openai_strict_tools_preserve_nullable_properties_and_schema_annotations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_strict_tools_preserve_nullable_properties_and_schema_annotations() {
     let schema = json!({
         "type": "object",
         "properties": {"token_budget": {
@@ -369,6 +396,7 @@ fn openai_strict_tools_preserve_nullable_properties_and_schema_annotations() {
             assert_eq!(
                 endpoint
                     .complete_with_client(&target(), "model-test", &request, &transport)
+                    .await
                     .unwrap()
                     .text(),
                 "ok"
@@ -423,8 +451,8 @@ fn conformance_request() -> ModelRequest {
     request
 }
 
-#[test]
-fn provider_conformance_matrix_maps_images_tool_calls_results_and_usage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_conformance_matrix_maps_images_tool_calls_results_and_usage() {
     let cases = [
         (
             "responses",
@@ -478,6 +506,7 @@ fn provider_conformance_matrix_maps_images_tool_calls_results_and_usage() {
         let transport = CapturingTransport::new(response);
         let result = endpoint
             .complete_with_client(&target, "model-test", &conformance_request(), &transport)
+            .await
             .unwrap();
         assert_eq!(result.text(), "sunny", "{name}");
         assert_eq!(result.usage.unwrap().input_tokens, Some(20), "{name}");
@@ -503,8 +532,8 @@ fn provider_conformance_matrix_maps_images_tool_calls_results_and_usage() {
     }
 }
 
-#[test]
-fn provider_conformance_matrix_rejects_unmaterialized_durable_images() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_conformance_matrix_rejects_unmaterialized_durable_images() {
     let attachment = ash_protocol::ImageAttachmentRef {
         content_digest: ash_protocol::ContentDigest::sha256(b"test-image"),
         media_type: ash_protocol::ImageMediaType::Png,
@@ -529,6 +558,7 @@ fn provider_conformance_matrix_rejects_unmaterialized_durable_images() {
         let transport = CapturingTransport::new(json!({}));
         let error = endpoint
             .complete_with_client(&target(), "model-test", &request, &transport)
+            .await
             .unwrap_err();
         assert!(matches!(error, ApiError::InvalidRequest(_)));
         assert!(transport.request.lock().unwrap().is_none());
@@ -537,13 +567,14 @@ fn provider_conformance_matrix_rejects_unmaterialized_durable_images() {
     let transport = CapturingTransport::new(json!({}));
     let error = InputTokenCountEndpoint::GoogleGenerateContent
         .count_with_client(&count_target(), "gemini-test", &request, &transport)
+        .await
         .unwrap_err();
     assert!(matches!(error, ApiError::InvalidRequest(_)));
     assert!(transport.request.lock().unwrap().is_none());
 }
 
-#[test]
-fn provider_conformance_matrix_rejects_local_image_paths_before_transport() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_conformance_matrix_rejects_local_image_paths_before_transport() {
     let mut request = ModelRequest::text("inspect");
     let InputItem::Message(message) = &mut request.input[0] else {
         unreachable!()
@@ -561,14 +592,15 @@ fn provider_conformance_matrix_rejects_local_image_paths_before_transport() {
         let transport = CapturingTransport::new(json!({}));
         let error = endpoint
             .complete_with_client(&target(), "model-test", &request, &transport)
+            .await
             .unwrap_err();
         assert!(matches!(error, ApiError::InvalidRequest(_)));
         assert!(transport.request.lock().unwrap().is_none());
     }
 }
 
-#[test]
-fn provider_conformance_maps_refusals_or_fails_unsupported_output_explicitly() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_conformance_maps_refusals_or_fails_unsupported_output_explicitly() {
     let responses = CapturingTransport::new(json!({
         "status": "completed",
         "output": [{
@@ -583,6 +615,7 @@ fn provider_conformance_maps_refusals_or_fails_unsupported_output_explicitly() {
             &ModelRequest::text("hello"),
             &responses,
         )
+        .await
         .unwrap();
     assert_eq!(
         response.output,
@@ -598,6 +631,7 @@ fn provider_conformance_maps_refusals_or_fails_unsupported_output_explicitly() {
     }));
     let response = ApiEndpoint::OpenAiChatCompletions
         .complete_with_client(&target(), "gpt-test", &ModelRequest::text("hello"), &chat)
+        .await
         .unwrap();
     assert_eq!(
         response.output,
@@ -623,12 +657,13 @@ fn provider_conformance_maps_refusals_or_fails_unsupported_output_explicitly() {
             &ModelRequest::text("hello"),
             &anthropic,
         )
+        .await
         .unwrap_err();
     assert!(matches!(error, ApiError::InvalidResponse(_)));
 }
 
-#[test]
-fn openai_responses_converts_tools_reasoning_and_tool_calls() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_responses_converts_tools_reasoning_and_tool_calls() {
     let transport = CapturingTransport::new(json!({
         "id": "resp_1",
         "model": "gpt-5.6-sol",
@@ -651,6 +686,7 @@ fn openai_responses_converts_tools_reasoning_and_tool_calls() {
     model_request.prompt_cache_key = Some("session-cache-key".into());
     let response = ApiEndpoint::OpenAiResponses
         .complete_with_client(&target(), "gpt-test", &model_request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, headers, request) = transport.request.lock().unwrap().clone().unwrap();
@@ -678,8 +714,8 @@ fn openai_responses_converts_tools_reasoning_and_tool_calls() {
     assert_eq!(usage.reasoning_tokens, Some(2));
 }
 
-#[test]
-fn astra_preserves_supported_reasoning_and_round_trips_tool_results() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn astra_preserves_supported_reasoning_and_round_trips_tool_results() {
     for (effort, wire_effort) in [
         (ReasoningEffort::Low, "low"),
         (ReasoningEffort::Medium, "medium"),
@@ -703,6 +739,7 @@ fn astra_preserves_supported_reasoning_and_round_trips_tool_results() {
         request.prompt_cache_key = Some("astra-session".into());
         let response = ApiEndpoint::OpenAiResponses
             .complete_with_client(&target(), "gpt-6-astra", &request, &transport)
+            .await
             .unwrap();
         let (_, _, body) = transport.request.lock().unwrap().clone().unwrap();
         assert_eq!(body["model"], "gpt-6-astra");
@@ -735,6 +772,7 @@ fn astra_preserves_supported_reasoning_and_round_trips_tool_results() {
         }));
         ApiEndpoint::OpenAiResponses
             .complete_with_client(&target(), "gpt-6-astra", &request, &transport)
+            .await
             .unwrap();
         let (_, _, body) = transport.request.lock().unwrap().clone().unwrap();
         assert_eq!(body["input"][1]["type"], "function_call");
@@ -750,8 +788,8 @@ fn astra_preserves_supported_reasoning_and_round_trips_tool_results() {
     }
 }
 
-#[test]
-fn openai_responses_streams_wire_deltas_and_returns_the_terminal_response() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_responses_streams_wire_deltas_and_returns_the_terminal_response() {
     let transport = StreamingResponsesTransport {
         request: Mutex::new(None),
     };
@@ -766,6 +804,7 @@ fn openai_responses_streams_wire_deltas_and_returns_the_terminal_response() {
             &CancellationSource::new().token(),
             &mut events,
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -782,8 +821,8 @@ fn openai_responses_streams_wire_deltas_and_returns_the_terminal_response() {
     );
 }
 
-#[test]
-fn openai_responses_collects_completed_items_with_terminal_usage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_responses_collects_completed_items_with_terminal_usage() {
     let transport = StreamingPayloadTransport::new(
         concat!(
             "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"Checking\"}\n\n",
@@ -805,6 +844,7 @@ fn openai_responses_collects_completed_items_with_terminal_usage() {
             &CancellationSource::new().token(),
             &mut events,
         )
+        .await
         .unwrap();
     assert_eq!(
         response.output,
@@ -842,8 +882,8 @@ fn openai_responses_collects_completed_items_with_terminal_usage() {
     );
 }
 
-#[test]
-fn openai_responses_counts_the_frozen_input_payload() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_responses_counts_the_frozen_input_payload() {
     let transport = CapturingTransport::new(json!({"input_tokens": 321}));
     let mut request = tool_request();
     request.max_output_tokens = Some(2_048);
@@ -852,6 +892,7 @@ fn openai_responses_counts_the_frozen_input_payload() {
 
     let count = ApiEndpoint::OpenAiResponses
         .count_input_tokens_with_client(&target(), "gpt-test", &request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, _, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -868,8 +909,8 @@ fn openai_responses_counts_the_frozen_input_payload() {
     assert!(body.get("prompt_cache_key").is_none());
 }
 
-#[test]
-fn chat_completions_endpoint_converts_tools_and_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_completions_endpoint_converts_tools_and_text() {
     let transport = CapturingTransport::new(json!({
         "id": "chatcmpl_1",
         "choices": [{
@@ -882,6 +923,7 @@ fn chat_completions_endpoint_converts_tools_and_text() {
     request.reasoning = None;
     let response = ApiEndpoint::OpenAiChatCompletions
         .complete_with_client(&target(), "chat-test", &request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, _, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -891,8 +933,8 @@ fn chat_completions_endpoint_converts_tools_and_text() {
     assert_eq!(response.text(), "sunny");
 }
 
-#[test]
-fn chat_completions_streams_wire_deltas_and_reassembles_tool_calls() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_completions_streams_wire_deltas_and_reassembles_tool_calls() {
     let transport = StreamingPayloadTransport::new(
         concat!(
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"sun\",\"reasoning_content\":\"check \"},\"finish_reason\":null}]}\n\n",
@@ -913,6 +955,7 @@ fn chat_completions_streams_wire_deltas_and_reassembles_tool_calls() {
             &CancellationSource::new().token(),
             &mut events,
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -950,8 +993,8 @@ fn chat_completions_streams_wire_deltas_and_reassembles_tool_calls() {
     );
 }
 
-#[test]
-fn chat_completions_promotes_provider_code_matches_into_the_assistant_message() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_completions_promotes_provider_code_matches_into_the_assistant_message() {
     let transport = StreamingPayloadTransport::new(
         concat!(
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Example\"}}]}\n\n",
@@ -971,6 +1014,7 @@ fn chat_completions_promotes_provider_code_matches_into_the_assistant_message() 
             &CancellationSource::new().token(),
             &mut events,
         )
+        .await
         .unwrap();
     assert_eq!(
         events.events,
@@ -991,8 +1035,8 @@ fn chat_completions_promotes_provider_code_matches_into_the_assistant_message() 
     );
 }
 
-#[test]
-fn deepseek_chat_completions_maps_cache_hits_and_reasoning_usage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deepseek_chat_completions_maps_cache_hits_and_reasoning_usage() {
     let transport = CapturingTransport::new(json!({
         "id": "chatcmpl_1",
         "choices": [{
@@ -1015,6 +1059,7 @@ fn deepseek_chat_completions_maps_cache_hits_and_reasoning_usage() {
             &ModelRequest::text("hello"),
             &transport,
         )
+        .await
         .unwrap();
 
     let usage = response.usage.unwrap();
@@ -1025,8 +1070,8 @@ fn deepseek_chat_completions_maps_cache_hits_and_reasoning_usage() {
     assert_eq!(usage.reasoning_tokens, Some(8));
 }
 
-#[test]
-fn anthropic_messages_converts_tools_and_tool_use() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthropic_messages_converts_tools_and_tool_use() {
     let transport = CapturingTransport::new(json!({
         "id": "msg_1",
         "content": [{
@@ -1059,6 +1104,7 @@ fn anthropic_messages_converts_tools_and_tool_use() {
             &request,
             &transport,
         )
+        .await
         .unwrap();
 
     let (endpoint, headers, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -1083,8 +1129,8 @@ fn anthropic_messages_converts_tools_and_tool_use() {
     assert_eq!(usage.reasoning_tokens, Some(2));
 }
 
-#[test]
-fn anthropic_messages_streams_wire_deltas_and_reassembles_tool_use() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthropic_messages_streams_wire_deltas_and_reassembles_tool_use() {
     let transport = StreamingPayloadTransport::new(
         concat!(
             "event: message_start\n",
@@ -1129,6 +1175,7 @@ fn anthropic_messages_streams_wire_deltas_and_reassembles_tool_use() {
             &CancellationSource::new().token(),
             &mut events,
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -1169,8 +1216,8 @@ fn anthropic_messages_streams_wire_deltas_and_reassembles_tool_use() {
     );
 }
 
-#[test]
-fn anthropic_messages_counts_the_frozen_input_payload() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthropic_messages_counts_the_frozen_input_payload() {
     let transport = CapturingTransport::new(json!({"input_tokens": 144}));
     let mut request = tool_request();
     request.reasoning = None;
@@ -1187,6 +1234,7 @@ fn anthropic_messages_counts_the_frozen_input_payload() {
 
     let count = ApiEndpoint::AnthropicMessages
         .count_input_tokens_with_client(&target, "claude-test", &request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, headers, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -1207,8 +1255,8 @@ fn anthropic_messages_counts_the_frozen_input_payload() {
     );
 }
 
-#[test]
-fn anthropic_prompt_cache_profile_scope_uses_the_resolved_target_and_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthropic_prompt_cache_profile_scope_uses_the_resolved_target_and_credentials() {
     let response = json!({
         "id": "msg_1",
         "content": [{"type": "text", "text": "ok"}],
@@ -1237,9 +1285,11 @@ fn anthropic_prompt_cache_profile_scope_uses_the_resolved_target_and_credentials
 
     let first_response = ApiEndpoint::AnthropicMessages
         .complete_with_client(&first_target, "claude-test", &request, &first)
+        .await
         .unwrap();
     ApiEndpoint::AnthropicMessages
         .complete_with_client(&second_target, "claude-test", &request, &second)
+        .await
         .unwrap();
 
     let (first_url, first_headers, first_body) = first.request.lock().unwrap().clone().unwrap();
@@ -1250,8 +1300,8 @@ fn anthropic_prompt_cache_profile_scope_uses_the_resolved_target_and_credentials
     assert_eq!(first_response.usage.unwrap().cached_input_tokens, Some(6));
 }
 
-#[test]
-fn gemini_count_tokens_encodes_the_native_generate_content_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gemini_count_tokens_encodes_the_native_generate_content_request() {
     let transport = CapturingTransport::new(json!({"totalTokens": 233}));
     let mut request = tool_request();
     request.reasoning = None;
@@ -1266,6 +1316,7 @@ fn gemini_count_tokens_encodes_the_native_generate_content_request() {
 
     let count = InputTokenCountEndpoint::GoogleGenerateContent
         .count_with_client(&target, "gemini-test", &request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, _, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -1291,8 +1342,8 @@ fn gemini_count_tokens_encodes_the_native_generate_content_request() {
     );
 }
 
-#[test]
-fn kimi_estimate_tokens_sends_only_the_documented_input_fields() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kimi_estimate_tokens_sends_only_the_documented_input_fields() {
     let transport = CapturingTransport::new(json!({"data": {"total_tokens": 87}}));
     let mut request = ModelRequest::text("hello");
     request.max_output_tokens = Some(512);
@@ -1300,6 +1351,7 @@ fn kimi_estimate_tokens_sends_only_the_documented_input_fields() {
 
     let count = InputTokenCountEndpoint::KimiChatCompletions
         .count_with_client(&count_target(), "kimi-k2.6", &request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, _, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -1315,8 +1367,8 @@ fn kimi_estimate_tokens_sends_only_the_documented_input_fields() {
     assert!(body.get("temperature").is_none());
 }
 
-#[test]
-fn zai_tokenizer_preserves_tools_but_removes_generation_fields() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zai_tokenizer_preserves_tools_but_removes_generation_fields() {
     let transport = CapturingTransport::new(json!({
         "usage": {
             "prompt_tokens": 120,
@@ -1330,6 +1382,7 @@ fn zai_tokenizer_preserves_tools_but_removes_generation_fields() {
 
     let count = InputTokenCountEndpoint::ZaiChatCompletions
         .count_with_client(&count_target(), "glm-5.1", &request, &transport)
+        .await
         .unwrap();
 
     let (endpoint, _, body) = transport.request.lock().unwrap().clone().unwrap();
@@ -1361,8 +1414,8 @@ fn endpoint_families_report_their_underlying_protocol() {
     );
 }
 
-#[test]
-fn semantic_endpoints_restore_provider_results_to_input_order() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn semantic_endpoints_restore_provider_results_to_input_order() {
     let embeddings = CapturingTransport::new(json!({
         "data": [
             {"index": 1, "embedding": [0.0, 1.0]},
@@ -1376,6 +1429,7 @@ fn semantic_endpoints_restore_provider_results_to_input_order() {
             &["first".into(), "second".into()],
             &embeddings,
         )
+        .await
         .unwrap();
     assert_eq!(vectors, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
     let (_, headers, body) = embeddings.request.lock().unwrap().clone().unwrap();
@@ -1398,12 +1452,13 @@ fn semantic_endpoints_restore_provider_results_to_input_order() {
             &["first".into(), "second".into()],
             &rerank,
         )
+        .await
         .unwrap();
     assert_eq!(scores, vec![0.2, 0.8]);
 }
 
-#[test]
-fn chat_completions_endpoint_dispatches_through_the_shared_codec() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_completions_endpoint_dispatches_through_the_shared_codec() {
     let transport = CapturingTransport::new(json!({
         "id": "chatcmpl_1",
         "choices": [{
@@ -1418,6 +1473,7 @@ fn chat_completions_endpoint_dispatches_through_the_shared_codec() {
             &ModelRequest::text("hello"),
             &transport,
         )
+        .await
         .unwrap();
     let (endpoint, _, _) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://example.test/v1/chat/completions");
@@ -1431,8 +1487,8 @@ fn header_debug_output_redacts_credentials() {
     assert!(!debug.contains("Bearer secret"));
 }
 
-#[test]
-fn non_success_status_is_preserved_for_api_error_decoding() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn non_success_status_is_preserved_for_api_error_decoding() {
     let error = ApiEndpoint::OpenAiResponses
         .complete_with_client(
             &target(),
@@ -1440,16 +1496,18 @@ fn non_success_status_is_preserved_for_api_error_decoding() {
             &ModelRequest::text("hello"),
             &StatusClient(429),
         )
+        .await
         .unwrap_err();
 
     assert_eq!(error, ash_api::ApiError::RateLimited { retry_at: None });
 }
 
-#[test]
-fn rate_limit_preserves_the_transport_retry_deadline() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rate_limit_preserves_the_transport_retry_deadline() {
     let client = RetryAfterClient(Mutex::new(None));
     let error = ApiEndpoint::OpenAiResponses
         .complete_with_client(&target(), "gpt-test", &ModelRequest::text("hello"), &client)
+        .await
         .unwrap_err();
     let ash_api::ApiError::RateLimited {
         retry_at: Some(deadline),
@@ -1460,8 +1518,8 @@ fn rate_limit_preserves_the_transport_retry_deadline() {
     assert_eq!(Some(deadline), *client.0.lock().unwrap());
 }
 
-#[test]
-fn provider_status_and_error_bodies_map_to_semantic_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_status_and_error_bodies_map_to_semantic_failures() {
     let cases = [
         (
             401,
@@ -1515,6 +1573,7 @@ fn provider_status_and_error_bodies_map_to_semantic_failures() {
                 &ModelRequest::text("hello"),
                 &ErrorResponseClient { status, body },
             )
+            .await
             .unwrap_err();
         assert_eq!(error, expected);
     }
@@ -1525,24 +1584,48 @@ struct StatusClient(u16);
 struct RetryAfterClient(Mutex<Option<std::time::Instant>>);
 
 impl OperationClient for RetryAfterClient {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        let response = ClientResponse::new(
-            429,
-            vec![HttpHeader::new("Retry-After", "2")],
-            b"rate limited".to_vec(),
-        );
-        *self.0.lock().unwrap() = response.retry_after_deadline();
-        Ok(response)
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            let response = ClientResponse::new(
+                429,
+                vec![HttpHeader::new("Retry-After", "2")],
+                b"rate limited".to_vec(),
+            );
+            *self.0.lock().unwrap() = response.retry_after_deadline();
+            Ok(response)
+        })
     }
 }
 
 impl OperationClient for StatusClient {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        Ok(ClientResponse::new(
-            self.0,
-            Vec::new(),
-            b"rate limited".to_vec(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Ok(ClientResponse::new(
+                self.0,
+                Vec::new(),
+                b"rate limited".to_vec(),
+            ))
+        })
     }
 }
 
@@ -1552,17 +1635,29 @@ struct ErrorResponseClient {
 }
 
 impl OperationClient for ErrorResponseClient {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        Ok(ClientResponse::new(
-            self.status,
-            Vec::new(),
-            self.body.as_bytes().to_vec(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Ok(ClientResponse::new(
+                self.status,
+                Vec::new(),
+                self.body.as_bytes().to_vec(),
+            ))
+        })
     }
 }
 
-#[test]
-fn resource_tool_results_replay_inert_model_text_without_binary_data() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resource_tool_results_replay_inert_model_text_without_binary_data() {
     use ash_protocol::ToolOutputArtifact;
     use ash_protocol::ToolOutputArtifactData;
     use ash_protocol::ToolOutputArtifactSource;
@@ -1610,6 +1705,7 @@ fn resource_tool_results_replay_inert_model_text_without_binary_data() {
         let transport = CapturingTransport::new(response);
         endpoint
             .complete_with_client(&target(), "model", &request, &transport)
+            .await
             .unwrap();
         let body = transport
             .request

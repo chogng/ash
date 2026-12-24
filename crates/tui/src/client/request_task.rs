@@ -1,56 +1,40 @@
 use std::io;
-use std::sync::mpsc;
-use std::sync::mpsc::TryRecvError;
-use std::thread;
-use std::thread::JoinHandle;
+use tokio::task::JoinHandle;
 
+/// The UI polls for completed requests without waiting for a busy transport.
 pub(crate) struct RequestTask<T> {
-    receiver: mpsc::Receiver<T>,
-    task: Option<JoinHandle<()>>,
+    task: JoinHandle<T>,
 }
 
-impl<T> RequestTask<T>
-where
-    T: Send + 'static,
-{
+impl<T: Send + 'static> RequestTask<T> {
     pub(crate) fn spawn(
         name: impl Into<String>,
-        request: impl FnOnce() -> T + Send + 'static,
+        request: impl Future<Output = T> + Send + 'static,
     ) -> Result<Self, io::Error> {
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let task = thread::Builder::new().name(name.into()).spawn(move || {
-            let completion = request();
-            let _ = sender.send(completion);
+        let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
+            io::Error::other(format!("could not start {}: {error}", name.into()))
         })?;
         Ok(Self {
-            receiver,
-            task: Some(task),
+            task: runtime.spawn(request),
         })
     }
 
     pub(crate) fn poll(&mut self) -> Result<Option<T>, io::Error> {
-        match self.receiver.try_recv() {
-            Ok(completion) => {
-                self.join()?;
-                Ok(Some(completion))
-            }
-            Err(TryRecvError::Empty) => Ok(None),
-            Err(TryRecvError::Disconnected) => {
-                self.join()?;
-                Err(io::Error::other(
-                    "background App Server request stopped without a completion",
-                ))
-            }
+        if !self.task.is_finished() {
+            return Ok(None);
+        }
+        match std::pin::Pin::new(&mut self.task)
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+        {
+            std::task::Poll::Ready(result) => result.map(Some).map_err(io::Error::other),
+            std::task::Poll::Pending => Ok(None),
         }
     }
+}
 
-    fn join(&mut self) -> Result<(), io::Error> {
-        self.task
-            .take()
-            .map(JoinHandle::join)
-            .transpose()
-            .map(|_| ())
-            .map_err(|_| io::Error::other("background App Server request panicked"))
+impl<T> Drop for RequestTask<T> {
+    fn drop(&mut self) {
+        self.task.abort();
     }
 }
 

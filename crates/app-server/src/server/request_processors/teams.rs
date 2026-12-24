@@ -24,7 +24,7 @@ pub(super) trait TeamRequestProcessorContext: Send + Sync {
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<(), core_api::CoreError>;
-    fn resolve_root_agent(
+    async fn resolve_root_agent(
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError>;
@@ -228,6 +228,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
                 let agent = self
                     .context
                     .resolve_root_agent(&coordinator.role)
+                    .await
                     .map_err(core_error)?;
                 self.context
                     .agent_runtime()

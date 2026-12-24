@@ -2,7 +2,6 @@ use ash_http_client::HttpClient;
 use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;
 use ash_http_client::HttpMethod;
-use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use ash_login::LoginError;
 use ash_login::LoginErrorKind;
@@ -23,11 +22,12 @@ pub(crate) struct CoreServices {
     pub token: CancellationToken,
     pub authorization: Option<GitHubAuthorization>,
 }
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for CoreServices {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
         self.authorization.clone().ok_or_else(unavailable)
     }
-    fn token(&self, authorization: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
+    async fn token(&self, authorization: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
         if self.authorization.as_ref() != Some(authorization) {
             return Err(unavailable());
         }
@@ -50,55 +50,69 @@ impl GitHubCredentialProvider for CoreServices {
     }
 }
 impl HttpClient for CoreServices {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        let method = match request.method() {
-            HttpMethod::Get => CoreHttpMethod::Get,
-            HttpMethod::Post => CoreHttpMethod::Post,
-            HttpMethod::Patch => CoreHttpMethod::Patch,
-            HttpMethod::Put => CoreHttpMethod::Put,
-            HttpMethod::Delete => CoreHttpMethod::Delete,
-        };
-        let response = self
-            .client
-            .core_service(
-                CoreServiceRequest::HttpExecute {
-                    method,
-                    url: request.url().into(),
-                    headers: request
-                        .headers()
-                        .iter()
-                        .map(|h| (h.name().into(), h.value().into()))
-                        .collect(),
-                    body: request.body().to_vec(),
-                },
-                &self.token,
-            )
-            .map_err(|error| {
-                if error.code == external_ext_sdk::HostErrorCode::DeadlineExceeded {
-                    HttpClientError::Connection(ash_http_client::HttpConnectionFailure::Timeout)
-                } else {
-                    HttpClientError::Transport("GitHub extension HTTP service unavailable".into())
-                }
-            })?;
-        if let CoreServiceResponse::HttpExecuted {
-            status,
-            headers,
-            body,
-        } = response
-        {
-            Ok(HttpResponse::new(
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            let method = match request.method() {
+                HttpMethod::Get => CoreHttpMethod::Get,
+                HttpMethod::Post => CoreHttpMethod::Post,
+                HttpMethod::Patch => CoreHttpMethod::Patch,
+                HttpMethod::Put => CoreHttpMethod::Put,
+                HttpMethod::Delete => CoreHttpMethod::Delete,
+            };
+            let response = self
+                .client
+                .core_service(
+                    CoreServiceRequest::HttpExecute {
+                        method,
+                        url: request.url().into(),
+                        headers: request
+                            .headers()
+                            .iter()
+                            .map(|h| (h.name().into(), h.value().into()))
+                            .collect(),
+                        body: request.body().to_vec(),
+                    },
+                    &self.token,
+                )
+                .map_err(|error| {
+                    if error.code == external_ext_sdk::HostErrorCode::DeadlineExceeded {
+                        HttpClientError::Connection(ash_http_client::HttpConnectionFailure::Timeout)
+                    } else {
+                        HttpClientError::Transport(
+                            "GitHub extension HTTP service unavailable".into(),
+                        )
+                    }
+                })?;
+            if let CoreServiceResponse::HttpExecuted {
                 status,
-                headers
-                    .into_iter()
-                    .map(|(name, value)| HttpHeader::new(name, value))
-                    .collect(),
+                headers,
                 body,
-            ))
-        } else {
-            Err(HttpClientError::Transport(
-                "Unexpected HTTP service response".into(),
-            ))
-        }
+            } = response
+            {
+                Ok(HttpResponse::new(
+                    status,
+                    headers
+                        .into_iter()
+                        .map(|(name, value)| HttpHeader::new(name, value))
+                        .collect(),
+                    body,
+                ))
+            } else {
+                Err(HttpClientError::Transport(
+                    "Unexpected HTTP service response".into(),
+                ))
+            }
+        })
     }
 }
 fn unavailable() -> LoginError {

@@ -20,9 +20,18 @@ struct Invoker {
 }
 
 impl ToolInvoker for Invoker {
-    fn invoke(&self, call: NestedToolCall) -> Result<serde_json::Value, String> {
-        self.calls.lock().unwrap().push(call);
-        Ok(serde_json::Value::Null)
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        call: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        std::thread::spawn(move || {
+            let result = (|| -> Result<serde_json::Value, String> {
+                self.calls.lock().unwrap().push(call);
+                Ok(serde_json::Value::Null)
+            })();
+            reply.complete(result);
+        });
     }
 
     fn notify(&self, notification: RuntimeNotification) -> Result<(), String> {

@@ -96,7 +96,7 @@ async fn call(client: &RmcpClient, name: &'static str, args: Value, id: Option<&
 
 // Exercise the app-only route as well as the low-level sandbox transport.
 // The real plugin does not implement authorize/revoke and must never see them.
-fn verify_document_control(server: StandaloneMcpServer, application: &'static str) {
+async fn verify_document_control(server: StandaloneMcpServer, application: &'static str) {
     let (definition, fence) = server.into_parts();
     let id = definition.id().clone();
     let fence = fence.unwrap();
@@ -114,38 +114,55 @@ fn verify_document_control(server: StandaloneMcpServer, application: &'static st
         .with_catalog_generation(7)
         .with_first_connection_generation(7)
         .with_mcp_apps();
-    let owner = Arc::new(McpRuntimeOwner::start(vec![definition], options).unwrap());
+    let owner = Arc::new(
+        McpRuntimeOwner::start(vec![definition], options)
+            .await
+            .unwrap(),
+    );
     let providers =
         crate::McpChatProviders::discover(&owner, &BTreeMap::from([(id.clone(), authority)]));
-    let call = |request: Value| -> Option<Value> {
+    let call = async |request: Value| -> Option<Value> {
         let input = json!({"packageDigest":digest,"request":request});
-        let output = providers.project(id.as_str(), 7, input)?;
+        let output = providers.project(id.as_str(), 7, input).await?;
         serde_json::from_str(&output).ok()
     };
     let grant = "a".repeat(64);
-    let connected = call(json!({"action":"connect"})).unwrap();
+    let connected = call(json!({"action":"connect"})).await.unwrap();
     let handle = &connected["id"];
     let mut bind = json!({"action":"bind","id":handle,"sessionId":"s","threadId":"t"});
-    assert!(call(bind.clone()).is_none());
-    assert!(call(json!({"action":"authorize","id":grant,"application":"Other.App"})).is_none());
+    assert!(call(bind.clone()).await.is_none());
+    assert!(
+        call(json!({"action":"authorize","id":grant,"application":"Other.App"}))
+            .await
+            .is_none()
+    );
     assert_eq!(
-        call(json!({"action":"authorize","id":grant,"application":application})).unwrap()["kind"],
+        call(json!({"action":"authorize","id":grant,"application":application}))
+            .await
+            .unwrap()["kind"],
         "authorized"
     );
-    let check = || call(json!({"action":"checkAccess","id":grant})).unwrap()["enabled"].clone();
-    assert_eq!(check(), true);
+    let check = async || {
+        call(json!({"action":"checkAccess","id":grant}))
+            .await
+            .unwrap()["enabled"]
+            .clone()
+    };
+    assert_eq!(check().await, true);
     bind["grant"] = json!(grant);
-    assert_eq!(call(bind).unwrap()["kind"], "bound");
+    assert_eq!(call(bind).await.unwrap()["kind"], "bound");
     let bindings = providers.documents(id.as_str()).unwrap();
     assert_eq!(bindings.handle("s", "t").as_deref(), handle.as_str());
     assert_eq!(
-        call(json!({"action":"revoke","id":grant})).unwrap()["kind"],
+        call(json!({"action":"revoke","id":grant})).await.unwrap()["kind"],
         "revoked"
     );
     assert!(!bindings.visible("s"));
-    assert_eq!(check(), false);
+    assert_eq!(check().await, false);
     assert_eq!(
-        call(json!({"action":"disconnect","id":handle})).unwrap()["kind"],
+        call(json!({"action":"disconnect","id":handle}))
+            .await
+            .unwrap()["kind"],
         "disconnected"
     );
 }
@@ -196,9 +213,7 @@ async fn round_trip(
     let servers = catalog.provider().standalone_servers().unwrap();
     assert_eq!(servers.len(), 1);
     let app = catalog.provider().standalone_servers().unwrap().remove(0);
-    std::thread::spawn(move || verify_document_control(app, application))
-        .join()
-        .unwrap();
+    verify_document_control(app, application).await;
     let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
         panic!("expected stdio")
     };

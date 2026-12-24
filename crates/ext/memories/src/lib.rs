@@ -28,8 +28,9 @@ use tools::ToolExecutor;
 /// Hosts return only the Profile, active Projects linked to the Session, and directories currently
 /// authorized for the Thread or Session. Memory consent is checked separately by the domain store.
 /// Implementations must not derive identity or authority from model arguments.
+#[async_trait::async_trait]
 pub trait MemoryScopeProvider: Send + Sync {
-    fn scopes(
+    async fn scopes(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -37,12 +38,12 @@ pub trait MemoryScopeProvider: Send + Sync {
 
     /// Supplies the scopes admitted for automatic model context, which can be narrower
     /// than the scopes authorized for an explicit tool operation.
-    fn automatic_scopes(
+    async fn automatic_scopes(
         &self,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        self.scopes(session_id, thread_id)
+        self.scopes(session_id, thread_id).await
     }
 }
 
@@ -88,7 +89,8 @@ impl ContextContributor for MemoriesExtension {
                 .map_err(|signal| MemoryError::Cancelled(signal.reason().to_string()))?;
             let scopes = self
                 .scopes
-                .automatic_scopes(request.session_id, request.thread_id)?;
+                .automatic_scopes(request.session_id, request.thread_id)
+                .await?;
             self.memories
                 .collect_automatic_context(scopes, request.query, cancellation)
                 .await?
@@ -119,6 +121,7 @@ impl TurnInputContributor for MemoriesExtension {
             let scopes = self
                 .scopes
                 .automatic_scopes(session_id, thread_id)
+                .await
                 .map_err(|error| ExtensionError::new(error.to_string()))?;
             let scope_hint = if scopes.as_slice() == [MemoryScope::Profile] {
                 "the personal Profile scope only"

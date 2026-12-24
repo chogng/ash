@@ -50,7 +50,7 @@ fn take_output(buffer: &mut Vec<u8>) -> String {
 /// Process entrypoint for CodeLLDB's TCP-to-stdio bridge. The parent Debug runtime
 /// owns this process; its backend process handle owns the adapter and debuggee tree.
 /// No request pairing, execution state or breakpoint semantics live in this bridge.
-pub fn run_adapter(program: OsString, mut arguments: Vec<OsString>) -> io::Result<()> {
+pub async fn run_adapter(program: OsString, mut arguments: Vec<OsString>) -> io::Result<()> {
     if program.is_empty()
         || arguments.len() > 256
         || arguments.iter().any(|argument| {
@@ -63,10 +63,7 @@ pub fn run_adapter(program: OsString, mut arguments: Vec<OsString>) -> io::Resul
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     arguments.extend([
         "--connect".into(),
         listener.local_addr()?.port().to_string().into(),
@@ -121,7 +118,7 @@ pub fn run_adapter(program: OsString, mut arguments: Vec<OsString>) -> io::Resul
             let _ = sender.blocking_send(Event::End(source));
         }));
     }
-    let result = runtime.block_on(async {
+    let result = async {
         let (socket, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept())
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
@@ -214,7 +211,8 @@ pub fn run_adapter(program: OsString, mut arguments: Vec<OsString>) -> io::Resul
         protocol.abort();
         let _ = protocol.await;
         result
-    });
+    }
+    .await;
     let closed = child.close();
     drop(receiver);
     for reader in readers {

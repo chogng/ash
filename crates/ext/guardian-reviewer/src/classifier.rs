@@ -135,14 +135,6 @@ impl<M: ReviewModel> LlmActionClassifier<M> {
 impl<M: ReviewModel + 'static> ActionClassifier for LlmActionClassifier<M> {
     type Error = AutoReviewError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClassifierAssessment, AutoReviewError> {
-        async_utils::block_on(self.classify_async(request, cancellation))
-    }
-
     async fn classify_async<'a>(
         &'a self,
         request: &'a ActionReviewRequest,
@@ -153,40 +145,16 @@ impl<M: ReviewModel + 'static> ActionClassifier for LlmActionClassifier<M> {
         }
         let model_request = self.model_request(request)?;
         let maximum = model_request.maximum_response_bytes();
-        let native = self.model.complete_async(&model_request, cancellation);
-        let result = match native {
-            Some(future) => {
-                let _attempt = self
-                    .execution
-                    .as_ref()
-                    .map(ash_utils_critical_path::ReviewExecution::start_attempt);
-                future
-                    .with_cancellation(cancellation.clone())
-                    .await
-                    .map_err(|_| AutoReviewError::Cancelled)?
-            }
-            None => {
-                let model = self.model.clone();
-                let execution = self.execution.clone();
-                let token = cancellation.clone();
-                let request = model_request.clone();
-                let invoke = move || {
-                    token.check().map_err(|signal| {
-                        ReviewModelError::Invocation(signal.reason().to_string())
-                    })?;
-                    let _attempt = execution
-                        .as_ref()
-                        .map(ash_utils_critical_path::ReviewExecution::start_attempt);
-                    model.complete(&request, &token)
-                };
-                if tokio::runtime::Handle::try_current().is_ok() {
-                    tokio::task::spawn_blocking(invoke)
-                        .await
-                        .map_err(|error| AutoReviewError::Model(error.to_string()))?
-                } else {
-                    invoke()
-                }
-            }
+        let result = {
+            let _attempt = self
+                .execution
+                .as_ref()
+                .map(ash_utils_critical_path::ReviewExecution::start_attempt);
+            self.model
+                .complete_async(&model_request, cancellation)
+                .with_cancellation(cancellation.clone())
+                .await
+                .map_err(|_| AutoReviewError::Cancelled)?
         };
         let response = match result {
             Ok(response) => response,

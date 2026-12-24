@@ -60,7 +60,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workspace_worktrees_can_be_listed_without_managed_thread_directories() {
     let source = TestDir::new("workspace-worktree-source", "file.txt");
     let checkout = source.path.join(".git").join("review");
@@ -96,19 +96,23 @@ async fn workspace_worktrees_can_be_listed_without_managed_thread_directories() 
         );
     }
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     assert!(server.dir_services.is_none());
     let mut connection = server.product_host_connection();
-    let mut call = |id, method, params| -> serde_json::Value {
+    let mut call = async |id, method, params| -> serde_json::Value {
         serde_json::from_str(
-            &server.handle_json(
-                &mut connection,
-                &serde_json::json!({
-                    "jsonrpc": "2.0", "id": id, "method": method, "params": params,
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    &mut connection,
+                    &serde_json::json!({
+                        "jsonrpc": "2.0", "id": id, "method": method, "params": params,
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap()
     };
@@ -116,21 +120,21 @@ async fn workspace_worktrees_can_be_listed_without_managed_thread_directories() 
         1,
         "initialize",
         serde_json::json!({"clientInfo": {"name": "desktop", "version": "1"}, "capabilities": {"directoryGrantsHost": {"version": 1}}}),
-    );
+    ).await;
     for (id, params) in [
         (2, serde_json::json!({})),
         (3, serde_json::json!({"folders": [], "includeStatus": true})),
     ] {
-        let initial = call(id, "git/repositories", params);
+        let initial = call(id, "git/repositories", params).await;
         assert_eq!(initial["result"], serde_json::json!({"repositories": []}));
     }
     let bound = call(
         4,
         "env/dirs/set",
         serde_json::json!({"dirs": [{"id": "project", "path": source.path, "grant": {"type": "host", "permissions": ["readFiles", "inspectRepository"]}}]}),
-    );
+    ).await;
     assert!(bound.get("error").is_none(), "{bound}");
-    let repositories = call(5, "git/repositories", serde_json::json!({}));
+    let repositories = call(5, "git/repositories", serde_json::json!({})).await;
     let repository_id = repositories["result"]["repositories"][0]["id"]
         .as_str()
         .expect("project repository");
@@ -138,7 +142,8 @@ async fn workspace_worktrees_can_be_listed_without_managed_thread_directories() 
         6,
         "git/worktree/list",
         serde_json::json!({"repositoryId": repository_id}),
-    );
+    )
+    .await;
     assert!(inventory.get("error").is_none(), "{inventory}");
     let worktrees = inventory["result"]["worktrees"].as_array().unwrap();
     assert_eq!(worktrees.len(), 2);
@@ -161,28 +166,33 @@ struct RequestRecordingModel {
 }
 
 impl core_api::ModelService for RequestRecordingModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        Ok(ash_protocol::ModelResponse {
-            output: vec![ash_protocol::ResponseItem::Text("done".into())],
-            usage: None,
-            billing: None,
-            stop_reason: ash_protocol::StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            Ok(ash_protocol::ModelResponse {
+                output: vec![ash_protocol::ResponseItem::Text("done".into())],
+                usage: None,
+                billing: None,
+                stop_reason: ash_protocol::StopReason::Completed,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn empty_native_window_has_a_terminal_only_home_grant() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(config))
+        .await
         .unwrap();
     let terminals = server.terminal_service_for(None).await.unwrap();
     assert!(Arc::ptr_eq(
@@ -196,7 +206,7 @@ async fn empty_native_window_has_a_terminal_only_home_grant() {
             .await
             .is_err()
     );
-    assert!(server.file_system_service_for(None).is_err());
+    assert!(server.file_system_service_for(None).await.is_err());
     {
         let runtime = server.environment_runtime.read().unwrap();
         assert!(runtime.dirs.is_empty());
@@ -230,19 +240,21 @@ async fn empty_native_window_has_a_terminal_only_home_grant() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn empty_web_window_does_not_acquire_native_terminal_authority() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_local_environment_host(None, DirGrantPolicy::WebSession(config))
+        .await
         .unwrap();
     assert!(server.terminal_service_for(None).await.is_err());
     assert!(server.configured_terminal_services().is_empty());
 }
 
-#[test]
-fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = crate::open_app_server(
@@ -251,6 +263,7 @@ fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
             .with_dir_root(directory.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     assert!(server.dir_services.is_some());
     let runtime = Arc::downgrade(&server.environment_runtime);
@@ -259,7 +272,7 @@ fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
     directory.close().unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn clearing_directories_keeps_home_instructions_in_model_requests() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("instructions")).unwrap();
@@ -276,9 +289,12 @@ async fn clearing_directories_keeps_home_instructions_in_model_requests() {
         InMemoryThreadStore::default(),
     )));
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
+        .await
+        .unwrap()
         .with_ephemeral_environment_state()
         .with_home(home)
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server.activate_local_dirs(Vec::new()).await.unwrap();
     let thread = server
@@ -344,7 +360,7 @@ async fn clearing_directories_keeps_home_instructions_in_model_requests() {
 
 struct PermissionBoundSemanticEmbedding;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -357,6 +373,7 @@ async fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
             .with_dir_root(directory.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     assert!(server.dir_services.is_some());
     // Code binds its renderer workspace after composition adds the managed worktree
@@ -436,11 +453,11 @@ async fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
     assert!(!input.contains("Initial directory rules."));
 }
 
-#[test]
-fn init_does_not_import_external_instructions_into_agent_input() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn init_does_not_import_external_instructions_into_agent_input() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("CLAUDE.md"), "External-only guidance.").unwrap();
-    let server = server();
+    let server = server().await;
     let grant = ash_file_access::Grant::for_environment(
         Dir::open_local(root.path()).unwrap(),
         GrantSource::HostConfiguration,
@@ -463,8 +480,13 @@ fn init_does_not_import_external_instructions_into_agent_input() {
     }));
 }
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for PermissionBoundSemanticEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -475,8 +497,8 @@ impl EmbeddingInvoker for PermissionBoundSemanticEmbedding {
     }
 }
 
-#[test]
-fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
     let tools = EnvironmentToolRuntime::new(
         Arc::new(UpdateBroker::default()),
         ToolSource::host(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
@@ -490,6 +512,7 @@ fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
         &Default::default(),
         None,
     )
+    .await
     .unwrap();
     let before = tools.state.lock().unwrap().registry_generation;
     let provider = ProviderId::new("ollama").unwrap();
@@ -503,6 +526,7 @@ fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
 
     tools
         .reconcile_user_config(None, &config, &providers)
+        .await
         .unwrap();
 
     assert!(tools.state.lock().unwrap().registry_generation > before);
@@ -515,79 +539,88 @@ fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tool_catalog_follows_each_window_on_a_shared_host() {
     use serde_json::Value;
     use serde_json::json;
 
     let dir = TestDir::new("catalog-windows", "file.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path.clone())
         .await
         .unwrap();
-    let connect = |capabilities| {
-        let mut connection = server.product_host_connection();
-        let response: Value = serde_json::from_str(
+    let connect =
+        async |capabilities| {
+            let mut connection = server.product_host_connection();
+            let response: Value = serde_json::from_str(
             &server.handle_json(
                 &mut connection,
                 &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
                     "clientInfo":{"name":"ash-test","version":"1"},"capabilities":capabilities
                 }})
                 .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
-        assert!(response.get("result").is_some(), "{response}");
-        connection
-    };
+            assert!(response.get("result").is_some(), "{response}");
+            connection
+        };
     let browser = json!({"version":4,"observe":true,"input":true});
-    let mut ide = connect(json!({"window":"ide","browser":browser}));
+    let mut ide = connect(json!({"window":"ide","browser":browser})).await;
     let mut author = connect(json!({"window":"ide","browser":browser,
-        "appTools":{"version":1,"agents":false,"desktop":true}}));
+        "appTools":{"version":1,"agents":false,"desktop":true}}))
+    .await;
     let mut agents = connect(json!({"window":"agentWindow","browser":browser,
-        "appTools":{"version":1,"agents":true,"desktop":true}}));
+        "appTools":{"version":1,"agents":true,"desktop":true}}))
+    .await;
     let mut web = connect(json!({"window":"agentWindow",
-        "appTools":{"version":1,"agents":true,"desktop":false}}));
-    let catalog = |connection: &mut ConnectionState, id: u32, params: Value| {
-        let response: Value = serde_json::from_str(
+        "appTools":{"version":1,"agents":true,"desktop":false}}))
+    .await;
+    let catalog =
+        async |connection: &mut ConnectionState, id: u32, params: Value| {
+            let response: Value = serde_json::from_str(
             &server.handle_json(
                 connection,
                 &json!({"jsonrpc":"2.0","id":id,"method":"agent/tools/read","params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
-        let catalog = &response["result"];
-        let names = catalog["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap().to_owned())
-            .collect::<BTreeSet<_>>();
-        for group in ["toolSets", "sourceGroups"] {
-            for set in catalog[group].as_array().unwrap() {
-                let members = set["tools"].as_array().unwrap();
-                assert!(!members.is_empty());
-                assert!(
-                    members
-                        .iter()
-                        .all(|name| names.contains(name.as_str().unwrap()))
-                );
+            let catalog = &response["result"];
+            let names = catalog["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap().to_owned())
+                .collect::<BTreeSet<_>>();
+            for group in ["toolSets", "sourceGroups"] {
+                for set in catalog[group].as_array().unwrap() {
+                    let members = set["tools"].as_array().unwrap();
+                    assert!(!members.is_empty());
+                    assert!(
+                        members
+                            .iter()
+                            .all(|name| names.contains(name.as_str().unwrap()))
+                    );
+                }
             }
-        }
-        names
-    };
-    let read = |connection: &mut ConnectionState, id| catalog(connection, id, json!({}));
-    let ordinary = catalog(&mut agents, 10, json!({"turn": {}}));
+            names
+        };
+    let read =
+        async |connection: &mut ConnectionState, id| catalog(connection, id, json!({})).await;
+    let ordinary = catalog(&mut agents, 10, json!({"turn": {}})).await;
     assert!(!ordinary.contains("edit_bound_canvas") && !ordinary.contains("create_artifact"));
     let design = catalog(
         &mut agents,
         11,
         json!({"turn": {"artifact": {"type": "create", "kind": "design"}}}),
-    );
+    )
+    .await;
     assert!(design.contains("edit_bound_canvas") && design.contains("create_artifact"));
     assert!(!design.contains("edit_bound_sheet") && !design.contains("tool_search"));
     let bound = catalog(
@@ -596,7 +629,8 @@ async fn tool_catalog_follows_each_window_on_a_shared_host() {
         json!({"turn": {"artifact": {
             "type": "bound", "kind": "docs", "origin": "code", "bindingId": "doc-a"
         }}}),
-    );
+    )
+    .await;
     assert_eq!(
         bound,
         BTreeSet::from([
@@ -604,10 +638,10 @@ async fn tool_catalog_follows_each_window_on_a_shared_host() {
             "read_bound_artifact".to_owned()
         ])
     );
-    let shared = read(&mut ide, 2);
-    let desktop = read(&mut agents, 2);
-    let browser_window = read(&mut web, 2);
-    let authoring = read(&mut author, 2);
+    let shared = read(&mut ide, 2).await;
+    let desktop = read(&mut agents, 2).await;
+    let browser_window = read(&mut web, 2).await;
+    let authoring = read(&mut author, 2).await;
     for name in [
         "ash_extension_create",
         "ash_extension_check",
@@ -636,30 +670,34 @@ async fn tool_catalog_follows_each_window_on_a_shared_host() {
     assert!(!browser_window.contains("check_app_update"));
     assert!(!browser_window.contains("browser_open"));
     ide.outbound_notifications.drain();
-    server.handle_json(
-        &mut ide,
-        &json!({"jsonrpc":"2.0","id":3,"method":"browser/configure",
+    server
+        .handle_json(
+            &mut ide,
+            &json!({"jsonrpc":"2.0","id":3,"method":"browser/configure",
         "params":{"enabled":false,"cdpEnabled":false}})
-        .to_string(),
-    );
+            .to_string(),
+        )
+        .await;
     assert!(
         ide.outbound_notifications
             .drain()
             .iter()
             .any(|event| event["method"] == "agent/tools/changed")
     );
-    assert!(!read(&mut ide, 4).contains("browser_open"));
-    assert!(read(&mut agents, 4).contains("browser_open"));
+    assert!(!read(&mut ide, 4).await.contains("browser_open"));
+    assert!(read(&mut agents, 4).await.contains("browser_open"));
     for connection in [ide, agents, web] {
-        server.close_connection(connection);
+        server.close_connection(connection).await;
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tool_catalog_notifications_follow_successful_installation_only() {
     let directory = TestDir::new("catalog-change", "file.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     let queue = crate::server::notification_queue::NotificationQueue::default();
@@ -672,6 +710,7 @@ async fn tool_catalog_notifications_follow_successful_installation_only() {
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     queue.drain();
     host.tools.replace_host_available(true).unwrap();
@@ -727,12 +766,14 @@ async fn tool_catalog_notifications_follow_successful_installation_only() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     let first = TestDir::new("first", "first.txt");
     let second = TestDir::new("second", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
 
@@ -743,6 +784,7 @@ async fn env_runtime_replaces_directory_services_and_retains_connection_terminal
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let tool_names = host
         .tools
@@ -763,7 +805,7 @@ async fn env_runtime_replaces_directory_services_and_retains_connection_terminal
             .iter()
             .any(|definition| definition.name.as_str() == "browser_open")
     );
-    let Ok(first_file_system) = server.file_system_service_for(None) else {
+    let Ok(first_file_system) = server.file_system_service_for(None).await else {
         panic!("first file system should be installed");
     };
     assert_eq!(
@@ -772,7 +814,7 @@ async fn env_runtime_replaces_directory_services_and_retains_connection_terminal
             .unwrap(),
         b"first"
     );
-    let Ok(first_search) = server.content_search_service_for(None) else {
+    let Ok(first_search) = server.content_search_service_for(None).await else {
         panic!("first search service should be installed");
     };
     let Ok(first_terminals) = server.terminal_service().await else {
@@ -789,8 +831,9 @@ async fn env_runtime_replaces_directory_services_and_retains_connection_terminal
             test_grep(),
             host,
         )
+        .await
         .unwrap();
-    let Ok(second_file_system) = server.file_system_service_for(None) else {
+    let Ok(second_file_system) = server.file_system_service_for(None).await else {
         panic!("second file system should be installed");
     };
     assert_eq!(
@@ -804,7 +847,7 @@ async fn env_runtime_replaces_directory_services_and_retains_connection_terminal
             .read_file(Path::new("first.txt"), 1024)
             .is_err()
     );
-    let Ok(second_search) = server.content_search_service_for(None) else {
+    let Ok(second_search) = server.content_search_service_for(None).await else {
         panic!("second search service should be installed");
     };
     let Ok(second_terminals) = server.terminal_service().await else {
@@ -823,12 +866,15 @@ async fn env_runtime_replaces_directory_services_and_retains_connection_terminal
     assert!(!Arc::ptr_eq(&first_git, &second_git));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_env_host_rejects_an_unconfigured_state_mode() {
-    let mut server = server();
+    let mut server = server().await;
     server.environment_state = EnvironmentStateMode::Unconfigured;
 
-    let error = match server.with_local_environment_host(None, host_policy()) {
+    let error = match server
+        .with_local_environment_host(None, host_policy())
+        .await
+    {
         Ok(_) => panic!("unconfigured Directory state should be rejected"),
         Err(error) => error,
     };
@@ -839,27 +885,31 @@ async fn local_env_host_rejects_an_unconfigured_state_mode() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_routes_services_by_stable_folder_id() {
     let first = TestDir::new("multi-root-first", "first.txt");
     let second = TestDir::new("multi-root-second", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
-    server.handle_json(
-        &mut connection,
-        &serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "clientInfo": {"name": "desktop", "version": "1"},
-                "capabilities": {"directoryGrantsHost": {"version": 1}}
-            }
-        })
-        .to_string(),
-    );
+    server
+        .handle_json(
+            &mut connection,
+            &serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "clientInfo": {"name": "desktop", "version": "1"},
+                    "capabilities": {"directoryGrantsHost": {"version": 1}}
+                }
+            })
+            .to_string(),
+        )
+        .await;
 
     let response: serde_json::Value = serde_json::from_str(
         &server.handle_json(
@@ -874,16 +924,16 @@ async fn env_dirs_set_routes_services_by_stable_folder_id() {
                 ]}
             })
             .to_string(),
-        ),
+        ).await,
     )
     .unwrap();
 
     assert_eq!(response["result"]["dirs"][0]["id"], "a-second");
     assert_eq!(response["result"]["dirs"][1]["id"], "z-first");
-    let Ok(first_files) = server.file_system_service_for(Some("z-first")) else {
+    let Ok(first_files) = server.file_system_service_for(Some("z-first")).await else {
         panic!("first folder file service should be available");
     };
-    let Ok(second_files) = server.file_system_service_for(Some("a-second")) else {
+    let Ok(second_files) = server.file_system_service_for(Some("a-second")).await else {
         panic!("second folder file service should be available");
     };
     assert_eq!(
@@ -896,7 +946,12 @@ async fn env_dirs_set_routes_services_by_stable_folder_id() {
             .unwrap(),
         b"multi-root-second"
     );
-    assert!(server.file_system_service_for(Some("missing")).is_err());
+    assert!(
+        server
+            .file_system_service_for(Some("missing"))
+            .await
+            .is_err()
+    );
     let Ok(first_terminal) = server.terminal_service_for(Some("z-first")).await else {
         panic!("first folder terminal service should be available");
     };
@@ -910,17 +965,22 @@ async fn env_dirs_set_routes_services_by_stable_folder_id() {
         &server.terminal_service_for(None).await.unwrap()
     ));
     assert!(Arc::ptr_eq(
-        &server.debug_adapter_service_for(Some("z-first")).unwrap(),
-        &server.debug_adapter_service_for(None).unwrap()
+        &server
+            .debug_adapter_service_for(Some("z-first"))
+            .await
+            .unwrap(),
+        &server.debug_adapter_service_for(None).await.unwrap()
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn non_selected_directory_grant_revocation_invalidates_cached_services() {
     let first = TestDir::new("grant-selected", "first.txt");
     let second = TestDir::new("grant-secondary", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let secondary = Grant::for_environment(
         second.root(),
@@ -934,17 +994,24 @@ async fn non_selected_directory_grant_revocation_invalidates_cached_services() {
         ])
         .await
         .unwrap();
-    let files = server.file_system_service_for(Some("second")).unwrap();
-    let selected = server.file_system_service_for(Some("first")).unwrap();
+    let files = server
+        .file_system_service_for(Some("second"))
+        .await
+        .unwrap();
+    let selected = server.file_system_service_for(Some("first")).await.unwrap();
     assert!(files.read_file(Path::new("second.txt"), 1024).is_ok());
     server
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&ash_config::ResolvedConfig::default())
+        .await
         .unwrap();
     assert!(!secondary.is_active());
     assert!(files.read_file(Path::new("second.txt"), 1024).is_err());
-    let readonly = server.file_system_service_for(Some("second")).unwrap();
+    let readonly = server
+        .file_system_service_for(Some("second"))
+        .await
+        .unwrap();
     assert_eq!(
         readonly.read_file(Path::new("second.txt"), 1024).unwrap(),
         std::fs::read(second.path.join("second.txt")).unwrap()
@@ -957,16 +1024,18 @@ async fn non_selected_directory_grant_revocation_invalidates_cached_services() {
     assert!(server.terminal_service_for(Some("second")).await.is_err());
     assert!(Arc::ptr_eq(
         &selected,
-        &server.file_system_service_for(Some("first")).unwrap()
+        &server.file_system_service_for(Some("first")).await.unwrap()
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() {
     let first = TestDir::new("revocation-primary", "first.txt");
     let second = TestDir::new("revocation-removed", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let secondary = Grant::for_environment(
         second.root(),
@@ -985,7 +1054,7 @@ async fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_r
         ])
         .await
         .unwrap();
-    let selected = server.file_system_service_for(Some("first")).unwrap();
+    let selected = server.file_system_service_for(Some("first")).await.unwrap();
     // Windows pins the opened root against deletion; revocation must still release its
     // consumers without restarting the retained primary directory's services.
     #[cfg(not(windows))]
@@ -996,22 +1065,25 @@ async fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_r
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&ash_config::ResolvedConfig::default())
+        .await
         .unwrap();
     assert!(!secondary.is_active());
-    assert!(server.file_system_service_for(Some("second")).is_ok());
+    assert!(server.file_system_service_for(Some("second")).await.is_ok());
     assert!(Arc::ptr_eq(
         &selected,
-        &server.file_system_service_for(Some("first")).unwrap()
+        &server.file_system_service_for(Some("first")).await.unwrap()
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
     let first = TestDir::new("roots-retain-first", "first.txt");
     let second = TestDir::new("roots-retain-second", "second.txt");
     let third = TestDir::new("roots-retain-third", "third.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_local_dirs(vec![
@@ -1021,7 +1093,10 @@ async fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
         .await
         .unwrap();
     let terminals = server.terminal_service_for(Some("second")).await.unwrap();
-    let files = server.file_system_service_for(Some("second")).unwrap();
+    let files = server
+        .file_system_service_for(Some("second"))
+        .await
+        .unwrap();
     server
         .activate_local_dirs(vec![
             ("first".into(), first.authorization()),
@@ -1044,18 +1119,23 @@ async fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
     ));
     assert!(Arc::ptr_eq(
         &files,
-        &server.file_system_service_for(Some("second")).unwrap()
+        &server
+            .file_system_service_for(Some("second"))
+            .await
+            .unwrap()
     ));
     assert!(server.terminal_service_for(Some("first")).await.is_err());
-    assert!(server.file_system_service_for(Some("third")).is_err());
+    assert!(server.file_system_service_for(Some("third")).await.is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch() {
     let first = TestDir::new("routes-first", "first.txt");
     let second = TestDir::new("routes-second", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_local_dirs(vec![
@@ -1064,60 +1144,88 @@ async fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_s
         ])
         .await
         .unwrap();
-    let files = server.file_system_service_for(Some("second")).unwrap();
-    let search = server.content_search_service_for(Some("second")).unwrap();
+    let files = server
+        .file_system_service_for(Some("second"))
+        .await
+        .unwrap();
+    let search = server
+        .content_search_service_for(Some("second"))
+        .await
+        .unwrap();
     let terminals = server.terminal_service_for(Some("second")).await.unwrap();
-    let debug = server.debug_adapter_service_for(Some("second")).unwrap();
+    let debug = server
+        .debug_adapter_service_for(Some("second"))
+        .await
+        .unwrap();
     let finished = AtomicBool::new(false);
-    let (ready, started) = std::sync::mpsc::sync_channel(0);
-    std::thread::scope(|scope| {
-        let reader = scope.spawn(|| -> Result<usize, String> {
+    let ready = tokio::sync::Notify::new();
+    {
+        let reader = async {
             let mut samples = 0;
             loop {
-                let resolved = ash_async_utils::block_on(server
-                    .resolve_file_path(&second.path.join("second.txt"))).map_err(|error| format!("retained path route: {error:?}"))?;
+                let resolved = server
+                    .resolve_file_path(&second.path.join("second.txt"))
+                    .await
+                    .map_err(|error| format!("retained path route: {error:?}"))?;
                 assert_eq!(resolved.root, second.path);
-                assert!(matches!(resolved.target, FsDirectoryTarget::Environment { dir_id } if dir_id == "second"));
+                assert!(
+                    matches!(resolved.target, FsDirectoryTarget::Environment { dir_id } if dir_id == "second")
+                );
                 let next_files = server
                     .file_system_service_for(Some("second"))
+                    .await
                     .map_err(|error| format!("retained file route: {error:?}"))?;
                 let next_search = server
                     .content_search_service_for(Some("second"))
+                    .await
                     .map_err(|error| format!("retained search route: {error:?}"))?;
-                let next_terminals = ash_async_utils::block_on(server
-                    .terminal_service_for(Some("second"))).map_err(|error| format!("retained terminal route: {error:?}"))?;
+                let next_terminals = server
+                    .terminal_service_for(Some("second"))
+                    .await
+                    .map_err(|error| format!("retained terminal route: {error:?}"))?;
                 let next_debug = server
                     .debug_adapter_service_for(Some("second"))
+                    .await
                     .map_err(|error| format!("retained debug route: {error:?}"))?;
                 assert!(Arc::ptr_eq(&files, &next_files));
                 assert!(Arc::ptr_eq(&search, &next_search));
                 assert!(Arc::ptr_eq(&terminals, &next_terminals));
                 assert!(Arc::ptr_eq(&debug, &next_debug));
                 if samples == 0 {
-                    ready.send(()).unwrap();
+                    ready.notify_one();
                 }
                 samples += 1;
                 if finished.load(Ordering::Acquire) {
-                    return Ok(samples);
+                    return Ok::<usize, String>(samples);
                 }
+                tokio::task::yield_now().await;
             }
-        });
-        started.recv_timeout(Duration::from_secs(10)).unwrap();
-        let switched = server.activate_local_dirs(vec![("second".into(), second.authorization())]);
-        finished.store(true, Ordering::Release);
-        ash_async_utils::block_on(switched).unwrap();
-        assert!(reader.join().unwrap().unwrap() > 0);
-    });
+        };
+        let change = async {
+            tokio::time::timeout(Duration::from_secs(10), ready.notified())
+                .await
+                .unwrap();
+            let result = server
+                .activate_local_dirs(vec![("second".into(), second.authorization())])
+                .await;
+            finished.store(true, Ordering::Release);
+            result.unwrap();
+        };
+        let (samples, ()) = tokio::join!(reader, change);
+        assert!(samples.unwrap() > 0);
+    };
     assert!(server.terminal_service_for(Some("first")).await.is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() {
     let first = TestDir::new("roots-fail-first", "first.txt");
     let second = TestDir::new("roots-fail-second", "second.txt");
     let missing = TestDir::new("roots-fail-missing", "third.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_local_dirs(vec![
@@ -1158,12 +1266,14 @@ async fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_servi
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dirs_are_session_scoped_and_removable() {
     let primary = TestDir::new("add-dir-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-extra", "extra.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     server
@@ -1173,6 +1283,7 @@ async fn dirs_are_session_scoped_and_removable() {
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let first = server
         .start_thread(StartThreadRequest {
@@ -1235,11 +1346,13 @@ async fn dirs_are_session_scoped_and_removable() {
     assert!(directories.dirs.is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cwd_directory_can_be_added_explicitly() {
     let primary = TestDir::new("add-dir-duplicate-primary", "primary.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     server
@@ -1249,6 +1362,7 @@ async fn cwd_directory_can_be_added_explicitly() {
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let session = server
         .start_thread(StartThreadRequest {
@@ -1278,12 +1392,14 @@ async fn cwd_directory_can_be_added_explicitly() {
     assert_eq!(snapshot.dirs[0].path, primary.root().canonical_path());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dir_mutation_requires_a_directory_grants_host_connection() {
     let primary = TestDir::new("add-dir-capability-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-capability-extra", "extra.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     server
@@ -1293,6 +1409,7 @@ async fn dir_mutation_requires_a_directory_grants_host_connection() {
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let session = server
         .start_thread(StartThreadRequest {
@@ -1308,41 +1425,45 @@ async fn dir_mutation_requires_a_directory_grants_host_connection() {
         .await
         .unwrap();
     let mut connection = server.connection();
-    server.handle_json(
-        &mut connection,
-        &serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "clientInfo": {"name": "renderer", "version": "1"},
-                "capabilities": {}
-            }
-        })
-        .to_string(),
-    );
-
-    let response: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
+    server
+        .handle_json(
             &mut connection,
             &serde_json::json!({
                 "jsonrpc": "2.0",
-                "id": 2,
-                "method": "session/dirs/add",
+                "id": 1,
+                "method": "initialize",
                 "params": {
-                    "sessionId": session.session_id,
-                    "path": session_dir.path,
+                    "clientInfo": {"name": "renderer", "version": "1"},
+                    "capabilities": {}
                 }
             })
             .to_string(),
-        ),
+        )
+        .await;
+
+    let response: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "session/dirs/add",
+                    "params": {
+                        "sessionId": session.session_id,
+                        "path": session_dir.path,
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
 
     assert_eq!(response["error"]["message"], "PermissionRequired");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
     let workspace = TestDir::new("git-workspace", "fixture.txt");
     let session_dir = TestDir::new("git-session", "fixture.txt");
@@ -1359,9 +1480,11 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         );
     }
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
-    let initialize = |connection: &mut ConnectionState| {
+    let initialize = async |connection: &mut ConnectionState| {
         crate::tests::call(
             &server,
             connection,
@@ -1372,10 +1495,11 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
                 }
             }),
         )
+        .await
     };
     let mut connection = server.product_host_connection();
-    assert!(initialize(&mut connection).get("error").is_none());
-    let call = |connection: &mut ConnectionState, id, method, params| {
+    assert!(initialize(&mut connection).await.get("error").is_none());
+    let call = async |connection: &mut ConnectionState, id, method, params| {
         crate::tests::call(
             &server,
             connection,
@@ -1383,6 +1507,7 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
                 "jsonrpc":"2.0","id":id,"method":method,"params":params
             }),
         )
+        .await
     };
     let bound = call(
         &mut connection,
@@ -1391,7 +1516,7 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         serde_json::json!({
             "dirs":[{"id":"workspace","path":workspace.path,"grant":{"type":"host","permissions":["readFiles","inspectRepository"]}}]
         }),
-    );
+    ).await;
     assert!(bound.get("error").is_none(), "{bound}");
     let session = server
         .start_thread(StartThreadRequest {
@@ -1413,7 +1538,7 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         serde_json::json!({
             "sessionId":session.session_id,"path":session_dir.path,"permissions":["readFiles","inspectRepository"]
         }),
-    );
+    ).await;
     assert!(added.get("error").is_none(), "{added}");
     let encode = |value: &str| -> String {
         url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
@@ -1431,7 +1556,8 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
             "dirId":folder_id,"maxDepth":0,"ignoredFolders":[],"scanRepositories":[],
             "detectSubmodules":false,"submoduleLimit":0,"detectWorktrees":false,"worktreeLimit":0
         }]}),
-    );
+    )
+    .await;
     let repository = &scoped["result"]["repositories"][0];
     assert_eq!(repository["dirId"], folder_id, "{scoped}");
     let repository_id = repository["id"].as_str().unwrap();
@@ -1440,7 +1566,8 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         5,
         "git/status",
         serde_json::json!({"repositoryId":repository_id}),
-    );
+    )
+    .await;
     assert_eq!(status["result"]["head"]["name"], "session", "{status}");
     let denied = call(
         &mut connection,
@@ -1449,17 +1576,19 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         serde_json::json!({
             "repositoryId":repository_id,"paths":["fixture.txt"]
         }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "PermissionRequired", "{denied}");
 
     let mut other = server.product_host_connection();
-    assert!(initialize(&mut other).get("error").is_none());
+    assert!(initialize(&mut other).await.get("error").is_none());
     let denied = call(
         &mut other,
         2,
         "git/status",
         serde_json::json!({"repositoryId":repository_id}),
-    );
+    )
+    .await;
     assert_eq!(
         denied["error"]["message"], "GitRepositoryNotFound",
         "{denied}"
@@ -1469,7 +1598,8 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         7,
         "git/repositories",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         global["result"]["repositories"][0]["dirId"], "workspace",
         "{global}"
@@ -1479,7 +1609,8 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         8,
         "git/status",
         serde_json::json!({"repositoryId":repository_id}),
-    );
+    )
+    .await;
     assert_eq!(status["result"]["head"]["name"], "session", "{status}");
 
     let reset = call(
@@ -1487,7 +1618,8 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         9,
         "git/repositories",
         serde_json::json!({"folders":[]}),
-    );
+    )
+    .await;
     assert_eq!(
         reset["result"]["repositories"],
         serde_json::json!([]),
@@ -1498,20 +1630,23 @@ async fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
         10,
         "git/status",
         serde_json::json!({"repositoryId":repository_id}),
-    );
+    )
+    .await;
     assert_eq!(
         denied["error"]["message"], "GitRepositoryNotFound",
         "{denied}"
     );
-    server.close_connection(other);
-    server.close_connection(connection);
+    server.close_connection(other).await;
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_terminal() {
     let dir = TestDir::new("projectless-session-terminal", "fixture.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_and_warm_dir_runtime(
@@ -1528,6 +1663,7 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
             ),
             server.local_environment_host.as_ref().unwrap(),
         )
+        .await
         .unwrap();
     let session = server
         .start_thread(StartThreadRequest {
@@ -1545,12 +1681,12 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
     let mut connection = server.product_host_connection();
     server.handle_json(&mut connection, &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "clientInfo":{"name":"fixture","version":"1"},"capabilities":{"directoryGrantsHost":{"version":1}}
-    }}).to_string());
+    }}).to_string()).await;
     let granted: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection, &serde_json::json!({
         "jsonrpc":"2.0","id":2,"method":"session/dirs/add","params":{
             "sessionId":session.session_id,"path":dir.path,"permissions":["readFiles","executeCommands"]
         }
-    }).to_string())).unwrap();
+    }).to_string()).await).unwrap();
     assert!(granted.get("error").is_none(), "{granted}");
     let encoded_session: String =
         url::form_urlencoded::byte_serialize(session.session_id.as_str().as_bytes()).collect();
@@ -1565,7 +1701,7 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
                 "jsonrpc":"2.0","id":30,"method":"terminal/profile/list","params":{"dirId":scope}
             })
             .to_string(),
-        ),
+        ).await,
     )
     .unwrap();
     assert!(
@@ -1591,7 +1727,7 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
                 }
             })
             .to_string(),
-        ),
+        ).await,
     )
     .unwrap();
     assert!(read_grant.get("error").is_none(), "{read_grant}");
@@ -1603,15 +1739,17 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
         let encoded: String =
             url::form_urlencoded::byte_serialize(path.to_str().unwrap().as_bytes()).collect();
         let scoped: serde_json::Value = serde_json::from_str(
-            &server.handle_json(
-                &mut connection,
-                &serde_json::json!({
-                    "jsonrpc":"2.0","id":id,"method":"terminal/profile/list","params":{
-                        "dirId":format!("session:{encoded_session}:{encoded}")
-                    }
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    &mut connection,
+                    &serde_json::json!({
+                        "jsonrpc":"2.0","id":id,"method":"terminal/profile/list","params":{
+                            "dirId":format!("session:{encoded_session}:{encoded}")
+                        }
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap();
         if permitted {
@@ -1626,13 +1764,15 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
         }
     }
     let unscoped_profiles: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc":"2.0","id":31,"method":"terminal/profile/list","params":{}
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc":"2.0","id":31,"method":"terminal/profile/list","params":{}
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(unscoped_profiles["error"]["message"], "TerminalUnavailable");
@@ -1640,7 +1780,7 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
         "jsonrpc":"2.0","id":3,"method":"terminal/create","params":{
             "dirId":scope,"rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"connectionOwned"}
         }
-    }).to_string())).unwrap();
+    }).to_string()).await).unwrap();
     assert!(created.get("error").is_none(), "{created}");
     assert_eq!(
         created["result"]["ready"]["cwd"],
@@ -1651,25 +1791,27 @@ async fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscope
         "jsonrpc":"2.0","id":4,"method":"terminal/create","params":{
             "rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"connectionOwned"}
         }
-    }).to_string())).unwrap();
+    }).to_string()).await).unwrap();
     assert_eq!(unscoped["error"]["message"], "TerminalUnavailable");
     let closed: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection, &serde_json::json!({
         "jsonrpc":"2.0","id":5,"method":"terminal/close","params":{"dirId":scope,"terminalId":terminal_id}
-    }).to_string())).unwrap();
+    }).to_string()).await).unwrap();
     assert!(closed.get("error").is_none(), "{closed}");
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision() {
     let profile = tempfile::tempdir().unwrap();
     let primary = TestDir::new("hook-primary", "primary.txt");
     let project = TestDir::new("hook-project", "project.txt");
     let server = server()
+        .await
         .with_config_store(Arc::new(
             ConfigStore::open(profile.path().join("state.sqlite3")).unwrap(),
         ))
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .commit_full_environment_runtime(
@@ -1678,6 +1820,7 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
             test_grep(),
             server.local_environment_host.as_ref().unwrap(),
         )
+        .await
         .unwrap();
     let session = server
         .start_thread(StartThreadRequest {
@@ -1719,23 +1862,26 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
         .unwrap();
     let mut connection = server.product_host_connection();
     let mut request_id = 0;
-    let mut call = |method: &str, params: serde_json::Value| -> serde_json::Value {
+    let mut call = async |method: &str, params: serde_json::Value| -> serde_json::Value {
         request_id += 1;
         serde_json::from_str(
-            &server.handle_json(
-                &mut connection,
-                &serde_json::json!({
-                    "jsonrpc": "2.0", "id": request_id, "method": method, "params": params
-                })
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    &mut connection,
+                    &serde_json::json!({
+                        "jsonrpc": "2.0", "id": request_id, "method": method, "params": params
+                    })
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap()
     };
     let initialized = call(
         "initialize",
         serde_json::json!({"clientInfo": {"name":"ash-code", "version":"1"}}),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let set = |revision| {
         serde_json::json!({"sessionId": session.session_id, "dirId": dir_id,
@@ -1746,7 +1892,7 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
         "expectedRevision": revision, "event": "preToolUse", "enablement": enablement})
     };
     let list_params = serde_json::json!({"sessionId": session.session_id});
-    let list = call("hook/list", list_params.clone());
+    let list = call("hook/list", list_params.clone()).await;
     let find_project = |reply: serde_json::Value| -> serde_json::Value {
         reply["result"]["sources"]
             .as_array()
@@ -1760,7 +1906,8 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
     let denied = call(
         "hook/project/enablement/set",
         set(ash_file_system::file_revision(source.as_bytes())),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "PermissionRequired");
     let denied = call(
         "hook/project/event/enablement/set",
@@ -1768,7 +1915,8 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
             &ash_file_system::file_revision(source.as_bytes()),
             "disabled",
         ),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "PermissionRequired");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
 
@@ -1781,7 +1929,7 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
         )
         .await
         .unwrap();
-    let snapshot = find_project(call("hook/list", list_params.clone()));
+    let snapshot = find_project(call("hook/list", list_params.clone()).await);
     let stale = snapshot["enablementTarget"]["revision"]
         .as_str()
         .unwrap()
@@ -1791,15 +1939,16 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
     let event_conflict = call(
         "hook/project/event/enablement/set",
         set_event(&stale, "disabled"),
-    );
+    )
+    .await;
     assert_eq!(
         event_conflict["error"]["message"],
         "FileSystemRevisionConflict"
     );
-    let conflict = call("hook/project/enablement/set", set(stale));
+    let conflict = call("hook/project/enablement/set", set(stale)).await;
     assert_eq!(conflict["error"]["message"], "FileSystemRevisionConflict");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
-    let snapshot = find_project(call("hook/list", list_params.clone()));
+    let snapshot = find_project(call("hook/list", list_params.clone()).await);
     let fresh = snapshot["enablementTarget"]["revision"]
         .as_str()
         .unwrap()
@@ -1809,9 +1958,9 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
         serde_json::json!({
             "sessionId": session.session_id, "dirId": dir_id, "expectedRevision": fresh, "hookId": "user:hook:unrelated", "enablement": "enabled",
         }),
-    );
+    ).await;
     assert!(invalid.get("error").is_some(), "{invalid}");
-    let written = call("hook/project/enablement/set", set(fresh));
+    let written = call("hook/project/enablement/set", set(fresh)).await;
     assert_eq!(
         written.get("result"),
         Some(&serde_json::Value::Null),
@@ -1824,7 +1973,7 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
             first.replace("\"disabled\"", "\"enabled\"")
         )
     );
-    let snapshot = find_project(call("hook/list", list_params.clone()));
+    let snapshot = find_project(call("hook/list", list_params.clone()).await);
     assert!(
         snapshot["hooks"]
             .as_array()
@@ -1837,13 +1986,14 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
     let paused = call(
         "hook/project/event/enablement/set",
         set_event(revision, "disabled"),
-    );
+    )
+    .await;
     assert_eq!(
         paused.get("result"),
         Some(&serde_json::Value::Null),
         "{paused}"
     );
-    let paused_snapshot = find_project(call("hook/list", list_params.clone()));
+    let paused_snapshot = find_project(call("hook/list", list_params.clone()).await);
     assert_eq!(
         paused_snapshot["pausedEvents"],
         serde_json::json!(["preToolUse"])
@@ -1855,7 +2005,8 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
     let resumed = call(
         "hook/project/event/enablement/set",
         set_event(revision, "enabled"),
-    );
+    )
+    .await;
     assert_eq!(
         resumed.get("result"),
         Some(&serde_json::Value::Null),
@@ -1864,12 +2015,14 @@ async fn project_hook_enablement_requires_write_access_and_the_displayed_file_re
     assert_eq!(std::fs::read_to_string(path).unwrap(), individual);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     let primary = TestDir::new("add-dir-permission-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-permission-extra", "extra.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     server
@@ -1879,6 +2032,7 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let session = server
         .start_thread(StartThreadRequest {
@@ -1894,54 +2048,60 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
         .await
         .unwrap();
     let mut connection = server.product_host_connection();
-    server.handle_json(
-        &mut connection,
-        &serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "clientInfo": {"name": "ash-code", "version": "1"},
-                "capabilities": {"directoryGrantsHost": {"version": 1}}
-            }
-        })
-        .to_string(),
-    );
-    let added: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
+    server
+        .handle_json(
             &mut connection,
             &serde_json::json!({
                 "jsonrpc": "2.0",
-                "id": 2,
-                "method": "session/dirs/add",
+                "id": 1,
+                "method": "initialize",
                 "params": {
-                    "sessionId": session.session_id,
-                    "path": session_dir.path,
-                    "permissions": ["readFiles", "writeFiles"]
+                    "clientInfo": {"name": "ash-code", "version": "1"},
+                    "capabilities": {"directoryGrantsHost": {"version": 1}}
                 }
             })
             .to_string(),
-        ),
+        )
+        .await;
+    let added: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "session/dirs/add",
+                    "params": {
+                        "sessionId": session.session_id,
+                        "path": session_dir.path,
+                        "permissions": ["readFiles", "writeFiles"]
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(added["result"]["revision"], 1);
 
     let updated: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "session/directoryGrants/set",
-                "params": {
-                    "sessionId": session.session_id,
-                    "path": session_dir.path,
-                    "expectedRevision": 1,
-                    "permissions": ["readFiles"]
-                }
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "session/directoryGrants/set",
+                    "params": {
+                        "sessionId": session.session_id,
+                        "path": session_dir.path,
+                        "expectedRevision": 1,
+                        "permissions": ["readFiles"]
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(updated["result"]["mutation"], "updated");
@@ -1982,7 +2142,7 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
                 }
             })
             .to_string(),
-        ),
+        ).await,
     )
     .unwrap();
     assert_eq!(activated["result"]["revision"], 3);
@@ -2004,23 +2164,25 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
         );
     }
     let terminal: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 5,
-                "method": "terminal/createInSessionDirectory",
-                "params": {
-                    "sessionId": session.session_id,
-                    "path": session_dir.path,
-                    "rows": 24,
-                    "cols": 80,
-                    "profile": {"type": "default"},
-                    "lifecycle": {"type": "connectionOwned"}
-                }
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 5,
+                    "method": "terminal/createInSessionDirectory",
+                    "params": {
+                        "sessionId": session.session_id,
+                        "path": session_dir.path,
+                        "rows": 24,
+                        "cols": 80,
+                        "profile": {"type": "default"},
+                        "lifecycle": {"type": "connectionOwned"}
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     let terminal_id = terminal["result"]["terminalId"]
@@ -2037,7 +2199,7 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     let scoped: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection, &serde_json::json!({
         "jsonrpc":"2.0","id":50,"method":"terminal/create",
         "params":{"dirId":scope,"rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"connectionOwned"}}
-    }).to_string())).unwrap();
+    }).to_string()).await).unwrap();
     assert!(scoped.get("error").is_none(), "{scoped}");
     assert_eq!(
         scoped["result"]["ready"]["cwd"],
@@ -2045,34 +2207,38 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     );
     let scoped_id = scoped["result"]["terminalId"].as_str().unwrap();
     let closed: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc":"2.0","id":51,"method":"terminal/close",
-                "params":{"dirId":scope,"terminalId":scoped_id}
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc":"2.0","id":51,"method":"terminal/close",
+                    "params":{"dirId":scope,"terminalId":scoped_id}
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert!(closed.get("error").is_none(), "{closed}");
 
     let deactivated: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 6,
-                "method": "session/directoryGrants/set",
-                "params": {
-                    "sessionId": session.session_id,
-                    "path": session_dir.path,
-                    "expectedRevision": 3,
-                    "permissions": ["readFiles"]
-                }
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 6,
+                    "method": "session/directoryGrants/set",
+                    "params": {
+                        "sessionId": session.session_id,
+                        "path": session_dir.path,
+                        "expectedRevision": 3,
+                        "permissions": ["readFiles"]
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(deactivated["result"]["revision"], 4);
@@ -2086,60 +2252,66 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
             .is_empty()
     );
     let revoked_terminal: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 7,
-                "method": "terminal/read",
-                "params": {
-                    "terminalId": terminal_id,
-                    "afterSequence": 0,
-                    "afterCommandSequence": 0,
-                    "maxChunks": 1
-                }
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "terminal/read",
+                    "params": {
+                        "terminalId": terminal_id,
+                        "afterSequence": 0,
+                        "afterCommandSequence": 0,
+                        "maxChunks": 1
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(revoked_terminal["error"]["message"], "TerminalNotFound");
     let revoked_scope: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection, &serde_json::json!({
         "jsonrpc":"2.0","id":52,"method":"terminal/create",
         "params":{"dirId":scope,"rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"connectionOwned"}}
-    }).to_string())).unwrap();
+    }).to_string()).await).unwrap();
     assert_eq!(revoked_scope["error"]["message"], "TerminalOperationFailed");
 
     let stale: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 8,
-                "method": "session/directoryGrants/set",
-                "params": {
-                    "sessionId": session.session_id,
-                    "path": session_dir.path,
-                    "expectedRevision": 3,
-                    "permissions": ["readFiles", "writeFiles"]
-                }
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 8,
+                    "method": "session/directoryGrants/set",
+                    "params": {
+                        "sessionId": session.session_id,
+                        "path": session_dir.path,
+                        "expectedRevision": 3,
+                        "permissions": ["readFiles", "writeFiles"]
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(stale["error"]["message"], "RevisionConflict");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restricted_dir_installs_only_non_executable_services() {
     let dir = TestDir::new("restricted", "readable.txt");
     let provider = Arc::new(GrantRevocationProvider::new());
     let provider_trait: Arc<dyn CloudCodebaseProvider> = provider;
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let server = server()
+        .await
         .with_cloud_codebase_providers(providers)
         .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
+        .await
         .unwrap();
     let application_tools = server
         .local_environment_host
@@ -2157,11 +2329,11 @@ async fn restricted_dir_installs_only_non_executable_services() {
         server.switch_local_dir_root(dir.path.clone()).await,
         Ok(dir.root().canonical_path().to_path_buf())
     );
-    assert!(server.file_system_service_for(None).is_ok());
+    assert!(server.file_system_service_for(None).await.is_ok());
     assert!(server.codebase_service().is_ok());
     assert!(server.cloud_codebase_service().is_err());
     assert!(server.git_runtime_service().is_ok());
-    assert!(server.content_search_service_for(None).is_ok());
+    assert!(server.content_search_service_for(None).await.is_ok());
     assert!(server.terminal_service().await.is_err());
     server
         .local_environment_host
@@ -2183,11 +2355,13 @@ async fn restricted_dir_installs_only_non_executable_services() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sandbox_capabilities_report_each_configured_backend_and_network_policy() {
     let dir = TestDir::new("sandbox-diagnostics", "readable.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .commit_full_environment_runtime(
@@ -2196,24 +2370,29 @@ async fn sandbox_capabilities_report_each_configured_backend_and_network_policy(
             test_grep(),
             server.local_environment_host.as_ref().unwrap(),
         )
+        .await
         .unwrap();
     let mut connection = server.connection();
-    server.handle_json(
-        &mut connection,
-        &serde_json::json!({
-            "jsonrpc":"2.0", "id":1, "method":"initialize",
-            "params":{"clientInfo":{"name":"sandbox-test","version":"1"},"capabilities":{}}
-        })
-        .to_string(),
-    );
-    let response: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
+    server
+        .handle_json(
             &mut connection,
             &serde_json::json!({
-                "jsonrpc":"2.0", "id":2, "method":"agent/capabilities/read", "params":{}
+                "jsonrpc":"2.0", "id":1, "method":"initialize",
+                "params":{"clientInfo":{"name":"sandbox-test","version":"1"},"capabilities":{}}
             })
             .to_string(),
-        ),
+        )
+        .await;
+    let response: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc":"2.0", "id":2, "method":"agent/capabilities/read", "params":{}
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert!(response.get("error").is_none(), "{response}");
@@ -2248,8 +2427,8 @@ async fn sandbox_capabilities_report_each_configured_backend_and_network_policy(
     }
 }
 
-#[test]
-fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profile() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profile() {
     use ash_sandboxing::FileSystemAccess;
     use ash_sandboxing::NetworkAccess;
 
@@ -2276,6 +2455,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
                 .with_dir_root(directory.path()),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         let store = server.config.as_ref().unwrap();
         let registry = &server
@@ -2286,7 +2466,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             .reloadable;
         let token = ash_async_utils::CancellationSource::new().token();
         let mut connection = server.connection();
-        let initialized = server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"sandbox-settings-test","version":"1"},"capabilities":{}}}"#);
+        let initialized = server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"sandbox-settings-test","version":"1"},"capabilities":{}}}"#).await;
         assert!(initialized.contains("\"result\""));
         for (index, files, network, expected_files, expected_network) in [
             (
@@ -2308,21 +2488,23 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             let gate = server.environment_runtime_gate.lock_blocking();
             let before = store.committed_snapshot();
             let saved: serde_json::Value = serde_json::from_str(
-                &server.handle_json(
-                    &mut connection,
-                    &serde_json::json!({
-                        "jsonrpc":"2.0", "id":index + 2, "method":"config/update",
-                        "params":{
-                            "commandId":format!("save-sandbox-{index}"),
-                            "expectedRevision":before.revision.get(),
-                            "execution":{
-                                "approvalMode":before.values.execution.approval_mode,
-                                "commandFileAccess":files, "commandNetworkAccess":network
+                &server
+                    .handle_json(
+                        &mut connection,
+                        &serde_json::json!({
+                            "jsonrpc":"2.0", "id":index + 2, "method":"config/update",
+                            "params":{
+                                "commandId":format!("save-sandbox-{index}"),
+                                "expectedRevision":before.revision.get(),
+                                "execution":{
+                                    "approvalMode":before.values.execution.approval_mode,
+                                    "commandFileAccess":files, "commandNetworkAccess":network
+                                }
                             }
-                        }
-                    })
-                    .to_string(),
-                ),
+                        })
+                        .to_string(),
+                    )
+                    .await,
             )
             .unwrap();
             assert!(saved.get("error").is_none(), "{saved}");
@@ -2341,7 +2523,11 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
                 name: ash_protocol::ToolName::new("shell-command").unwrap(),
                 arguments: serde_json::json!({"program":std::env::current_exe().unwrap(), "arguments":[], "working_directory":"."}),
             };
-            let review = registry.tools().prepare(&call).unwrap();
+            let review = registry
+                .tools()
+                .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+                .await
+                .unwrap();
             let policy = server.shared_action_policy(registry.policy());
             let pending = !server
                 .environment_config
@@ -2352,7 +2538,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             assert_eq!(pending, !selected_profile);
             if pending {
                 assert!(matches!(
-                    policy.validate_execution(&review, ash_protocol::ToolExecutionAuthority::Sandboxed, &token),
+                    policy.validate_execution_async(&core_api::ActionPolicyContext {session:&ash_protocol::SessionId::new("session").unwrap(),thread:&ash_protocol::ThreadId::new("thread").unwrap(),turn:&ash_protocol::TurnId::new("turn").unwrap()},&review,ash_protocol::ToolExecutionAuthority::Sandboxed,&token).await,
                     Err(CoreError::Policy(reason)) if reason.contains("pending runtime reconciliation")
                 ));
             }
@@ -2378,24 +2564,39 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
                 ..call
             };
             // Probe the installed executor reviewer and policy, rather than a configuration DTO.
-            let review = registry.tools().prepare(&call).unwrap();
+            let review = registry
+                .tools()
+                .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+                .await
+                .unwrap();
             let expected = if selected_profile {
                 (FileSystemAccess::ReadOnly, NetworkAccess::Denied)
             } else {
                 (expected_files, expected_network)
             };
-            match registry.policy().decide(&review, &token).unwrap() {
+            match registry
+                .policy()
+                .decide_async(None, &review, &token)
+                .await
+                .unwrap()
+            {
                 ExecutionDecision::RunSandboxed(policy) => {
                     assert_eq!((policy.file_system(), policy.network()), expected);
                 }
                 decision => panic!("expected sandboxed execution, got {decision:?}"),
             }
             policy
-                .validate_execution(
+                .validate_execution_async(
+                    &core_api::ActionPolicyContext {
+                        session: &ash_protocol::SessionId::new("session").unwrap(),
+                        thread: &ash_protocol::ThreadId::new("thread").unwrap(),
+                        turn: &ash_protocol::TurnId::new("turn").unwrap(),
+                    },
                     &review,
                     ash_protocol::ToolExecutionAuthority::Sandboxed,
                     &token,
                 )
+                .await
                 .unwrap();
         }
         // A fresh reader sees the saved artifact, independent of the in-memory ConfigStore.
@@ -2414,17 +2615,20 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagnostics() {
     let directory = TestDir::new("policy-invalidation", "file.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .initialize_local_dir_root(
             directory.path.clone(),
             crate::local::InitialDirGrantPolicy::HostConfiguration,
         )
+        .await
         .unwrap();
     let tools = &server.local_environment_host.as_ref().unwrap().tools;
     let mut catalog = tools.capabilities_snapshot().0;
@@ -2448,6 +2652,7 @@ async fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_
         .environment_runtime_control()
         .unwrap()
         .reconcile_environment_config(&config)
+        .await
         .unwrap();
     assert_eq!(tools.capabilities_snapshot().0, catalog);
     assert!(
@@ -2468,6 +2673,7 @@ async fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_
         .environment_runtime_control()
         .unwrap()
         .reconcile_environment_config(&config)
+        .await
         .unwrap();
     assert!(
         queue
@@ -2478,7 +2684,7 @@ async fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_profiles() {
     use ash_sandboxing::FileSystemAccess;
     use ash_sandboxing::NetworkAccess;
@@ -2490,8 +2696,10 @@ async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_prof
         config.execution.command_network_access = ash_config::CommandNetworkAccess::Allowed;
         config.permissions.default_profile = selected_profile.map(str::to_owned);
         let server = server()
+            .await
             .with_environment_config(&config)
             .with_local_environment_host(None, host_policy())
+            .await
             .unwrap();
         // Supply an already-validated administrator document at its owning boundary; tests
         // must never replace the machine-wide administrator-owned requirements file.
@@ -2514,6 +2722,7 @@ async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_prof
                 dir.path.clone(),
                 crate::local::InitialDirGrantPolicy::HostConfiguration,
             )
+            .await
             .unwrap();
         let registry = &server
             .local_environment_host
@@ -2526,10 +2735,19 @@ async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_prof
             name: ash_protocol::ToolName::new("shell-command").unwrap(),
             arguments: serde_json::json!({"program":std::env::current_exe().unwrap(), "arguments":[], "working_directory":"."}),
         };
-        let review = registry.tools().prepare(&call).unwrap();
+        let review = registry
+            .tools()
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         match registry
             .policy()
-            .decide(&review, &ash_async_utils::CancellationSource::new().token())
+            .decide_async(
+                None,
+                &review,
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
             .unwrap()
         {
             ExecutionDecision::RunSandboxed(policy) => {
@@ -2541,9 +2759,10 @@ async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_prof
     }
 }
 
-#[test]
-fn initialize_browser_capability_versions_accept_supported_hosts_and_reject_invalid_declarations() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn initialize_browser_capability_versions_accept_supported_hosts_and_reject_invalid_declarations()
+ {
+    let server = server().await;
     for version in [3, 4] {
         for (observe, input) in [(true, false), (false, true), (true, true)] {
             let mut connection = server.connection();
@@ -2557,25 +2776,27 @@ fn initialize_browser_capability_versions_accept_supported_hosts_and_reject_inva
                         "capabilities": { "browser": { "version": version, "observe": observe, "input": input } }
                     }
                 }).to_string(),
-            )).unwrap();
+            ).await).unwrap();
             assert_eq!(
                 response["result"]["capabilities"]["sessions"], true,
                 "{response}"
             );
             assert!(connection.is_initialized());
             let configured: serde_json::Value = serde_json::from_str(
-                &server.handle_json(
-                    &mut connection,
-                    &serde_json::json!({
-                    "jsonrpc": "2.0", "id": 2, "method": "browser/configure",
-                        "params": { "enabled": true, "cdpEnabled": true }
-                    })
-                    .to_string(),
-                ),
+                &server
+                    .handle_json(
+                        &mut connection,
+                        &serde_json::json!({
+                        "jsonrpc": "2.0", "id": 2, "method": "browser/configure",
+                            "params": { "enabled": true, "cdpEnabled": true }
+                        })
+                        .to_string(),
+                    )
+                    .await,
             )
             .unwrap();
             assert!(configured.get("result").is_some(), "{configured}");
-            server.close_connection(connection);
+            server.close_connection(connection).await;
         }
     }
     for (version, observe, input) in [
@@ -2598,18 +2819,20 @@ fn initialize_browser_capability_versions_accept_supported_hosts_and_reject_inva
                     "capabilities": { "browser": { "version": version, "observe": observe, "input": input } }
                 }
             }).to_string(),
-        )).unwrap();
+        ).await).unwrap();
         assert_eq!(response["error"]["code"], -32602, "{response}");
         assert!(!connection.is_initialized());
-        server.close_connection(connection);
+        server.close_connection(connection).await;
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permissions() {
     let dir = TestDir::new("browser-capability", "readable.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     assert_eq!(
         server.switch_local_dir_root(dir.path.clone()).await,
@@ -2625,21 +2848,23 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
 
     let mut connection = server.connection();
     let response: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "clientInfo": { "name": "desktop-test", "version": "1" },
-                    "capabilities": {
-                        "browser": { "version": 3, "observe": true, "input": false }
+        &server
+            .handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "clientInfo": { "name": "desktop-test", "version": "1" },
+                        "capabilities": {
+                            "browser": { "version": 3, "observe": true, "input": false }
+                        }
                     }
-                }
-            })
-            .to_string(),
-        ),
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(response["result"]["capabilities"]["sessions"], true);
@@ -2652,21 +2877,23 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
 
     let mut second_connection = server.connection();
     let second_response: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            &mut second_connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "clientInfo": { "name": "desktop-test-2", "version": "1" },
-                    "capabilities": {
-                        "browser": { "version": 4, "observe": true, "input": true }
+        &server
+            .handle_json(
+                &mut second_connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "clientInfo": { "name": "desktop-test-2", "version": "1" },
+                        "capabilities": {
+                            "browser": { "version": 4, "observe": true, "input": true }
+                        }
                     }
-                }
-            })
-            .to_string(),
-        ),
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(second_response["result"]["capabilities"]["sessions"], true);
@@ -2676,14 +2903,14 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
             .iter()
             .any(|definition| definition.name.as_str() == "browser_open")
     );
-    server.close_connection(second_connection);
+    server.close_connection(second_connection).await;
     assert!(
         !tools
             .definitions()
             .iter()
             .any(|definition| definition.name.as_str() == "browser_open")
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     assert!(
         !tools
             .definitions()
@@ -2692,7 +2919,7 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dir_activation_loads_dir_skill_source() {
     let dir = TestDir::new("dir-skills", "readable.txt");
     let skill_root = dir.path.join(".ash/skills/review-dir");
@@ -2703,6 +2930,7 @@ async fn dir_activation_loads_dir_skill_source() {
     )
     .unwrap();
     let server = server()
+        .await
         .with_skill_runtime(
             ash_skills_extension::BuiltInSkillSource::Omitted,
             Arc::new(EmptySkillConfig),
@@ -2710,6 +2938,7 @@ async fn dir_activation_loads_dir_skill_source() {
         )
         .unwrap()
         .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
+        .await
         .unwrap();
 
     server
@@ -2740,6 +2969,7 @@ async fn dir_activation_loads_dir_skill_source() {
             ),
             server.local_environment_host.as_ref().unwrap(),
         )
+        .await
         .unwrap();
 
     let snapshot = server
@@ -2755,20 +2985,22 @@ async fn dir_activation_loads_dir_skill_source() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
     let dir = TestDir::new("config-permissions", "readable.txt");
     let root = Dir::open_local(&dir.path).unwrap();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
 
     assert_eq!(
         server.switch_local_dir_root(dir.path.clone()).await,
         Ok(root.canonical_path().to_path_buf())
     );
-    assert!(server.file_system_service_for(None).is_ok());
+    assert!(server.file_system_service_for(None).await.is_ok());
     assert!(server.terminal_service().await.is_err());
 
     config
@@ -2788,25 +3020,27 @@ async fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
         Ok(root.canonical_path().to_path_buf())
     );
     assert!(server.git_runtime_service().is_ok());
-    assert!(server.content_search_service_for(None).is_ok());
+    assert!(server.content_search_service_for(None).await.is_ok());
     assert!(server.terminal_service().await.is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn user_config_permissions_reactivate_an_active_restricted_dir() {
     let dir = TestDir::new("config-promotion", "readable.txt");
     let root = dir.root();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path.clone())
         .await
         .unwrap();
     assert!(server.terminal_service().await.is_err());
-    assert!(server.content_search_service_for(None).is_ok());
+    assert!(server.content_search_service_for(None).await.is_ok());
 
     let trusted = config
         .apply(ConfigCommandRequest {
@@ -2827,11 +3061,11 @@ async fn user_config_permissions_reactivate_an_active_restricted_dir() {
     );
 
     assert!(server.terminal_service().await.is_ok());
-    assert!(server.content_search_service_for(None).is_ok());
+    assert!(server.content_search_service_for(None).await.is_ok());
     assert_eq!(trusted.revision.get(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
     let dir = TestDir::new("config-revocation", "readable.txt");
     let root = dir.root();
@@ -2848,7 +3082,9 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
         })
         .unwrap();
     let server = server()
+        .await
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     let application_tools = server
         .local_environment_host
@@ -2905,7 +3141,7 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
         .await
         .unwrap();
 
-    let previous_files = server.file_system_service_for(None).unwrap();
+    let previous_files = server.file_system_service_for(None).await.unwrap();
 
     config
         .apply(ConfigCommandRequest {
@@ -2922,6 +3158,7 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
 
     assert!(
@@ -2929,7 +3166,7 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
             .read_file(Path::new("readable.txt"), 1024)
             .is_err()
     );
-    let Ok(file_system) = server.file_system_service_for(None) else {
+    let Ok(file_system) = server.file_system_service_for(None).await else {
         panic!("restricted filesystem should remain installed after permission revocation");
     };
     assert_eq!(
@@ -2940,7 +3177,7 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
     );
     assert!(server.codebase_service().is_ok());
     assert!(server.git_runtime_service().is_ok());
-    assert!(server.content_search_service_for(None).is_err());
+    assert!(server.content_search_service_for(None).await.is_err());
     assert!(server.terminal_service().await.is_err());
     assert_eq!(
         server
@@ -2968,7 +3205,7 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn user_config_revocation_removes_local_semantic_model_access() {
     let dir = TestDir::new("semantic-revocation", "source.rs");
     let root = dir.root();
@@ -2989,8 +3226,10 @@ async fn user_config_revocation_removes_local_semantic_model_access() {
         Arc::new(PermissionBoundSemanticEmbedding),
     );
     let server = server()
+        .await
         .with_codebase_models(models)
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path.clone())
@@ -3013,13 +3252,14 @@ async fn user_config_revocation_removes_local_semantic_model_access() {
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
 
     assert!(server.codebase_semantic_service().is_none());
     assert!(server.codebase_service().is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
     let dir = TestDir::new("cloud-revocation", "source.rs");
     let root = dir.root();
@@ -3039,8 +3279,10 @@ async fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() 
     let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let server = server()
+        .await
         .with_cloud_codebase_providers(providers)
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path.clone())
@@ -3086,13 +3328,14 @@ async fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() 
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
 
     assert!(server.cloud_codebase_service().is_err());
     assert_eq!(provider.deletions.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     let dir = TestDir::new("pending-cloud-deletion", "source.rs");
     let storage = tempfile::tempdir().unwrap();
@@ -3100,9 +3343,11 @@ async fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let first_server = server()
+        .await
         .with_cloud_codebase_storage_root(storage.path())
         .with_cloud_codebase_providers(providers)
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     first_server
         .switch_local_dir_root(dir.path.clone())
@@ -3128,9 +3373,11 @@ async fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let restricted_server = server()
+        .await
         .with_cloud_codebase_storage_root(storage.path())
         .with_cloud_codebase_providers(providers)
         .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
+        .await
         .unwrap();
     restricted_server
         .switch_local_dir_root(dir.path.clone())
@@ -3141,12 +3388,14 @@ async fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     assert_eq!(provider.deletions.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
     let first = TestDir::new("busy-first", "first.txt");
     let second = TestDir::new("busy-second", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     server
@@ -3156,6 +3405,7 @@ async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
@@ -3200,7 +3450,7 @@ async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
         server.switch_local_dir_root(second.path.clone()).await,
         Err(EnvironmentRuntimeError::Busy)
     );
-    let Ok(file_system) = server.file_system_service_for(None) else {
+    let Ok(file_system) = server.file_system_service_for(None).await else {
         panic!("first Directory file system should remain installed");
     };
     assert_eq!(
@@ -3214,12 +3464,14 @@ async fn active_turn_blocks_directory_root_switch_without_changing_authority() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
     let primary = TestDir::new("active-turn-add-dir-primary", "primary.txt");
     let session_dir = TestDir::new("active-turn-add-dir-extra", "extra.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let host = server.local_environment_host.as_ref().unwrap();
     server
@@ -3229,6 +3481,7 @@ async fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() 
             test_grep(),
             host,
         )
+        .await
         .unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
@@ -3309,14 +3562,16 @@ async fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() 
     assert!(empty_snapshot.authorizations().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_directory_move_changes_future_context_only_for_that_session() {
     let primary = TestDir::new("session-cwd-primary", "primary.txt");
     let target = TestDir::new("session-cwd-target", "target.txt");
     let nested = target.path.join("nested");
     std::fs::create_dir(&nested).unwrap();
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .switch_local_dir_root(primary.path.clone())
@@ -3368,7 +3623,7 @@ async fn session_directory_move_changes_future_context_only_for_that_session() {
         .clone()
         .unwrap();
     let turn_id = ash_protocol::TurnId::new("session-cwd-test-turn").unwrap();
-    let context = |thread: &ash_core::ThreadSnapshot| {
+    let context = async |thread: &ash_core::ThreadSnapshot| {
         ash_core::HarnessContextProvider::snapshot(
             contributions.as_ref(),
             &ash_core::HarnessContextRequest {
@@ -3380,27 +3635,42 @@ async fn session_directory_move_changes_future_context_only_for_that_session() {
                 read_paths: &[],
             },
         )
+        .await
         .unwrap()
         .environment()
         .unwrap()
         .render()
     };
-    assert!(context(&first).contains(&format!("<cwd>{}</cwd>", cwd.display())));
-    assert!(context(&second).contains(&format!("<cwd>{}</cwd>", primary.path.display())));
+    assert!(
+        context(&first)
+            .await
+            .contains(&format!("<cwd>{}</cwd>", cwd.display()))
+    );
+    assert!(
+        context(&second)
+            .await
+            .contains(&format!("<cwd>{}</cwd>", primary.path.display()))
+    );
 
     server
         .remove_session_dir(&first.session_id, &cwd)
         .await
         .unwrap();
-    assert!(!context(&first).contains(&format!("<cwd>{}</cwd>", cwd.display())));
+    assert!(
+        !context(&first)
+            .await
+            .contains(&format!("<cwd>{}</cwd>", cwd.display()))
+    );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn filesystem_copy_requires_source_browse_and_destination_write_across_roots() {
     let source = TestDir::new("copy-source", "original.txt");
     let destination = TestDir::new("copy-destination", "original.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let grant = |dir: &TestDir, permissions| {
         Grant::for_environment(
@@ -3449,11 +3719,13 @@ async fn filesystem_copy_requires_source_browse_and_destination_write_across_roo
     assert!(!destination.path.join("denied.txt").exists());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets() {
     let primary = TestDir::new("session-file-copy", "original.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .switch_local_dir_root(primary.path.clone())
@@ -3525,7 +3797,7 @@ async fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_t
     }
 }
 
-fn server() -> AppServer {
+async fn server() -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -3534,6 +3806,8 @@ fn server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
 }
 
@@ -3639,12 +3913,13 @@ impl ActionPolicyService for RejectPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Err(CoreError::Policy("test policy rejects every action".into()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { Err(CoreError::Policy("test policy rejects every action".into())) })
     }
 }
 
@@ -3679,12 +3954,14 @@ impl TestDir {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("source.rs"), "search_without_agent\n").unwrap();
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let grant = Grant::for_environment(
         Dir::open_local(dir.path()).unwrap(),
@@ -3699,6 +3976,7 @@ async fn directory_search_and_backend_configuration_do_not_require_agent_executi
     );
     server
         .activate_and_warm_dir_runtime(grant, server.local_environment_host.as_ref().unwrap())
+        .await
         .unwrap();
     let (grep, root) = server.grep_index_context().unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
@@ -3719,7 +3997,7 @@ async fn directory_search_and_backend_configuration_do_not_require_agent_executi
             .len(),
         1
     );
-    assert!(server.content_search_service_for(None).is_ok());
+    assert!(server.content_search_service_for(None).await.is_ok());
     server
         .environment_runtime_control()
         .unwrap()
@@ -3727,12 +4005,13 @@ async fn directory_search_and_backend_configuration_do_not_require_agent_executi
             grep_backend: ash_config::GrepBackend::Ripgrep,
             ..Default::default()
         })
+        .await
         .unwrap();
     assert!(!grep.index_status(&root, &token).unwrap().enabled);
     assert!(Arc::ptr_eq(&grep, &server.grep_index_context().unwrap().0));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_replay() {
     let profile = tempfile::tempdir().unwrap();
     let dir = TestDir::new("grep-policy", "source.rs");
@@ -3770,18 +4049,21 @@ async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_r
     )
     .unwrap();
     let server = server()
+        .await
         .with_config_store(config.clone())
         .with_environment_config(&resolved.values)
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .initialize_local_dir_root(
             dir.path.clone(),
             crate::local::InitialDirGrantPolicy::HostConfiguration,
         )
+        .await
         .unwrap();
     let original_revision = server.turn_executor_snapshot().policy_revision();
-    let assert_denied = |id: &str| {
+    let assert_denied = async |id: &str| {
         let registry = &server
             .local_environment_host
             .as_ref()
@@ -3795,19 +4077,23 @@ async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_r
                 "program": std::env::current_exe().unwrap(), "arguments": [], "working_directory": "."
             }),
         };
-        let review = registry.tools().prepare(&call).unwrap();
+        let review = registry
+            .tools()
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         assert!(matches!(
             registry
                 .policy()
-                .decide(&review, &ash_async_utils::CancellationSource::new().token())
+                .decide_async(None,&review,&ash_async_utils::CancellationSource::new().token()).await
                 .unwrap(),
             ExecutionDecision::Block(ash_action_policy::BlockReason::DeterministicRule { reason, .. })
                 if reason.contains("directory restriction")
         ));
     };
-    assert_denied("before-disable");
+    assert_denied("before-disable").await;
     let mut connection = server.connection();
-    let initialized = server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#);
+    let initialized = server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#).await;
     assert!(initialized.contains("\"result\""));
     for id in [2, 3] {
         let result: serde_json::Value = serde_json::from_str(
@@ -3818,7 +4104,7 @@ async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_r
                     "params": {"commandId": "disable-grep", "expectedRevision": user.revision.get()}
                 })
                 .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
         assert!(result.get("error").is_none(), "{result}");
@@ -3827,7 +4113,7 @@ async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_r
             server.turn_executor_snapshot().policy_revision(),
             original_revision
         );
-        assert_denied(&format!("after-disable-{id}"));
+        assert_denied(&format!("after-disable-{id}")).await;
     }
     assert_eq!(config.read_snapshot().unwrap().revision, user.revision);
 }
@@ -3837,7 +4123,7 @@ impl AppServer {
         self.turn_executor_snapshot().policy_revision()
     }
 
-    pub(crate) fn test_local_shell_policy_decision(
+    pub(crate) async fn test_local_shell_policy_decision(
         &self,
     ) -> Result<ash_action_policy::ExecutionDecision, core_api::CoreError> {
         // Prepared calls retain their original policy generation; each probe is a new call.
@@ -3859,15 +4145,23 @@ impl AppServer {
                 "program": std::env::current_exe().unwrap(), "arguments": [], "working_directory": "."
             }),
         };
-        let review = registry.tools().prepare(&call)?;
+        let review = registry
+            .tools()
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await?;
         registry
             .policy()
-            .decide(&review, &ash_async_utils::CancellationSource::new().token())
+            .decide_async(
+                None,
+                &review,
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
     }
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     let profile = tempfile::tempdir().unwrap();
     let dir = TestDir::new("semantic-rebuild", "source.rs");
@@ -3876,17 +4170,20 @@ async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
         Arc::new(PermissionBoundSemanticEmbedding),
     );
     let server = server()
+        .await
         .with_state_runtime(Arc::new(
             ash_state::StateRuntime::open(profile.path()).unwrap(),
         ))
         .with_codebase_models(models)
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .initialize_local_dir_root(
             dir.path.clone(),
             crate::local::InitialDirGrantPolicy::HostConfiguration,
         )
+        .await
         .unwrap();
     let semantic = server.codebase_semantic_service().unwrap();
     let job = server.codebase_semantic_job().unwrap();
@@ -3907,7 +4204,8 @@ async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     let result = server
         .environment_runtime_control()
         .unwrap()
-        .reconcile_codebase_runtime();
+        .reconcile_codebase_runtime()
+        .await;
     std::fs::remove_dir(&path).unwrap();
     std::fs::rename(&saved, &path).unwrap();
     assert!(
@@ -3941,6 +4239,7 @@ async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
         .environment_runtime_control()
         .unwrap()
         .reconcile_codebase_runtime()
+        .await
         .unwrap();
     assert!(!Arc::ptr_eq(
         &semantic,
@@ -3948,8 +4247,9 @@ async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     struct BlockedChanges {
         entered: std::sync::mpsc::Sender<()>,
         release: Mutex<std::sync::mpsc::Receiver<()>>,
@@ -3969,7 +4269,9 @@ async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher
     let dir = TestDir::new("retired-watcher", "source.rs");
     let server = Arc::new(
         server()
+            .await
             .with_local_environment_host(None, host_policy())
+            .await
             .unwrap(),
     );
     server
@@ -3979,6 +4281,7 @@ async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher
     let (entered, entered_rx) = std::sync::mpsc::channel();
     let (release, release_rx) = std::sync::mpsc::channel();
     let watcher = FileSystemWatcher::start_for_session_directory(
+        test_host.handle(),
         dir.authorization().dir().clone(),
         Arc::clone(&server.updates),
         SessionId::new("blocked-watcher").unwrap(),
@@ -4000,7 +4303,7 @@ async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher
     let tools = Arc::clone(&server.local_environment_host.as_ref().unwrap().tools);
     let generation = tools.state.lock().unwrap().registry_generation;
     let control = server.environment_runtime_control().unwrap();
-    let rebuilding = std::thread::spawn(move || control.reconcile_codebase_runtime());
+    let rebuilding = tokio::spawn(async move { control.reconcile_codebase_runtime().await });
     let deadline = Instant::now() + Duration::from_secs(5);
     while tools.state.lock().unwrap().registry_generation == generation && Instant::now() < deadline
     {
@@ -4009,18 +4312,20 @@ async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher
     let (bound, bound_rx) = std::sync::mpsc::channel();
     let binding_server = Arc::clone(&server);
     let authorization = dir.authorization();
-    let binding = std::thread::spawn(move || {
+    let binding = tokio::spawn(async move {
         bound
-            .send(ash_async_utils::block_on(
-                binding_server.activate_local_dirs(vec![("folder".into(), authorization)]),
-            ))
+            .send(
+                binding_server
+                    .activate_local_dirs(vec![("folder".into(), authorization)])
+                    .await,
+            )
             .unwrap();
     });
     let result = bound_rx.recv_timeout(Duration::from_secs(5));
     // Release the owned worker before asserting so the failing version also exits cleanly.
     release.send(()).unwrap();
-    rebuilding.join().unwrap().unwrap();
-    binding.join().unwrap();
+    rebuilding.await.unwrap().unwrap();
+    binding.await.unwrap();
     assert!(
         result.is_ok(),
         "another window must bind while the retired watcher is busy"
@@ -4028,13 +4333,13 @@ async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher
     result.unwrap().unwrap();
 }
 
-#[test]
-fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
-    let server = server().with_config_store(config);
+    let server = server().await.with_config_store(config);
     let next_request = AtomicUsize::new(1);
-    let rpc = |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
+    let rpc = async |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
         serde_json::from_str::<serde_json::Value>(
             &server.handle_json(
                 connection,
@@ -4042,7 +4347,7 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
                     "jsonrpc":"2.0", "id":next_request.fetch_add(1, Ordering::Relaxed), "method":method, "params":params,
                 })
                 .to_string(),
-            ),
+            ).await,
         )
         .unwrap()
     };
@@ -4053,7 +4358,8 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
             &mut untrusted,
             "initialize",
             initialize(serde_json::json!({"directoryGrantsHost":{"version":1}}))
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "PermissionRequired"
     );
     let mut invalid = server.product_host_connection();
@@ -4062,7 +4368,8 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
             &mut invalid,
             "initialize",
             initialize(serde_json::json!({"directoryGrantsHost":{"version":2}}))
-        )["error"]["code"],
+        )
+        .await["error"]["code"],
         -32602
     );
     for capabilities in [
@@ -4072,6 +4379,7 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
         let mut connection = server.product_host_connection();
         assert!(
             rpc(&mut connection, "initialize", initialize(capabilities))
+                .await
                 .get("error")
                 .is_none()
         );
@@ -4080,7 +4388,8 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
                 &mut connection,
                 "config/directoryGrants/list",
                 serde_json::json!({})
-            )["error"]["message"],
+            )
+            .await["error"]["message"],
             "PermissionRequired"
         );
     }
@@ -4091,6 +4400,7 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
             "initialize",
             initialize(serde_json::json!({"directoryGrantsHost":{"version":1}}))
         )
+        .await
         .get("error")
         .is_none()
     );
@@ -4099,7 +4409,8 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
             &mut product,
             "config/directoryGrants/list",
             serde_json::json!({})
-        )["result"]["entries"],
+        )
+        .await["result"]["entries"],
         serde_json::json!([])
     );
     for action in ["read", "list", "set", "forget"] {
@@ -4108,13 +4419,14 @@ fn directory_grants_protocol_requires_the_canonical_product_host_capability() {
                 &mut product,
                 &format!("config/dirPermissions/{action}"),
                 serde_json::json!({})
-            )["error"]["code"],
+            )
+            .await["error"]["code"],
             -32601
         );
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisions() {
     let dir = TestDir::new("canonical-directory-grants", "readable.txt");
     let root = dir.root();
@@ -4124,12 +4436,14 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
     std::fs::write(database.with_extension("toml"), format!("schemaVersion = 10\n[dirPermissions.entries]\n\"{}\" = [\"readFiles\", \"useLanguageServices\"]\n", root.id())).unwrap();
     let config = Arc::new(ConfigStore::open(&database).unwrap());
     let server = server()
+        .await
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
     let next_request = AtomicUsize::new(1);
-    let rpc = |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
+    let rpc = async |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
         serde_json::from_str::<serde_json::Value>(
             &server.handle_json(
                 connection,
@@ -4137,16 +4451,17 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
                     "jsonrpc":"2.0", "id":next_request.fetch_add(1, Ordering::Relaxed), "method":method, "params":params,
                 })
                 .to_string(),
-            ),
+            ).await,
         )
         .unwrap()
     };
-    assert!(rpc(&mut connection, "initialize", serde_json::json!({"clientInfo":{"name":"fixture","version":"1"},"capabilities":{"directoryGrantsHost":{"version":1}}})).get("error").is_none());
+    assert!(rpc(&mut connection, "initialize", serde_json::json!({"clientInfo":{"name":"fixture","version":"1"},"capabilities":{"directoryGrantsHost":{"version":1}}})).await.get("error").is_none());
     let listed = rpc(
         &mut connection,
         "config/directoryGrants/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["entries"][0]["permissions"],
         serde_json::json!(["readFiles", "useLanguageServices"])
@@ -4156,7 +4471,8 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
         &mut connection,
         "config/directoryGrants/read",
         serde_json::json!({"path":dir.path.join(".")}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["dir"], root.id().to_string());
     assert_eq!(
         read["result"]["permissions"],
@@ -4166,7 +4482,7 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
         &mut connection,
         "config/directoryGrants/set",
         serde_json::json!({"commandId":"invalid-grant","expectedRevision":revision,"path":dir.path,"permissions":["futurePermission"]}),
-    );
+    ).await;
     assert_eq!(invalid["error"]["code"], -32602);
     assert_eq!(config.read_snapshot().unwrap().revision.get(), revision);
     for (command_id, path, permissions) in [
@@ -4192,7 +4508,7 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
             serde_json::json!({
                 "commandId":command_id, "expectedRevision":revision, "path":path, "permissions":permissions,
             }),
-        );
+        ).await;
         assert_eq!(invalid["error"]["code"], -32602);
         assert_eq!(config.read_snapshot().unwrap().revision.get(), revision);
     }
@@ -4212,7 +4528,8 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
                     "expectedRevision":revision, "permissions":permissions
                 }
             }]}),
-        );
+        )
+        .await;
         assert_eq!(invalid["error"]["code"], -32602);
         assert_eq!(config.read_snapshot().unwrap().revision.get(), revision);
     }
@@ -4222,10 +4539,11 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
         &mut connection,
         "config/directoryGrants/set",
         request.clone(),
-    );
+    )
+    .await;
     assert_eq!(saved["result"]["disposition"], "updated");
     let saved_revision = saved["result"]["revision"].as_u64().unwrap();
-    let replayed = rpc(&mut connection, "config/directoryGrants/set", request);
+    let replayed = rpc(&mut connection, "config/directoryGrants/set", request).await;
     assert_eq!(replayed["result"]["disposition"], "replayed");
     assert_eq!(replayed["result"]["revision"], saved_revision);
     assert_eq!(
@@ -4233,14 +4551,15 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
             &mut connection,
             "config/directoryGrants/read",
             serde_json::json!({"path":dir.path})
-        )["result"]["permissions"],
+        )
+        .await["result"]["permissions"],
         permissions
     );
     let stale = rpc(
         &mut connection,
         "config/directoryGrants/set",
         serde_json::json!({"commandId":"stale-grant","expectedRevision":revision,"path":dir.path,"permissions":[]}),
-    );
+    ).await;
     assert_eq!(stale["error"]["message"], "ConfigRevisionConflict");
     assert_eq!(
         config.read_snapshot().unwrap().revision.get(),
@@ -4250,14 +4569,15 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
         &mut connection,
         "config/directoryGrants/set",
         serde_json::json!({"commandId":"empty-grant","expectedRevision":saved_revision,"path":dir.path,"permissions":[]}),
-    );
+    ).await;
     let empty_revision = empty["result"]["revision"].as_u64().unwrap();
     assert_eq!(
         rpc(
             &mut connection,
             "config/directoryGrants/read",
             serde_json::json!({"path":dir.path})
-        )["result"]["permissions"],
+        )
+        .await["result"]["permissions"],
         serde_json::json!([])
     );
     // The environment may replay the same durable command after another client revoked its permissions.
@@ -4269,7 +4589,7 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
                 "type":"user", "commandId":"set-precise-grant", "expectedRevision":revision, "permissions":permissions
             }
         }]}),
-    );
+    ).await;
     assert_eq!(
         rebound["result"]["dirs"][0]["permissions"],
         serde_json::json!([]),
@@ -4280,7 +4600,7 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
             &mut connection,
             "config/directoryGrants/forget",
             serde_json::json!({"commandId":"forget-grant","expectedRevision":empty_revision,"dir":root.id()})
-        )["result"]["disposition"],
+        ).await["result"]["disposition"],
         "updated"
     );
     assert!(
@@ -4288,7 +4608,8 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
             &mut connection,
             "config/directoryGrants/read",
             serde_json::json!({"path":dir.path})
-        )["result"]
+        )
+        .await["result"]
             .get("permissions")
             .is_none()
     );
@@ -4297,7 +4618,8 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
             &mut connection,
             "config/directoryGrants/list",
             serde_json::json!({})
-        )["result"]["entries"]
+        )
+        .await["result"]["entries"]
             .as_array()
             .unwrap()
             .is_empty()
@@ -4307,7 +4629,7 @@ async fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_
     assert!(!persisted.contains("dirPermissions"));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
     let directory = TestDir::new("precise-runtime-grants", "main.rs");
     let config = Arc::new(ConfigStore::open(directory.path.join("config.sqlite3")).unwrap());
@@ -4335,8 +4657,10 @@ async fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         ]),
     );
     let server = server()
+        .await
         .with_config_store(config.clone())
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(config.clone()))
+        .await
         .unwrap();
     server
         .switch_local_dir_root(directory.path.clone())
@@ -4347,6 +4671,7 @@ async fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         .environment_runtime_control()
         .unwrap()
         .reconcile_codebase_runtime()
+        .await
         .unwrap();
     assert!(
         server
@@ -4394,49 +4719,52 @@ struct PermissionRequestModel {
 }
 
 impl core_api::ModelService for PermissionRequestModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let mut requests = self.requests.lock().unwrap();
-        let step = requests.len();
-        requests.push(request.clone());
-        let output = match step {
-            0 => vec![ash_protocol::ResponseItem::ToolCall(
-                ash_protocol::ToolCall {
-                    id: ash_protocol::ToolCallId::new("request-extra-permissions").unwrap(),
-                    name: ash_protocol::ToolName::new("request_permissions").unwrap(),
-                    arguments: serde_json::json!({"duration":"session","directories":[{"path":self.extra,"permissions":["readFiles","writeFiles"]}],"network_hosts":[],"reason":"Read the selected extra directory"}),
-                },
-            )],
-            1 => vec![ash_protocol::ResponseItem::ToolCall(
-                ash_protocol::ToolCall {
-                    id: ash_protocol::ToolCallId::new("read-approved-extra").unwrap(),
-                    name: ash_protocol::ToolName::new("read_file").unwrap(),
-                    arguments: serde_json::json!({"path":self.extra.join("file"),"offset":null,"limit":null}),
-                },
-            )],
-            2 => vec![ash_protocol::ResponseItem::ToolCall(
-                ash_protocol::ToolCall {
-                    id: ash_protocol::ToolCallId::new("write-unapproved-extra").unwrap(),
-                    name: ash_protocol::ToolName::new("write_file").unwrap(),
-                    arguments: serde_json::json!({"path":self.extra.join("file"),"content":"unauthorized"}),
-                },
-            )],
-            _ => vec![ash_protocol::ResponseItem::Text("done".into())],
-        };
-        Ok(ash_protocol::ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: ash_protocol::StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut requests = self.requests.lock().unwrap();
+            let step = requests.len();
+            requests.push(request.clone());
+            let output = match step {
+                0 => vec![ash_protocol::ResponseItem::ToolCall(
+                    ash_protocol::ToolCall {
+                        id: ash_protocol::ToolCallId::new("request-extra-permissions").unwrap(),
+                        name: ash_protocol::ToolName::new("request_permissions").unwrap(),
+                        arguments: serde_json::json!({"duration":"session","directories":[{"path":self.extra,"permissions":["readFiles","writeFiles"]}],"network_hosts":[],"reason":"Read the selected extra directory"}),
+                    },
+                )],
+                1 => vec![ash_protocol::ResponseItem::ToolCall(
+                    ash_protocol::ToolCall {
+                        id: ash_protocol::ToolCallId::new("read-approved-extra").unwrap(),
+                        name: ash_protocol::ToolName::new("read_file").unwrap(),
+                        arguments: serde_json::json!({"path":self.extra.join("file"),"offset":null,"limit":null}),
+                    },
+                )],
+                2 => vec![ash_protocol::ResponseItem::ToolCall(
+                    ash_protocol::ToolCall {
+                        id: ash_protocol::ToolCallId::new("write-unapproved-extra").unwrap(),
+                        name: ash_protocol::ToolName::new("write_file").unwrap(),
+                        arguments: serde_json::json!({"path":self.extra.join("file"),"content":"unauthorized"}),
+                    },
+                )],
+                _ => vec![ash_protocol::ResponseItem::Text("done".into())],
+            };
+            Ok(ash_protocol::ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: ash_protocol::StopReason::Completed,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_completion() {
     let main = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
@@ -4449,8 +4777,11 @@ async fn permission_requests_follow_core_interaction_enforce_subset_and_expire_o
         InMemoryThreadStore::default(),
     )));
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
+        .await
+        .unwrap()
         .with_ephemeral_environment_state()
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .switch_local_dir_root(main.path().to_path_buf())
@@ -4600,38 +4931,41 @@ struct ReusableApprovalModel {
 }
 #[cfg(unix)]
 impl core_api::ModelService for ReusableApprovalModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let alias = crate::execution_environments::config_tests::single_alias(request);
-        let mut step = self.step.lock().unwrap();
-        let output = if *step < 3 {
-            vec![ash_protocol::ResponseItem::ToolCall(
-                ash_protocol::ToolCall {
-                    id: ash_protocol::ToolCallId::new(format!("reusable-action-{}", *step))
-                        .unwrap(),
-                    name: ash_protocol::ToolName::new("environment").unwrap(),
-                    arguments: serde_json::json!({"environment":alias, "operation":{"type":"command","program":"/bin/echo", "arguments":[if *step < 2 { "same" } else { "different" }], "cwd":".", "timeout_millis":10000}}),
-                },
-            )]
-        } else {
-            vec![ash_protocol::ResponseItem::Text("done".into())]
-        };
-        *step += 1;
-        Ok(ash_protocol::ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: ash_protocol::StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let alias = crate::execution_environments::config_tests::single_alias(request);
+            let mut step = self.step.lock().unwrap();
+            let output = if *step < 3 {
+                vec![ash_protocol::ResponseItem::ToolCall(
+                    ash_protocol::ToolCall {
+                        id: ash_protocol::ToolCallId::new(format!("reusable-action-{}", *step))
+                            .unwrap(),
+                        name: ash_protocol::ToolName::new("environment").unwrap(),
+                        arguments: serde_json::json!({"environment":alias, "operation":{"type":"command","program":"/bin/echo", "arguments":[if *step < 2 { "same" } else { "different" }], "cwd":".", "timeout_millis":10000}}),
+                    },
+                )]
+            } else {
+                vec![ash_protocol::ResponseItem::Text("done".into())]
+            };
+            *step += 1;
+            Ok(ash_protocol::ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: ash_protocol::StopReason::Completed,
+            })
         })
     }
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reusable_approvals_follow_core_and_bind_the_exact_action() {
     for decision in [
         ash_protocol::ActionApprovalDecision::ApproveForSession,
@@ -4646,9 +4980,12 @@ async fn reusable_approvals_follow_core_and_bind_the_exact_action() {
             InMemoryThreadStore::default(),
         )));
         let server = AppServer::new(threads, model, ash_app_server_diff::compute)
+            .await
+            .unwrap()
             .with_ephemeral_environment_state()
             .with_config_store(store.clone())
             .with_local_environment_host(None, host_policy())
+            .await
             .unwrap();
         server
             .activate_local_dirs(vec![(
@@ -4834,38 +5171,41 @@ struct RemoteNetworkModel {
 }
 #[cfg(unix)]
 impl core_api::ModelService for RemoteNetworkModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let alias = crate::execution_environments::config_tests::single_alias(request);
-        let mut step = self.step.lock().unwrap();
-        let output = if *step == 0 {
-            vec![ash_protocol::ResponseItem::ToolCall(
-                ash_protocol::ToolCall {
-                    id: ash_protocol::ToolCallId::new("remote-network-command").unwrap(),
-                    name: ash_protocol::ToolName::new("environment").unwrap(),
-                    arguments: serde_json::json!({"environment":alias, "operation":{"type":"command","program":"/usr/bin/curl",
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let alias = crate::execution_environments::config_tests::single_alias(request);
+            let mut step = self.step.lock().unwrap();
+            let output = if *step == 0 {
+                vec![ash_protocol::ResponseItem::ToolCall(
+                    ash_protocol::ToolCall {
+                        id: ash_protocol::ToolCallId::new("remote-network-command").unwrap(),
+                        name: ash_protocol::ToolName::new("environment").unwrap(),
+                        arguments: serde_json::json!({"environment":alias, "operation":{"type":"command","program":"/usr/bin/curl",
                 "arguments":["--silent","--show-error","--max-time","15",self.url], "cwd":".", "timeout_millis":20000}}),
-                },
-            )]
-        } else {
-            vec![ash_protocol::ResponseItem::Text("done".into())]
-        };
-        *step += 1;
-        Ok(ash_protocol::ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: ash_protocol::StopReason::Completed,
+                    },
+                )]
+            } else {
+                vec![ash_protocol::ResponseItem::Text("done".into())]
+            };
+            *step += 1;
+            Ok(ash_protocol::ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: ash_protocol::StopReason::Completed,
+            })
         })
     }
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remote_network_connections_require_the_exact_core_approval_before_upstream_io() {
     use std::io::Read;
     use std::io::Write;
@@ -4926,9 +5266,12 @@ async fn remote_network_connections_require_the_exact_core_approval_before_upstr
             }),
             ash_app_server_diff::compute,
         )
+        .await
+        .unwrap()
         .with_ephemeral_environment_state()
         .with_config_store(store)
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
         server
             .activate_local_dirs(vec![(
@@ -5105,12 +5448,14 @@ async fn remote_network_connections_require_the_exact_core_approval_before_upstr
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_optional() {
     let primary = TestDir::new("command-only-primary", "main.rs");
     let secondary = TestDir::new("inspect-only-secondary", "other.rs");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let command_grant = || {
         Grant::for_environment(
@@ -5171,6 +5516,7 @@ async fn capability_scoped_directory_startup_keeps_repository_watching_and_index
             ),
             server.local_environment_host.as_ref().unwrap(),
         )
+        .await
         .unwrap();
     let runtime = server.environment_runtime.read().unwrap();
     assert!(runtime.workspace.codebase.is_none());
@@ -5251,7 +5597,7 @@ async fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId 
     thread.thread_id
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_leaves_settled_thread_history_unloaded() {
     let folder = TestDir::new("directory-cold-history", "file.txt");
     let store = Arc::new(InMemoryThreadStore::default());
@@ -5261,8 +5607,11 @@ async fn env_dirs_set_leaves_settled_thread_history_unloaded() {
             Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
             ash_app_server_diff::compute,
         )
+        .await
+        .unwrap()
         .with_ephemeral_environment_state()
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap()
     };
     let writer = make_server().await;
@@ -5298,24 +5647,28 @@ async fn env_dirs_set_leaves_settled_thread_history_unloaded() {
     assert!(reopened.threads.list_loaded_threads().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_is_idempotent_while_approval_pending() {
     let first = TestDir::new("directory-reopen", "first.txt");
     let other = TestDir::new("directory-change", "other.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let mut connection = server.product_host_connection();
-    server.handle_json(
-        &mut connection,
-        &serde_json::json!({
-            "jsonrpc":"2.0", "id":1, "method":"initialize", "params": {
-                "clientInfo":{"name":"directory-reopen-test","version":"1"},
-                "capabilities":{"directoryGrantsHost":{"version":1}}
-            }
-        })
-        .to_string(),
-    );
+    server
+        .handle_json(
+            &mut connection,
+            &serde_json::json!({
+                "jsonrpc":"2.0", "id":1, "method":"initialize", "params": {
+                    "clientInfo":{"name":"directory-reopen-test","version":"1"},
+                    "capabilities":{"directoryGrantsHost":{"version":1}}
+                }
+            })
+            .to_string(),
+        )
+        .await;
     let mut request = serde_json::json!({
         "jsonrpc":"2.0", "id":2, "method":"env/dirs/set", "params":{"dirs":[{
             "id":"folder", "path":first.path, "grant":{"type":"host","permissions":[
@@ -5325,10 +5678,17 @@ async fn env_dirs_set_is_idempotent_while_approval_pending() {
             ]}
         }]}
     });
-    let initial: serde_json::Value =
-        serde_json::from_str(&server.handle_json(&mut connection, &request.to_string())).unwrap();
+    let initial: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(&mut connection, &request.to_string())
+            .await,
+    )
+    .unwrap();
     assert!(initial.get("error").is_none(), "{initial}");
-    let files = server.file_system_service_for(Some("folder")).unwrap();
+    let files = server
+        .file_system_service_for(Some("folder"))
+        .await
+        .unwrap();
     let git = server
         .environment_runtime
         .read()
@@ -5345,8 +5705,12 @@ async fn env_dirs_set_is_idempotent_while_approval_pending() {
     );
 
     request["id"] = serde_json::json!(3);
-    let repeated: serde_json::Value =
-        serde_json::from_str(&server.handle_json(&mut connection, &request.to_string())).unwrap();
+    let repeated: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(&mut connection, &request.to_string())
+            .await,
+    )
+    .unwrap();
     assert!(
         repeated.get("error").is_none(),
         "same authorized directory must reopen while approval is pending: {repeated}"
@@ -5354,7 +5718,10 @@ async fn env_dirs_set_is_idempotent_while_approval_pending() {
     assert_eq!(repeated["result"], initial["result"]);
     assert!(Arc::ptr_eq(
         &files,
-        &server.file_system_service_for(Some("folder")).unwrap()
+        &server
+            .file_system_service_for(Some("folder"))
+            .await
+            .unwrap()
     ));
     assert!(Arc::ptr_eq(
         &git,
@@ -5408,16 +5775,21 @@ async fn env_dirs_set_is_idempotent_while_approval_pending() {
     );
     assert!(Arc::ptr_eq(
         &files,
-        &server.file_system_service_for(Some("folder")).unwrap()
+        &server
+            .file_system_service_for(Some("folder"))
+            .await
+            .unwrap()
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
     let first = TestDir::new("directory-alias-first", "first.txt");
     let second = TestDir::new("directory-alias-second", "second.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_local_dirs(vec![
@@ -5433,8 +5805,14 @@ async fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary
         ])
         .await
         .unwrap();
-    let workbench_files = server.file_system_service_for(Some("workbench")).unwrap();
-    let sessions_files = server.file_system_service_for(Some("sessions")).unwrap();
+    let workbench_files = server
+        .file_system_service_for(Some("workbench"))
+        .await
+        .unwrap();
+    let sessions_files = server
+        .file_system_service_for(Some("sessions"))
+        .await
+        .unwrap();
     let thread_id = start_directory_approval(&server).await;
     let repeated = server.activate_local_dirs(vec![
         ("sessions".into(), first.authorization()),
@@ -5443,11 +5821,17 @@ async fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary
     assert_eq!(repeated.await, Ok(initial));
     assert!(Arc::ptr_eq(
         &workbench_files,
-        &server.file_system_service_for(Some("workbench")).unwrap()
+        &server
+            .file_system_service_for(Some("workbench"))
+            .await
+            .unwrap()
     ));
     assert!(Arc::ptr_eq(
         &sessions_files,
-        &server.file_system_service_for(Some("sessions")).unwrap()
+        &server
+            .file_system_service_for(Some("sessions"))
+            .await
+            .unwrap()
     ));
     assert!(
         server
@@ -5472,13 +5856,13 @@ async fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_access() {
     let first = TestDir::new("route-first", "original.txt");
     let second = TestDir::new("route-second", "original.txt");
     let read_only = TestDir::new("route-read-only", "original.txt");
     let outside = TestDir::new("route-outside", "original.txt");
-    let server = server();
+    let server = server().await;
     let start = async |name: &str| {
         server
             .threads
@@ -5502,10 +5886,10 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
     let b = start("route-b").await;
     let mut connection = server.product_host_connection();
     let request_id = AtomicUsize::new(1);
-    let rpc = |connection: &mut ConnectionState,
-               method: &str,
-               params: serde_json::Value|
-     -> serde_json::Value {
+    let rpc = async |connection: &mut ConnectionState,
+                     method: &str,
+                     params: serde_json::Value|
+           -> serde_json::Value {
         serde_json::from_str(
             &server.handle_json(
                 connection,
@@ -5513,7 +5897,7 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
                     "jsonrpc":"2.0", "id":request_id.fetch_add(1, Ordering::SeqCst), "method":method, "params":params,
                 })
                 .to_string(),
-            ),
+            ).await,
         )
         .unwrap()
     };
@@ -5521,7 +5905,8 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
         &mut connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"resource-route-test","version":"1"}}),
-    );
+    )
+    .await;
     assert!(initialized.get("error").is_none(), "{initialized}");
     let access = server
         .environment_runtime
@@ -5571,7 +5956,8 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
         &mut connection,
         "env/dir/read",
         serde_json::json!({ "dirId": managed }),
-    );
+    )
+    .await;
     assert!(
         permissions["result"]["permissions"]
             .as_array()
@@ -5593,26 +5979,28 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
             "{id}"
         );
     }
-    let resolve = |connection: &mut ConnectionState, path: &Path| {
+    let resolve = async |connection: &mut ConnectionState, path: &Path| {
         rpc(
             connection,
             "fs/resolvePath",
             serde_json::json!({"path":path}),
         )
+        .await
     };
-    let a_route = resolve(&mut connection, &first.path.join("missing/child.txt"));
+    let a_route = resolve(&mut connection, &first.path.join("missing/child.txt")).await;
     assert!(a_route.get("error").is_none(), "{a_route}");
     let alias_route = resolve(
         &mut connection,
         &first.path.canonicalize().unwrap().join("missing/child.txt"),
-    );
+    )
+    .await;
     assert_eq!(alias_route["result"], a_route["result"], "{alias_route}");
     assert_eq!(a_route["result"]["root"], serde_json::json!(first.path));
     assert_eq!(
         a_route["result"]["target"],
         serde_json::json!({"type":"session","sessionDirectory":{"sessionId":a.session_id,"path":first.path}})
     );
-    let b_route = resolve(&mut connection, &second.path.join("original.txt"));
+    let b_route = resolve(&mut connection, &second.path.join("original.txt")).await;
     assert_eq!(
         b_route["result"]["target"]["sessionDirectory"]["sessionId"],
         serde_json::json!(b.session_id)
@@ -5625,14 +6013,14 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
             "sessionDirectory":a_route["result"]["target"]["sessionDirectory"], "path":"created.txt",
             "content":"retained editor\n", "options":{"mode":"create"},
         }),
-    );
+    ).await;
     assert!(written.get("error").is_none(), "{written}");
     assert_eq!(
         std::fs::read_to_string(first.path.join("created.txt")).unwrap(),
         "retained editor\n"
     );
     assert!(!second.path.join("created.txt").exists());
-    let read_route = resolve(&mut connection, &read_only.path.join("original.txt"));
+    let read_route = resolve(&mut connection, &read_only.path.join("original.txt")).await;
     assert!(read_route.get("error").is_none(), "{read_route}");
     let denied = rpc(
         &mut connection,
@@ -5641,7 +6029,7 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
             "sessionDirectory":read_route["result"]["target"]["sessionDirectory"], "path":"forbidden.txt",
             "content":"no", "options":{"mode":"create"},
         }),
-    );
+    ).await;
     assert!(
         denied.get("error").is_some(),
         "Discovery must not confer write permission: {denied}"
@@ -5649,16 +6037,19 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
     assert!(!read_only.path.join("forbidden.txt").exists());
     assert!(
         resolve(&mut connection, &outside.path.join("original.txt"))
+            .await
             .get("error")
             .is_some()
     );
     assert!(
         resolve(&mut connection, Path::new("relative/file"))
+            .await
             .get("error")
             .is_some()
     );
     assert!(
         resolve(&mut connection, &first.path.join("../escape"))
+            .await
             .get("error")
             .is_some()
     );
@@ -5684,6 +6075,7 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
     );
     assert!(
         resolve(&mut connection, &first.path.join("original.txt"))
+            .await
             .get("error")
             .is_some()
     );
@@ -5694,7 +6086,7 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
             "sessionDirectory":a_route["result"]["target"]["sessionDirectory"], "path":"after-revoke.txt",
             "content":"no", "options":{"mode":"create"},
         }),
-    );
+    ).await;
     assert!(
         revoked.get("error").is_some(),
         "A retained route must reauthorize: {revoked}"
@@ -5702,13 +6094,15 @@ async fn filesystem_resource_routes_are_independent_of_selection_and_never_grant
     assert!(!first.path.join("after-revoke.txt").exists());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn environment_directory_read_exposes_only_current_effective_grants_without_management() {
     use ash_file_access::Permission;
     use ash_file_access::Permissions;
     let dir = TestDir::new("effective-directory", "file.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let grant = Grant::for_environment(
         dir.root(),
@@ -5721,13 +6115,13 @@ async fn environment_directory_read_exposes_only_current_effective_grants_withou
         .unwrap();
     let mut connection = server.connection();
     let next_request = AtomicUsize::new(1);
-    let rpc = |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
+    let rpc = async |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
         serde_json::from_str::<serde_json::Value>(
             &server.handle_json(
                 connection,
                 &serde_json::json!({"jsonrpc":"2.0", "id":next_request.fetch_add(1, Ordering::Relaxed), "method":method, "params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap()
     };
@@ -5737,6 +6131,7 @@ async fn environment_directory_read_exposes_only_current_effective_grants_withou
             "initialize",
             serde_json::json!({"clientInfo":{"name":"browser","version":"1"}}),
         )
+        .await
         .get("error")
         .is_none()
     );
@@ -5744,7 +6139,8 @@ async fn environment_directory_read_exposes_only_current_effective_grants_withou
         &mut connection,
         "env/dir/read",
         serde_json::json!({"dirId":"workspace"}),
-    );
+    )
+    .await;
     assert!(read.get("error").is_none(), "{read}");
     assert_eq!(read["result"]["id"], "workspace");
     assert_eq!(
@@ -5760,7 +6156,8 @@ async fn environment_directory_read_exposes_only_current_effective_grants_withou
             &mut connection,
             "env/dir/read",
             serde_json::json!({"dirId":id}),
-        );
+        )
+        .await;
         assert_eq!(denied["error"]["data"]["kind"], "PermissionRequired");
     }
     assert_eq!(
@@ -5768,7 +6165,8 @@ async fn environment_directory_read_exposes_only_current_effective_grants_withou
             &mut connection,
             "config/directoryGrants/list",
             serde_json::json!({})
-        )["error"]["data"]["kind"],
+        )
+        .await["error"]["data"]["kind"],
         "PermissionRequired",
     );
     server.activate_local_dirs(Vec::new()).await.unwrap();
@@ -5777,18 +6175,21 @@ async fn environment_directory_read_exposes_only_current_effective_grants_withou
             &mut connection,
             "env/dir/read",
             serde_json::json!({"dirId":"workspace"})
-        )["error"]["data"]["kind"],
+        )
+        .await["error"]["data"]["kind"],
         "PermissionRequired",
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_workspace_configuration_lease_survives_root_removal_without_directory_access() {
     let first = TestDir::new("web-config", "current.ash-workspace");
     let second = TestDir::new("web-secondary", "other.txt");
     std::fs::write(first.path.join("secret.txt"), "private").unwrap();
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_local_dirs(vec![(first.root().id().to_string(), first.authorization())])
@@ -5813,7 +6214,7 @@ async fn browser_workspace_configuration_lease_survives_root_removal_without_dir
     let FsDirectoryTarget::Environment { dir_id } = route.target else {
         panic!("configuration must have an environment proof")
     };
-    let files = server.file_system_service_for(Some(&dir_id)).unwrap();
+    let files = server.file_system_service_for(Some(&dir_id)).await.unwrap();
     assert_eq!(
         files
             .read_file(Path::new("current.ash-workspace"), 1024)
@@ -5881,19 +6282,21 @@ async fn browser_workspace_configuration_lease_survives_root_removal_without_dir
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_workspace_failed_configuration_keeps_current_grants() {
     let first = TestDir::new("web-transaction", "current.txt");
     let second = TestDir::new("web-next", "next.txt");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let id = first.root().id().to_string();
     server
         .activate_local_dirs(vec![(id.clone(), first.authorization())])
         .await
         .unwrap();
-    let files = server.file_system_service_for(Some(&id)).unwrap();
+    let files = server.file_system_service_for(Some(&id)).await.unwrap();
     let missing = url::Url::from_file_path(first.path.join("missing.ash-workspace"))
         .unwrap()
         .to_string();
@@ -5916,12 +6319,14 @@ async fn browser_workspace_failed_configuration_keeps_current_grants() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_drop() {
     let first = TestDir::new("web-exact", "current.ash-workspace");
     std::fs::write(first.path.join("secret.txt"), "private").unwrap();
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     server
         .activate_local_dirs(vec![(first.root().id().to_string(), first.authorization())])
@@ -5937,6 +6342,7 @@ async fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_s
         .unwrap();
     let files = server
         .file_system_service_for(Some("web-workspace-configuration"))
+        .await
         .unwrap();
     std::fs::remove_file(&configuration).unwrap();
     std::os::unix::fs::symlink(first.path.join("secret.txt"), &configuration).unwrap();
@@ -5955,7 +6361,7 @@ async fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_s
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollback() {
     let dir = TestDir::new("web-user-revocation", "team.ash-workspace");
     let root = dir.root();
@@ -5972,8 +6378,10 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
         })
         .unwrap();
     let server = server()
+        .await
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path.clone())
@@ -5992,6 +6400,7 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
         .unwrap();
     let previous = server
         .file_system_service_for(Some("web-workspace-configuration"))
+        .await
         .unwrap();
     let mut rollback = server.snapshot_web_workspace().unwrap();
     // Removing a displayed root preserves only the independent, exact metadata proof.
@@ -6021,6 +6430,7 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
     // watcher or selected-root transition has run in this isolated fixture.
     let readonly = server
         .file_system_service_for(Some("web-workspace-configuration"))
+        .await
         .unwrap();
     assert!(
         previous
@@ -6050,6 +6460,7 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
     server.restore_web_workspace(&mut rollback).await.unwrap();
     let restored_root = server
         .file_system_service_for(Some(root.id().as_str()))
+        .await
         .unwrap();
     assert!(
         restored_root
@@ -6058,6 +6469,7 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
     );
     let restored_configuration = server
         .file_system_service_for(Some("web-workspace-configuration"))
+        .await
         .unwrap();
     assert!(
         restored_configuration
@@ -6083,6 +6495,7 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
     assert!(
         restored_configuration
@@ -6097,7 +6510,7 @@ async fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
     for promoted_index in [0, 1] {
         let first = TestDir::new("trust-promotion-first", "first.txt");
@@ -6120,8 +6533,10 @@ async fn web_workspace_rebind_activates_services_after_config_grant_promotion() 
                 .revision;
         }
         let server = server()
+            .await
             .with_config_store(Arc::clone(&config))
             .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+            .await
             .unwrap();
         server
             .bind_web_workspace(
@@ -6157,10 +6572,13 @@ async fn web_workspace_rebind_activates_services_after_config_grant_promotion() 
             .environment_runtime_control()
             .unwrap()
             .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
+            .await
             .unwrap();
         let mut connection = server.product_host_connection();
         let request_id = AtomicUsize::new(1);
-        let rpc = |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
+        let rpc = async |connection: &mut ConnectionState,
+                         method: &str,
+                         params: serde_json::Value| {
             serde_json::from_str::<serde_json::Value>(
                 &server.handle_json(
                     connection,
@@ -6168,7 +6586,7 @@ async fn web_workspace_rebind_activates_services_after_config_grant_promotion() 
                         "jsonrpc": "2.0", "id": request_id.fetch_add(1, Ordering::SeqCst), "method": method, "params": params,
                     })
                     .to_string(),
-                ),
+                ).await,
             )
             .unwrap()
         };
@@ -6179,20 +6597,22 @@ async fn web_workspace_rebind_activates_services_after_config_grant_promotion() 
                 "clientInfo": {"name": "trust-transition-test", "version": "1"},
                 "capabilities": {"directoryGrantsHost": {"version": 1}},
             }),
-        );
+        )
+        .await;
         assert!(initialized.get("error").is_none(), "{initialized}");
         let bindings = serde_json::json!({"dirs": roots.iter().zip(&ids).map(|(root, id)| {
             serde_json::json!({"id": id, "path": root.canonical_path(), "grant": {"type": "config"}})
         }).collect::<Vec<_>>()});
-        let rebound = rpc(&mut connection, "env/dirs/set", bindings.clone());
+        let rebound = rpc(&mut connection, "env/dirs/set", bindings.clone()).await;
         assert!(rebound.get("error").is_none(), "{rebound}");
         for (index, id) in ids.iter().enumerate() {
-            assert!(server.content_search_service_for(Some(id)).is_ok());
+            assert!(server.content_search_service_for(Some(id)).await.is_ok());
             let profiles = rpc(
                 &mut connection,
                 "terminal/profile/list",
                 serde_json::json!({"dirId": id}),
-            );
+            )
+            .await;
             assert_eq!(
                 profiles.get("error").is_none(),
                 index == promoted_index,
@@ -6203,7 +6623,7 @@ async fn web_workspace_rebind_activates_services_after_config_grant_promotion() 
             .terminal_service_for(Some(&ids[promoted_index]))
             .await
             .unwrap();
-        let repeated = rpc(&mut connection, "env/dirs/set", bindings);
+        let repeated = rpc(&mut connection, "env/dirs/set", bindings).await;
         assert!(repeated.get("error").is_none(), "{repeated}");
         assert!(Arc::ptr_eq(
             &terminals,
@@ -6215,15 +6635,17 @@ async fn web_workspace_rebind_activates_services_after_config_grant_promotion() 
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
     for restricted_index in [0, 1] {
         let first = TestDir::new("readonly-route-first", "original.txt");
         let second = TestDir::new("readonly-route-second", "original.txt");
         let config = Arc::new(ConfigStore::open(first.path.join("permissions.sqlite3")).unwrap());
         let server = server()
+            .await
             .with_config_store(Arc::clone(&config))
             .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+            .await
             .unwrap();
         let roots = [first.root(), second.root()];
         server
@@ -6253,24 +6675,28 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
             ),
         ));
         server.activate_local_dirs(bindings).await.unwrap();
-        let old_files = ids
-            .each_ref()
-            .map(|id| server.file_system_service_for(Some(id)).unwrap());
+        let old_files = futures::future::join_all(
+            ids.iter()
+                .map(|id| async { server.file_system_service_for(Some(id)).await.unwrap() }),
+        )
+        .await;
         let mut connection = server.product_host_connection();
         let request_id = AtomicUsize::new(1);
-        let rpc = |connection: &mut ConnectionState,
-                   method: &str,
-                   params: serde_json::Value|
-         -> serde_json::Value {
+        let rpc = async |connection: &mut ConnectionState,
+                         method: &str,
+                         params: serde_json::Value|
+               -> serde_json::Value {
             serde_json::from_str(
-                &server.handle_json(
-                    connection,
-                    &serde_json::json!({
-                        "jsonrpc": "2.0", "id": request_id.fetch_add(1, Ordering::SeqCst),
-                        "method": method, "params": params,
-                    })
-                    .to_string(),
-                ),
+                &server
+                    .handle_json(
+                        connection,
+                        &serde_json::json!({
+                            "jsonrpc": "2.0", "id": request_id.fetch_add(1, Ordering::SeqCst),
+                            "method": method, "params": params,
+                        })
+                        .to_string(),
+                    )
+                    .await,
             )
             .unwrap()
         };
@@ -6278,7 +6704,8 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
             &mut connection,
             "initialize",
             serde_json::json!({"clientInfo": {"name": "readonly-route-test", "version": "1"}}),
-        );
+        )
+        .await;
         assert!(initialized.get("error").is_none(), "{initialized}");
         for id in &ids {
             let result = rpc(
@@ -6288,7 +6715,8 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
                     "dirId": id, "path": "saved.txt", "content": "before restriction",
                     "options": { "mode": "create" },
                 }),
-            );
+            )
+            .await;
             assert!(result.get("error").is_none(), "{result}");
         }
         config
@@ -6310,7 +6738,8 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
                 serde_json::json!({
                     "dirId": id, "path": "saved.txt",
                 }),
-            );
+            )
+            .await;
             assert!(result.get("error").is_none(), "{result}");
             assert_eq!(result["result"]["content"], "before restriction");
         }
@@ -6318,7 +6747,8 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
             &mut connection,
             "fs/readFile",
             serde_json::json!({"dirId": "limited-alias", "path": "saved.txt"}),
-        );
+        )
+        .await;
         assert!(limited.get("error").is_some(), "{limited}");
         assert!(
             old_files[restricted_index]
@@ -6330,6 +6760,7 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
             &old_files[other_index],
             &server
                 .file_system_service_for(Some(&ids[other_index]))
+                .await
                 .unwrap()
         ));
         for (index, id) in ids.iter().enumerate() {
@@ -6340,7 +6771,8 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
                     "dirId": id, "path": "after.txt", "content": "after restriction",
                     "options": { "mode": "create" },
                 }),
-            );
+            )
+            .await;
             assert_eq!(
                 result.get("error").is_some(),
                 index == restricted_index,
@@ -6356,13 +6788,15 @@ async fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_permissions() {
     let dir = TestDir::new("native-web-policy", "team.ash-workspace");
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+        .await
         .unwrap();
     let uri = url::Url::from_file_path(dir.path.join("team.ash-workspace"))
         .unwrap()
@@ -6371,9 +6805,10 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
         .bind_web_workspace(Some(uri), vec![(dir.root(), String::new())])
         .await
         .unwrap();
-    let old_files = server.file_system_service_for(None).unwrap();
+    let old_files = server.file_system_service_for(None).await.unwrap();
     let old_exact = server
         .file_system_service_for(Some("web-workspace-configuration"))
+        .await
         .unwrap();
     old_files
         .write_file(Path::new("saved.txt"), b"allowed", 1024)
@@ -6420,9 +6855,10 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
         })
         .unwrap();
     // A real filesystem boundary observes policy without waiting for the profile watcher.
-    let readonly = server.file_system_service_for(None).unwrap();
+    let readonly = server.file_system_service_for(None).await.unwrap();
     let readonly_exact = server
         .file_system_service_for(Some("web-workspace-configuration"))
+        .await
         .unwrap();
     assert!(
         old_files
@@ -6460,6 +6896,7 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
     assert!(
         server
             .file_system_service_for(None)
+            .await
             .unwrap()
             .write_file(Path::new("saved.txt"), b"unset", 1024)
             .is_err()
@@ -6468,6 +6905,7 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
     assert!(
         server
             .file_system_service_for(None)
+            .await
             .unwrap()
             .write_file(Path::new("saved.txt"), b"rollback", 1024)
             .is_err()
@@ -6475,6 +6913,7 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
     assert!(
         server
             .file_system_service_for(Some("web-workspace-configuration"))
+            .await
             .unwrap()
             .write_file(Path::new("team.ash-workspace"), b"rollback", 1024)
             .is_err()
@@ -6490,7 +6929,9 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
             },
         })
         .unwrap();
-    let _ = server.file_system_service_for(Some("web-workspace-configuration"));
+    let _ = server
+        .file_system_service_for(Some("web-workspace-configuration"))
+        .await;
     assert!(
         readonly_exact
             .read_file(Path::new("team.ash-workspace"), 1024)
@@ -6508,11 +6949,13 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
     assert!(
         server
             .file_system_service_for(Some("web-workspace-configuration"))
+            .await
             .is_err()
     );
     assert!(
         server
             .file_system_service_for(None)
+            .await
             .unwrap()
             .read_file(Path::new("saved.txt"), 1024)
             .is_err()
@@ -6521,7 +6964,7 @@ async fn web_session_native_proofs_follow_readonly_policy_and_never_regain_remov
     assert!(readonly.read_file(Path::new("saved.txt"), 1024).is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants() {
     let dir = TestDir::new("native-web-existing", "readable.txt");
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -6537,14 +6980,16 @@ async fn web_session_native_approval_respects_existing_empty_and_readonly_user_g
         })
         .unwrap();
     let server = server()
+        .await
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+        .await
         .unwrap();
     server
         .bind_web_workspace(None, vec![(dir.root(), String::new())])
         .await
         .unwrap();
-    let files = server.file_system_service_for(None).unwrap();
+    let files = server.file_system_service_for(None).await.unwrap();
     assert!(files.read_file(Path::new("readable.txt"), 1024).is_ok());
     assert!(
         files
@@ -6575,7 +7020,7 @@ async fn web_session_native_approval_respects_existing_empty_and_readonly_user_g
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn desktop_host_configuration_authority_keeps_its_existing_scope() {
     let dir = TestDir::new("desktop-host-authority", "readable.txt");
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
@@ -6591,16 +7036,20 @@ async fn desktop_host_configuration_authority_keeps_its_existing_scope() {
         })
         .unwrap();
     let server = server()
+        .await
         .with_config_store(Arc::clone(&config))
         .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .await
         .unwrap();
     server
         .initialize_local_dir_root(dir.path.clone(), InitialDirGrantPolicy::HostConfiguration)
+        .await
         .unwrap();
     server
         .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
+        .await
         .unwrap();
     let grant = server
         .environment_runtime
@@ -6612,12 +7061,13 @@ async fn desktop_host_configuration_authority_keeps_its_existing_scope() {
     assert!(grant.permissions().allows(Permission::ExecuteCommands));
     server
         .file_system_service_for(None)
+        .await
         .unwrap()
         .write_file(Path::new("desktop.txt"), b"host authority", 1024)
         .unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forget() {
     for retain_write in [true, false] {
         let first = TestDir::new("native-watcher-withdrawal", "team.ash-workspace");
@@ -6626,8 +7076,10 @@ async fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forge
         let config =
             Arc::new(ConfigStore::open(profile.path().join("permissions.sqlite3")).unwrap());
         let server = server()
+            .await
             .with_config_store(Arc::clone(&config))
             .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+            .await
             .unwrap();
         let path = first.path.join("team.ash-workspace");
         let uri = url::Url::from_file_path(&path).unwrap().to_string();
@@ -6647,6 +7099,7 @@ async fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forge
             .unwrap();
         let exact = server
             .file_system_service_for(Some("web-workspace-configuration"))
+            .await
             .unwrap();
         assert!(
             exact
@@ -6707,6 +7160,7 @@ async fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forge
         assert!(
             server
                 .file_system_service_for(Some("web-workspace-configuration"))
+                .await
                 .is_err()
         );
         assert!(server.resolve_file_path(&path).await.is_err());
@@ -6715,9 +7169,9 @@ async fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forge
     }
 }
 
-#[test]
-fn literal_messages_bypass_all_product_command_selection() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn literal_messages_bypass_all_product_command_selection() {
+    let server = server().await;
     for text in [
         "/init",
         "/init workspace",
@@ -6751,9 +7205,9 @@ fn literal_messages_bypass_all_product_command_selection() {
     ));
 }
 
-#[test]
-fn retired_develop_input_is_not_a_workflow() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retired_develop_input_is_not_a_workflow() {
+    let server = server().await;
     let mut input = vec![UserInput::Text {
         text: "/develop add offline search".into(),
     }];
@@ -6769,12 +7223,14 @@ fn retired_develop_input_is_not_a_workflow() {
     assert_eq!(input, original);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fs_watcher_outage_keeps_workspace_usable_and_rescans_recovered_roots() {
     let primary = TestDir::new("watch-primary", "one.rs");
     let secondary = TestDir::new("watch-secondary", "two.rs");
     let server = server()
+        .await
         .with_local_environment_host(None, host_policy())
+        .await
         .unwrap();
     let queue = crate::server::notification_queue::NotificationQueue::default();
     server.updates.register(1, false, &queue);

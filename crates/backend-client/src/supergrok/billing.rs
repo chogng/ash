@@ -6,20 +6,23 @@ use backend_models::supergrok::BillingResponse;
 use http_client::HttpHeader;
 
 impl Client<'_> {
-    pub fn read_billing(
+    pub async fn read_billing(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Option<Billing>, RequestError> {
         let mut url = self.http.endpoint(["billing"])?;
         url.query_pairs_mut().append_pair("format", "credits");
-        let response: BillingResponse = self.http.get(
-            url,
-            &[
-                HttpHeader::new("Accept", "application/json"),
-                HttpHeader::new("Cache-Control", "no-store"),
-            ],
-            cancellation,
-        )?;
+        let response: BillingResponse = self
+            .http
+            .get(
+                url,
+                &[
+                    HttpHeader::new("Accept", "application/json"),
+                    HttpHeader::new("Cache-Control", "no-store"),
+                ],
+                cancellation,
+            )
+            .await?;
         let billing = response.config;
         if let Some(billing) = &billing {
             if billing

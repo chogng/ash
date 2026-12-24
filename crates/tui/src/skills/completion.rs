@@ -32,7 +32,7 @@ pub(crate) fn finish_refresh(
     })
 }
 
-pub(crate) fn refresh(
+pub(crate) async fn refresh(
     mut client: AppServerRequestHandle,
     session_id: Option<ash_protocol::SessionId>,
     plugins_enabled: bool,
@@ -42,10 +42,12 @@ pub(crate) fn refresh(
             reload: SkillCatalogReloadDto::Cached,
             session_id,
         })
+        .await
         .map_err(|error| error.to_string())?;
     let plugins = if plugins_enabled {
         client
             .list_plugins()
+            .await
             .map_err(|error| error.to_string())?
             .packages
     } else {

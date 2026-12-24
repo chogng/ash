@@ -11,6 +11,7 @@ name = "ash_codebase"
 path = "src/lib.rs"
 
 [dependencies]
+tokio = { workspace = true, features = ["macros", "time"] }
 async-lock.workspace = true
 async-trait.workspace = true
 ash-utils-string = { workspace = true }
@@ -26,7 +27,7 @@ ash-syntax = { workspace = true }
 ash-file-access = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["rt"] }
 tempfile = { workspace = true }
 
 [lints]

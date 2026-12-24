@@ -113,56 +113,41 @@ impl ToolService for GoalToolService {
         self.definitions.clone()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        if !self
-            .definitions
-            .iter()
-            .any(|definition| definition.name == call.name)
-        {
-            return Err(CoreError::Policy(format!(
-                "tool is not available: {}",
-                call.name
-            )));
-        }
-        let canonical = serde_json::to_vec(&json!({
-            "tool": call.name,
-            "arguments": call.arguments,
-        }))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                format!("manage the current Thread Goal through {}", call.name),
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
-            SandboxCompatibility::NotApplicable {
-                reason: "Goal tools only mutate durable Ash Thread state".into(),
-            },
-            self.action_policy_revision.clone(),
-        ))
-    }
-
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "Goal tools require durable execution facts".into(),
-        ))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        async_utils::block_on(self.execute_with_context(call, cancellation, facts))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if !self
+                .definitions
+                .iter()
+                .any(|definition| definition.name == call.name)
+            {
+                return Err(CoreError::Policy(format!(
+                    "tool is not available: {}",
+                    call.name
+                )));
+            }
+            let canonical = serde_json::to_vec(&json!({
+                "tool": call.name,
+                "arguments": call.arguments,
+            }))
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::SystemOperation,
+                    format!("manage the current Thread Goal through {}", call.name),
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
+                SandboxCompatibility::NotApplicable {
+                    reason: "Goal tools only mutate durable Ash Thread state".into(),
+                },
+                self.action_policy_revision.clone(),
+            ))
+        })
     }
 
     fn execute_async<'a>(
@@ -175,17 +160,6 @@ impl ToolService for GoalToolService {
         _sink: &'a mut dyn ToolOutputSink,
     ) -> ash_core::ToolServiceFuture<'a> {
         Box::pin(self.execute_with_context(call, cancellation, facts))
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
     }
 }
 

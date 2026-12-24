@@ -87,11 +87,20 @@ fn adding_a_project_root_persists_project_identity_and_keeps_permissions_explici
     let _guard = crate::test_support::in_process_test_guard();
     struct NoModel;
     impl ash_client::OperationClient for NoModel {
-        fn execute(
-            &self,
-            _: &ash_client::ClientRequest,
-        ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-            panic!("Project directory operations must not invoke a model")
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                panic!("Project directory operations must not invoke a model")
+            })
         }
     }
     let root = tempfile::tempdir().unwrap();

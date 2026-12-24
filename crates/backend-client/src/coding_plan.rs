@@ -15,32 +15,36 @@ use client::ResolvedApiTarget;
 const KEY_NAME: &str = "ash-coding-plan";
 
 /// Current limits reported by the Coding Plan monitor endpoint.
-pub fn read_quota(
+pub async fn read_quota(
     transport: &dyn OperationClient,
     target: &ResolvedApiTarget,
     cancellation: &CancellationToken,
 ) -> Result<Vec<QuotaLimit>, RequestError> {
     let http = Client::new(transport, target)?;
-    let response: BusinessResponse<Quota> = http.get(
-        http.endpoint(["api", "monitor", "usage", "quota", "limit"])?,
-        &[],
-        cancellation,
-    )?;
+    let response: BusinessResponse<Quota> = http
+        .get(
+            http.endpoint(["api", "monitor", "usage", "quota", "limit"])?,
+            &[],
+            cancellation,
+        )
+        .await?;
     Ok(data(response)?.limits)
 }
 
-pub(super) fn issue_api_key(
+pub(super) async fn issue_api_key(
     transport: &dyn OperationClient,
     target: &ResolvedApiTarget,
     require_secret: bool,
     cancellation: &CancellationToken,
 ) -> Result<String, RequestError> {
     let http = Client::new(transport, target)?;
-    let response: BusinessResponse<Customer> = http.get(
-        http.endpoint(["api", "biz", "customer", "getCustomerInfo"])?,
-        &[],
-        cancellation,
-    )?;
+    let response: BusinessResponse<Customer> = http
+        .get(
+            http.endpoint(["api", "biz", "customer", "getCustomerInfo"])?,
+            &[],
+            cancellation,
+        )
+        .await?;
     let customer = data(response)?;
     let organization = select_scope(
         &customer.organizations,
@@ -65,7 +69,7 @@ pub(super) fn issue_api_key(
         "api_keys",
     ];
     let listed: BusinessResponse<Vec<ApiKey>> =
-        http.get(http.endpoint(path)?, &[], cancellation)?;
+        http.get(http.endpoint(path)?, &[], cancellation).await?;
     let keys = data(listed)?;
     let key = if let Some(key) = keys
         .iter()
@@ -73,29 +77,33 @@ pub(super) fn issue_api_key(
     {
         nonempty(&key.api_key)?.to_owned()
     } else {
-        let created: BusinessResponse<ApiKey> = http.post(
-            http.endpoint(path)?,
-            &CreateApiKeyRequest { name: KEY_NAME },
-            cancellation,
-        )?;
+        let created: BusinessResponse<ApiKey> = http
+            .post(
+                http.endpoint(path)?,
+                &CreateApiKeyRequest { name: KEY_NAME },
+                cancellation,
+            )
+            .await?;
         nonempty(&data(created)?.api_key)?.to_owned()
     };
-    let response: BusinessResponse<ApiKeySecret> = http.get(
-        http.endpoint([
-            "api",
-            "biz",
-            "v1",
-            "organization",
-            organization_id,
-            "projects",
-            project_id,
-            "api_keys",
-            "copy",
-            key.as_str(),
-        ])?,
-        &[],
-        cancellation,
-    )?;
+    let response: BusinessResponse<ApiKeySecret> = http
+        .get(
+            http.endpoint([
+                "api",
+                "biz",
+                "v1",
+                "organization",
+                organization_id,
+                "projects",
+                project_id,
+                "api_keys",
+                "copy",
+                key.as_str(),
+            ])?,
+            &[],
+            cancellation,
+        )
+        .await?;
     let secret = data(response)?;
     let secret = secret.secret_key.as_deref().unwrap_or("").trim();
     if secret.is_empty() {

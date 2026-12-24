@@ -1,5 +1,4 @@
 use super::*;
-use ash_async_utils::CancellationToken;
 use std::sync::atomic::AtomicUsize;
 
 // Existing request/credential fixtures use these wire responses for both consumption styles.
@@ -53,45 +52,50 @@ struct ObservedChatClient {
 }
 
 impl OperationClient for ObservedChatClient {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("model generation must use the streaming operation")
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        cancellation
-            .check()
-            .map_err(|signal| ClientError::Cancelled(signal.reason().to_string()))?;
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.finished.store(false, Ordering::SeqCst);
-        let body: Value = serde_json::from_slice(request.body()).unwrap();
-        assert_eq!(body["stream"], true);
-        assert_eq!(body["stream_options"]["include_usage"], true);
-        assert!(request.url().ends_with("/chat/completions"));
-        sink.emit(b"data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"inspect\"},\"finish_reason\":null}]}\n\n")?;
-        sink.emit(b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"live\"},\"finish_reason\":null}]}\n\n")?;
-        match self.end {
-            StreamEnd::Completed => {
-                let tail = concat!(
-                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\\\"query\\\":\"}}]}}]}\n\n",
-                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"value\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"prompt_cache_hit_tokens\":2}}\n\n",
-                    "data: [DONE]\n\n",
-                );
-                for chunk in tail.as_bytes().chunks(23) {
-                    sink.emit(chunk)?;
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        cancellation: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    cancellation
+                        .check()
+                        .map_err(|signal| ClientError::Cancelled(signal.reason().to_string()))?;
+                    self.calls.fetch_add(1, Ordering::SeqCst);
+                    self.finished.store(false, Ordering::SeqCst);
+                    let body: Value = serde_json::from_slice(request.body()).unwrap();
+                    assert_eq!(body["stream"], true);
+                    assert_eq!(body["stream_options"]["include_usage"], true);
+                    assert!(request.url().ends_with("/chat/completions"));
+                    sink.emit(b"data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"inspect\"},\"finish_reason\":null}]}\n\n")?;
+                    sink.emit(b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"live\"},\"finish_reason\":null}]}\n\n")?;
+                    match self.end {
+                        StreamEnd::Completed => {
+                            let tail = concat!(
+                                "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\\\"query\\\":\"}}]}}]}\n\n",
+                                "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"value\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"prompt_cache_hit_tokens\":2}}\n\n",
+                                "data: [DONE]\n\n",
+                            );
+                            for chunk in tail.as_bytes().chunks(23) {
+                                sink.emit(chunk)?;
+                            }
+                        }
+                        StreamEnd::Truncated => {}
+                        StreamEnd::Cancelled => {
+                            return Err(ClientError::Cancelled("consumer cancelled".into()));
+                        }
+                    }
+                    self.finished.store(true, Ordering::SeqCst);
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("model generation must use the streaming operation")
                 }
             }
-            StreamEnd::Truncated => {}
-            StreamEnd::Cancelled => {
-                return Err(ClientError::Cancelled("consumer cancelled".into()));
-            }
-        }
-        self.finished.store(true, Ordering::SeqCst);
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+        })
     }
 }
 
@@ -111,8 +115,8 @@ impl ModelEventSink for LiveEvents {
     }
 }
 
-#[test]
-fn every_chat_provider_delivers_live_events_and_the_same_complete_result() {
+#[tokio::test]
+async fn every_chat_provider_delivers_live_events_and_the_same_complete_result() {
     let definitions = ProviderConfigRegistry::builtin();
     for definition in definitions.providers().filter(|definition| {
         definition.api_profile == ApiProfile::OpenAiChatCompletions
@@ -129,17 +133,21 @@ fn every_chat_provider_delivers_live_events_and_the_same_complete_result() {
         let runtime = ModelProviderRuntime::builtin_with_client(client.clone());
         let config = provider_config_with_endpoint(id, format!("https://example.test/{id}/v1"));
         let name = "test-model";
-        let model = runtime.build_model(&config, &model_ref(id, name)).unwrap();
+        let model = runtime
+            .build_model(&config, &model_ref(id, name))
+            .await
+            .unwrap();
         let mut events = LiveEvents {
             finished,
             events: Vec::new(),
         };
         let response = model
-            .stream_with_cancellation(
+            .execute_async(
                 &ModelRequest::text("hello"),
                 &CancellationSource::new().token(),
-                &mut events,
+                Some(&mut events),
             )
+            .await
             .unwrap();
         assert_eq!(
             events.events,
@@ -181,7 +189,14 @@ fn every_chat_provider_delivers_live_events_and_the_same_complete_result() {
             );
         }
         assert_eq!(
-            model.invoke(&ModelRequest::text("hello")).unwrap(),
+            model
+                .execute_async(
+                    &ModelRequest::text("hello"),
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None
+                )
+                .await
+                .unwrap(),
             response,
             "{id}"
         );
@@ -193,8 +208,8 @@ fn every_chat_provider_delivers_live_events_and_the_same_complete_result() {
     }
 }
 
-#[test]
-fn incomplete_streams_fail_without_replaying_delivered_content() {
+#[tokio::test]
+async fn incomplete_streams_fail_without_replaying_delivered_content() {
     for end in [StreamEnd::Truncated, StreamEnd::Cancelled] {
         let cancelled = matches!(end, StreamEnd::Cancelled);
         let client = Arc::new(ObservedChatClient {
@@ -208,13 +223,16 @@ fn incomplete_streams_fail_without_replaying_delivered_content() {
                 &provider_config("ollama"),
                 &model_ref("ollama", "test-model"),
             )
+            .await
             .unwrap();
         let mut events = RecordedModelEvents::default();
-        let result = model.stream_with_cancellation(
-            &ModelRequest::text("hello"),
-            &CancellationSource::new().token(),
-            &mut events,
-        );
+        let result = model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &CancellationSource::new().token(),
+                Some(&mut events),
+            )
+            .await;
         if cancelled {
             assert_eq!(
                 result,
@@ -245,8 +263,8 @@ impl ModelEventSink for RejectEvents {
     }
 }
 
-#[test]
-fn receiver_errors_stop_the_stream_and_keep_their_original_category() {
+#[tokio::test]
+async fn receiver_errors_stop_the_stream_and_keep_their_original_category() {
     let client = Arc::new(ObservedChatClient {
         finished: Arc::new(AtomicBool::new(false)),
         calls: AtomicUsize::new(0),
@@ -258,21 +276,24 @@ fn receiver_errors_stop_the_stream_and_keep_their_original_category() {
             &provider_config("ollama"),
             &model_ref("ollama", "test-model"),
         )
+        .await
         .unwrap();
     assert_eq!(
-        model.stream_with_cancellation(
-            &ModelRequest::text("hello"),
-            &CancellationSource::new().token(),
-            &mut RejectEvents
-        ),
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &CancellationSource::new().token(),
+                Some(&mut RejectEvents)
+            )
+            .await,
         Err(ModelProviderError::Unavailable("receiver closed".into()))
     );
     assert_eq!(client.calls.load(Ordering::SeqCst), 1);
     assert!(!client.finished.load(Ordering::SeqCst));
 }
 
-#[test]
-fn declared_unary_endpoints_complete_but_reject_stream_requests_before_sending() {
+#[tokio::test]
+async fn declared_unary_endpoints_complete_but_reject_stream_requests_before_sending() {
     let definition = ProviderDefinition::new(
         provider_id("unary"),
         "Unary",
@@ -291,14 +312,17 @@ fn declared_unary_endpoints_complete_but_reject_stream_requests_before_sending()
             &provider_config_with_endpoint("unary", "https://example.test/v1"),
             &model_ref("unary", "test-model"),
         )
+        .await
         .unwrap();
     let mut events = RecordedModelEvents::default();
     assert_eq!(
-        model.stream_with_cancellation(
-            &ModelRequest::text("hello"),
-            &CancellationSource::new().token(),
-            &mut events
-        ),
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &CancellationSource::new().token(),
+                Some(&mut events)
+            )
+            .await,
         Err(ModelProviderError::Unavailable(
             "the configured model endpoint does not support streaming".into()
         ))
@@ -306,7 +330,15 @@ fn declared_unary_endpoints_complete_but_reject_stream_requests_before_sending()
     assert!(client.request.lock().unwrap().is_none());
     assert!(events.0.is_empty());
     assert_eq!(
-        model.invoke(&ModelRequest::text("hello")).unwrap().text(),
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .unwrap()
+            .text(),
         "complete"
     );
     assert_eq!(
@@ -315,8 +347,8 @@ fn declared_unary_endpoints_complete_but_reject_stream_requests_before_sending()
     );
 }
 
-#[test]
-fn real_http_delivers_a_delta_while_the_server_is_waiting_to_finish() {
+#[tokio::test]
+async fn real_http_delivers_a_delta_while_the_server_is_waiting_to_finish() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
@@ -351,12 +383,15 @@ fn real_http_delivers_a_delta_while_the_server_is_waiting_to_finish() {
             &provider_config_with_endpoint("ollama", format!("http://{address}/v1")),
             &model_ref("ollama", "test-model"),
         )
+        .await
         .unwrap();
-    let result = model.stream_with_cancellation(
-        &ModelRequest::text("hello"),
-        &CancellationSource::new().token(),
-        &mut Notify(sender),
-    );
+    let result = model
+        .execute_async(
+            &ModelRequest::text("hello"),
+            &CancellationSource::new().token(),
+            Some(&mut Notify(sender)),
+        )
+        .await;
     let request = server.join().unwrap();
     assert_eq!(result.unwrap().text(), "live");
     assert!(request.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
@@ -364,8 +399,8 @@ fn real_http_delivers_a_delta_while_the_server_is_waiting_to_finish() {
     assert_eq!(body["stream"], true);
 }
 
-#[test]
-fn cancelled_model_calls_do_not_start_an_operation() {
+#[tokio::test]
+async fn cancelled_model_calls_do_not_start_an_operation() {
     let client = Arc::new(ObservedChatClient {
         finished: Arc::new(AtomicBool::new(false)),
         calls: AtomicUsize::new(0),
@@ -377,19 +412,24 @@ fn cancelled_model_calls_do_not_start_an_operation() {
             &provider_config("ollama"),
             &model_ref("ollama", "test-model"),
         )
+        .await
         .unwrap();
     let cancellation = CancellationSource::new();
     cancellation.cancel();
     assert!(matches!(
-        model.stream_with_cancellation(
-            &ModelRequest::text("hello"),
-            &cancellation.token(),
-            &mut RecordedModelEvents::default()
-        ),
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &cancellation.token(),
+                Some(&mut RecordedModelEvents::default())
+            )
+            .await,
         Err(ModelProviderError::Cancelled(_))
     ));
     assert!(matches!(
-        model.invoke_with_cancellation(&ModelRequest::text("hello"), &cancellation.token()),
+        model
+            .execute_async(&ModelRequest::text("hello"), &cancellation.token(), None)
+            .await,
         Err(ModelProviderError::Cancelled(_))
     ));
     assert_eq!(client.calls.load(Ordering::SeqCst), 0);

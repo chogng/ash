@@ -79,7 +79,7 @@ impl<C: ActionClassifier> ActionPolicyEngine<C> {
         self.exec_policy.revision()
     }
 
-    pub fn decide(
+    pub async fn decide(
         &self,
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
@@ -106,23 +106,16 @@ impl<C: ActionClassifier> ActionPolicyEngine<C> {
             return Ok(ExecutionDecision::RunSandboxed(*policy));
         }
 
-        self.finish_review(request, self.classifier.classify(request, cancellation))
+        self.finish_review(
+            request,
+            self.classifier.classify_async(request, cancellation).await,
+        )
     }
 
     /// Applies classifier review after another authoritative policy already returned `AskUser`.
     ///
     /// This entry point intentionally skips sandbox routing and deterministic evaluation. Hosts
     /// may call it only after the same exact request has passed their authoritative action policy.
-    pub fn review_after_authoritative_ask_user(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, PolicyError> {
-        self.ensure_revision(request)?;
-        self.finish_review(request, self.classifier.classify(request, cancellation))
-    }
-
-    /// Async counterpart with the same revision check and assessment validation.
     pub async fn review_after_authoritative_ask_user_async(
         &self,
         request: &ActionReviewRequest,

@@ -9,7 +9,6 @@ use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;
 use ash_protocol::ToolName;
 use ash_protocol::TurnStatus;
-use core_api::CoreError;
 use core_api::ModelSelection;
 use core_api::ModelService;
 use core_api::SequenceExpectation;
@@ -23,35 +22,38 @@ use std::time::Instant;
 struct HookToolCallingModel(AtomicUsize);
 
 impl ModelService for HookToolCallingModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
-        Ok(ModelResponse {
-            output: if first {
-                vec![ResponseItem::ToolCall(ToolCall {
-                    id: ToolCallId::new("hook-test-tool").unwrap(),
-                    name: ToolName::new("shell-command").unwrap(),
-                    arguments: serde_json::json!({"program":"/bin/sh", "arguments":["-c", "printf hook-test-executed"], "working_directory":"."}),
-                })]
-            } else {
-                vec![ResponseItem::Text("done".into())]
-            },
-            usage: None,
-            billing: None,
-            stop_reason: if first {
-                StopReason::ToolUse
-            } else {
-                StopReason::Completed
-            },
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+            Ok(ModelResponse {
+                output: if first {
+                    vec![ResponseItem::ToolCall(ToolCall {
+                        id: ToolCallId::new("hook-test-tool").unwrap(),
+                        name: ToolName::new("shell-command").unwrap(),
+                        arguments: serde_json::json!({"program":"/bin/sh", "arguments":["-c", "printf hook-test-executed"], "working_directory":"."}),
+                    })]
+                } else {
+                    vec![ResponseItem::Text("done".into())]
+                },
+                usage: None,
+                billing: None,
+                stop_reason: if first {
+                    StopReason::ToolUse
+                } else {
+                    StopReason::Completed
+                },
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_hook_processes_publish_results_and_replay_without_reexecution() {
     for (script, expected, executed) in [
         (
@@ -92,6 +94,7 @@ async fn real_hook_processes_publish_results_and_replay_without_reexecution() {
                 .with_agent_model_service(Arc::new(HookToolCallingModel(AtomicUsize::new(0)))),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         let thread = server
             .start_thread(StartThreadRequest {
@@ -135,7 +138,7 @@ async fn real_hook_processes_publish_results_and_replay_without_reexecution() {
             .unwrap();
         let mut connections = [server.connection(), server.connection()];
         for connection in &mut connections {
-            let initialized: serde_json::Value = serde_json::from_str(&server.handle_json(connection, &serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"hook-test", "version":"1"}, "capabilities":{}}}).to_string())).unwrap();
+            let initialized: serde_json::Value = serde_json::from_str(&server.handle_json(connection, &serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"hook-test", "version":"1"}, "capabilities":{}}}).to_string()).await).unwrap();
             assert!(initialized.get("result").is_some(), "{initialized}");
             server.updates.subscribe_session_thread(
                 connection.connection_id,
@@ -273,6 +276,7 @@ async fn real_hook_processes_publish_results_and_replay_without_reexecution() {
                 .with_dir_root(directory.path()),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         let restored_snapshot = restored
             .threads

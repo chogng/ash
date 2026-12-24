@@ -30,7 +30,7 @@ pub(crate) struct InlineFollowUpTurn {
     pub(crate) status: TurnStatus,
 }
 
-pub(super) fn submit<T: JsonRpcTransport>(
+pub(super) async fn submit<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     source: &ActiveConversation,
     source_turn_id: Option<TurnId>,
@@ -39,9 +39,12 @@ pub(super) fn submit<T: JsonRpcTransport>(
 ) -> Result<(), String> {
     let source_turn_id = source
         .side_chat_source_turn(client, source_turn_id)
+        .await
         .map_err(|error| error.to_string())?;
     let command_id = submission.command_id.clone();
-    let input = materialize_submission(client, submission).map_err(|error| error.to_string())?;
+    let input = materialize_submission(client, submission)
+        .await
+        .map_err(|error| error.to_string())?;
     let result = client
         .request_session(SessionRequestParams {
             command_id,
@@ -58,6 +61,7 @@ pub(super) fn submit<T: JsonRpcTransport>(
                 input,
             }),
         })
+        .await
         .and_then(super::active::expect_thread_result)
         .map_err(|error| error.to_string())?;
     if &result.session.session_id != source.session_id() {
@@ -66,12 +70,12 @@ pub(super) fn submit<T: JsonRpcTransport>(
     Ok(())
 }
 
-pub(crate) fn read<T: JsonRpcTransport>(
+pub(crate) async fn read<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     scope: &ThreadRequestScope,
 ) -> Result<Vec<InlineFollowUpTurn>, String> {
     let mut follow_ups = Vec::new();
-    for summary in list(client, scope)? {
+    for summary in list(client, scope).await? {
         let Some((_, source_turn_id)) = summary
             .origin
             .as_ref()
@@ -79,7 +83,7 @@ pub(crate) fn read<T: JsonRpcTransport>(
         else {
             continue;
         };
-        for turn in read_turns(client, scope, &summary, source_turn_id)? {
+        for turn in read_turns(client, scope, &summary, source_turn_id).await? {
             let question = turn.items.iter().find_map(|item| match item {
                 ThreadItem::UserMessage { text, .. } => {
                     Some(text.strip_prefix("/ask ").unwrap_or(text).to_owned())
@@ -116,7 +120,7 @@ pub(crate) fn read<T: JsonRpcTransport>(
     Ok(follow_ups)
 }
 
-fn read_turns<T: JsonRpcTransport>(
+async fn read_turns<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     scope: &ThreadRequestScope,
     summary: &SessionThread,
@@ -130,7 +134,7 @@ fn read_turns<T: JsonRpcTransport>(
     let mut seen = BTreeSet::new();
     let mut pages = Vec::new();
     loop {
-        let read = read_thread(client, scope, summary, Some(history))?;
+        let read = read_thread(client, scope, summary, Some(history)).await?;
         let mut turns = read.thread.turns;
         if let Some(source_index) = turns
             .iter()
@@ -156,7 +160,7 @@ fn read_turns<T: JsonRpcTransport>(
     Ok(pages.into_iter().rev().flatten().collect())
 }
 
-fn list<T: JsonRpcTransport>(
+async fn list<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     scope: &ThreadRequestScope,
 ) -> Result<Vec<SessionThread>, String> {
@@ -164,6 +168,7 @@ fn list<T: JsonRpcTransport>(
         .read_session(SessionReadParams {
             session_id: scope.session_id().clone(),
         })
+        .await
         .map_err(|error| error.to_string())?
         .session;
     if &session.session_id != scope.session_id() {
@@ -184,7 +189,7 @@ fn list<T: JsonRpcTransport>(
     Ok(threads)
 }
 
-fn read_thread<T: JsonRpcTransport>(
+async fn read_thread<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     scope: &ThreadRequestScope,
     summary: &SessionThread,
@@ -196,6 +201,7 @@ fn read_thread<T: JsonRpcTransport>(
             thread_id: summary.thread_id.clone(),
             history,
         })
+        .await
         .map_err(|error| error.to_string())?;
     let thread = &read.thread;
     if thread.thread_id != summary.thread_id

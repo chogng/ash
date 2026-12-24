@@ -3,11 +3,9 @@ use crate::OllamaError;
 use crate::PullEvent;
 use crate::PullProgressSink;
 use ash_async_utils::CancellationSource;
-use ash_client::ClientError;
 use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
-use ash_client::OperationStreamSink;
 use semver::Version;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -25,11 +23,29 @@ impl Default for FakeClient {
 }
 
 impl OperationClient for FakeClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        let body = match request.url() {
-            "http://localhost:11434/api/version" => br#"{"version":"0.32.3"}"#.to_vec(),
-            "http://localhost:11434/api/tags" => br#"{
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.requests.lock().unwrap().push(request.clone());
+                    sink.emit(
+            br#"{"status":"pulling layers","digest":"sha256:a","total":100,"completed":25}"#,
+        )?;
+                    sink.emit(b"\n")?;
+                    sink.emit(br#"{"status":"success"}"#)?;
+                    sink.emit(b"\n")?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    self.requests.lock().unwrap().push(request.clone());
+                    let body = match request.url() {
+                        "http://localhost:11434/api/version" => br#"{"version":"0.32.3"}"#.to_vec(),
+                        "http://localhost:11434/api/tags" => br#"{
                 "models": [{
                     "name": "llama3.1:8b",
                     "modified_at": "2026-09-03T00:00:00Z",
@@ -44,45 +60,39 @@ impl OperationClient for FakeClient {
                     }
                 }]
             }"#
-            .to_vec(),
-            "http://localhost:11434/api/show" => {
-                br#"{"capabilities":["completion","tools"]}"#.to_vec()
+                        .to_vec(),
+                        "http://localhost:11434/api/show" => {
+                            br#"{"capabilities":["completion","tools"]}"#.to_vec()
+                        }
+                        endpoint => panic!("unexpected endpoint: {endpoint}"),
+                    };
+                    Ok(ClientResponse::new(200, Vec::new(), body))
+                }
             }
-            endpoint => panic!("unexpected endpoint: {endpoint}"),
-        };
-        Ok(ClientResponse::new(200, Vec::new(), body))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        sink.emit(
-            br#"{"status":"pulling layers","digest":"sha256:a","total":100,"completed":25}"#,
-        )?;
-        sink.emit(b"\n")?;
-        sink.emit(br#"{"status":"success"}"#)?;
-        sink.emit(b"\n")?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+        })
     }
 }
 
 struct StreamingClient(Vec<u8>);
 
 impl OperationClient for StreamingClient {
-    fn execute(&self, _request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("streaming test must use execute_streaming")
-    }
-
-    fn execute_streaming(
-        &self,
-        _request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        sink.emit(&self.0)?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        _request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    sink.emit(&self.0)?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("streaming test must use execute_streaming")
+                }
+            }
+        })
     }
 }
 
@@ -96,8 +106,8 @@ impl PullProgressSink for Events {
     }
 }
 
-#[test]
-fn status_uses_explicit_ollama_endpoints_and_preserves_model_metadata() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_uses_explicit_ollama_endpoints_and_preserves_model_metadata() {
     let transport = Arc::new(FakeClient::default());
     let client = OllamaClient::from_openai_compatible_base_url(
         "http://localhost:11434/v1",
@@ -105,7 +115,10 @@ fn status_uses_explicit_ollama_endpoints_and_preserves_model_metadata() {
     )
     .unwrap();
 
-    let status = client.status(&CancellationSource::new().token()).unwrap();
+    let status = client
+        .status(&CancellationSource::new().token())
+        .await
+        .unwrap();
 
     assert_eq!(status.version, Version::new(0, 32, 3));
     assert_eq!(status.models.len(), 1);
@@ -130,8 +143,8 @@ fn custom_base_keeps_its_explicit_path_prefix() {
     assert_eq!(client.host_root(), "https://models.example.test/ollama");
 }
 
-#[test]
-fn show_model_reads_declared_capabilities() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn show_model_reads_declared_capabilities() {
     let transport = Arc::new(FakeClient::default());
     let client = OllamaClient::from_openai_compatible_base_url(
         "http://localhost:11434/v1",
@@ -141,6 +154,7 @@ fn show_model_reads_declared_capabilities() {
 
     let model = client
         .show_model("llama3.1:8b", &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert_eq!(model.supports("completion"), Some(true));
@@ -160,8 +174,8 @@ fn endpoint_rejects_non_v1_paths_instead_of_guessing() {
     assert!(matches!(result, Err(OllamaError::InvalidEndpoint(_))));
 }
 
-#[test]
-fn pull_decodes_split_ndjson_progress_and_requires_success() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_decodes_split_ndjson_progress_and_requires_success() {
     let transport = Arc::new(FakeClient::default());
     let client = OllamaClient::from_openai_compatible_base_url(
         "http://localhost:11434/v1",
@@ -176,6 +190,7 @@ fn pull_decodes_split_ndjson_progress_and_requires_success() {
             &CancellationSource::new().token(),
             &mut events,
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -196,8 +211,8 @@ fn pull_decodes_split_ndjson_progress_and_requires_success() {
     assert_eq!(requests[0].retry_policy(), ash_client::RetryPolicy::never());
 }
 
-#[test]
-fn pull_rejects_an_oversized_complete_progress_line() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_rejects_an_oversized_complete_progress_line() {
     let oversized = format!(
         "{{\"status\":\"{}\"}}\n",
         "x".repeat(super::client::MAX_PROGRESS_LINE_BYTES)
@@ -211,6 +226,7 @@ fn pull_rejects_an_oversized_complete_progress_line() {
 
     let error = client
         .pull_model("llama3.1:8b", &cancellation.token(), &mut progress)
+        .await
         .unwrap_err();
 
     assert_eq!(

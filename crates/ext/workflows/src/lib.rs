@@ -285,22 +285,25 @@ impl Runtime<'_> {
     }
 
     /// Replays committed workflow actions through the host's admission authority.
-    pub async fn recover(
+    pub async fn recover<F>(
         &self,
-        mut submit: impl AsyncFnMut(
-            &ThreadId,
+        mut submit: impl FnMut(
+            ThreadId,
             StartTurnRequest,
             Option<protocol::TurnModelRouting>,
-            Option<&ash_core::ThreadEventPrecondition>,
-        ) -> Result<ash_core::StartTurnResult, CoreError>,
-    ) -> Result<usize, CoreError> {
+            Option<ash_core::ThreadEventPrecondition>,
+        ) -> F,
+    ) -> Result<usize, CoreError>
+    where
+        F: Future<Output = Result<ash_core::StartTurnResult, CoreError>> + Send,
+    {
         let pending = self.store.pending().await?;
         let count = pending.len();
         for (root, plan) in pending {
             let precondition = plan.submission.precondition.clone();
             match self
-                .finish(&root, plan, async |thread, request, routing| {
-                    submit(thread, request, routing, precondition.as_ref()).await
+                .finish(&root, plan, |thread: &ThreadId, request, routing| {
+                    submit(thread.clone(), request, routing, precondition)
                 })
                 .await
             {

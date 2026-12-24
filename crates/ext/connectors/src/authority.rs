@@ -5,8 +5,6 @@ use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
-use std::sync::mpsc;
-use std::time::Duration;
 
 use crate::ConnectorConnection;
 use crate::ConnectorConnectionState;
@@ -239,16 +237,14 @@ impl ConnectorAuthority {
     }
 
     pub fn subscribe(&self) -> ConnectorAuthoritySubscription {
-        ConnectorAuthoritySubscription {
-            receiver: self.inner.subscribers.subscribe().0,
-        }
+        self.inner.subscribers.subscribe().0
     }
 
-    /// Explicit unsubscription wakes a blocking notification worker during shutdown.
+    /// Explicit unsubscription closes the notification stream during shutdown.
     pub fn subscribe_cancellable(
         &self,
     ) -> (
-        mpsc::Receiver<ConnectorSnapshotGeneration>,
+        tokio::sync::mpsc::UnboundedReceiver<ConnectorSnapshotGeneration>,
         impl FnOnce() + Send + Sync + use<>,
     ) {
         self.inner.subscribers.subscribe()
@@ -475,22 +471,18 @@ impl ConnectorAuthority {
     }
 
     /// Authentication providers may refresh or revoke a retained account while runtime use is paused.
-    pub(crate) fn with_account_invocation<T>(
+    pub(crate) fn acquire_account_invocation(
         &self,
         connector_id: &ConnectorId,
         connection_generation: crate::ConnectorConnectionGeneration,
         definition_digest: &ConnectorDefinitionDigest,
-        operation: impl FnOnce() -> T,
-    ) -> Option<T> {
-        let lease = self.acquire_invocation(
+    ) -> Option<ConnectorInvocationLease> {
+        self.acquire_invocation(
             connector_id,
             connection_generation,
             definition_digest,
             InvocationKind::Authorization,
-        )?;
-        let result = operation();
-        drop(lease);
-        Some(result)
+        )
     }
 
     fn acquire_invocation(
@@ -642,23 +634,9 @@ fn connection_for_definition(
         .map_err(domain_error)
 }
 
-/// Blocking subscription to committed Connector authority generations.
-pub struct ConnectorAuthoritySubscription {
-    receiver: mpsc::Receiver<ConnectorSnapshotGeneration>,
-}
-
-impl ConnectorAuthoritySubscription {
-    pub fn try_recv(&self) -> Result<ConnectorSnapshotGeneration, mpsc::TryRecvError> {
-        self.receiver.try_recv()
-    }
-
-    pub fn recv_timeout(
-        &self,
-        timeout: Duration,
-    ) -> Result<ConnectorSnapshotGeneration, mpsc::RecvTimeoutError> {
-        self.receiver.recv_timeout(timeout)
-    }
-}
+/// Ordered stream of committed changes.
+pub type ConnectorAuthoritySubscription =
+    tokio::sync::mpsc::UnboundedReceiver<ConnectorSnapshotGeneration>;
 
 pub(super) fn event_for_request(
     snapshot: &ConnectorSnapshot,

@@ -18,8 +18,8 @@ use ash_secrets::UnavailableSecretStore;
 use serde::Deserialize;
 use serde::Serialize;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::Duration;
+use tokio::sync::Mutex;
 
 struct ChannelClient {
     url: String,
@@ -56,10 +56,10 @@ impl ChannelClient {
             http,
         })
     }
-    fn read(&self) -> Result<ChannelSnapshot, ChannelError> {
-        self.snapshot("read", self.credential.expose(), None)
+    async fn read(&self) -> Result<ChannelSnapshot, ChannelError> {
+        self.snapshot("read", self.credential.expose(), None).await
     }
-    fn create(
+    async fn create(
         &self,
         administrator: &str,
         name: &str,
@@ -77,32 +77,35 @@ impl ChannelClient {
                 .map_err(|_| ChannelError::Invalid)?,
             ),
         )
+        .await
     }
-    fn edit(&self, edit: ChannelEditParams) -> Result<ChannelSnapshot, ChannelError> {
+    async fn edit(&self, edit: ChannelEditParams) -> Result<ChannelSnapshot, ChannelError> {
         self.snapshot(
             "edit",
             self.credential.expose(),
             Some(serde_json::to_value(edit).map_err(|_| ChannelError::Invalid)?),
         )
+        .await
     }
-    fn invite(&self, invite: ChannelInvite) -> Result<ChannelSnapshot, ChannelError> {
+    async fn invite(&self, invite: ChannelInvite) -> Result<ChannelSnapshot, ChannelError> {
         self.snapshot(
             "invite",
             self.credential.expose(),
             Some(serde_json::to_value(invite).map_err(|_| ChannelError::Invalid)?),
         )
+        .await
     }
-    fn snapshot(
+    async fn snapshot(
         &self,
         action: &str,
         token: &str,
         body: Option<serde_json::Value>,
     ) -> Result<ChannelSnapshot, ChannelError> {
-        let snapshot = self.request(action, token, body)?;
+        let snapshot = self.request(action, token, body).await?;
         crate::channels::validate_snapshot(&snapshot).map_err(|_| ChannelError::Transport)?;
         Ok(snapshot)
     }
-    fn request<T: serde::de::DeserializeOwned>(
+    async fn request<T: serde::de::DeserializeOwned>(
         &self,
         action: &str,
         token: &str,
@@ -128,6 +131,7 @@ impl ChannelClient {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| ChannelError::Transport)?;
         match response.status() {
             200 => serde_json::from_slice(response.body()).map_err(|_| ChannelError::Transport),
@@ -169,18 +173,21 @@ impl ChannelAccount {
     pub fn set_network_policy(&mut self, policy: OutboundNetworkPolicy) {
         self.network = policy;
     }
-    pub fn read(&self) -> Result<Option<ChannelConnection>, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+    pub async fn read(&self) -> Result<Option<ChannelConnection>, ChannelError> {
+        let _operation = self.operations.lock().await;
         let Some(client) = self.load()? else {
             return Ok(None);
         };
         Ok(Some(ChannelConnection {
             server_url: client.url.clone(),
-            snapshot: client.read()?,
+            snapshot: client.read().await?,
         }))
     }
-    pub fn connect(&self, params: ChannelConnectParams) -> Result<ChannelConnection, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+    pub async fn connect(
+        &self,
+        params: ChannelConnectParams,
+    ) -> Result<ChannelConnection, ChannelError> {
+        let _operation = self.operations.lock().await;
         let client = match params {
             ChannelConnectParams::Join {
                 server_url,
@@ -199,7 +206,7 @@ impl ChannelAccount {
                 // A definitive rejection restores the previous account; an uncertain network outcome does not replay writes.
                 let previous = self.store.load(&key()).map_err(|_| ChannelError::Storage)?;
                 self.save(&client)?;
-                if let Err(error) = client.create(&administrator, &name, &member_name) {
+                if let Err(error) = client.create(&administrator, &name, &member_name).await {
                     if error != ChannelError::Transport {
                         if let Some(previous) = previous {
                             self.store
@@ -216,81 +223,90 @@ impl ChannelAccount {
                 client
             }
         };
-        let snapshot = client.read()?;
+        let snapshot = client.read().await?;
         self.save(&client)?;
         Ok(ChannelConnection {
             server_url: client.url,
             snapshot,
         })
     }
-    pub fn edit(&self, params: ChannelEditParams) -> Result<ChannelConnection, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+    pub async fn edit(&self, params: ChannelEditParams) -> Result<ChannelConnection, ChannelError> {
+        let _operation = self.operations.lock().await;
         let client = self.load()?.ok_or(ChannelError::Denied)?;
-        let snapshot = client.edit(params)?;
+        let snapshot = client.edit(params).await?;
         Ok(ChannelConnection {
             server_url: client.url,
             snapshot,
         })
     }
-    pub fn invite(&self, params: ChannelInviteParams) -> Result<ChannelInvitation, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+    pub async fn invite(
+        &self,
+        params: ChannelInviteParams,
+    ) -> Result<ChannelInvitation, ChannelError> {
+        let _operation = self.operations.lock().await;
         let client = self.load()?.ok_or(ChannelError::Denied)?;
         let credential = ChannelCredential::generate()?;
-        client.invite(ChannelInvite {
-            params,
-            credential: credential.expose().into(),
-        })?;
+        client
+            .invite(ChannelInvite {
+                params,
+                credential: credential.expose().into(),
+            })
+            .await?;
         Ok(ChannelInvitation {
             server_url: client.url,
             credential: credential.expose().into(),
         })
     }
     /// Explicit backup for reconnecting as the same member; regular snapshots never expose it.
-    pub fn sign_in_key(&self) -> Result<ChannelInvitation, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+    pub async fn sign_in_key(&self) -> Result<ChannelInvitation, ChannelError> {
+        let _operation = self.operations.lock().await;
         let client = self.load()?.ok_or(ChannelError::Denied)?;
-        client.read()?;
+        client.read().await?;
         Ok(ChannelInvitation {
             server_url: client.url,
             credential: client.credential.expose().into(),
         })
     }
 
-    pub fn messages(
+    pub async fn messages(
         &self,
         params: ChannelMessagesParams,
     ) -> Result<ChannelMessagePage, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+        let _operation = self.operations.lock().await;
         let client = self.load()?.ok_or(ChannelError::Denied)?;
         if params.server_url != client.url {
             return Err(ChannelError::Denied);
         }
-        let page: ChannelMessagePage = client.request(
-            "messages",
-            client.credential.expose(),
-            Some(serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?),
-        )?;
+        let page: ChannelMessagePage = client
+            .request(
+                "messages",
+                client.credential.expose(),
+                Some(serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?),
+            )
+            .await?;
         validate_page(&page).map_err(|_| ChannelError::Transport)?;
         Ok(page)
     }
 
-    pub fn resource(
+    pub async fn resource(
         &self,
         params: ChannelResourceParams,
         kind: ChannelResourceKind,
     ) -> Result<ChannelResourceAccess, ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+        let _operation = self.operations.lock().await;
         let client = self.load()?.ok_or(ChannelError::Denied)?;
         let action = match kind {
             ChannelResourceKind::Notes => "notes",
             ChannelResourceKind::Call => "call",
         };
         let expected_resource = format!("{}{}", kind.prefix(), params.channel_id);
-        let mut result: ChannelResourceAccess = client.request(
-            action,
-            client.credential.expose(),
-            Some(serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?),
-        )?;
+        let mut result: ChannelResourceAccess = client
+            .request(
+                action,
+                client.credential.expose(),
+                Some(serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?),
+            )
+            .await?;
         ChannelCredential::parse(result.credential.clone()).map_err(|_| ChannelError::Transport)?;
         if result.resource_id != expected_resource {
             return Err(ChannelError::Transport);
@@ -299,8 +315,8 @@ impl ChannelAccount {
         Ok(result)
     }
 
-    pub fn disconnect(&self) -> Result<(), ChannelError> {
-        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+    pub async fn disconnect(&self) -> Result<(), ChannelError> {
+        let _operation = self.operations.lock().await;
         self.store
             .delete(&key())
             .map_err(|_| ChannelError::Storage)?;

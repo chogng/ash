@@ -6,22 +6,29 @@ use async_utils::CancellationToken;
 use http_client::HttpHeader;
 use http_client::HttpMethod;
 
-type Operation = fn(&Client<'_>, &CancellationToken) -> Result<(), RequestError>;
+type Operation = for<'a> fn(
+    &'a Client<'_>,
+    &'a CancellationToken,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<(), RequestError>> + 'a>,
+>;
 
-#[test]
-fn subscription_routes_preserve_auth_cancel_status_and_never_retry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_routes_preserve_auth_cancel_status_and_never_retry() {
     let operations: &[(&str, &str, Operation)] = &[
         ("models-v2", r#"{"data":[]}"#, |c, t| {
-            c.read_models(t).map(|_| ())
+            Box::pin(async move { c.read_models(t).await.map(|_| ()) })
         }),
         (
             "user?include=subscription",
             r#"{"userId":"user-1"}"#,
-            |c, t| c.read_account(t).map(|_| ()),
+            |c, t| Box::pin(async move { c.read_account(t).await.map(|_| ()) }),
         ),
-        ("settings", "{}", |c, t| c.read_settings(t).map(|_| ())),
+        ("settings", "{}", |c, t| {
+            Box::pin(async move { c.read_settings(t).await.map(|_| ()) })
+        }),
         ("billing?format=credits", r#"{"config":null}"#, |c, t| {
-            c.read_billing(t).map(|_| ())
+            Box::pin(async move { c.read_billing(t).await.map(|_| ()) })
         }),
     ];
     for (path, body, run) in operations {
@@ -40,7 +47,7 @@ fn subscription_routes_preserve_auth_cancel_status_and_never_retry() {
             );
             let client = Client::new(&transport, &target).unwrap();
             let cancel = CancellationSource::new();
-            let result = run(&client, &cancel.token());
+            let result = run(&client, &cancel.token()).await;
             assert_eq!(
                 result,
                 if status == 200 {
@@ -59,14 +66,17 @@ fn subscription_routes_preserve_auth_cancel_status_and_never_retry() {
             }
             drop(requests);
             cancel.cancel();
-            assert_eq!(run(&client, &cancel.token()), Err(RequestError::Cancelled));
+            assert_eq!(
+                run(&client, &cancel.token()).await,
+                Err(RequestError::Cancelled)
+            );
             assert_eq!(transport.requests.lock().unwrap().len(), 1);
         }
     }
 }
 
-#[test]
-fn credits_keep_fractional_percent_exact_cents_and_missing_fields() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credits_keep_fractional_percent_exact_cents_and_missing_fields() {
     let transport = Transport::response(
         200,
         r#"{"config":{"creditUsagePercent":105.125,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-09-28T00:00:00Z"},"prepaidBalance":{"val":"9007199254740993"},"onDemandUsed":{},"isUnifiedBillingUser":false,"history":[{"billingCycle":{"year":2026,"month":8},"totalUsed":{"val":123}}]}}"#,
@@ -82,6 +92,7 @@ fn credits_keep_fractional_percent_exact_cents_and_missing_fields() {
     let data = Client::new(&transport, &target)
         .unwrap()
         .read_billing(&CancellationSource::new().token())
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(data.credit_usage_percent, Some(105.125));
@@ -102,14 +113,15 @@ fn credits_keep_fractional_percent_exact_cents_and_missing_fields() {
         assert_eq!(
             Client::new(&transport, &target)
                 .unwrap()
-                .read_billing(&CancellationSource::new().token()),
+                .read_billing(&CancellationSource::new().token())
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }
 }
 
-#[test]
-fn account_settings_follow_the_upstream_shapes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_settings_follow_the_upstream_shapes() {
     let target = ResolvedApiTarget::new(
         BASE_URL,
         vec![],
@@ -126,6 +138,7 @@ fn account_settings_follow_the_upstream_shapes() {
     let account = Client::new(&transport, &target)
         .unwrap()
         .read_account(&token)
+        .await
         .unwrap();
     assert_eq!(account.subscription_tier.as_deref(), Some("SuperGrokPro"));
     assert_eq!(account.email, None);
@@ -137,6 +150,7 @@ fn account_settings_follow_the_upstream_shapes() {
     let settings = Client::new(&transport, &target)
         .unwrap()
         .read_settings(&token)
+        .await
         .unwrap();
     assert_eq!(settings.allow_access, Some(false));
     assert_eq!(settings.on_demand_enabled, Some(false));
@@ -144,7 +158,8 @@ fn account_settings_follow_the_upstream_shapes() {
     assert_eq!(
         Client::new(&transport, &target)
             .unwrap()
-            .read_account(&token),
+            .read_account(&token)
+            .await,
         Err(RequestError::InvalidResponse)
     );
 }

@@ -11,14 +11,14 @@ contract = { package = "ash-queue-contract", path = "../../queue-contract" }
 extension-api = { package = "ash-extension-api", path = "../extension-api" }
 extension-items = { workspace = true }
 ash-sqlite.workspace = true
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 protocol = { package = "ash-protocol", path = "../../protocol" }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
-tokio = {workspace = true, features = ["macros", "rt-multi-thread", "sync"]}
 tempfile = { workspace = true }
 
 [lints]

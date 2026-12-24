@@ -71,13 +71,6 @@ pub trait ContinuationContributor: Send + Sync {
 
 /// Reviews an exact prepared action; only ActionPolicy may turn an assessment into authority.
 pub trait ApprovalReviewContributor: Send + Sync {
-    fn review(
-        &self,
-        request: &ash_action_policy::ActionReviewRequest,
-        cancellation: &async_utils::CancellationToken,
-        execution: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<ash_protocol::ClassifierAssessment, ExtensionError>;
-
     fn review_async<'a>(
         &'a self,
         request: &'a ash_action_policy::ActionReviewRequest,
@@ -89,9 +82,7 @@ pub trait ApprovalReviewContributor: Send + Sync {
                 + Send
                 + 'a,
         >,
-    > {
-        Box::pin(async move { self.review(request, cancellation, execution) })
-    }
+    >;
 }
 
 /// Facts emitted only after the matching Tool lifecycle event has committed.

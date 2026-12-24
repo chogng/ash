@@ -55,7 +55,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -110,9 +109,10 @@ enum AttemptState {
 pub(crate) struct GitHubAuthenticationRuntime {
     executable: PathBuf,
     configurations: Vec<GitHubBrowserConfig>,
-    supervisor: OnceLock<ExtensionHostSupervisor>,
+    executor: tokio::runtime::Handle,
+    supervisor: tokio::sync::OnceCell<ExtensionHostSupervisor>,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
-    lifecycle: Mutex<()>,
+    lifecycle: tokio::sync::Mutex<()>,
     allowed_http: Arc<Mutex<BTreeSet<String>>>,
     http: Arc<dyn HttpClient>,
     secrets: Arc<dyn SecretStore>,
@@ -145,9 +145,10 @@ impl GitHubAuthenticationRuntime {
         Ok(Arc::new(Self {
             executable,
             configurations,
-            supervisor: OnceLock::new(),
+            executor: tokio::runtime::Handle::current(),
+            supervisor: tokio::sync::OnceCell::new(),
             policy,
-            lifecycle: Mutex::new(()),
+            lifecycle: tokio::sync::Mutex::new(()),
             allowed_http: Arc::new(Mutex::new(urls)),
             http,
             secrets,
@@ -204,19 +205,16 @@ impl GitHubAuthenticationRuntime {
         )
         .map_err(|_| unavailable())
     }
-    fn start(&self) -> Result<&ExtensionHostSupervisor, LoginError> {
-        let _lifecycle = self.lifecycle.lock().map_err(|_| unavailable())?;
+    async fn start(&self) -> Result<&ExtensionHostSupervisor, LoginError> {
+        let _lifecycle = self.lifecycle.lock().await;
         if !self.policy.is_extension_enabled(EXTENSION_ID) {
             return Err(unavailable());
         }
         // Account and credential requests share one supervisor, including across directories.
-        let supervisor = match self.supervisor.get() {
-            Some(supervisor) => supervisor,
-            None => {
-                let supervisor = self.create_supervisor()?;
-                self.supervisor.get_or_init(|| supervisor)
-            }
-        };
+        let supervisor = self
+            .supervisor
+            .get_or_try_init(|| async { self.create_supervisor() })
+            .await?;
         let allowed = self.allowed_http.clone();
         let background_http = self.http.clone();
         let background_secrets = self.secrets.clone();
@@ -224,19 +222,26 @@ impl GitHubAuthenticationRuntime {
             .start_with_client(
                 None,
                 Some(Arc::new(move |_, operation, cancellation, _| {
-                    let ExtensionClientOperation::CoreService { request } = operation else {
-                        return Err(denied());
-                    };
-                    let response = service(
-                        request,
-                        &allowed,
-                        background_http.as_ref(),
-                        background_secrets.as_ref(),
-                        cancellation,
-                    )?;
-                    Ok(ExtensionClientResult::CoreService { response })
+                    let allowed = allowed.clone();
+                    let background_http = background_http.clone();
+                    let background_secrets = background_secrets.clone();
+                    Box::pin(async move {
+                        let ExtensionClientOperation::CoreService { request } = operation else {
+                            return Err(denied());
+                        };
+                        let response = service(
+                            request,
+                            &allowed,
+                            &background_http,
+                            background_secrets.as_ref(),
+                            &cancellation,
+                        )
+                        .await?;
+                        Ok(ExtensionClientResult::CoreService { response })
+                    })
                 })),
             )
+            .await
             .map_err(|_| unavailable())?;
         Ok(supervisor)
     }
@@ -248,12 +253,12 @@ impl GitHubAuthenticationRuntime {
         std::fs::canonicalize(executable).is_ok_and(|path| path == self.executable)
             && configurations == self.configurations
     }
-    fn call(
+    async fn call(
         &self,
         request: GitHubAuthenticationRequest,
         cancellation: Option<&CancellationToken>,
     ) -> Result<GitHubAuthenticationResponse, LoginError> {
-        let supervisor = self.start()?;
+        let supervisor = self.start().await?;
         let deadline = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| unavailable())?
@@ -266,58 +271,45 @@ impl GitHubAuthenticationRuntime {
                 payload: serde_json::to_value(request).map_err(|_| unavailable())?,
                 deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
             })
+            .await
             .map_err(|_| unavailable())?;
-        // The external token is checked while waiting, so cancelled account connection work
-        // cannot be accepted as a successful frontend operation.
-        let output = if let Some(cancellation) = cancellation {
-            let completed = std::sync::atomic::AtomicBool::new(false);
-            std::thread::scope(|scope| {
-                let completed_ref = &completed;
-                let handle_ref = &handle;
-                scope.spawn(move || {
-                    while !completed_ref.load(Ordering::Acquire) {
-                        if cancellation.is_cancelled() {
-                            let _ = handle_ref.cancel(external_ext_protocol::CancelReason::Caller);
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(25));
-                    }
-                });
-                let output = self.wait(&handle);
-                completed.store(true, Ordering::Release);
-                output
-            })
-        } else {
-            self.wait(&handle)
-        }
-        .map_err(|_| unavailable())?;
+        // Child HTTP and cancellation share one
+        // invocation future, including when the client cancels during an HTTP call.
+        let cancellation = cancellation
+            .cloned()
+            .unwrap_or_else(|| ash_async_utils::CancellationSource::new().token());
+        let output = handle
+            .wait_with_client_cancellable(
+                &cancellation,
+                external_ext_protocol::CancelReason::Caller,
+                |operation, token, _| async move {
+                    let ExtensionClientOperation::CoreService { request } = operation else {
+                        return Err(denied());
+                    };
+                    let response = service(
+                        request,
+                        &self.allowed_http,
+                        &self.http,
+                        self.secrets.as_ref(),
+                        &token,
+                    )
+                    .await?;
+                    Ok(ExtensionClientResult::CoreService { response })
+                },
+            )
+            .await
+            .map_err(|_| unavailable())?;
         serde_json::from_value::<Result<GitHubAuthenticationResponse, LoginError>>(output.payload)
             .map_err(|_| unavailable())?
     }
-    fn wait(
-        &self,
-        handle: &ash_external_ext::ExtensionInvocationHandle,
-    ) -> Result<external_ext_protocol::InvokeResult, ash_external_ext::ExtensionHostError> {
-        handle.wait_with_client(|operation, cancellation, _| {
-            let ExtensionClientOperation::CoreService { request } = operation else {
-                return Err(denied());
-            };
-            let response = service(
-                request,
-                &self.allowed_http,
-                self.http.as_ref(),
-                self.secrets.as_ref(),
-                cancellation,
-            )?;
-            Ok(ExtensionClientResult::CoreService { response })
-        })
-    }
-    fn authentication(
+
+    async fn authentication(
         &self,
         request: AuthenticationRequest,
     ) -> Result<AuthenticationResponse, LoginError> {
-        if let GitHubAuthenticationResponse::Authentication(response) =
-            self.call(GitHubAuthenticationRequest::Authentication(request), None)?
+        if let GitHubAuthenticationResponse::Authentication(response) = self
+            .call(GitHubAuthenticationRequest::Authentication(request), None)
+            .await?
         {
             Ok(response)
         } else {
@@ -330,7 +322,7 @@ impl GitHubAuthenticationRuntime {
         self.account_revision.0.fetch_max(1, Ordering::Release);
     }
 
-    fn publish_accounts(&self) {
+    async fn publish_accounts(&self) {
         self.account_revision.0.fetch_add(1, Ordering::AcqRel);
         let subscribers = {
             let mut subscribers = self
@@ -344,10 +336,11 @@ impl GitHubAuthenticationRuntime {
                 .collect::<Vec<_>>()
         };
         for service in subscribers {
-            let _ = service.refresh();
+            let _ = service.refresh().await;
         }
     }
 }
+#[async_trait::async_trait]
 impl ash_external_ext::BuiltInExtensionRuntime for GitHubAuthenticationRuntime {
     fn id(&self) -> &str {
         EXTENSION_ID
@@ -357,12 +350,9 @@ impl ash_external_ext::BuiltInExtensionRuntime for GitHubAuthenticationRuntime {
             .get()
             .is_some_and(ExtensionHostSupervisor::is_running)
     }
-    fn reconcile_enablement(&self) -> Result<(), ash_external_ext::ExtensionHostError> {
+    async fn reconcile_enablement(&self) -> Result<(), ash_external_ext::ExtensionHostError> {
         if !self.policy.is_extension_enabled(EXTENSION_ID) {
-            let _lifecycle = self
-                .lifecycle
-                .lock()
-                .map_err(|_| ash_external_ext::ExtensionHostError::HostExited)?;
+            let _lifecycle = self.lifecycle.lock().await;
             for state in self
                 .attempts
                 .lock()
@@ -372,17 +362,19 @@ impl ash_external_ext::BuiltInExtensionRuntime for GitHubAuthenticationRuntime {
                 *state = AttemptState::Disabled;
             }
             if let Some(supervisor) = self.supervisor.get() {
-                supervisor.shutdown()?;
+                supervisor.shutdown().await?;
             }
         }
-        self.publish_accounts();
+        self.publish_accounts().await;
         Ok(())
     }
 }
 impl Drop for GitHubAuthenticationRuntime {
     fn drop(&mut self) {
-        if let Some(supervisor) = self.supervisor.get() {
-            let _ = supervisor.shutdown();
+        if let Some(supervisor) = self.supervisor.take() {
+            self.executor.spawn(async move {
+                let _ = supervisor.shutdown().await;
+            });
         }
     }
 }
@@ -418,6 +410,7 @@ impl GitHubAuthenticationProvider {
             .push(Arc::downgrade(service));
     }
 }
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for GitHubAuthenticationProvider {
     fn provider_id(&self) -> &'static str {
         github::GITHUB_PROVIDER_ID
@@ -425,16 +418,17 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
     fn account_multiplicity(&self) -> AccountMultiplicity {
         AccountMultiplicity::Multiple
     }
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
-        Ok(self.read_accounts()?.into_iter().next())
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+        Ok(self.read_accounts().await?.into_iter().next())
     }
-    fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
+    async fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
         if !self.runtime.policy.is_extension_enabled(EXTENSION_ID) {
             return Ok(Vec::new());
         }
         if let AuthenticationResponse::Accounts(accounts) = self
             .runtime
-            .authentication(AuthenticationRequest::ReadAccounts)?
+            .authentication(AuthenticationRequest::ReadAccounts)
+            .await?
         {
             if !accounts.is_empty() {
                 self.runtime.account_observed();
@@ -444,18 +438,19 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
             Err(unavailable())
         }
     }
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         let local_id = request.login_id;
         let remote_id = LoginId::new(format!(
             "github-{:016x}",
             self.runtime.next_login.fetch_add(1, Ordering::Relaxed)
         ))?;
-        let response =
-            self.runtime
-                .authentication(AuthenticationRequest::Begin(BeginLoginRequest {
-                    login_id: remote_id.clone(),
-                    method: request.method,
-                }))?;
+        let response = self
+            .runtime
+            .authentication(AuthenticationRequest::Begin(BeginLoginRequest {
+                login_id: remote_id.clone(),
+                method: request.method,
+            }))
+            .await?;
         let AuthenticationResponse::Begun(started) = response else {
             return Err(unavailable());
         };
@@ -484,129 +479,113 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
             .expect("authentication service lock")
             .clone();
         let completion_id = local_id.clone();
-        let cancel_id = remote_id.clone();
-        let worker = std::thread::Builder::new()
-            .name("github-login-completion".into())
-            .spawn(move || {
-                let until = std::time::Instant::now() + Duration::from_secs(610);
-                loop {
-                    let state = attempts
-                        .lock()
-                        .expect("profile attempts lock")
-                        .get(&remote_id)
-                        .copied();
-                    match state {
-                        Some(AttemptState::Active) => {}
-                        Some(AttemptState::Cancelled) | None => break,
-                        Some(AttemptState::Disabled) => {
-                            if let Some(service) = service.upgrade() {
-                                fail_login(
-                                    &service,
-                                    completion_id.clone(),
-                                    "github_extension_unavailable",
-                                    "GitHub authentication extension unavailable",
-                                );
-                            }
-                            break;
-                        }
-                        Some(AttemptState::LoggedOut) => {
-                            if let Some(service) = service.upgrade() {
-                                fail_login(
-                                    &service,
-                                    completion_id.clone(),
-                                    "github_login_cancelled",
-                                    "GitHub login cancelled by logout",
-                                );
-                            }
-                            break;
-                        }
-                    }
-                    let Some(runtime) = runtime.upgrade() else {
-                        break;
-                    };
-                    let Some(service) = service.upgrade() else {
-                        let _ = runtime
-                            .authentication(AuthenticationRequest::Cancel(remote_id.clone()));
-                        break;
-                    };
-                    let completion = runtime
-                        .authentication(AuthenticationRequest::PollCompletion(remote_id.clone()));
-                    if supervisor.snapshot().incarnation != expected_incarnation {
-                        fail_login(
-                            &service,
-                            completion_id.clone(),
-                            "github_extension_restarted",
-                            "GitHub authentication extension restarted",
-                        );
-                        break;
-                    }
-                    match completion {
-                        Ok(AuthenticationResponse::Completion(Some(mut completion))) => {
-                            completion.login_id = completion_id.clone();
-                            let _ = service.complete(completion);
-                            runtime.publish_accounts();
-                            break;
-                        }
-                        Err(_) => {
-                            let _ = service.complete(ash_login::CompleteLogin {
-                                login_id: completion_id.clone(),
-                                outcome: ash_login::LoginCompletionOutcome::Failed {
-                                    failure: ash_login::LoginFailure {
-                                        code: "github_extension_unavailable".into(),
-                                        message: "GitHub authentication extension unavailable"
-                                            .into(),
-                                    },
-                                },
-                            });
-                            break;
-                        }
-                        Ok(
-                            AuthenticationResponse::Accounts(_)
-                            | AuthenticationResponse::Begun(_)
-                            | AuthenticationResponse::Cancelled(_)
-                            | AuthenticationResponse::LoggedOut
-                            | AuthenticationResponse::Completion(None),
-                        ) => {}
-                    }
-                    if std::time::Instant::now() >= until {
-                        let _ = runtime
-                            .authentication(AuthenticationRequest::Cancel(remote_id.clone()));
-                        fail_login(
-                            &service,
-                            completion_id.clone(),
-                            "github_login_timed_out",
-                            "GitHub login timed out",
-                        );
-                        break;
-                    }
-                    drop(runtime);
-                    drop(service);
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                active
-                    .lock()
-                    .expect("authentication attempts lock")
-                    .remove(&completion_id);
-                attempts
+        self.runtime.executor.spawn(async move {
+            let until = std::time::Instant::now() + Duration::from_secs(610);
+            loop {
+                let state = attempts
                     .lock()
                     .expect("profile attempts lock")
-                    .remove(&remote_id);
-            });
-        if worker.is_err() {
-            let _ = self
-                .runtime
-                .authentication(AuthenticationRequest::Cancel(cancel_id.clone()));
-            self.active
+                    .get(&remote_id)
+                    .copied();
+                match state {
+                    Some(AttemptState::Active) => {}
+                    Some(AttemptState::Cancelled) | None => break,
+                    Some(AttemptState::Disabled) => {
+                        if let Some(service) = service.upgrade() {
+                            fail_login(
+                                &service,
+                                completion_id.clone(),
+                                "github_extension_unavailable",
+                                "GitHub authentication extension unavailable",
+                            );
+                        }
+                        break;
+                    }
+                    Some(AttemptState::LoggedOut) => {
+                        if let Some(service) = service.upgrade() {
+                            fail_login(
+                                &service,
+                                completion_id.clone(),
+                                "github_login_cancelled",
+                                "GitHub login cancelled by logout",
+                            );
+                        }
+                        break;
+                    }
+                }
+                let Some(runtime) = runtime.upgrade() else {
+                    break;
+                };
+                let Some(service) = service.upgrade() else {
+                    let _ = runtime
+                        .authentication(AuthenticationRequest::Cancel(remote_id.clone()))
+                        .await;
+                    break;
+                };
+                let completion = runtime
+                    .authentication(AuthenticationRequest::PollCompletion(remote_id.clone()))
+                    .await;
+                if supervisor.snapshot().incarnation != expected_incarnation {
+                    fail_login(
+                        &service,
+                        completion_id.clone(),
+                        "github_extension_restarted",
+                        "GitHub authentication extension restarted",
+                    );
+                    break;
+                }
+                match completion {
+                    Ok(AuthenticationResponse::Completion(Some(mut completion))) => {
+                        completion.login_id = completion_id.clone();
+                        let _ = service.complete(completion);
+                        runtime.publish_accounts().await;
+                        break;
+                    }
+                    Err(_) => {
+                        let _ = service.complete(ash_login::CompleteLogin {
+                            login_id: completion_id.clone(),
+                            outcome: ash_login::LoginCompletionOutcome::Failed {
+                                failure: ash_login::LoginFailure {
+                                    code: "github_extension_unavailable".into(),
+                                    message: "GitHub authentication extension unavailable".into(),
+                                },
+                            },
+                        });
+                        break;
+                    }
+                    Ok(
+                        AuthenticationResponse::Accounts(_)
+                        | AuthenticationResponse::Begun(_)
+                        | AuthenticationResponse::Cancelled(_)
+                        | AuthenticationResponse::LoggedOut
+                        | AuthenticationResponse::Completion(None),
+                    ) => {}
+                }
+                if std::time::Instant::now() >= until {
+                    let _ = runtime
+                        .authentication(AuthenticationRequest::Cancel(remote_id.clone()))
+                        .await;
+                    fail_login(
+                        &service,
+                        completion_id.clone(),
+                        "github_login_timed_out",
+                        "GitHub login timed out",
+                    );
+                    break;
+                }
+                drop(runtime);
+                drop(service);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            active
                 .lock()
                 .expect("authentication attempts lock")
-                .remove(&local_id);
-            self.runtime
-                .attempts
+                .remove(&completion_id);
+            attempts
                 .lock()
                 .expect("profile attempts lock")
-                .remove(&cancel_id);
-            return Err(unavailable());
-        }
+                .remove(&remote_id);
+        });
         Ok(match started {
             BeginLogin::Browser {
                 authorization_url, ..
@@ -629,7 +608,7 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
             },
         })
     }
-    fn cancel(&self, id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let Some(id) = self
             .active
             .lock()
@@ -645,16 +624,18 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
             .insert(id.clone(), AttemptState::Cancelled);
         if let AuthenticationResponse::Cancelled(outcome) = self
             .runtime
-            .authentication(AuthenticationRequest::Cancel(id))?
+            .authentication(AuthenticationRequest::Cancel(id))
+            .await?
         {
             Ok(outcome)
         } else {
             Err(unavailable())
         }
     }
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         self.runtime
-            .authentication(AuthenticationRequest::Logout(account.clone()))?;
+            .authentication(AuthenticationRequest::Logout(account.clone()))
+            .await?;
         for state in self
             .runtime
             .attempts
@@ -664,21 +645,23 @@ impl InteractiveLoginDriver for GitHubAuthenticationProvider {
         {
             *state = AttemptState::LoggedOut;
         }
-        self.runtime.publish_accounts();
+        self.runtime.publish_accounts().await;
         Ok(())
     }
 }
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for GitHubAuthenticationProvider {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
-        self.authorization_inner(None)
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
+        self.authorization_inner(None).await
     }
-    fn authorization_for(&self, id: &str) -> Result<GitHubAuthorization, LoginError> {
-        self.authorization_inner(Some(id.into()))
+    async fn authorization_for(&self, id: &str) -> Result<GitHubAuthorization, LoginError> {
+        self.authorization_inner(Some(id.into())).await
     }
-    fn token(&self, grant: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
+    async fn token(&self, grant: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
         if let GitHubAuthenticationResponse::Token(value) = self
             .runtime
-            .call(GitHubAuthenticationRequest::Token(grant.clone()), None)?
+            .call(GitHubAuthenticationRequest::Token(grant.clone()), None)
+            .await?
         {
             Ok(SecretValue::new(value))
         } else {
@@ -687,14 +670,18 @@ impl GitHubCredentialProvider for GitHubAuthenticationProvider {
     }
 }
 impl GitHubAuthenticationProvider {
-    fn authorization_inner(
+    async fn authorization_inner(
         &self,
         account_id: Option<String>,
     ) -> Result<GitHubAuthorization, LoginError> {
-        if let GitHubAuthenticationResponse::Authorization(grant) = self.runtime.call(
-            GitHubAuthenticationRequest::Authorization { account_id },
-            None,
-        )? {
+        if let GitHubAuthenticationResponse::Authorization(grant) = self
+            .runtime
+            .call(
+                GitHubAuthenticationRequest::Authorization { account_id },
+                None,
+            )
+            .await?
+        {
             self.runtime.account_observed();
             Ok(grant)
         } else {
@@ -702,14 +689,16 @@ impl GitHubAuthenticationProvider {
         }
     }
 }
+#[async_trait::async_trait]
 impl GitHubAccountManager for GitHubAuthenticationProvider {
-    fn accounts(&self) -> Result<Vec<GitHubAccount>, LoginError> {
+    async fn accounts(&self) -> Result<Vec<GitHubAccount>, LoginError> {
         if !self.runtime.policy.is_extension_enabled(EXTENSION_ID) {
             return Ok(Vec::new());
         }
         if let GitHubAuthenticationResponse::Accounts(accounts) = self
             .runtime
-            .call(GitHubAuthenticationRequest::Accounts, None)?
+            .call(GitHubAuthenticationRequest::Accounts, None)
+            .await?
         {
             if !accounts.is_empty() {
                 self.runtime.account_observed();
@@ -719,7 +708,7 @@ impl GitHubAccountManager for GitHubAuthenticationProvider {
             Err(unavailable())
         }
     }
-    fn connect_token(
+    async fn connect_token(
         &self,
         host: &str,
         token: SecretValue,
@@ -738,14 +727,18 @@ impl GitHubAccountManager for GitHubAuthenticationProvider {
             .lock()
             .expect("authentication HTTP grants lock")
             .insert(url);
-        if let GitHubAuthenticationResponse::Connected(account) = self.runtime.call(
-            GitHubAuthenticationRequest::ConnectToken {
-                host,
-                token: token.expose().to_vec(),
-            },
-            Some(cancellation),
-        )? {
-            self.runtime.publish_accounts();
+        if let GitHubAuthenticationResponse::Connected(account) = self
+            .runtime
+            .call(
+                GitHubAuthenticationRequest::ConnectToken {
+                    host,
+                    token: token.expose().to_vec(),
+                },
+                Some(cancellation),
+            )
+            .await?
+        {
+            self.runtime.publish_accounts().await;
             Ok(account)
         } else {
             Err(unavailable())
@@ -753,10 +746,10 @@ impl GitHubAccountManager for GitHubAuthenticationProvider {
     }
 }
 
-fn service(
+async fn service(
     request: CoreServiceRequest,
     allowed: &Mutex<BTreeSet<String>>,
-    http: &dyn HttpClient,
+    http: &Arc<dyn HttpClient>,
     secrets: &dyn SecretStore,
     cancellation: &CancellationToken,
 ) -> Result<CoreServiceResponse, HostFailure> {
@@ -816,7 +809,8 @@ fn service(
             .map_err(|_| denied())?
             .without_redirects();
             let response = http
-                .execute_with_cancellation(&request, cancellation)
+                .send_async(&request, cancellation, None)
+                .await
                 .map_err(|_| HostFailure {
                     code: HostErrorCode::Internal,
                     message: "extension HTTP service unavailable".into(),
@@ -881,9 +875,12 @@ impl Drop for GitHubAuthenticationProvider {
                 .lock()
                 .expect("profile attempts lock")
                 .insert(id.clone(), AttemptState::Cancelled);
-            let _ = self
-                .runtime
-                .authentication(AuthenticationRequest::Cancel(id));
+            let runtime = self.runtime.clone();
+            self.runtime.executor.spawn(async move {
+                let _ = runtime
+                    .authentication(AuthenticationRequest::Cancel(id))
+                    .await;
+            });
         }
     }
 }

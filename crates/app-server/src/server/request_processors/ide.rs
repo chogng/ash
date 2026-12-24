@@ -251,6 +251,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                         },
                         cancellation,
                     )
+                    .await
                     .map_err(ide_error)?
                 {
                     IdeHostResult::Opened {} => {
@@ -393,6 +394,7 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
                                 },
                                 cancellation,
                             )
+                            .await
                             .map_err(ide_error)?
                         else {
                             return Err(invalid());

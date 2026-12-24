@@ -52,12 +52,15 @@ enum LoginCommand {
     ApiKey { provider: String },
 }
 
-pub(super) fn run(options: Options) -> Result<(), CliError> {
+pub(super) async fn run(options: Options) -> Result<(), CliError> {
     let method = match options.command {
         Some(LoginCommand::Status) => {
-            return management::with_client(|client| print_json(&client.read_accounts()?));
+            return management::with_client(async |client| {
+                print_json(&client.read_accounts().await?)
+            })
+            .await;
         }
-        Some(LoginCommand::ApiKey { provider }) => return api_key(provider),
+        Some(LoginCommand::ApiKey { provider }) => return api_key(provider).await,
         Some(LoginCommand::Chatgpt { browser: true }) => {
             AccountLoginMethodDto::OpenAiChatGptBrowser
         }
@@ -70,15 +73,15 @@ pub(super) fn run(options: Options) -> Result<(), CliError> {
         Some(LoginCommand::Zai) => AccountLoginMethodDto::ZaiBrowser,
     };
     let interrupt = InterruptSignal::register()?;
-    let mut session = management::connect()?;
-    let events = session.take_events().map_err(CliError::failure)?;
+    let mut session = management::connect().await?;
+    let mut events = session.take_events().map_err(CliError::failure)?;
     let mut client = session.client();
-    let outcome = sign_in(&mut client, &events, method, &interrupt);
-    let shutdown = session.shutdown().map_err(CliError::failure);
+    let outcome = sign_in(&mut client, &mut events, method, &interrupt).await;
+    let shutdown = session.shutdown().await.map_err(CliError::failure);
     outcome.and(shutdown)
 }
 
-fn api_key(provider: String) -> Result<(), CliError> {
+async fn api_key(provider: String) -> Result<(), CliError> {
     let mut stdin = std::io::stdin().lock();
     if stdin.is_terminal() {
         return Err(CliError::usage(
@@ -92,26 +95,37 @@ fn api_key(provider: String) -> Result<(), CliError> {
         return Err(CliError::usage("stdin did not contain an API key"));
     }
     let request = ProviderApiKeySetRequest::new(provider, key);
-    management::with_client(|client| print_json(&client.set_provider_api_key(request)?))
+    management::with_client(async |client| print_json(&client.set_provider_api_key(request).await?))
+        .await
 }
 
-pub(super) fn logout(provider: String) -> Result<(), CliError> {
-    management::with_client(|client| {
-        print_json(&client.logout_account(AccountLogoutParams {
-            provider,
-            account_id: None,
-        })?)
+pub(super) async fn logout(provider: String) -> Result<(), CliError> {
+    management::with_client(async |client| {
+        print_json(
+            &client
+                .logout_account(AccountLogoutParams {
+                    provider,
+                    account_id: None,
+                })
+                .await?,
+        )
     })
+    .await
 }
 
-fn sign_in(
+async fn sign_in(
     client: &mut AppServerRequestHandle,
-    events: &AppServerEvents,
+    events: &mut AppServerEvents,
     method: AccountLoginMethodDto,
     interrupt: &InterruptSignal,
 ) -> Result<(), CliError> {
-    let login_id = match client.start_account_login(AccountLoginStartParams { method })? {
-        AccountLoginStartResult::Connected { .. } => return print_json(&client.read_accounts()?),
+    let login_id = match client
+        .start_account_login(AccountLoginStartParams { method })
+        .await?
+    {
+        AccountLoginStartResult::Connected { .. } => {
+            return print_json(&client.read_accounts().await?);
+        }
         AccountLoginStartResult::Browser {
             login_id,
             authorization_url,
@@ -132,7 +146,9 @@ fn sign_in(
     loop {
         let cancelled = interrupt.requested.load(Ordering::Relaxed);
         if cancelled || Instant::now() >= deadline {
-            client.cancel_account_login(AccountLoginCancelParams { login_id })?;
+            client
+                .cancel_account_login(AccountLoginCancelParams { login_id })
+                .await?;
             return Err(CliError {
                 message: if cancelled {
                     "login cancelled"
@@ -143,7 +159,7 @@ fn sign_in(
                 exit_code: if cancelled { 130 } else { 1 },
             });
         }
-        match events.recv_timeout(Duration::from_millis(100)) {
+        match events.recv_timeout(Duration::from_millis(100)).await {
             Ok(event) => {
                 if let Some(account) = completed_login(event, &login_id)? {
                     return print_json(&account);

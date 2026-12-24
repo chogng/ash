@@ -170,52 +170,58 @@ impl ToolExecutorReviewer for ExtensionToolReviewer {
         Ok(())
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError> {
-        let registration = self.registrations.get(&call.name).ok_or_else(|| {
-            CoreError::Policy(format!("extension tool is not available: {}", call.name))
-        })?;
-        let definition = &registration.definition;
-        let payload = match definition.invocation() {
-            ToolInvocationKind::Function { .. } => {
-                if !call.arguments.is_object() {
-                    return Err(CoreError::Policy(
-                        "extension function tool arguments must be a JSON object".into(),
-                    ));
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, PreparedToolExecution> {
+        Box::pin(async move {
+            let registration = self.registrations.get(&call.name).ok_or_else(|| {
+                CoreError::Policy(format!("extension tool is not available: {}", call.name))
+            })?;
+            let definition = &registration.definition;
+            let payload = match definition.invocation() {
+                ToolInvocationKind::Function { .. } => {
+                    if !call.arguments.is_object() {
+                        return Err(CoreError::Policy(
+                            "extension function tool arguments must be a JSON object".into(),
+                        ));
+                    }
+                    ToolPayload::FunctionArguments(call.arguments.clone())
                 }
-                ToolPayload::FunctionArguments(call.arguments.clone())
-            }
-            ToolInvocationKind::Freeform { .. } => ToolPayload::FreeformInput(
-                call.arguments
-                    .as_str()
-                    .ok_or_else(|| {
-                        CoreError::Policy(
-                            "extension freeform tool input must be a JSON string".into(),
-                        )
-                    })?
-                    .to_owned(),
-            ),
-        };
-        let canonical = serde_json::to_vec(&json!({
-            "tool": call.name.as_str(),
-            "definition_digest": definition.digest().as_str(),
-            "authority": authority_digest_value(&registration.authority),
-            "arguments": call.arguments,
-        }))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let review = ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                extension_action_kind(&registration.authority),
-                extension_summary(&call.name, &registration.authority),
-                extension_capabilities(&call.name, &registration.authority),
-            ),
-            ActionProvenance::new(ActionSource::Plugin, call.name.as_str()),
-            SandboxCompatibility::NotApplicable {
-                reason: extension_sandbox_reason(&registration.authority),
-            },
-            ActionPolicyRevision::new(EXTENSION_TOOL_POLICY_REVISION),
-        );
-        Ok(PreparedToolExecution::new(review, payload))
+                ToolInvocationKind::Freeform { .. } => ToolPayload::FreeformInput(
+                    call.arguments
+                        .as_str()
+                        .ok_or_else(|| {
+                            CoreError::Policy(
+                                "extension freeform tool input must be a JSON string".into(),
+                            )
+                        })?
+                        .to_owned(),
+                ),
+            };
+            let canonical = serde_json::to_vec(&json!({
+                "tool": call.name.as_str(),
+                "definition_digest": definition.digest().as_str(),
+                "authority": authority_digest_value(&registration.authority),
+                "arguments": call.arguments,
+            }))
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            let review = ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    extension_action_kind(&registration.authority),
+                    extension_summary(&call.name, &registration.authority),
+                    extension_capabilities(&call.name, &registration.authority),
+                ),
+                ActionProvenance::new(ActionSource::Plugin, call.name.as_str()),
+                SandboxCompatibility::NotApplicable {
+                    reason: extension_sandbox_reason(&registration.authority),
+                },
+                ActionPolicyRevision::new(EXTENSION_TOOL_POLICY_REVISION),
+            );
+            Ok(PreparedToolExecution::new(review, payload))
+        })
     }
 }
 
@@ -228,67 +234,73 @@ impl ActionPolicyService for ExtensionToolPolicy {
         EXTENSION_TOOL_POLICY_REVISION.into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let tool_name = ToolName::new(request.provenance().source_id()).ok();
-        let registration = tool_name
-            .as_ref()
-            .and_then(|name| self.registrations.get(name));
-        let capabilities = tool_name
-            .as_ref()
-            .zip(registration)
-            .map(|(name, registration)| extension_capabilities(name, &registration.authority));
-        if request.action_policy_revision().as_str() != EXTENSION_TOOL_POLICY_REVISION
-            || request.provenance().source() != &ActionSource::Plugin
-            || capabilities.as_ref() != Some(request.action().required_capabilities())
-            || registration.is_none_or(|registration| {
-                request.action().kind() != &extension_action_kind(&registration.authority)
-            })
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-        {
-            return Err(CoreError::Policy(
-                "extension tool policy rejected an action outside its declared authority".into(),
-            ));
-        }
-        let registration = registration.expect("validated extension registration");
-        if let Some(binding) = &registration.permission {
-            return Ok(binding.decide(registration.definition.name().as_str(), request));
-        }
-        match &registration.authority {
-            RegisteredExtensionAuthority::Capability(
-                ExtensionToolAuthority::ManagedStateRead { .. }
-                | ExtensionToolAuthority::ManagedStateWrite { .. },
-            ) => Ok(ExecutionDecision::RunUnsandboxed {
-                grant_id: GrantId::new(format!(
-                    "host-managed-state:{}",
-                    request.provenance().source_id()
-                )),
-            }),
-            RegisteredExtensionAuthority::ReadOnlyLocal => Ok(ExecutionDecision::RunUnsandboxed {
-                grant_id: GrantId::new(format!(
-                    "host-read-only-extension:{}",
-                    request.provenance().source_id()
-                )),
-            }),
-            RegisteredExtensionAuthority::Capability(
-                ExtensionToolAuthority::ExternalRead { .. }
-                | ExtensionToolAuthority::ExternalWrite { .. },
-            ) => Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-                request.action().digest().clone(),
-                request.action().required_capabilities().clone(),
-                "extension tool requires exact one-time external access approval",
-            ))),
-        }
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let tool_name = ToolName::new(request.provenance().source_id()).ok();
+            let registration = tool_name
+                .as_ref()
+                .and_then(|name| self.registrations.get(name));
+            let capabilities = tool_name
+                .as_ref()
+                .zip(registration)
+                .map(|(name, registration)| extension_capabilities(name, &registration.authority));
+            if request.action_policy_revision().as_str() != EXTENSION_TOOL_POLICY_REVISION
+                || request.provenance().source() != &ActionSource::Plugin
+                || capabilities.as_ref() != Some(request.action().required_capabilities())
+                || registration.is_none_or(|registration| {
+                    request.action().kind() != &extension_action_kind(&registration.authority)
+                })
+                || !matches!(request.phase(), ActionReviewPhase::Initial)
+                || !matches!(
+                    request.sandbox(),
+                    SandboxCompatibility::NotApplicable { .. }
+                )
+            {
+                return Err(CoreError::Policy(
+                    "extension tool policy rejected an action outside its declared authority"
+                        .into(),
+                ));
+            }
+            let registration = registration.expect("validated extension registration");
+            if let Some(binding) = &registration.permission {
+                return Ok(binding.decide(registration.definition.name().as_str(), request));
+            }
+            match &registration.authority {
+                RegisteredExtensionAuthority::Capability(
+                    ExtensionToolAuthority::ManagedStateRead { .. }
+                    | ExtensionToolAuthority::ManagedStateWrite { .. },
+                ) => Ok(ExecutionDecision::RunUnsandboxed {
+                    grant_id: GrantId::new(format!(
+                        "host-managed-state:{}",
+                        request.provenance().source_id()
+                    )),
+                }),
+                RegisteredExtensionAuthority::ReadOnlyLocal => {
+                    Ok(ExecutionDecision::RunUnsandboxed {
+                        grant_id: GrantId::new(format!(
+                            "host-read-only-extension:{}",
+                            request.provenance().source_id()
+                        )),
+                    })
+                }
+                RegisteredExtensionAuthority::Capability(
+                    ExtensionToolAuthority::ExternalRead { .. }
+                    | ExtensionToolAuthority::ExternalWrite { .. },
+                ) => Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                    request.action().digest().clone(),
+                    request.action().required_capabilities().clone(),
+                    "extension tool requires exact one-time external access approval",
+                ))),
+            }
+        })
     }
 }
 

@@ -23,8 +23,20 @@ impl Transport {
 }
 
 impl OperationClient for Transport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.response.clone()
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a client::ClientRequest,
+        _: &'a client::CancellationToken,
+        sink: Option<&'a mut dyn client::OperationStreamSink>,
+    ) -> client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.response.clone()
+        })
     }
 }

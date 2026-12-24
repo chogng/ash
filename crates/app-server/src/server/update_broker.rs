@@ -66,9 +66,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
 
+use super::hook_events::HookEventQueue;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 
 pub(super) fn unix_time_millis() -> u64 {
     std::time::SystemTime::now()
@@ -82,8 +82,7 @@ pub(super) fn unix_time_millis() -> u64 {
 pub(crate) struct UpdateBroker {
     pub(crate) session_protections: Arc<crate::session_environment::SessionProtections>,
     pub(super) recap_presence: Arc<super::thread_recap::RecapPresence>,
-    hooks: Arc<RwLock<Option<Arc<dyn HookService>>>>,
-    hook_events: Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
+    hook_events: Arc<RwLock<Option<HookEventQueue>>>,
     state: Arc<Mutex<BrokerState>>,
     deadline_changed: Arc<tokio::sync::Notify>,
     pub(super) transcripts: Arc<LiveThreadTranscripts>,
@@ -251,8 +250,7 @@ impl Default for UpdateBroker {
         Self {
             session_protections: Arc::default(),
             recap_presence: Arc::default(),
-            hooks: Arc::new(RwLock::new(None)),
-            hook_events: Arc::new(Mutex::new(None)),
+            hook_events: Arc::default(),
             state: Arc::new(Mutex::new(BrokerState::default())),
             deadline_changed: Arc::default(),
             transcripts: Arc::default(),
@@ -286,20 +284,27 @@ impl UpdateBroker {
             true
         });
     }
-    pub(super) fn bind_hooks(&self, hooks: Arc<dyn HookService>) {
+    pub(super) fn bind_hooks(
+        &self,
+        background: &crate::host_runtime::BackgroundHandle,
+        hooks: Arc<dyn HookService>,
+    ) {
+        let queue = HookEventQueue::start(background, hooks);
         *self
-            .hooks
+            .hook_events
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hooks);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(queue);
     }
 
     fn emit_ui_event(&self, request: HookEventRequest) {
-        enqueue_hook_event(&self.hooks, &self.hook_events, request);
+        enqueue_hook_event(&self.hook_events, request);
     }
 
     pub(crate) fn fork_scope(&self) -> Self {
         Self {
             scope_id: self.next_scope_id.fetch_add(1, Ordering::Relaxed),
+            // Each directory has a distinct Hook configuration and shutdown owner.
+            hook_events: Arc::default(),
             ..self.clone()
         }
     }
@@ -621,7 +626,7 @@ impl UpdateBroker {
                 &request,
             ));
         }
-        reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+        reconcile_interaction_assignments(&mut state, &self.hook_events);
         Some(target)
     }
 
@@ -661,7 +666,7 @@ impl UpdateBroker {
             state
                 .interaction_assignments
                 .retain(|_, owner| *owner != connection_id);
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
             return lost;
         }
         Vec::new()
@@ -676,7 +681,7 @@ impl UpdateBroker {
             && let Some(subscriber) = state.subscribers.get_mut(&connection_id)
         {
             subscriber.agent_interactions = capability;
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
         }
     }
 
@@ -698,7 +703,7 @@ impl UpdateBroker {
             state
                 .pending_interactions
                 .insert(request.interaction.request_id.clone(), request);
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
         }
     }
 
@@ -809,14 +814,14 @@ impl UpdateBroker {
             && let Some(subscriber) = state.subscribers.get_mut(&connection_id)
         {
             subscriber.sessions.insert(session_id);
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
         }
     }
 
     pub(super) fn bind_session_scope(&self, session_id: SessionId) {
         if let Ok(mut state) = self.state.lock() {
             state.session_scopes.insert(session_id, self.scope_id);
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
         }
     }
 
@@ -883,7 +888,7 @@ impl UpdateBroker {
                     !subscription.sessions.is_empty() || !subscription.pending.is_empty()
                 });
             }
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
         }
         self.transcripts.remove_thread(source, thread_id);
     }
@@ -927,7 +932,7 @@ impl UpdateBroker {
             let lost = take_owned_dynamic_interactions(&mut state, connection_id, |request| {
                 &request.session_id == session_id
             });
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
             return lost;
         }
         Vec::new()
@@ -965,7 +970,7 @@ impl UpdateBroker {
                     !subscription.sessions.is_empty() || !subscription.pending.is_empty()
                 });
             }
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
         }
         self.transcripts.remove_session(session_id);
     }
@@ -1028,7 +1033,7 @@ impl UpdateBroker {
             let subscription = subscriber.threads.entry(thread_id).or_default();
             subscription.sequence = subscription.sequence.max(sequence);
             let inserted = subscription.subscribe(session_id, ThreadSubscriptionScope::Session);
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
             return inserted;
         }
         false
@@ -1146,7 +1151,7 @@ impl UpdateBroker {
                 }
             }
         }
-        reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+        reconcile_interaction_assignments(&mut state, &self.hook_events);
         // Registration Drop takes the same lock to discard failed subscriptions.
         drop(state);
     }
@@ -1177,7 +1182,7 @@ impl UpdateBroker {
             let lost = take_owned_dynamic_interactions(&mut state, connection_id, |request| {
                 &request.session_id == session_id && &request.thread_id == thread_id
             });
-            reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+            reconcile_interaction_assignments(&mut state, &self.hook_events);
             return lost;
         }
         Vec::new()
@@ -1356,7 +1361,7 @@ impl UpdateBroker {
             }
             true
         });
-        reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
+        reconcile_interaction_assignments(&mut state, &self.hook_events);
         if let Some((sequence, change)) = recap_turn_change {
             self.recap_presence
                 .turn_changed(thread_id, sequence, change);
@@ -1416,7 +1421,7 @@ impl UpdateBroker {
         drop(state);
         if delivered {
             let hooks = self
-                .hooks
+                .hook_events
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
@@ -2212,45 +2217,15 @@ impl ash_skills_extension::SkillRuntimeEventSink for UpdateBroker {
     }
 }
 
-fn enqueue_hook_event(
-    hooks: &Arc<RwLock<Option<Arc<dyn HookService>>>>,
-    hook_events: &Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
-    request: HookEventRequest,
-) {
-    let runtime = hooks
+fn enqueue_hook_event(hook_events: &RwLock<Option<HookEventQueue>>, request: HookEventRequest) {
+    let queue = hook_events
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
-    let Some(runtime) = runtime else {
-        return;
-    };
-    if !runtime.has_enabled_event(request.event) {
-        return;
-    }
-    let mut sender = hook_events
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let sender = sender.get_or_insert_with(|| {
-        let (sender, pending) = mpsc::sync_channel(256);
-        let worker_hooks = Arc::clone(hooks);
-        std::thread::spawn(move || {
-            while let Ok(request) = pending.recv() {
-                let runtime = worker_hooks
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                if let Some(runtime) = runtime {
-                    let cancellation = ash_async_utils::CancellationSource::new();
-                    if let Err(error) = runtime.event(&request, &cancellation.token()) {
-                        log::warn!("UI Hook event failed: {error}");
-                    }
-                }
-            }
-        });
-        sender
-    });
-    if let Err(error) = sender.try_send(request) {
-        log::warn!("UI Hook queue is unavailable: {error}");
+    if let Some(queue) = queue
+        && queue.has_enabled_event(request.event)
+    {
+        queue.try_send(request);
     }
 }
 
@@ -2288,8 +2263,7 @@ fn is_handoff_destination(
 
 fn reconcile_interaction_assignments(
     state: &mut BrokerState,
-    hooks: &Arc<RwLock<Option<Arc<dyn HookService>>>>,
-    hook_events: &Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
+    hook_events: &RwLock<Option<HookEventQueue>>,
 ) {
     let invalid_assignments = state
         .interaction_assignments
@@ -2357,7 +2331,6 @@ fn reconcile_interaction_assignments(
                 request,
             ));
             enqueue_hook_event(
-                hooks,
                 hook_events,
                 HookEventRequest {
                     event: HookEvent::Notification,

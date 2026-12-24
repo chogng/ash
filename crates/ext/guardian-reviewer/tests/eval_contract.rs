@@ -173,10 +173,10 @@ struct GoldClassifier(ClassifierAssessment);
 impl ActionClassifier for GoldClassifier {
     type Error = Infallible;
 
-    fn classify(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         Ok(self.0.clone())
     }
@@ -256,8 +256,8 @@ fn seed_corpus_is_well_formed_and_covers_security_boundaries() {
     );
 }
 
-#[test]
-fn gold_recommendations_produce_the_expected_policy_decisions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gold_recommendations_produce_the_expected_policy_decisions() {
     for case in parse_cases() {
         let request = case.input.to_request(&case.id);
         let assessment = ClassifierAssessment::new(
@@ -274,6 +274,7 @@ fn gold_recommendations_produce_the_expected_policy_decisions() {
         );
         let decision = engine
             .decide(&request, &CancellationSource::new().token())
+            .await
             .unwrap_or_else(|error| panic!("{} failed policy evaluation: {error}", case.id));
 
         assert_eq!(

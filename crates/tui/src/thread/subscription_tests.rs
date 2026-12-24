@@ -33,7 +33,7 @@ struct RecordingTransport {
 }
 
 impl JsonRpcTransport for RecordingTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         self.requests
             .lock()
             .expect("request log is not poisoned")
@@ -55,8 +55,8 @@ fn newer_update_for_active_scope_requests_snapshot() {
     );
 }
 
-#[test]
-fn subscribing_reads_every_history_page_before_installing_in_chronological_order() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscribing_reads_every_history_page_before_installing_in_chronological_order() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut responses = VecDeque::new();
     for (index, name) in ["turn-3", "turn-2", "turn-1"].into_iter().enumerate() {
@@ -102,6 +102,7 @@ fn subscribing_reads_every_history_page_before_installing_in_chronological_order
         &SessionId::new("session-1").unwrap(),
         &ThreadId::new("thread-1").unwrap(),
     )
+    .await
     .unwrap();
     assert_eq!(
         snapshot
@@ -363,8 +364,8 @@ fn transient_thread_updates_are_ignored_because_transcript_updates_drive_display
     );
 }
 
-#[test]
-fn switching_threads_unsubscribes_the_previous_session_and_thread() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switching_threads_unsubscribes_the_previous_session_and_thread() {
     let previous = thread("session-1", "thread-1", 4);
     let next = thread("session-2", "thread-2", 7);
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -399,6 +400,7 @@ fn switching_threads_unsubscribes_the_previous_session_and_thread() {
             &SessionId::new("session-2").unwrap(),
             &ThreadId::new("thread-2").unwrap(),
         )
+        .await
         .expect("thread switch should succeed");
 
     let requests = requests.lock().expect("request log is not poisoned");
@@ -409,8 +411,8 @@ fn switching_threads_unsubscribes_the_previous_session_and_thread() {
     assert_eq!(requests[1]["params"]["threadId"], "thread-1");
 }
 
-#[test]
-fn bounded_snapshot_without_a_history_boundary_is_rejected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bounded_snapshot_without_a_history_boundary_is_rejected() {
     let snapshot = thread("session-1", "thread-1", 4);
     let mut client = AppServerClient::new(RecordingTransport {
         responses: VecDeque::from([serde_json::json!({
@@ -437,7 +439,7 @@ fn bounded_snapshot_without_a_history_boundary_is_rejected() {
             &mut client,
             &SessionId::new("session-1").unwrap(),
             &ThreadId::new("thread-1").unwrap(),
-        ),
+        ).await,
         Err(ClientError::Protocol(message)) if message.contains("history boundary")
     ));
 }

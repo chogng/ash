@@ -2,7 +2,6 @@ use crate::GitRepository;
 use fs2::FileExt;
 use sha2::Digest;
 use std::collections::HashMap;
-use std::collections::VecDeque;
 use std::fs::File;
 use std::fs::OpenOptions;
 use std::io;
@@ -10,10 +9,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::sync::RwLock;
-use std::sync::RwLockReadGuard;
-use std::sync::RwLockWriteGuard;
 use std::sync::Weak;
+use tokio::sync::RwLock;
+use tokio::sync::RwLockReadGuard;
+use tokio::sync::RwLockWriteGuard;
 
 static REPOSITORY_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<RepositoryOperationLock>>>> =
     OnceLock::new();
@@ -22,14 +21,6 @@ static REPOSITORY_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<RepositoryOperatio
 pub struct RepositoryOperationLock {
     repository: PathBuf,
     local: RwLock<()>,
-    writers: Mutex<VecDeque<Arc<()>>>,
-}
-
-/// Retains FIFO admission while a cancellable writer polls the OS lock. Dropping
-/// the waiter cancels admission; subsequent readers cannot overtake queued writers.
-pub struct RepositoryOperationWaiter<'a> {
-    lock: &'a RepositoryOperationLock,
-    ticket: Arc<()>,
 }
 
 /// Holds both the local queue and OS lock until the complete operation finishes.
@@ -47,90 +38,69 @@ pub struct RepositoryReadGuard<'a> {
 }
 
 impl RepositoryOperationLock {
-    pub fn lock(&self) -> io::Result<RepositoryOperationGuard<'_>> {
-        let waiter = self.queue_write()?;
-        loop {
-            match waiter.try_lock() {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                result => return result,
-            }
-        }
-    }
-
-    pub fn try_lock(&self) -> io::Result<RepositoryOperationGuard<'_>> {
-        let writers = self
-            .writers
-            .lock()
-            .map_err(|_| io::Error::other("repository queue poisoned"))?;
-        if !writers.is_empty() {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        self.try_write()
-    }
-
-    pub fn queue_write(&self) -> io::Result<RepositoryOperationWaiter<'_>> {
-        let ticket = Arc::new(());
-        self.writers
-            .lock()
-            .map_err(|_| io::Error::other("repository queue poisoned"))?
-            .push_back(ticket.clone());
-        Ok(RepositoryOperationWaiter { lock: self, ticket })
-    }
-
-    fn try_write(&self) -> io::Result<RepositoryOperationGuard<'_>> {
-        let local = self.local.try_write().map_err(|error| match error {
-            std::sync::TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
-            std::sync::TryLockError::Poisoned(_) => io::Error::other("repository lock poisoned"),
-        })?;
-        let file = self.open()?;
-        file.try_lock_exclusive().map_err(|error| {
-            // fs2 reports Windows lock contention as ERROR_LOCK_VIOLATION, whose
-            // std::io kind is not WouldBlock. Callers must queue on OS contention
-            // just as they do when another thread holds the local mutex.
-            if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
-                io::Error::new(io::ErrorKind::WouldBlock, error)
-            } else {
-                error
-            }
-        })?;
+    /// Tokio queues local readers and writers fairly. Only a locally admitted
+    /// operation probes the file lock shared with other processes.
+    pub async fn lock(&self) -> io::Result<RepositoryOperationGuard<'_>> {
+        let local = self.local.write().await;
+        let file = self.acquire(FileExt::try_lock_exclusive).await?;
         Ok(RepositoryOperationGuard {
             file,
             _local: local,
         })
     }
 
-    /// Acquires a shared observation lease without waiting for an active mutation.
-    pub fn try_read(&self) -> io::Result<RepositoryReadGuard<'_>> {
-        // Serialize admission with writer registration, not the observation itself.
-        // The outer request queue cannot protect background watcher reads here.
-        let writers = self
-            .writers
-            .lock()
-            .map_err(|_| io::Error::other("repository queue poisoned"))?;
-        if !writers.is_empty() {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        let local = self.local.try_read().map_err(|error| match error {
-            std::sync::TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
-            std::sync::TryLockError::Poisoned(_) => io::Error::other("repository lock poisoned"),
-        })?;
-        let file = self.open()?;
-        FileExt::try_lock_shared(&file).map_err(|error| {
-            if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
-                io::Error::new(io::ErrorKind::WouldBlock, error)
-            } else {
-                error
-            }
-        })?;
+    pub async fn read(&self) -> io::Result<RepositoryReadGuard<'_>> {
+        let local = self.local.read().await;
+        let file = self.acquire(FileExt::try_lock_shared).await?;
         Ok(RepositoryReadGuard {
             file,
             _local: local,
         })
     }
 
-    fn open(&self) -> io::Result<File> {
+    pub fn try_lock(&self) -> io::Result<RepositoryOperationGuard<'_>> {
+        let local = self
+            .local
+            .try_write()
+            .map_err(|_| io::Error::from(io::ErrorKind::WouldBlock))?;
+        let file = Self::open(&self.repository)?;
+        FileExt::try_lock_exclusive(&file).map_err(lock_error)?;
+        Ok(RepositoryOperationGuard {
+            file,
+            _local: local,
+        })
+    }
+
+    pub fn try_read(&self) -> io::Result<RepositoryReadGuard<'_>> {
+        let local = self
+            .local
+            .try_read()
+            .map_err(|_| io::Error::from(io::ErrorKind::WouldBlock))?;
+        let file = Self::open(&self.repository)?;
+        FileExt::try_lock_shared(&file).map_err(lock_error)?;
+        Ok(RepositoryReadGuard {
+            file,
+            _local: local,
+        })
+    }
+
+    async fn acquire(&self, attempt: fn(&File) -> io::Result<()>) -> io::Result<File> {
+        let path = self.repository.clone();
+        let file = tokio::task::spawn_blocking(move || Self::open(&path))
+            .await
+            .map_err(io::Error::other)??;
+        loop {
+            match attempt(&file).map_err(lock_error) {
+                Ok(()) => return Ok(file),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn open(repository: &std::path::Path) -> io::Result<File> {
         // Locks must also work for inspection grants without writing repository metadata.
         // All profiles of the same OS user coordinate on the canonical common directory.
         let directory = dirs::data_local_dir()
@@ -138,7 +108,7 @@ impl RepositoryOperationLock {
             .join("com.ash")
             .join("git-locks");
         std::fs::create_dir_all(&directory)?;
-        let digest = sha2::Sha256::digest(self.repository.as_os_str().as_encoded_bytes());
+        let digest = sha2::Sha256::digest(repository.as_os_str().as_encoded_bytes());
         OpenOptions::new()
             .read(true)
             .write(true)
@@ -148,30 +118,12 @@ impl RepositoryOperationLock {
     }
 }
 
-impl<'a> RepositoryOperationWaiter<'a> {
-    pub fn try_lock(&self) -> io::Result<RepositoryOperationGuard<'a>> {
-        let writers = self
-            .lock
-            .writers
-            .lock()
-            .map_err(|_| io::Error::other("repository queue poisoned"))?;
-        if !writers
-            .front()
-            .is_some_and(|ticket| Arc::ptr_eq(ticket, &self.ticket))
-        {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        self.lock.try_write()
-    }
-}
-
-impl Drop for RepositoryOperationWaiter<'_> {
-    fn drop(&mut self) {
-        self.lock
-            .writers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|ticket| !Arc::ptr_eq(ticket, &self.ticket));
+// fs2 uses ERROR_LOCK_VIOLATION on Windows, which does not map to WouldBlock.
+fn lock_error(error: io::Error) -> io::Error {
+    if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
+        io::Error::new(io::ErrorKind::WouldBlock, error)
+    } else {
+        error
     }
 }
 
@@ -201,7 +153,6 @@ pub fn repository_operation_lock(repository: &GitRepository) -> Arc<RepositoryOp
     let lock = Arc::new(RepositoryOperationLock {
         repository: key.clone(),
         local: RwLock::new(()),
-        writers: Mutex::new(VecDeque::new()),
     });
     locks.insert(key, Arc::downgrade(&lock));
     lock

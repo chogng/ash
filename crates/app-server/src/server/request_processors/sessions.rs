@@ -63,12 +63,12 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         &self,
         requests: Vec<ash_protocol::AgentRequestEnvelope>,
     );
-    fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId);
+    async fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId);
     async fn collect_message_checkpoints(
         &self,
         source: &dyn core_api::MessageCheckpointSource,
     ) -> Result<(), core_api::CoreError>;
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
@@ -88,7 +88,7 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<core_api::ThreadView, super::RpcError>;
-    fn resolve_root_agent(
+    async fn resolve_root_agent(
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, core_api::CoreError>;
@@ -259,7 +259,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                         )
                     })?;
                     if !runtime
-                        .history_files_ready(thread)
+                        .history_files_ready(thread).await
                         .map_err(core_api::CoreError::Journal)?
                         || runtime
                             .history_restoration_pending(thread)
@@ -706,6 +706,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             let agent = self
                 .context
                 .resolve_root_agent(&params.agent)
+                .await
                 .map_err(|error| {
                     let mut response = core_error(error.clone());
                     if let core_api::CoreError::InvalidInput(detail) = error {
@@ -751,14 +752,17 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .bind_session_runtime(&created.session_id)
             .map_err(core_error)?;
         if is_new {
-            let _ = self.context.emit_hook_event(&HookEventRequest {
-                event: HookEvent::SessionStart,
-                scope: HookEventScope::Session {
-                    session_id: created.session_id.clone(),
-                },
-                subject: None,
-                tool_name: None,
-            });
+            let _ = self
+                .context
+                .emit_hook_event(&HookEventRequest {
+                    event: HookEvent::SessionStart,
+                    scope: HookEventScope::Session {
+                        session_id: created.session_id.clone(),
+                    },
+                    subject: None,
+                    tool_name: None,
+                })
+                .await;
         }
         if !params.defer_catalog {
             self.context
@@ -801,6 +805,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 let agent = self
                     .context
                     .resolve_root_agent(&comparison.agent)
+                    .await
                     .map_err(core_error)?
                     .ok_or_else(|| {
                         core_error(core_api::CoreError::InvalidInput(
@@ -823,14 +828,17 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         self.context
             .bind_session_runtime(&forked.session_id)
             .map_err(core_error)?;
-        let _ = self.context.emit_hook_event(&HookEventRequest {
-            event: HookEvent::SessionStart,
-            scope: HookEventScope::Session {
-                session_id: forked.session_id.clone(),
-            },
-            subject: Some("fork".into()),
-            tool_name: None,
-        });
+        let _ = self
+            .context
+            .emit_hook_event(&HookEventRequest {
+                event: HookEvent::SessionStart,
+                scope: HookEventScope::Session {
+                    session_id: forked.session_id.clone(),
+                },
+                subject: Some("fork".into()),
+                tool_name: None,
+            })
+            .await;
         self.updates.publish_session_changed(&forked.session_id);
         Ok(
             ash_app_server_protocol::protocol::session::SessionThreadResult {
@@ -1296,13 +1304,13 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .archive_session(session_id, &mutation.command_id, reason)
             .await
             .map_err(core_error)?;
-        self.notify_session_end(session_id);
+        self.notify_session_end(session_id).await;
         self.updates.publish_session_changed(session_id);
         if reason != ThreadArchiveReason::ProjectRemoval {
             self.enforce_turn_changes_cleanup().await;
         }
         let result = self.context.session_result(session_id).await?;
-        self.context.clear_session_dirs(session_id);
+        self.context.clear_session_dirs(session_id).await;
         Ok(result)
     }
 
@@ -1336,11 +1344,11 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             )
             .await
             .map_err(core_error)?;
-        self.notify_session_end(&mutation.session_id);
+        self.notify_session_end(&mutation.session_id).await;
         self.context
             .stop_session_automations(&mutation.session_id)
             .await?;
-        self.context.clear_session_dirs(&mutation.session_id);
+        self.context.clear_session_dirs(&mutation.session_id).await;
         self.updates.publish_session_changed(&mutation.session_id);
         self.enforce_turn_changes_cleanup().await;
         self.context.session_result(&mutation.session_id).await
@@ -1354,6 +1362,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         if let Some(runtime) = &self.git_turn_changes {
             runtime
                 .require_session_publications_settled(&session_id)
+                .await
                 .map_err(|error| core_error(core_api::CoreError::Execution(error)))?;
         }
         self.context
@@ -1365,7 +1374,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             )
             .await
             .map_err(core_error)?;
-        self.notify_session_end(&session_id);
+        self.notify_session_end(&session_id).await;
         self.context.stop_session_automations(&session_id).await?;
         async {
             if let Some(queue) = &self.queue {
@@ -1418,7 +1427,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 log::warn!("message checkpoint cleanup remains pending: {error}");
             }
         }
-        self.context.clear_session_dirs(&session_id);
+        self.context.clear_session_dirs(&session_id).await;
         self.updates.publish_session_deleted(&session_id);
         self.updates.forget_session(&session_id);
         self.enforce_turn_changes_cleanup().await;
@@ -1433,15 +1442,18 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         }
     }
 
-    fn notify_session_end(&self, session_id: &SessionId) {
-        let _ = self.context.emit_hook_event(&HookEventRequest {
-            event: HookEvent::SessionEnd,
-            scope: HookEventScope::Session {
-                session_id: session_id.clone(),
-            },
-            subject: None,
-            tool_name: None,
-        });
+    async fn notify_session_end(&self, session_id: &SessionId) {
+        let _ = self
+            .context
+            .emit_hook_event(&HookEventRequest {
+                event: HookEvent::SessionEnd,
+                scope: HookEventScope::Session {
+                    session_id: session_id.clone(),
+                },
+                subject: None,
+                tool_name: None,
+            })
+            .await;
     }
 }
 

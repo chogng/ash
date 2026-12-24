@@ -11,12 +11,13 @@ use core_api::TurnCompletedHookRequest;
 /// Default Hook port for hosts that have no configured runtime.
 pub struct NoHooks;
 
+#[async_trait::async_trait]
 impl HookService for NoHooks {
     fn has_enabled_event(&self, _: ash_protocol::HookEvent) -> bool {
         false
     }
 
-    fn event(
+    async fn event(
         &self,
         _: &HookEventRequest,
         cancellation: &CancellationToken,
@@ -25,7 +26,7 @@ impl HookService for NoHooks {
         Ok(HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &BeforeToolHookRequest,
         cancellation: &CancellationToken,
@@ -34,7 +35,7 @@ impl HookService for NoHooks {
         Ok(BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         _: &AfterToolHookRequest,
         cancellation: &CancellationToken,
@@ -42,7 +43,7 @@ impl HookService for NoHooks {
         check_cancellation(cancellation)
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &TurnCompletedHookRequest,
         cancellation: &CancellationToken,

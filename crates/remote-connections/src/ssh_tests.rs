@@ -220,8 +220,8 @@ fn runtime_probe_distinguishes_available_and_missing_runtime() {
 }
 
 #[cfg(unix)]
-#[test]
-fn compatibility_probe_requires_matching_protocol_and_generated_schema() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compatibility_probe_requires_matching_protocol_and_generated_schema() {
     let directory = tempfile::tempdir().unwrap();
     let compatible = directory.path().join("compatible-ssh");
     let schema_hash = ash_app_server_protocol::schema_hash();
@@ -230,6 +230,7 @@ fn compatibility_probe_requires_matching_protocol_and_generated_schema() {
     let initialization = SshAppServerConnectionOptions::new(profile())
         .with_ssh_executable(&compatible)
         .probe_compatibility(client_info(), ClientCapabilities::default())
+        .await
         .unwrap();
     assert_eq!(initialization.schema_hash.0, schema_hash);
     assert_initialize_server_closed(&compatible);
@@ -251,6 +252,7 @@ fn compatibility_probe_requires_matching_protocol_and_generated_schema() {
         let error = SshAppServerConnectionOptions::new(profile())
             .with_ssh_executable(&incompatible)
             .probe_compatibility(client_info(), ClientCapabilities::default())
+            .await
             .unwrap_err();
         assert_eq!(
             error.kind(),

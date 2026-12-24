@@ -614,7 +614,7 @@ impl ThreadController {
     ) -> Result<(), CoreError> {
         let pending = self.store.pending_checkpoint_cleanup().await?;
         for (key, checkpoint) in pending {
-            source.release(&checkpoint)?;
+            source.release(&checkpoint).await?;
             self.store.acknowledge_checkpoint_cleanup(&key).await?;
         }
         Ok(())
@@ -1490,7 +1490,7 @@ impl ThreadController {
             ));
         }
         let normalized_input =
-            user_input::normalize_attachments(&request.input, &self.attachments)?;
+            user_input::normalize_attachments(&request.input, &self.attachments).await?;
         let thread = self.read_thread(thread_id).await?;
         let session_id = thread.session_id.clone();
         let agent_skill_ceiling = thread
@@ -1577,6 +1577,7 @@ impl ThreadController {
                         &normalized_input,
                     ),
                 )
+                .await
                 .map_err(|error| CoreError::InvalidInput(error.to_string()))?
         };
         for activation in contributed_activations {
@@ -2203,7 +2204,8 @@ impl ThreadController {
         let goal = self
             .create_goal(identity.thread_id(), objective, token_budget)
             .await?;
-        self.observe_goal_creation(|| identity.reasoning_effort());
+        self.observe_goal_creation(async || identity.reasoning_effort())
+            .await;
         Ok(goal)
     }
 
@@ -2216,12 +2218,12 @@ impl ThreadController {
             .get_or_init(|| Box::new(observer));
     }
 
-    pub(crate) fn observe_goal_creation(
+    pub(crate) async fn observe_goal_creation(
         &self,
-        effort: impl FnOnce() -> Option<ash_protocol::ReasoningEffort>,
+        effort: impl AsyncFnOnce() -> Option<ash_protocol::ReasoningEffort>,
     ) {
         if let Some(observer) = self.goal_creation_observer.get() {
-            observer(effort());
+            observer(effort().await);
         }
     }
 
@@ -3011,14 +3013,16 @@ impl ThreadController {
                 crate::attachment_preparation::prepare_tool_content(
                     &mut content,
                     &self.attachments,
-                )?;
+                )
+                .await?;
                 (tool_content_preview(&content), Some(content), false)
             }
             ToolCallOutput::FailureContent(mut content) => {
                 crate::attachment_preparation::prepare_tool_content(
                     &mut content,
                     &self.attachments,
-                )?;
+                )
+                .await?;
                 (tool_content_preview(&content), Some(content), true)
             }
         };
@@ -3188,6 +3192,20 @@ impl ThreadController {
             crate::TurnExecutionTerminalState::Interrupted,
         );
         Ok(result)
+    }
+
+    /// Reads the published position of an active thread without loading history from storage.
+    #[cfg(feature = "code-mode")]
+    pub(crate) fn loaded_stream_position(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<(ash_protocol::SessionId, u64), CoreError> {
+        let slot = self.loaded_threads.slot(thread_id)?;
+        let state = slot.state()?;
+        let thread = state
+            .as_ref()
+            .ok_or_else(|| CoreError::NotFound(thread_id.to_string()))?;
+        Ok((thread.snapshot.session_id.clone(), thread.snapshot.sequence))
     }
 
     pub(crate) async fn thread_sequence(&self, thread_id: &ThreadId) -> Result<u64, CoreError> {
@@ -4366,12 +4384,15 @@ impl ThreadController {
                             .get(thread_id)
                             .cloned();
                         let capture: Box<dyn crate::CheckpointCapture> = match source {
-                            Some(source) => source
-                                .upgrade()
-                                .ok_or_else(|| {
-                                    CoreError::Journal("checkpoint source was disposed".into())
-                                })?
-                                .capture(thread_id, turn_id, item, &event_id)?,
+                            Some(source) => {
+                                source
+                                    .upgrade()
+                                    .ok_or_else(|| {
+                                        CoreError::Journal("checkpoint source was disposed".into())
+                                    })?
+                                    .capture(thread_id, turn_id, item, &event_id)
+                                    .await?
+                            }
                             None => Box::new(crate::message_checkpoint::NoFilesCapture(
                                 ash_protocol::WorkspaceCheckpoint::NoFiles,
                             )),

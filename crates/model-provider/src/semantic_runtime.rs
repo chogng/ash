@@ -209,42 +209,28 @@ fn semantic_error(error: ash_api::ApiError) -> SemanticModelError {
     }
 }
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for ProviderEmbeddingInvoker {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
-        self.embed_with_cancellation(request, &ash_async_utils::CancellationSource::new().token())
-    }
-
-    fn embed_with_cancellation(
+    async fn embed(
         &self,
         request: &EmbeddingRequest,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<EmbeddingResponse, SemanticModelError> {
-        ash_async_utils::block_on(self.embed_async(request, cancellation))
-    }
-    fn embed_async<'a>(
-        &'a self,
-        request: &'a EmbeddingRequest,
-        cancellation: &'a ash_async_utils::CancellationToken,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = Result<EmbeddingResponse, SemanticModelError>> + Send + 'a>,
-    > {
-        Box::pin(async move {
-            self.runtime
-                .endpoint
-                .embed_with_client_and_cancellation_async(
-                    &self.runtime.target,
-                    &self.model,
-                    request.inputs(),
-                    self.runtime.client.as_ref(),
-                    cancellation,
-                )
-                .await
-                .map_err(semantic_error)?
-                .into_iter()
-                .map(EmbeddingVector::new)
-                .collect::<Result<Vec<_>, _>>()
-                .and_then(EmbeddingResponse::new)
-        })
+        self.runtime
+            .endpoint
+            .embed_with_client_and_cancellation(
+                &self.runtime.target,
+                &self.model,
+                request.inputs(),
+                self.runtime.client.as_ref(),
+                cancellation,
+            )
+            .await
+            .map_err(semantic_error)?
+            .into_iter()
+            .map(EmbeddingVector::new)
+            .collect::<Result<Vec<_>, _>>()
+            .and_then(EmbeddingResponse::new)
     }
 }
 
@@ -253,40 +239,26 @@ struct ProviderRerankInvoker {
     model: String,
 }
 
+#[async_trait::async_trait]
 impl RerankInvoker for ProviderRerankInvoker {
-    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, SemanticModelError> {
-        self.rerank_with_cancellation(request, &ash_async_utils::CancellationSource::new().token())
-    }
-
-    fn rerank_with_cancellation(
+    async fn rerank(
         &self,
         request: &RerankRequest,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<RerankResponse, SemanticModelError> {
-        ash_async_utils::block_on(self.rerank_async(request, cancellation))
-    }
-    fn rerank_async<'a>(
-        &'a self,
-        request: &'a RerankRequest,
-        cancellation: &'a ash_async_utils::CancellationToken,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = Result<RerankResponse, SemanticModelError>> + Send + 'a>,
-    > {
-        Box::pin(async move {
-            self.runtime
-                .endpoint
-                .rerank_with_client_and_cancellation_async(
-                    &self.runtime.target,
-                    &self.model,
-                    request.query(),
-                    request.documents(),
-                    self.runtime.client.as_ref(),
-                    cancellation,
-                )
-                .await
-                .map_err(semantic_error)
-                .and_then(RerankResponse::new)
-        })
+        self.runtime
+            .endpoint
+            .rerank_with_client_and_cancellation(
+                &self.runtime.target,
+                &self.model,
+                request.query(),
+                request.documents(),
+                self.runtime.client.as_ref(),
+                cancellation,
+            )
+            .await
+            .map_err(semantic_error)
+            .and_then(RerankResponse::new)
     }
 }
 

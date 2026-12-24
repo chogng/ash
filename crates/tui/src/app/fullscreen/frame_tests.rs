@@ -3649,11 +3649,14 @@ fn dictation_model_preparation_shows_real_download_bytes_in_chinese() {
     crate::tui_assert_snapshot!(app = &app; "dictation_model_downloading_zh", render(&app, 80, 20));
 }
 
-#[test]
-fn ide_picker_only_appears_for_multiple_matching_windows() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_picker_only_appears_for_multiple_matching_windows() {
     struct IdeTransport;
     impl ash_app_server_client::JsonRpcTransport for IdeTransport {
-        fn round_trip(&mut self, raw: &str) -> Result<String, ash_app_server_client::ClientError> {
+        async fn round_trip(
+            &mut self,
+            raw: &str,
+        ) -> Result<String, ash_app_server_client::ClientError> {
             let request: serde_json::Value = serde_json::from_str(raw).unwrap();
             let window = serde_json::json!({"id":"01234567890123456789012345678901","title":"Ash workspace","roots":["/workspace/ash"]});
             Ok(serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{"type":"windows","windows":[window.clone(),{"id":"01234567890123456789012345678902","title":"Second Ash window","roots":["/workspace/ash"]}],"selected":null}}).to_string())
@@ -3662,7 +3665,9 @@ fn ide_picker_only_appears_for_multiple_matching_windows() {
     let mut client = ash_app_server_client::AppServerClient::new(IdeTransport);
     let mut app = App::new();
     app.update(
-        crate::ide::toggle(&mut client, std::path::Path::new("/workspace/ash"), "").unwrap(),
+        crate::ide::toggle(&mut client, std::path::Path::new("/workspace/ash"), "")
+            .await
+            .unwrap(),
     );
     assert_eq!(app.list_selection().unwrap().title(), "Ash IDE");
     crate::tui_assert_snapshot!(app = &app; "ide_matching_windows_picker", render(&app, 90, 20));

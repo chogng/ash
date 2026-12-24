@@ -54,7 +54,7 @@ const PROFILE_ROLLBACK_USAGE: &str = concat!(
 );
 
 /// Runs local Remote management commands without depending on a product CLI.
-pub fn run_command(arguments: Vec<String>) -> Result<(), String> {
+pub async fn run_command(arguments: Vec<String>) -> Result<(), String> {
     match parse(arguments)? {
         RemoteCommand::Probe(options) => {
             let mut installer = SshRemoteRuntimeInstaller::new(options.host);
@@ -69,7 +69,7 @@ pub fn run_command(arguments: Vec<String>) -> Result<(), String> {
         }
         RemoteCommand::Fetch(options) => fetch_command::run(options),
         RemoteCommand::Install(options) => install_command::run(options),
-        RemoteCommand::Profile(command) => run_profile(command),
+        RemoteCommand::Profile(command) => run_profile(command).await,
         RemoteCommand::Connections(command) => connections_command::run(command),
     }
 }
@@ -467,7 +467,7 @@ fn profile_usage() -> String {
     format!("{PROFILE_GET_USAGE}\n{PROFILE_ACTIVATE_USAGE}\n{PROFILE_ROLLBACK_USAGE}")
 }
 
-fn run_profile(command: RemoteProfileCommand) -> Result<(), String> {
+async fn run_profile(command: RemoteProfileCommand) -> Result<(), String> {
     let store = RemoteConnectionProfileStore::from_profile_root(
         ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?,
     );
@@ -482,6 +482,7 @@ fn run_profile(command: RemoteProfileCommand) -> Result<(), String> {
             }
             let verified = connection
                 .verify_profile(profile_client_info(), ClientCapabilities::default())
+                .await
                 .map_err(|error| error.to_string())?;
             Some(
                 verified
@@ -497,6 +498,7 @@ fn run_profile(command: RemoteProfileCommand) -> Result<(), String> {
                 profile_client_info(),
                 ClientCapabilities::default(),
             )
+            .await
             .map_err(|error| error.to_string())?,
         ),
     };

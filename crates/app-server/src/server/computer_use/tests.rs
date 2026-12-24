@@ -14,8 +14,8 @@ use super::runtime::Source;
 use crate::client_host::ClientHost;
 use crate::tool_composition::compose_test_tools;
 
-#[test]
-fn catalog_and_runtime_agree_without_starting_a_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_and_runtime_agree_without_starting_a_provider() {
     let home = tempfile::tempdir().unwrap();
     let source = Source::Download {
         home: home.path().to_owned(),
@@ -26,6 +26,7 @@ fn catalog_and_runtime_agree_without_starting_a_provider() {
     let mut registered = generation.tools.definitions();
     registered.sort_by(|left, right| left.name.cmp(&right.name));
     let exported = crate::tests::server()
+        .await
         .tool_catalog_for_export()
         .into_iter()
         .filter(|tool| tool.name.as_str().starts_with("computer_use_"))
@@ -48,12 +49,17 @@ fn catalog_and_runtime_agree_without_starting_a_provider() {
             name: ToolName::new(name).unwrap(),
             arguments,
         };
-        let request = generation.tools.prepare(&call).unwrap();
+        let request = generation
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         assert_eq!(request.provenance().source_id(), name);
         assert!(matches!(
             generation
                 .policy
-                .decide(&request, &cancellation.token())
+                .decide_async(None, &request, &cancellation.token())
+                .await
                 .unwrap(),
             ExecutionDecision::RunUnsandboxed { .. }
         ));
@@ -61,8 +67,8 @@ fn catalog_and_runtime_agree_without_starting_a_provider() {
     assert_eq!(home.path().read_dir().unwrap().count(), 0);
 }
 
-#[test]
-fn malformed_arguments_and_unregistered_operations_are_rejected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_arguments_and_unregistered_operations_are_rejected() {
     let source = Source::Bundled("unused.exe".into()).bind(Arc::new(ClientHost::default()));
     let generation = compose_test_tools(vec![source]).unwrap().unwrap();
     let cancellation = CancellationSource::new();
@@ -72,13 +78,19 @@ fn malformed_arguments_and_unregistered_operations_are_rejected() {
         arguments: json!({"extra": 1}),
     };
     assert!(matches!(
-        generation.tools.prepare(&call),
+        generation
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await,
         Err(CoreError::Policy(_))
     ));
     call.name = ToolName::new("computer_use_release_all").unwrap();
     let forged = policy::review(&call).unwrap();
     assert!(matches!(
-        generation.policy.decide(&forged, &cancellation.token()),
+        generation
+            .policy
+            .decide_async(None, &forged, &cancellation.token())
+            .await,
         Err(CoreError::Policy(_))
     ));
 }

@@ -22,10 +22,10 @@ fn open_provider(process: &mut TuiProcess, label: &str) {
     process.enter();
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(target_os = "macos")]
 #[ignore = "requires pinned installed Codex CLI and three real five-minute subscription ticks"]
-fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() {
+async fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() {
     use crate::subscription_catalog::Account;
     use crate::subscription_catalog::Catalog;
     use ash_app_server_protocol::protocol::provider::ProviderModelsAuthorityDto;
@@ -68,15 +68,17 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
     cache.set_model("gpt-6.1-sol", "TUI catalog initial", "medium");
     let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
     process.wait_for_screen("Ash Code v");
-    let mut observer = fixture.connect();
-    let events = observer.take_events().unwrap();
+    let mut observer = fixture.connect().await;
+    let mut events = observer.take_events().unwrap();
     let mut client = observer.client();
     cache.switch_account(Account::A);
-    client.read_accounts().unwrap();
-    cache.wait_for(&events, Duration::from_secs(90), |update| {
-        belongs_to(update, Account::A) && has_model(update, "TUI catalog initial")
-    });
-    let account_a = client.read_accounts().unwrap();
+    client.read_accounts().await.unwrap();
+    cache
+        .wait_for(&mut events, Duration::from_secs(90), |update| {
+            belongs_to(update, Account::A) && has_model(update, "TUI catalog initial")
+        })
+        .await;
+    let account_a = client.read_accounts().await.unwrap();
     assert_eq!(
         account_a
             .accounts
@@ -85,7 +87,7 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
             .collect::<Vec<_>>(),
         vec![Account::A.id()]
     );
-    let config = client.read_config().unwrap();
+    let config = client.read_config().await.unwrap();
     process.submit("/model");
     process.wait_for_screen("Search models");
     select_config_item(&mut process, "TUI catalog");
@@ -98,16 +100,18 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
 
     cache.set_model("gpt-6.1-sol", "TUI catalog updated", "high");
     println!("Waiting for metadata at the normal five-minute observer tick.");
-    cache.wait_for(&events, Duration::from_secs(370), |update| {
-        belongs_to(update, Account::A) && has_model(update, "TUI catalog updated")
-    });
+    cache
+        .wait_for(&mut events, Duration::from_secs(370), |update| {
+            belongs_to(update, Account::A) && has_model(update, "TUI catalog updated")
+        })
+        .await;
     expect_effort(&mut process, "TUI catalog updated", "High");
     assert!(!process.screen().contains("TUI catalog initial"));
     process.right();
     expect_effort(&mut process, "TUI catalog updated", "Low");
     process.right();
     expect_effort(&mut process, "TUI catalog updated", "High");
-    let updated = client.list_models().unwrap();
+    let updated = client.list_models().await.unwrap();
     let metadata = updated
         .models
         .iter()
@@ -129,15 +133,17 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
             ash_protocol::ReasoningEffort::High
         ]
     );
-    assert_eq!(client.read_accounts().unwrap(), account_a);
+    assert_eq!(client.read_accounts().await.unwrap(), account_a);
     println!("Updated open picker:\n{}", process.screen());
 
     // The real CLI returns this row, then the Ash ModelId boundary rejects its whitespace slug.
     cache.set_model(" ", "TUI catalog invalid", "high");
     println!("Waiting for invalidResponse at the next normal five-minute tick.");
-    cache.wait_for(&events, Duration::from_secs(370), |update| {
-        belongs_to(update, Account::A) && failed(update)
-    });
+    cache
+        .wait_for(&mut events, Duration::from_secs(370), |update| {
+            belongs_to(update, Account::A) && failed(update)
+        })
+        .await;
     expect_effort(&mut process, "TUI catalog updated", "High");
     process.left();
     expect_effort(&mut process, "TUI catalog updated", "Low");
@@ -146,13 +152,14 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
     assert_eq!(
         client
             .list_models()
+            .await
             .unwrap()
             .models
             .iter()
             .find(|entry| entry.display_name == "TUI catalog updated"),
         Some(&metadata)
     );
-    assert_eq!(client.read_accounts().unwrap(), account_a);
+    assert_eq!(client.read_accounts().await.unwrap(), account_a);
     println!(
         "Same-account failure retained picker:\n{}",
         process.screen()
@@ -160,20 +167,23 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
 
     // A new identity with failed discovery must retire A, rather than apply A's failure-retention rule.
     cache.switch_account(Account::B);
-    cache.wait_for(&events, Duration::from_secs(90), |update| {
-        belongs_to(update, Account::B) && failed(update)
-    });
+    cache
+        .wait_for(&mut events, Duration::from_secs(90), |update| {
+            belongs_to(update, Account::B) && failed(update)
+        })
+        .await;
     process.wait_for_screen_to_omit("TUI catalog updated");
     assert!(process.screen().contains("─ Model ─"));
     assert!(
         !client
             .list_models()
+            .await
             .unwrap()
             .models
             .iter()
             .any(|entry| entry.display_name.starts_with("TUI catalog"))
     );
-    let account_b = client.read_accounts().unwrap();
+    let account_b = client.read_accounts().await.unwrap();
     assert_ne!(account_a, account_b);
     assert_eq!(
         account_b
@@ -190,16 +200,18 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
 
     cache.set_model("gpt-6-astra", "TUI catalog account B", "medium");
     println!("Waiting for B's catalog at the next normal five-minute tick.");
-    cache.wait_for(&events, Duration::from_secs(370), |update| {
-        belongs_to(update, Account::B) && has_model(update, "TUI catalog account B")
-    });
+    cache
+        .wait_for(&mut events, Duration::from_secs(370), |update| {
+            belongs_to(update, Account::B) && has_model(update, "TUI catalog account B")
+        })
+        .await;
     expect_effort(&mut process, "TUI catalog account B", "Medium");
     assert!(!process.screen().contains("TUI catalog updated"));
     process.right();
     expect_effort(&mut process, "TUI catalog account B", "Low");
     process.right();
     expect_effort(&mut process, "TUI catalog account B", "Medium");
-    let final_config = client.read_config().unwrap();
+    let final_config = client.read_config().await.unwrap();
     assert_eq!(
         (
             final_config.revision,
@@ -216,7 +228,7 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
             config.tui
         )
     );
-    assert_eq!(client.read_accounts().unwrap(), account_b);
+    assert_eq!(client.read_accounts().await.unwrap(), account_b);
     assert!(
         server.request_bodies().is_empty(),
         "viewing model choices must not start a Turn"
@@ -225,7 +237,7 @@ fn actual_tui_subscription_catalog_updates_open_picker_across_account_changes() 
     process.assert_snapshot("subscription_catalog_open_picker_account_b");
     process.escape();
     process.quit();
-    observer.shutdown().unwrap();
+    observer.shutdown().await.unwrap();
 }
 
 #[test]

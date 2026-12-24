@@ -252,13 +252,13 @@ impl LanguageServerAcquisition {
 
     /// Explicit overrides are authoritative. Otherwise probe PATH in the workspace's toolchain
     /// context before invoking the managed installer. Merely listing languages never calls this.
-    pub fn resolve(
+    pub async fn resolve(
         &self,
         dir_root: &Path,
         explicit: Option<(&Path, &[String])>,
-        candidates: &dyn LanguageServerExecutableCandidates,
+        candidates: &(dyn LanguageServerExecutableCandidates + Sync),
         environment: &BTreeMap<String, String>,
-        install: impl FnOnce() -> Result<InstalledExecutable, ManagedLanguageServerError>,
+        install: impl AsyncFnOnce() -> Result<InstalledExecutable, ManagedLanguageServerError>,
         node_runtime: impl FnOnce() -> Result<ManagedNodeRuntime, ManagedLanguageServerError>,
     ) -> Result<ManagedLanguageServer, ManagedLanguageServerError> {
         let recipe = match &self.launch {
@@ -333,7 +333,7 @@ impl LanguageServerAcquisition {
         if let Some((path, _)) = explicit {
             return Err(ManagedLanguageServerError::Unavailable(path.to_path_buf()));
         }
-        let installed = install()?;
+        let installed = install().await?;
         // The store verified the exact binary. LSP initialization already verifies it can run.
         let definition = self.native_definition(
             recipe,
@@ -349,10 +349,10 @@ impl LanguageServerAcquisition {
 
     /// Uses a product-pinned upstream release, with no GitHub API or latest-version lookup.
     /// Cache reuse is silent; `on_download` runs only when the store must fetch the release.
-    pub fn install(
+    pub async fn install(
         &self,
         home: &Path,
-        download: impl FnOnce(&HttpRequest) -> Result<HttpResponse, CapabilityInstallError>,
+        download: impl AsyncFnOnce(&HttpRequest) -> Result<HttpResponse, CapabilityInstallError>,
     ) -> Result<InstalledExecutable, ManagedLanguageServerError> {
         let AcquisitionLaunch::Executable(recipe) = &self.launch else {
             return Err(ManagedLanguageServerError::Installation(
@@ -383,7 +383,8 @@ impl LanguageServerAcquisition {
             &recipe.executable,
             release,
             download,
-        )?)
+        )
+        .await?)
     }
 
     fn probe(

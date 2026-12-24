@@ -35,11 +35,33 @@ pub fn run(
     {
         return exec_server::terminal::host::run_owner(Path::new(profile));
     }
+    if arguments.as_slice() == ["--version"] {
+        println!(
+            "{}",
+            serde_json::to_string(&build_info).map_err(|error| error.to_string())?
+        );
+        return Ok(());
+    }
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--web")
+    {
+        return launch_web(&arguments[1..]);
+    }
+    let runtime = crate::host_runtime::build().map_err(|error| error.to_string())?;
+    runtime.block_on(run_on_host(arguments, adapters, build_info))
+}
+
+async fn run_on_host(
+    arguments: Vec<String>,
+    adapters: crate::HostAdapters,
+    build_info: build_info::BuildInfo,
+) -> Result<(), String> {
     if matches!(arguments.as_slice(), [command, _] if command == "history-export" || command == "history-import")
         || matches!(arguments.as_slice(), [command] if command == "history-identity")
         || matches!(arguments.as_slice(), [command,_,_] if command == "history-bind")
     {
-        return ash_async_utils::block_on(async {
+        return async {
             match arguments.as_slice() {
                 [command, receiver] if command == "history-export" => {
                     let receiver = ash_protocol::ContentDigest::new(receiver.clone())
@@ -112,28 +134,17 @@ pub fn run(
                 }
                 _ => unreachable!(),
             }
-        });
+        }
+        .await;
     }
     if arguments.as_slice() == [ash_app_server_daemon::MANAGED_PROCESS_ARGUMENT] {
-        return ash_async_utils::block_on(crate::managed::run(
+        return crate::managed::run(
             ash_utils_home_dir::find_ash_home().map_err(|error| error.to_string())?,
             discovered_product_services_path(),
             adapters,
             build_info,
-        ));
-    }
-    if arguments.as_slice() == ["--version"] {
-        println!(
-            "{}",
-            serde_json::to_string(&build_info).map_err(|error| error.to_string())?
-        );
-        return Ok(());
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "--web")
-    {
-        return launch_web(&arguments[1..]);
+        )
+        .await;
     }
     let (command, product_services) = parse_arguments(&arguments)?;
     // Remote connectors already resolve their product manifest. Do not discover a different
@@ -146,19 +157,27 @@ pub fn run(
     };
     let options = StartupOptions::from_environment(product_services)?;
     match command {
-        Command::RemoteStdio => serve_remote_stdio(&options, adapters, build_info),
+        Command::RemoteStdio => serve_remote_stdio(&options, adapters, build_info).await,
         Command::Stdio => {
-            let server = open_server(&options, adapters, build_info)?.into_shared();
-            let _queue = server.start_queue()?;
-            server.serve_stdio().map_err(|error| error.to_string())
+            let server = open_server(&options, adapters, build_info)
+                .await?
+                .into_shared();
+            let queue = server.start_queue()?;
+            let result = server.serve_stdio().await;
+            if let Some(queue) = queue {
+                queue.shutdown().await;
+            }
+            server.shutdown().await;
+            result.map_err(|error| error.to_string())
         }
         Command::WebSocket(websocket) => {
-            serve_websocket(open_server(&options, adapters, build_info)?, websocket)
+            let server = open_server(&options, adapters, build_info).await?;
+            serve_websocket(server, websocket).await
         }
     }
 }
 
-fn serve_remote_stdio(
+async fn serve_remote_stdio(
     host: &StartupOptions,
     adapters: crate::HostAdapters,
     build_info: build_info::BuildInfo,
@@ -179,10 +198,15 @@ fn serve_remote_stdio(
                 .map_err(|error| error.to_string())?,
         );
     }
-    open_app_server(options, adapters)
+    let server = open_app_server(options, adapters)
+        .await
         .map_err(|error| error.to_string())?
+        .into_shared();
+    let result = server
         .serve_remote_jsonl(BufReader::new(std::io::stdin()), std::io::stdout())
-        .map_err(|error| error.to_string())
+        .await;
+    server.shutdown().await;
+    result.map_err(|error| error.to_string())
 }
 
 fn stop_history_host() -> Result<PathBuf, String> {
@@ -321,42 +345,45 @@ fn parse_websocket_options<'a>(
     ))
 }
 
-fn serve_websocket(server: AppServer, options: WebSocketOptions) -> Result<(), String> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
-    runtime.block_on(async move {
-        let server = server.into_shared();
-        let _queue = server.start_queue()?;
-        let connection_server = Arc::clone(&server);
-        let listener = start_websocket_acceptor(
-            options.bind_address,
-            options.token_sha256,
-            move |reader, writer| {
-                if let Err(error) =
-                    connection_server.serve_product_host_stream(BufReader::new(reader), writer)
+async fn serve_websocket(server: AppServer, options: WebSocketOptions) -> Result<(), String> {
+    let server = server.into_shared();
+    let queue = server.start_queue()?;
+    let connection_server = Arc::clone(&server);
+    let listener = start_websocket_acceptor(
+        options.bind_address,
+        options.token_sha256,
+        move |reader, writer| {
+            let connection_server = connection_server.clone();
+            async move {
+                if let Err(error) = connection_server
+                    .serve_product_host_stream(BufReader::new(reader), writer)
+                    .await
                     && !is_peer_disconnect(&error)
                 {
                     eprintln!("App Server WebSocket connection failed: {error}");
                 }
-            },
-        )
-        .await
+            }
+        },
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    let listen_info = AppServerListenInfo::loopback_websocket(listener.address())
         .map_err(|error| error.to_string())?;
-        let listen_info = AppServerListenInfo::loopback_websocket(listener.address())
-            .map_err(|error| error.to_string())?;
-        let mut stdout = std::io::stdout().lock();
-        serde_json::to_writer(&mut stdout, &listen_info).map_err(|error| error.to_string())?;
-        stdout.write_all(b"\n").map_err(|error| error.to_string())?;
-        stdout.flush().map_err(|error| error.to_string())?;
-        listener
-            .run_until(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await
-            .map_err(|error| error.to_string())
-    })
+    let mut stdout = std::io::stdout().lock();
+    serde_json::to_writer(&mut stdout, &listen_info).map_err(|error| error.to_string())?;
+    stdout.write_all(b"\n").map_err(|error| error.to_string())?;
+    stdout.flush().map_err(|error| error.to_string())?;
+    let result = listener
+        .run_until(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .map_err(|error| error.to_string());
+    if let Some(queue) = queue {
+        queue.shutdown().await;
+    }
+    server.shutdown().await;
+    result
 }
 
 fn is_peer_disconnect(error: &std::io::Error) -> bool {
@@ -434,7 +461,7 @@ pub(super) enum GrantSource {
     UserConfig,
 }
 
-pub(super) fn open_server(
+pub(super) async fn open_server(
     host: &StartupOptions,
     adapters: crate::HostAdapters,
     build_info: build_info::BuildInfo,
@@ -470,7 +497,9 @@ pub(super) fn open_server(
             crate::execution_environments::load_environments(Path::new(&path))?,
         );
     }
-    open_app_server(options, adapters).map_err(|error| error.to_string())
+    open_app_server(options, adapters)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

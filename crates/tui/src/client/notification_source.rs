@@ -2,52 +2,49 @@ use super::ClientEvent;
 use super::map_event;
 use ash_app_server_client::AppServerEvents;
 use std::io;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::RecvTimeoutError;
-use std::thread;
-use std::thread::JoinHandle;
-use std::time::Duration;
-
-const RECEIVE_INTERVAL: Duration = Duration::from_millis(25);
+use tokio::task::JoinHandle;
 
 pub(crate) struct ClientEventSource {
     task: Option<JoinHandle<()>>,
 }
 
 impl ClientEventSource {
-    pub(crate) fn start(
-        events: AppServerEvents,
-        stop: Arc<AtomicBool>,
-        mut emit: impl FnMut(ClientEvent) -> bool + Send + 'static,
-    ) -> Result<Self, io::Error> {
-        let task = thread::Builder::new()
-            .name("ash-tui-client-events".into())
-            .spawn(move || {
-                while !stop.load(Ordering::Acquire) {
-                    match events.recv_timeout(RECEIVE_INTERVAL) {
-                        Ok(event) => {
-                            if let Some(event) = map_event(event)
-                                && !emit(event)
-                            {
-                                return;
-                            }
-                        }
-                        Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => return,
-                    }
+    pub(crate) fn start<F>(
+        mut events: AppServerEvents,
+        mut emit: impl FnMut(ClientEvent) -> F + Send + 'static,
+    ) -> Result<Self, io::Error>
+    where
+        F: Future<Output = bool> + Send,
+    {
+        let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
+        let task = runtime.spawn(async move {
+            while let Some(event) = events.recv().await {
+                if let Some(event) = map_event(event)
+                    && !emit(event).await
+                {
+                    break;
                 }
-            })?;
+            }
+        });
         Ok(Self { task: Some(task) })
     }
+    pub(crate) async fn join(&mut self) -> Result<(), io::Error> {
+        if let Some(task) = self.task.take() {
+            task.abort();
+            if let Err(error) = task.await
+                && !error.is_cancelled()
+            {
+                return Err(io::Error::other(error));
+            }
+        }
+        Ok(())
+    }
+}
 
-    pub(crate) fn join(&mut self) -> Result<(), io::Error> {
-        self.task
-            .take()
-            .map(JoinHandle::join)
-            .transpose()
-            .map(|_| ())
-            .map_err(|_| io::Error::other("App Server event source panicked"))
+impl Drop for ClientEventSource {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
     }
 }

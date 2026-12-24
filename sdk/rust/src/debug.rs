@@ -368,7 +368,10 @@ impl Debug {
                         registration_id: id,
                         kind,
                     },
-                    handlers,
+                    handlers: handlers
+                        .into_iter()
+                        .map(|(k, h)| (k, crate::native_callback(h)))
+                        .collect(),
                 });
                 Ok(())
             }

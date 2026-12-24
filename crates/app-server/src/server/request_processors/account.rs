@@ -83,7 +83,7 @@ impl<'a> AccountRequestProcessor<'a> {
         }
     }
 
-    pub(super) fn account_rate_limits_read(
+    pub(super) async fn account_rate_limits_read(
         &self,
         params: &Value,
         cancellation: &ash_async_utils::CancellationToken,
@@ -98,6 +98,7 @@ impl<'a> AccountRequestProcessor<'a> {
                 .as_ref()
                 .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
                 .read_subscription(&params.account_id, cancellation)
+                .await
                 .map_err(supergrok_error)?;
             return result(&xai_usage(params, subscription));
         }
@@ -107,6 +108,7 @@ impl<'a> AccountRequestProcessor<'a> {
                 .as_ref()
                 .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
                 .read_subscription(&params.account_id, cancellation)
+                .await
                 .map_err(kimi_error)?;
             return result(&kimi_usage(params, account, usage));
         }
@@ -114,11 +116,13 @@ impl<'a> AccountRequestProcessor<'a> {
             if account.is_start_plan() {
                 let usage = account
                     .read_start_plan(&params.account_id, cancellation)
+                    .await
                     .map_err(glm_usage_error)?;
                 return result(&start_plan_usage(params, usage)?);
             }
             let usage = account
                 .read_usage(&params.account_id, cancellation)
+                .await
                 .map_err(glm_usage_error)?;
             return result(&glm_usage(params, usage));
         }
@@ -133,6 +137,7 @@ impl<'a> AccountRequestProcessor<'a> {
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
             .read_rate_limits(&params.account_id, cancellation)
+            .await
             .map_err(usage_error)?;
         result(&AccountRateLimitsReadResult {
             provider: params.provider,
@@ -160,12 +165,14 @@ impl<'a> AccountRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn account_read(&self) -> Result<Value, RpcError> {
+    pub(super) async fn account_read(&self) -> Result<Value, RpcError> {
         let login = self.login_service()?;
-        result(&account_state_dto(login.refresh().map_err(login_error)?))
+        result(&account_state_dto(
+            login.refresh().await.map_err(login_error)?,
+        ))
     }
 
-    pub(super) fn account_login_start(
+    pub(super) async fn account_login_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -199,12 +206,14 @@ impl<'a> AccountRequestProcessor<'a> {
         };
         let login = self.login_service()?;
         let mut assigned = None;
-        let started = login.begin_with_identity(method, |id| {
-            self.updates
-                .register_login_owner(id.as_str(), connection.connection_id);
-            assigned = Some(id.clone());
-            Ok(())
-        });
+        let started = login
+            .begin_with_identity(method, |id| {
+                self.updates
+                    .register_login_owner(id.as_str(), connection.connection_id);
+                assigned = Some(id.clone());
+                Ok(())
+            })
+            .await;
         if started.is_err()
             && let Some(id) = assigned
         {
@@ -234,7 +243,7 @@ impl<'a> AccountRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn account_login_cancel(
+    pub(super) async fn account_login_cancel(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -252,6 +261,7 @@ impl<'a> AccountRequestProcessor<'a> {
         let status = match self
             .login_service()?
             .cancel(&login_id)
+            .await
             .map_err(login_error)?
         {
             CancelLoginOutcome::Cancelled => AccountLoginCancelStatusDto::Cancelled,
@@ -261,7 +271,7 @@ impl<'a> AccountRequestProcessor<'a> {
         result(&AccountLoginCancelResult { status })
     }
 
-    pub(super) fn account_logout(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn account_logout(&self, params: &Value) -> Result<Value, RpcError> {
         let params: AccountLogoutParams = decode(params)?;
         let outcome = if let Some(account_id) = params.account_id {
             self.login_service()?
@@ -269,8 +279,11 @@ impl<'a> AccountRequestProcessor<'a> {
                     provider: params.provider,
                     account_id,
                 })
+                .await
         } else {
-            self.login_service()?.logout_provider(&params.provider)
+            self.login_service()?
+                .logout_provider(&params.provider)
+                .await
         }
         .map_err(login_error)?;
         let status = match outcome {

@@ -43,8 +43,6 @@ use std::num::NonZeroU64;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -66,9 +64,10 @@ impl ActivationAuthority for Authority {
 /// or API caches are mirrored in this adapter, and startup remains capability-driven.
 pub(crate) struct GitHubExtensionRuntime {
     executable: PathBuf,
-    supervisor: OnceLock<ExtensionHostSupervisor>,
+    executor: tokio::runtime::Handle,
+    supervisor: tokio::sync::OnceCell<ExtensionHostSupervisor>,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
-    lifecycle: Mutex<CancellationSource>,
+    lifecycle: tokio::sync::Mutex<CancellationSource>,
 }
 impl GitHubExtensionRuntime {
     pub(crate) fn open(
@@ -78,9 +77,10 @@ impl GitHubExtensionRuntime {
         let executable = std::fs::canonicalize(executable).map_err(|_| unavailable())?;
         Ok(Arc::new(Self {
             executable,
-            supervisor: OnceLock::new(),
+            executor: tokio::runtime::Handle::current(),
+            supervisor: tokio::sync::OnceCell::new(),
             policy,
-            lifecycle: Mutex::new(CancellationSource::new()),
+            lifecycle: tokio::sync::Mutex::new(CancellationSource::new()),
         }))
     }
     fn create_supervisor(&self) -> github::Result<ExtensionHostSupervisor> {
@@ -146,8 +146,8 @@ impl GitHubExtensionRuntime {
             http,
         })
     }
-    fn start(&self) -> github::Result<(&ExtensionHostSupervisor, CancellationToken)> {
-        let mut lifecycle = self.lifecycle.lock().map_err(|_| unavailable())?;
+    async fn start(&self) -> github::Result<(&ExtensionHostSupervisor, CancellationToken)> {
+        let mut lifecycle = self.lifecycle.lock().await;
         if !self.policy.is_extension_enabled(ID) {
             return Err(unavailable());
         }
@@ -155,17 +155,15 @@ impl GitHubExtensionRuntime {
             *lifecycle = CancellationSource::new();
         }
         // Serialize construction with enablement changes. Failed admission can be retried.
-        let supervisor = match self.supervisor.get() {
-            Some(supervisor) => supervisor,
-            None => {
-                let supervisor = self.create_supervisor()?;
-                self.supervisor.get_or_init(|| supervisor)
-            }
-        };
-        supervisor.start().map_err(|_| unavailable())?;
+        let supervisor = self
+            .supervisor
+            .get_or_try_init(|| async { self.create_supervisor() })
+            .await?;
+        supervisor.start().await.map_err(|_| unavailable())?;
         Ok((supervisor, lifecycle.token()))
     }
 }
+#[async_trait::async_trait]
 impl BuiltInExtensionRuntime for GitHubExtensionRuntime {
     fn id(&self) -> &str {
         ID
@@ -175,15 +173,12 @@ impl BuiltInExtensionRuntime for GitHubExtensionRuntime {
             .get()
             .is_some_and(ExtensionHostSupervisor::is_running)
     }
-    fn reconcile_enablement(&self) -> Result<(), ExtensionHostError> {
-        let _lifecycle = self
-            .lifecycle
-            .lock()
-            .map_err(|_| ExtensionHostError::HostExited)?;
+    async fn reconcile_enablement(&self) -> Result<(), ExtensionHostError> {
+        let _lifecycle = self.lifecycle.lock().await;
         if !self.policy.is_extension_enabled(ID) {
             _lifecycle.cancel();
             if let Some(supervisor) = self.supervisor.get() {
-                supervisor.shutdown()?;
+                supervisor.shutdown().await?;
             }
         }
         Ok(())
@@ -191,8 +186,10 @@ impl BuiltInExtensionRuntime for GitHubExtensionRuntime {
 }
 impl Drop for GitHubExtensionRuntime {
     fn drop(&mut self) {
-        if let Some(supervisor) = self.supervisor.get() {
-            let _ = supervisor.shutdown();
+        if let Some(supervisor) = self.supervisor.take() {
+            self.executor.spawn(async move {
+                let _ = supervisor.shutdown().await;
+            });
         }
     }
 }
@@ -278,26 +275,25 @@ impl GitHubProvider for Provider {
             .map_err(|_| unavailable())?
             .as_millis() as u64
             + 600_000;
-        let (handle, runtime_cancellation) = blocking::unblock(move || {
-            let (supervisor, runtime_cancellation) = runtime.start()?;
-            token.check().map_err(|_| Error::Cancelled)?;
-            let handle = supervisor
-                .begin_invoke(ExtensionInvocation {
-                    registration_id: "github.api.v2".into(),
-                    operation: "receiveData".into(),
-                    payload,
-                    deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
-                })
-                .map_err(|_| {
-                    if write {
-                        Error::SubmissionUncertain
-                    } else {
-                        unavailable()
-                    }
-                })?;
-            Ok::<_, Error>((handle, runtime_cancellation))
-        })
-        .await?;
+
+        let (supervisor, runtime_cancellation) = runtime.start().await?;
+        token.check().map_err(|_| Error::Cancelled)?;
+        let handle = supervisor
+            .begin_invoke(ExtensionInvocation {
+                registration_id: "github.api.v2".into(),
+                operation: "receiveData".into(),
+                payload,
+                deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
+            })
+            .await
+            .map_err(|_| {
+                if write {
+                    Error::SubmissionUncertain
+                } else {
+                    unavailable()
+                }
+            })?;
+
         let wait = handle.wait_with_client_async(
             || true,
             |operation, token, _| self.service(operation, &access, token),
@@ -368,7 +364,11 @@ impl Provider {
             .clone()
             .ok_or(Error::AuthenticationRequired)?;
         let grant = grant.clone();
-        blocking::unblock(move || credentials.token(&grant).map(|_| ()).map_err(Error::from)).await
+        credentials
+            .token(&grant)
+            .await
+            .map(|_| ())
+            .map_err(Error::from)
     }
     async fn service(
         &self,
@@ -401,7 +401,8 @@ impl Provider {
                     return Err(denied());
                 }
                 let credentials = self.credentials.clone().ok_or_else(denied)?;
-                let response = blocking::unblock(move || credentials.token(&requested))
+                let response = credentials
+                    .token(&requested)
                     .await
                     .map(|token| GitHubAuthenticationResponse::Token(token.expose().to_vec()));
                 Ok(ExtensionClientResult::Value {
@@ -445,9 +446,7 @@ impl Provider {
                 if let Some(grant) = grant {
                     let credentials = self.credentials.clone().ok_or_else(denied)?;
                     let grant = grant.clone();
-                    let token = blocking::unblock(move || credentials.token(&grant))
-                        .await
-                        .map_err(|_| denied())?;
+                    let token = credentials.token(&grant).await.map_err(|_| denied())?;
                     let token = std::str::from_utf8(token.expose()).map_err(|_| denied())?;
                     // Credentials and authority headers are owned by this host binding.
                     headers.retain(|header| {
@@ -478,16 +477,7 @@ impl Provider {
                 let source = cancellation.child_source();
                 let _cancel = source.cancel_on_drop();
                 let token = source.token();
-                let send = async {
-                    if let Some(client) = self.http.async_client() {
-                        client.send_async(&request, &token, None).await
-                    } else {
-                        let http = self.http.clone();
-                        let token = token.clone();
-                        blocking::unblock(move || http.execute_with_cancellation(&request, &token))
-                            .await
-                    }
-                };
+                let send = async { self.http.send_async(&request, &token, None).await };
                 let mut send = std::pin::pin!(send);
                 let response = match ash_async_utils::wait_until(
                     send.as_mut(),

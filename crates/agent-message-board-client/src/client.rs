@@ -125,13 +125,7 @@ impl RemoteMessageBoard {
         cancellation: &CancellationToken,
     ) -> Result<T> {
         let request = self.request(suffix, token, body)?;
-        let response = if let Some(client) = self.http.async_client() {
-            client.send_async(&request, cancellation, None).await
-        } else {
-            let http = self.http.clone();
-            let token = cancellation.clone();
-            blocking::unblock(move || http.execute_with_cancellation(&request, &token)).await
-        };
+        let response = self.http.send_async(&request, cancellation, None).await;
         decode(response.map_err(transport)?)
     }
     async fn call<T: DeserializeOwned>(
@@ -155,11 +149,11 @@ impl RemoteMessageBoard {
     }
     /// Consumes one connection. The host owns reconnection and drops its cancellation
     /// domain at Turn termination. Readiness precedes every notification frame.
-    pub fn notifications(
+    pub async fn notifications(
         &self,
         watch: &NotificationWatch,
         cancellation: &CancellationToken,
-        receive: &mut dyn FnMut(BoardNotification) -> Result<()>,
+        receive: &mut (dyn FnMut(BoardNotification) -> Result<()> + Send),
     ) -> Result<()> {
         let request = self.request("/notifications", &self.token(&watch.scope)?, watch)?;
         let mut sink = NoticeSink {
@@ -171,7 +165,8 @@ impl RemoteMessageBoard {
         };
         let response = self
             .http
-            .execute_streaming_with_cancellation(&request, cancellation, &mut sink)
+            .send_async(&request, cancellation, Some(&mut sink))
+            .await
             .map_err(transport)?;
         if !response.is_success() {
             decode::<Value>(response)?;
@@ -315,7 +310,7 @@ fn decode<T: DeserializeOwned>(response: HttpResponse) -> Result<T> {
 }
 struct NoticeSink<'a> {
     watch: &'a NotificationWatch,
-    receive: &'a mut dyn FnMut(BoardNotification) -> Result<()>,
+    receive: &'a mut (dyn FnMut(BoardNotification) -> Result<()> + Send),
     frame: Vec<u8>,
     ready: bool,
     previous_cr: bool,

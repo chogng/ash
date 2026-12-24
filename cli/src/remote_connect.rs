@@ -175,7 +175,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<RemoteConnectOptions, String
     })
 }
 
-pub(super) fn run(options: RemoteConnectOptions) -> Result<(), String> {
+pub(super) async fn run(options: RemoteConnectOptions) -> Result<(), String> {
     let RemoteConnectOptions {
         target,
         runtime,
@@ -200,19 +200,21 @@ pub(super) fn run(options: RemoteConnectOptions) -> Result<(), String> {
         ssh_executable.as_deref(),
         &profile_root,
         &store,
-    )?;
+    )
+    .await?;
     match mode {
         RemoteConnectMode::Check => {
             ready
                 .session
                 .shutdown()
+                .await
                 .map_err(|error| format!("Remote connection did not shut down cleanly: {error}"))?;
             let record = ready.profile.activate(&store).map_err(string_error)?;
             print_profile(&record)
         }
         RemoteConnectMode::Interactive => {
             ready.profile.activate(&store).map_err(string_error)?;
-            tui::run(ready, ssh_executable, entry)
+            tui::run(ready, ssh_executable, entry).await
         }
     }
 }

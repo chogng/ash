@@ -70,7 +70,7 @@ pub(crate) async fn recover_dispatch(
                 .thread_updates_after(thread_id, snapshot.sequence)
                 .await?
             {
-                updates.publish(update);
+                updates.publish_committed(update).await;
             }
         }
         return Ok(false);

@@ -27,7 +27,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 tough.workspace = true
 url.workspace = true
 ash-plugin = { workspace = true }
@@ -37,6 +37,7 @@ ash-tools.workspace = true
 ash-utils-path.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features=["macros","rt"] }
 ash-package-store = { workspace = true, features = ["installation"] }
 http-test-support = { package = "ash-http-test-support", path = "../http-test-support" }
 

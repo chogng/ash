@@ -222,44 +222,49 @@ impl Assets {
                 .remove(&key)
                 .expect("the complete upload is held under the same lock")
         };
-        let format =
-            ash_utils_image::detect_image_format(&upload.bytes).ok_or(AssetError::InvalidImage)?;
-        let media_type = match format {
-            ash_utils_image::SupportedImageFormat::Png => ImageType::Png,
-            ash_utils_image::SupportedImageFormat::Jpeg => ImageType::Jpeg,
-            ash_utils_image::SupportedImageFormat::WebP => ImageType::Webp,
-            ash_utils_image::SupportedImageFormat::Gif => return Err(AssetError::InvalidImage),
-        };
-        let mut reader = ImageReader::new(Cursor::new(&upload.bytes))
-            .with_guessed_format()
-            .map_err(|_| AssetError::InvalidImage)?;
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(32768);
-        limits.max_image_height = Some(32768);
-        limits.max_alloc = Some(256 * 1024 * 1024);
-        reader.limits(limits);
-        let mut decoder = reader
-            .into_decoder()
-            .map_err(|_| AssetError::InvalidImage)?;
-        let orientation = decoder
-            .orientation()
-            .map_err(|_| AssetError::InvalidImage)?;
-        let mut decoded =
-            image::DynamicImage::from_decoder(decoder).map_err(|_| AssetError::InvalidImage)?;
-        decoded.apply_orientation(orientation);
-        let version = AssetVersion {
-            asset_id: upload.request.asset_id,
-            version_id: upload.request.version_id,
-            name: upload.request.name,
-            source: upload.request.source,
-            sha256: format!("{:x}", Sha256::digest(&upload.bytes)),
-            media_type,
-            size: upload.bytes.len(),
-            width: decoded.width(),
-            height: decoded.height(),
-        };
-        drop(decoded);
-        self.store.publish(&version, &upload.bytes).await?;
+        let (version, bytes) = tokio::task::spawn_blocking(move || {
+            let format = ash_utils_image::detect_image_format(&upload.bytes)
+                .ok_or(AssetError::InvalidImage)?;
+            let media_type = match format {
+                ash_utils_image::SupportedImageFormat::Png => ImageType::Png,
+                ash_utils_image::SupportedImageFormat::Jpeg => ImageType::Jpeg,
+                ash_utils_image::SupportedImageFormat::WebP => ImageType::Webp,
+                ash_utils_image::SupportedImageFormat::Gif => return Err(AssetError::InvalidImage),
+            };
+            let mut reader = ImageReader::new(Cursor::new(&upload.bytes))
+                .with_guessed_format()
+                .map_err(|_| AssetError::InvalidImage)?;
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(32768);
+            limits.max_image_height = Some(32768);
+            limits.max_alloc = Some(256 * 1024 * 1024);
+            reader.limits(limits);
+            let mut decoder = reader
+                .into_decoder()
+                .map_err(|_| AssetError::InvalidImage)?;
+            let orientation = decoder
+                .orientation()
+                .map_err(|_| AssetError::InvalidImage)?;
+            let mut decoded =
+                image::DynamicImage::from_decoder(decoder).map_err(|_| AssetError::InvalidImage)?;
+            decoded.apply_orientation(orientation);
+            let version = AssetVersion {
+                asset_id: upload.request.asset_id,
+                version_id: upload.request.version_id,
+                name: upload.request.name,
+                source: upload.request.source,
+                sha256: format!("{:x}", Sha256::digest(&upload.bytes)),
+                media_type,
+                size: upload.bytes.len(),
+                width: decoded.width(),
+                height: decoded.height(),
+            };
+            drop(decoded);
+            Ok::<_, AssetError>((version, upload.bytes))
+        })
+        .await
+        .map_err(lock_error)??;
+        self.store.publish(&version, &bytes).await?;
         Ok(version)
     }
 

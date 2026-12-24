@@ -8,8 +8,8 @@ use http_client::HttpHeader;
 use http_client::HttpMethod;
 use serde_json::json;
 
-#[test]
-fn usage_keeps_server_permission_independent_of_displayed_percentage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_keeps_server_permission_independent_of_displayed_percentage() {
     let target = target(BASE_URL);
     for (allowed, reached, percent) in [
         (Some(true), Some(false), 100),
@@ -24,6 +24,7 @@ fn usage_keeps_server_permission_independent_of_displayed_percentage() {
         let usage = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_rate_limits(&CancellationSource::new().token())
+            .await
             .unwrap();
         assert_eq!(usage.limits[0].allowed, allowed);
         assert_eq!(usage.limits[0].limit_reached, reached);
@@ -37,8 +38,8 @@ fn usage_keeps_server_permission_independent_of_displayed_percentage() {
     }
 }
 
-#[test]
-fn reset_credits_preserve_server_order_status_and_optional_metadata() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reset_credits_preserve_server_order_status_and_optional_metadata() {
     let client = Transport::response(
         200,
         r#"{"credits":[{"id":"expired","reset_type":"full","status":"expired","granted_at":"2026-09-01","expires_at":"2026-09-10","title":"Gift","description":"Expired gift","future_field":true},{"id":"available","reset_type":"future","status":"available","granted_at":"2026-09-20"}],"available_count":1}"#,
@@ -47,6 +48,7 @@ fn reset_credits_preserve_server_order_status_and_optional_metadata() {
     let credits = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .list_reset_credits(&CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(credits.available_count, 1);
     assert_eq!(credits.credits.len(), 2);
@@ -68,8 +70,8 @@ fn reset_credits_preserve_server_order_status_and_optional_metadata() {
     assert_eq!(credits.credits[1].title, None);
 }
 
-#[test]
-fn reset_credit_results_preserve_window_counts_and_reject_unknown_outcomes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reset_credit_results_preserve_window_counts_and_reject_unknown_outcomes() {
     let target = target(BASE_URL);
     for (body, expected) in [
         (
@@ -104,15 +106,16 @@ fn reset_credit_results_preserve_window_counts_and_reject_unknown_outcomes() {
                     "stable-id",
                     ResetCreditSelection::Available,
                     &CancellationSource::new().token()
-                ),
+                )
+                .await,
             expected
         );
         assert_eq!(client.requests.lock().unwrap().len(), 1);
     }
 }
 
-#[test]
-fn both_routes_preserve_authentication_and_exact_usage_windows() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn both_routes_preserve_authentication_and_exact_usage_windows() {
     let body = r#"{
         "account_id":"account-1", "plan_type":"future-plan",
         "rate_limit":{"allowed":true,"limit_reached":false,
@@ -145,6 +148,7 @@ fn both_routes_preserve_authentication_and_exact_usage_windows() {
         let actual = Client::new(&client, &target, route)
             .unwrap()
             .read_rate_limits(&CancellationSource::new().token())
+            .await
             .unwrap();
         assert_eq!(
             actual,
@@ -200,8 +204,8 @@ fn both_routes_preserve_authentication_and_exact_usage_windows() {
     }
 }
 
-#[test]
-fn absent_and_null_limits_are_unknown_instead_of_zero_usage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn absent_and_null_limits_are_unknown_instead_of_zero_usage() {
     for body in [
         r#"{"plan_type":"plus"}"#,
         r#"{"plan_type":"plus","rate_limit":null,"additional_rate_limits":null,"credits":null}"#,
@@ -211,6 +215,7 @@ fn absent_and_null_limits_are_unknown_instead_of_zero_usage() {
         let usage = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_rate_limits(&CancellationSource::new().token())
+            .await
             .unwrap();
         assert_eq!(
             usage,
@@ -232,8 +237,8 @@ fn absent_and_null_limits_are_unknown_instead_of_zero_usage() {
     }
 }
 
-#[test]
-fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
     let body = json!({
         "plan_type":"enterprise", "user_id":"user-1", "account_id":"account-1",
         "rate_limit_reset_credits":{"available_count":3},
@@ -245,7 +250,7 @@ fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-    let status = backend.read_rate_limit_status(&token).unwrap();
+    let status = backend.read_rate_limit_status(&token).await.unwrap();
     assert_eq!(status.user_id.as_deref(), Some("user-1"));
     assert_eq!(status.reset_credits.unwrap().available_count, 3);
     assert_eq!(status.usage.limits[0].allowed, Some(false));
@@ -259,7 +264,7 @@ fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
             .limit,
         "100.00"
     );
-    backend.read_rate_limits_with_reserve(&token).unwrap();
+    backend.read_rate_limits_with_reserve(&token).await.unwrap();
     let requests = client.requests.lock().unwrap();
     assert!(!requests[0].headers().iter().any(|header| {
         header
@@ -288,6 +293,7 @@ fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
             assert_eq!(
                 backend
                     .consume_reset_credit("stable-request", selection, &token)
+                    .await
                     .unwrap()
                     .code,
                 expected
@@ -308,7 +314,7 @@ fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
         r#"{"credits":[{"id":"c","reset_type":"full","status":"available","granted_at":"2026-09-01","expires_at":null,"title":"Gift"}],"available_count":1}"#,
     );
     let backend = Client::new(&client, &target, RouteStyle::Codex).unwrap();
-    let credits = backend.list_reset_credits(&token).unwrap();
+    let credits = backend.list_reset_credits(&token).await.unwrap();
     assert_eq!(credits.credits[0].title.as_deref(), Some("Gift"));
     assert_eq!(credits.credits[0].expires_at, None);
     for (id, selection) in [
@@ -316,7 +322,7 @@ fn usage_metadata_and_reset_credit_selection_preserve_the_backend_contract() {
         ("valid", ResetCreditSelection::Id("")),
     ] {
         assert_eq!(
-            backend.consume_reset_credit(id, selection, &token),
+            backend.consume_reset_credit(id, selection, &token).await,
             Err(RequestError::InvalidRequest)
         );
     }

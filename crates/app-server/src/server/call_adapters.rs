@@ -147,11 +147,11 @@ impl call::Media for Room {
     fn render(&mut self, samples: usize, now: Instant) -> Result<Vec<i16>, String> {
         self.mixer.render(samples, now).map_err(|e| e.to_string())
     }
-    fn mute(&mut self) -> Result<(), String> {
-        self.room()?.mute().map_err(|e| e.to_string())
+    fn mute(&mut self) -> Operation<'_, ()> {
+        Box::pin(async move { self.room()?.mute().await.map_err(|e| e.to_string()) })
     }
-    fn unmute(&mut self) -> Result<(), String> {
-        self.room()?.unmute().map_err(|e| e.to_string())
+    fn unmute(&mut self) -> Operation<'_, ()> {
+        Box::pin(async move { self.room()?.unmute().await.map_err(|e| e.to_string()) })
     }
     fn clear(&mut self) {
         self.mixer.clear();

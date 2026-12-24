@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let result = match arguments.split_first() {
         Some((command, options)) if command == "proxy-command" => proxy_command::run(options),
-        _ => ash_remote_connections::run_command(arguments),
+        _ => run_remote_command(arguments),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -28,4 +28,9 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[tokio::main]
+async fn run_remote_command(arguments: Vec<String>) -> Result<(), String> {
+    ash_remote_connections::run_command(arguments).await
 }

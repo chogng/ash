@@ -142,10 +142,15 @@ impl WebWorkspaces {
                     }),
                 },
                 move |reader, writer| {
-                    if let Err(error) = server.serve_browser_jsonl(BufReader::new(reader), writer)
-                        && !super::is_peer_disconnect(&error)
-                    {
-                        eprintln!("Browser App Server connection failed: {error}");
+                    let server = server.clone();
+                    async move {
+                        if let Err(error) = server
+                            .serve_browser_jsonl(BufReader::new(reader), writer)
+                            .await
+                            && !super::is_peer_disconnect(&error)
+                        {
+                            eprintln!("Browser App Server connection failed: {error}");
+                        }
                     }
                 },
                 move |token| {
@@ -223,19 +228,17 @@ impl WebWorkspaces {
         );
         let active = Arc::clone(&self.active);
         let lease = active.lock_owned().await;
-        let server = tokio::task::spawn_blocking(move || {
-            if !*lease {
-                return Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "Web listener stopped",
-                ));
-            }
-            registry
-                .open_native_web_workspace(&selected, approved_grant, authority_revision)
-                .map_err(io::Error::other)
-        })
-        .await
-        .map_err(io::Error::other)??;
+        if !*lease {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Web listener stopped",
+            ));
+        }
+        let server = registry
+            .open_native_web_workspace(&selected, approved_grant, authority_revision)
+            .await
+            .map_err(io::Error::other)?;
+        drop(lease);
         if selected_directory.directory().ensure_current().is_err()
             || server
                 .browser_workspace_id(&root)
@@ -526,7 +529,7 @@ fn list_directories(initial: &Path, body: &str) -> io::Result<String> {
 }
 
 /// Runs a listener inside the shared process for the lifetime of its authenticated launch lease.
-pub(super) fn serve(
+pub(super) async fn serve(
     _server: Arc<AppServer>,
     registry: Arc<ProfileAppServerRegistry>,
     connection: ManagedConnection,
@@ -542,15 +545,10 @@ pub(super) fn serve(
     let workspace_root = canonical_directory(workspace_root)?;
     let server = registry
         .open_web_workspace(&connection.options)
+        .await
         .map_err(io::Error::other)?;
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()?;
-    // AppServer owns domain runtimes. Keep this strong reference on the synchronous
-    // stack, including listener setup errors, so its last drop cannot run inside Tokio.
     let lease = connection.writer.shutdown_handle();
-    let result = runtime.block_on(async {
+    let result = async {
         let workspaces = Arc::new(WebWorkspaces {
             registry,
             connection: connection.options.clone(),
@@ -598,12 +596,14 @@ pub(super) fn serve(
         for (child, server) in children {
             server.close_web_workspace();
             child.shutdown().await?;
+            server.shutdown().await;
         }
         listener.shutdown().await?;
         release
-    });
-    // Closing the lease confirms the ports are free before the runtime joins any
-    // blocking tasks. It also wakes the reader when the generation stops first.
+    }
+    .await;
+    server.shutdown().await;
+    // Closing the lease confirms the ports are free and wakes a pending release reader.
     lease.close();
     result
 }

@@ -67,13 +67,7 @@ impl OllamaClient {
         &self.host_root
     }
 
-    pub fn list_models(
-        &self,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<OllamaModel>, OllamaError> {
-        ash_async_utils::block_on(self.list_models_async(cancellation))
-    }
-    pub async fn list_models_async(
+    pub async fn list_models(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Vec<OllamaModel>, OllamaError> {
@@ -87,13 +81,7 @@ impl OllamaClient {
             .collect()
     }
 
-    pub fn version(&self, cancellation: &CancellationToken) -> Result<Version, OllamaError> {
-        ash_async_utils::block_on(self.version_async(cancellation))
-    }
-    pub async fn version_async(
-        &self,
-        cancellation: &CancellationToken,
-    ) -> Result<Version, OllamaError> {
+    pub async fn version(&self, cancellation: &CancellationToken) -> Result<Version, OllamaError> {
         let response = self.get("api/version", cancellation).await?;
         let response: VersionResponse = serde_json::from_slice(response.body()).map_err(|_| {
             OllamaError::InvalidResponse("version response is not valid JSON".into())
@@ -105,14 +93,7 @@ impl OllamaClient {
         })
     }
 
-    pub fn show_model(
-        &self,
-        model: &str,
-        cancellation: &CancellationToken,
-    ) -> Result<OllamaModelInfo, OllamaError> {
-        ash_async_utils::block_on(self.show_model_async(model, cancellation))
-    }
-    pub async fn show_model_async(
+    pub async fn show_model(
         &self,
         model: &str,
         cancellation: &CancellationToken,
@@ -142,27 +123,16 @@ impl OllamaClient {
         })
     }
 
-    pub fn status(&self, cancellation: &CancellationToken) -> Result<OllamaStatus, OllamaError> {
-        ash_async_utils::block_on(self.status_async(cancellation))
-    }
-    pub async fn status_async(
+    pub async fn status(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<OllamaStatus, OllamaError> {
-        let version = self.version_async(cancellation).await?;
-        let models = self.list_models_async(cancellation).await?;
+        let version = self.version(cancellation).await?;
+        let models = self.list_models(cancellation).await?;
         Ok(OllamaStatus { version, models })
     }
 
-    pub fn pull_model(
-        &self,
-        model: &str,
-        cancellation: &CancellationToken,
-        progress: &mut dyn PullProgressSink,
-    ) -> Result<(), OllamaError> {
-        ash_async_utils::block_on(self.pull_model_async(model, cancellation, progress))
-    }
-    pub async fn pull_model_async(
+    pub async fn pull_model(
         &self,
         model: &str,
         cancellation: &CancellationToken,

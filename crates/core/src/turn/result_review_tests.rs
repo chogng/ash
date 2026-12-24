@@ -215,6 +215,7 @@ async fn recovered_result_review_commits_retained_candidate_without_running_tool
             resolve_review(&fixture, decision).await;
         }
         ToolScheduler::new(
+            tokio::runtime::Handle::current(),
             recovered.clone(),
             fixture.tools.clone(),
             Arc::new(ExecAllowPolicy::new()),

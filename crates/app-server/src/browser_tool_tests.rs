@@ -6,8 +6,8 @@ use ash_protocol::ToolCallId;
 use serde_json::json;
 use std::sync::Mutex;
 
-#[test]
-fn browser_tools_are_complete_strict_and_require_one_time_approval() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_tools_are_complete_strict_and_require_one_time_approval() {
     let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
         ResourceStore::default(),
     )))));
@@ -26,21 +26,24 @@ fn browser_tools_are_complete_strict_and_require_one_time_approval() {
     );
 
     let review = service
-        .prepare(&call(
-            "browser_open",
-            json!({ "url": "https://example.test/" }),
-        ))
+        .prepare_with_facts(
+            &call("browser_open", json!({ "url": "https://example.test/" })),
+            &ash_core::ToolExecutionFacts::test_turn(),
+        )
+        .await
         .unwrap();
     assert_eq!(review.action().kind(), &ActionKind::BrowserInteraction);
     assert_eq!(review.action().required_capabilities().iter().count(), 1);
     assert!(matches!(
-        BrowserToolPolicy.decide(&review, &CancellationSource::new().token()),
+        BrowserToolPolicy
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
 }
 
-#[test]
-fn browser_user_control_and_download_use_the_existing_target_review() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_user_control_and_download_use_the_existing_target_review() {
     let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
         ResourceStore::default(),
     )))));
@@ -60,7 +63,10 @@ fn browser_user_control_and_download_use_the_existing_target_review() {
             request.target_id(),
             Some(&BrowserTargetId("browser_target_1".into()))
         );
-        let review = service.prepare(&tool).unwrap();
+        let review = service
+            .prepare_with_facts(&tool, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         assert_eq!(review.action().kind(), &ActionKind::BrowserInteraction);
     }
     assert!(
@@ -73,8 +79,8 @@ fn browser_user_control_and_download_use_the_existing_target_review() {
     );
 }
 
-#[test]
-fn browser_tools_reject_privileged_urls_and_ambiguous_element_ids() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_tools_reject_privileged_urls_and_ambiguous_element_ids() {
     let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
         ResourceStore::default(),
     )))));
@@ -86,24 +92,32 @@ fn browser_tools_reject_privileged_urls_and_ambiguous_element_ids() {
     ] {
         assert!(
             service
-                .prepare(&call("browser_open", json!({ "url": url })))
+                .prepare_with_facts(
+                    &call("browser_open", json!({ "url": url })),
+                    &ash_core::ToolExecutionFacts::test_turn()
+                )
+                .await
                 .is_err()
         );
     }
     for node_id in ["0", "01", "+1", "active-element"] {
         assert!(
             service
-                .prepare(&call(
-                    "browser_click",
-                    json!({ "target_id": "browser_target_1", "node_id": node_id }),
-                ))
+                .prepare_with_facts(
+                    &call(
+                        "browser_click",
+                        json!({ "target_id": "browser_target_1", "node_id": node_id }),
+                    ),
+                    &ash_core::ToolExecutionFacts::test_turn()
+                )
+                .await
                 .is_err()
         );
     }
 }
 
-#[test]
-fn canvas_open_validates_identity_and_uses_the_existing_browser_review() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canvas_open_validates_identity_and_uses_the_existing_browser_review() {
     let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
         ResourceStore::default(),
     )))));
@@ -120,7 +134,11 @@ fn canvas_open_validates_identity_and_uses_the_existing_browser_review() {
     ));
     assert_eq!(
         service
-            .prepare(&call("browser_open", valid))
+            .prepare_with_facts(
+                &call("browser_open", valid),
+                &ash_core::ToolExecutionFacts::test_turn()
+            )
+            .await
             .unwrap()
             .action()
             .kind(),
@@ -133,10 +151,14 @@ fn canvas_open_validates_identity_and_uses_the_existing_browser_review() {
     ] {
         assert!(
             service
-                .prepare(&call(
-                    "browser_open",
-                    json!({"url":"https://example.test/app", "canvas":canvas})
-                ))
+                .prepare_with_facts(
+                    &call(
+                        "browser_open",
+                        json!({"url":"https://example.test/app", "canvas":canvas})
+                    ),
+                    &ash_core::ToolExecutionFacts::test_turn()
+                )
+                .await
                 .is_err()
         );
     }
@@ -185,8 +207,8 @@ fn registered_canvas_tools_admit_only_type_identity_without_model_supplied_sessi
     }
 }
 
-#[test]
-fn additional_browser_tools_validate_input_before_requesting_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn additional_browser_tools_validate_input_before_requesting_authority() {
     let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
         ResourceStore::default(),
     )))));
@@ -212,9 +234,17 @@ fn additional_browser_tools_validate_input_before_requesting_authority() {
             json!({"target_id":"page", "code":"return await page.title();"}),
         ),
     ] {
-        let review = service.prepare(&call(name, arguments)).unwrap();
+        let review = service
+            .prepare_with_facts(
+                &call(name, arguments),
+                &ash_core::ToolExecutionFacts::test_turn(),
+            )
+            .await
+            .unwrap();
         assert!(matches!(
-            BrowserToolPolicy.decide(&review, &CancellationSource::new().token()),
+            BrowserToolPolicy
+                .decide_async(None, &review, &CancellationSource::new().token())
+                .await,
             Ok(ExecutionDecision::AskUser(_))
         ));
     }
@@ -245,7 +275,15 @@ fn additional_browser_tools_validate_input_before_requesting_authority() {
             json!({"target_id":"page", "code":"a".repeat(32769)}),
         ),
     ] {
-        assert!(service.prepare(&call(name, arguments)).is_err());
+        assert!(
+            service
+                .prepare_with_facts(
+                    &call(name, arguments),
+                    &ash_core::ToolExecutionFacts::test_turn()
+                )
+                .await
+                .is_err()
+        );
     }
 }
 
@@ -261,23 +299,27 @@ fn browser_host(resources: Arc<Mutex<ResourceStore>>) -> BrowserHost {
     BrowserHost::new(
         resources,
         Arc::new(crate::client_host::ClientHost::default()),
-        Arc::new(|_, _, _, _| Err(core_api::BrowserError::CapabilityUnavailable)),
+        Arc::new(|_, _, _, _| {
+            Box::pin(async { Err(core_api::BrowserError::CapabilityUnavailable) })
+        }),
     )
 }
 
-#[test]
-fn browser_file_upload_review_includes_each_path_without_granting_file_access() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_file_upload_review_includes_each_path_without_granting_file_access() {
     let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
         ResourceStore::default(),
     )))));
-    let review = service.prepare(&call("browser_cdp", json!({
+    let review = service.prepare_with_facts(&call("browser_cdp", json!({
         "target_id":"page", "method":"DOM.setFileInputFiles",
         "params_json":r#"{"files":["/project/allowed.txt","/private/secret.txt"],"backendNodeId":1}"#,
         "session_id":null,
-    }))).unwrap();
+    })),&ash_core::ToolExecutionFacts::test_turn()).await.unwrap();
     assert_eq!(review.action().required_capabilities().iter().count(), 3);
     assert!(matches!(
-        BrowserToolPolicy.decide(&review, &CancellationSource::new().token()),
+        BrowserToolPolicy
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
 }

@@ -245,22 +245,23 @@ impl ToolExecutionOrchestrator {
         self.register_execution(context, &call, reviewed, &authorization)
             .await?;
 
-        if let Err(error) = core_api::run_sync_callback(|| {
-            self.execution_observer
-                .tool_will_execute(&TurnToolExecutionStarted {
-                    session_id: context.session_id.clone(),
-                    thread_id: context.thread_id.clone(),
-                    turn_id: context.turn_id.clone(),
-                    tool_call_id: call.id.clone(),
-                    name: call.name.clone(),
-                    arguments: call.arguments.clone(),
-                    write_capable: reviewed
-                        .action()
-                        .required_capabilities()
-                        .iter()
-                        .any(|capability| capability.kind() == &CapabilityKind::FileWrite),
-                })
-        }) {
+        if let Err(error) = self
+            .execution_observer
+            .tool_will_execute(&TurnToolExecutionStarted {
+                session_id: context.session_id.clone(),
+                thread_id: context.thread_id.clone(),
+                turn_id: context.turn_id.clone(),
+                tool_call_id: call.id.clone(),
+                name: call.name.clone(),
+                arguments: call.arguments.clone(),
+                write_capable: reviewed
+                    .action()
+                    .required_capabilities()
+                    .iter()
+                    .any(|capability| capability.kind() == &CapabilityKind::FileWrite),
+            })
+            .await
+        {
             context.wait_for_commit().await?;
             self.threads
                 .record_tool_result(
@@ -409,7 +410,7 @@ impl ToolExecutionOrchestrator {
             .into_iter()
             .take_while(|update| update.durable_sequence <= sequence)
         {
-            self.updates.publish(update);
+            self.updates.publish_committed(update).await;
         }
         Ok(())
     }
@@ -680,29 +681,27 @@ impl ToolExecutionOrchestrator {
             }
             Ok(_) => false,
         };
-        core_api::run_sync_callback(|| {
-            self.execution_observer
-                .tool_did_finish(&TurnToolExecutionFinished {
-                    session_id: context.session_id.clone(),
-                    thread_id: context.thread_id.clone(),
-                    turn_id: context.turn_id.clone(),
-                    tool_call_id: call.id.clone(),
-                    name: call.name.clone(),
-                    arguments: call.arguments.clone(),
-                    outcome_unknown,
-                    completed_without_review: matches!(
-                        &output,
-                        Ok(ToolExecutionOutput::Success(_)
-                            | ToolExecutionOutput::SuccessContent(_))
-                    ),
-                })
-        });
+        self.execution_observer
+            .tool_did_finish(&TurnToolExecutionFinished {
+                session_id: context.session_id.clone(),
+                thread_id: context.thread_id.clone(),
+                turn_id: context.turn_id.clone(),
+                tool_call_id: call.id.clone(),
+                name: call.name.clone(),
+                arguments: call.arguments.clone(),
+                outcome_unknown,
+                completed_without_review: matches!(
+                    &output,
+                    Ok(ToolExecutionOutput::Success(_) | ToolExecutionOutput::SuccessContent(_))
+                ),
+            })
+            .await;
         for update in self
             .threads
             .thread_updates_after(context.thread_id, before_sequence)
             .await?
         {
-            self.updates.publish(update);
+            self.updates.publish_committed(update).await;
         }
         output
     }
@@ -1057,6 +1056,7 @@ fn result_review_output(
     }
 }
 
+#[derive(Clone)]
 struct CoreToolInteractions {
     slot: Option<Arc<BatchSlot>>,
     path: Option<CriticalPath>,
@@ -1074,16 +1074,6 @@ struct CoreToolInteractions {
 }
 
 impl ToolInteractionService for CoreToolInteractions {
-    fn approve_network(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ash_protocol::ActionApprovalDecision, CoreError> {
-        core_api::run_sync_callback(|| {
-            ash_async_utils::block_on(self.approve_network_async(request, cancellation))
-        })
-    }
-
     fn approve_network_async<'a>(
         &'a self,
         request: &'a ash_action_policy::ActionReviewRequest,
@@ -1189,15 +1179,6 @@ impl ToolInteractionService for CoreToolInteractions {
         })
     }
 
-    fn request_permissions(
-        &self,
-        request: ash_protocol::PermissionRequest,
-    ) -> Result<Option<ash_protocol::PermissionResponse>, CoreError> {
-        core_api::run_sync_callback(|| {
-            ash_async_utils::block_on(self.request_permissions_async(request))
-        })
-    }
-
     fn request_permissions_async<'a>(
         &'a self,
         request: ash_protocol::PermissionRequest,
@@ -1231,15 +1212,6 @@ impl ToolInteractionService for CoreToolInteractions {
                     "permission response exceeds the requested scope".into(),
                 )),
             }
-        })
-    }
-
-    fn request_user_input(
-        &self,
-        request: RequestUserInput,
-    ) -> Result<ToolUserInputOutcome, CoreError> {
-        core_api::run_sync_callback(|| {
-            ash_async_utils::block_on(self.request_user_input_async(request))
         })
     }
 
@@ -1303,6 +1275,7 @@ impl CoreToolInteractions {
             )
             .await?;
         let mut pending = PendingLiveRequest {
+            executor: tokio::runtime::Handle::current(),
             owner: self,
             id: Some(request_id),
         };
@@ -1311,11 +1284,11 @@ impl CoreToolInteractions {
             .thread_updates_after(&self.thread_id, before_sequence)
             .await?
         {
-            self.updates.publish(update);
+            self.updates.publish_committed(update).await;
         }
         let outcome = waiter.wait(cancellation).await;
         if outcome.is_err() {
-            pending.cancel()?;
+            pending.cancel().await?;
         } else {
             pending.id = None;
         }
@@ -1349,7 +1322,7 @@ impl CoreToolInteractions {
                 .thread_updates_after(&self.thread_id, snapshot.sequence)
                 .await?
             {
-                self.updates.publish(update);
+                self.updates.publish_committed(update).await;
             }
         }
         Ok(())
@@ -1359,14 +1332,18 @@ impl CoreToolInteractions {
 // A handler can drop an interaction future without cancelling the entire
 // turn. Close only the durable request owned by that future.
 struct PendingLiveRequest<'a> {
+    executor: tokio::runtime::Handle,
     owner: &'a CoreToolInteractions,
     id: Option<ash_protocol::RequestId>,
 }
 
 impl PendingLiveRequest<'_> {
-    fn cancel(&mut self) -> Result<(), CoreError> {
-        if let Some(id) = self.id.take() {
-            ash_async_utils::block_on(self.owner.cancel_live_request(id))?;
+    async fn cancel(&mut self) -> Result<(), CoreError> {
+        if let Some(id) = &self.id {
+            // Keep the ID armed if this cancellation future is itself dropped.
+            let result = self.owner.cancel_live_request(id.clone()).await;
+            self.id = None;
+            return result;
         }
         Ok(())
     }
@@ -1374,7 +1351,12 @@ impl PendingLiveRequest<'_> {
 
 impl Drop for PendingLiveRequest<'_> {
     fn drop(&mut self) {
-        let _ = self.cancel();
+        if let Some(id) = self.id.take() {
+            let owner = self.owner.clone();
+            self.executor.spawn(async move {
+                let _ = owner.cancel_live_request(id).await;
+            });
+        }
     }
 }
 

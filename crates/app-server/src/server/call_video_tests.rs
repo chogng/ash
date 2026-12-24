@@ -23,8 +23,8 @@ fn transport_frames_are_valid_jpeg_with_rotation_applied() {
     assert_eq!((decoded.width(), decoded.height()), (16, 32));
 }
 
-#[test]
-fn screen_calls_require_product_authority_before_accessing_devices_or_sessions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn screen_calls_require_product_authority_before_accessing_devices_or_sessions() {
     use crate::local::ProviderModelService;
     use crate::server::AppServer;
     use ash_core::InMemoryThreadStore;
@@ -37,10 +37,12 @@ fn screen_calls_require_product_authority_before_accessing_devices_or_sessions()
         ))),
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut connection = server.connection();
     let initialized: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection,
-        &serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"screen-test","version":"1"},"capabilities":{}}}).to_string())).unwrap();
+        &serde_json::json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"screen-test","version":"1"},"capabilities":{}}}).to_string()).await).unwrap();
     assert!(initialized.get("result").is_some());
     for (index, (method, params)) in [
         (
@@ -65,7 +67,7 @@ fn screen_calls_require_product_authority_before_accessing_devices_or_sessions()
                 &mut connection,
                 &serde_json::json!({"jsonrpc":"2.0", "id":index + 2, "method":method, "params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
         assert_eq!(response["error"]["message"], "PermissionRequired", "{method}");

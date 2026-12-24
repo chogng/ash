@@ -18,7 +18,6 @@ use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;
 use ash_protocol::ToolName;
 use ash_protocol::TurnStatus;
-use core_api::CoreError;
 use core_api::ModelSelection;
 use core_api::ModelService;
 use core_api::SequenceExpectation;
@@ -153,26 +152,29 @@ struct WaitModel {
 }
 
 impl ModelService for WaitModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let output = if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-            vec![ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("wait-call").unwrap(),
-                name: ToolName::new("sleep").unwrap(),
-                arguments: json!({"duration_ms": self.duration_ms}),
-            })]
-        } else {
-            vec![ResponseItem::Text("done".into())]
-        };
-        Ok(ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let output = if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                vec![ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("wait-call").unwrap(),
+                    name: ToolName::new("sleep").unwrap(),
+                    arguments: json!({"duration_ms": self.duration_ms}),
+                })]
+            } else {
+                vec![ResponseItem::Text("done".into())]
+            };
+            Ok(ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }

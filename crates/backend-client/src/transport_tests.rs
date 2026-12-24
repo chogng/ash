@@ -1,4 +1,4 @@
-//! Public backend operations through AshClient, UreqHttpClient, and a loopback TLS server.
+//! Public backend operations through AshClient, ReqwestHttpClient, and a loopback TLS server.
 
 use crate::RequestError;
 use crate::chatgpt::Client;
@@ -12,10 +12,10 @@ use async_utils::CancellationSource;
 use http_client::CertificateBundle;
 use http_client::HttpClientConfig;
 use http_client::ProxyPolicy;
+use http_client::ReqwestHttpClient;
 use http_client::Timeout;
 use http_client::TlsPolicy;
 use http_client::TransportTimeouts;
-use http_client::UreqHttpClient;
 use http_test_support::CA_DER;
 use http_test_support::Server;
 use http_test_support::response;
@@ -25,8 +25,8 @@ use std::time::Duration;
 
 const WAIT: Duration = Duration::from_secs(5);
 
-#[test]
-fn existing_reset_credits_can_be_queried_and_used_without_replaying_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn existing_reset_credits_can_be_queried_and_used_without_replaying_failures() {
     for (route, prefix) in [
         (RouteStyle::Codex, "api/codex"),
         (RouteStyle::ChatGpt, "wham"),
@@ -45,14 +45,16 @@ fn existing_reset_credits_can_be_queried_and_used_without_replaying_failures() {
             let target = target(&format!("{}/backend-api/", server.url()));
             let backend = Client::new(&transport, &target, route).unwrap();
             let token = CancellationSource::new().token();
-            let credits = backend.list_reset_credits(&token).unwrap();
+            let credits = backend.list_reset_credits(&token).await.unwrap();
             assert_eq!(credits.available_count, 1);
             assert_eq!(credits.credits[0].id, "credit-1");
-            let result = backend.consume_reset_credit(
-                "stable-request",
-                ResetCreditSelection::Id(&credits.credits[0].id),
-                &token,
-            );
+            let result = backend
+                .consume_reset_credit(
+                    "stable-request",
+                    ResetCreditSelection::Id(&credits.credits[0].id),
+                    &token,
+                )
+                .await;
             if status == 200 {
                 let result = result.unwrap();
                 assert_eq!(result.code, ResetCreditCode::Reset);
@@ -85,8 +87,8 @@ fn existing_reset_credits_can_be_queried_and_used_without_replaying_failures() {
     }
 }
 
-#[test]
-fn supergrok_business_queries_use_the_credits_contract_over_https() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supergrok_business_queries_use_the_credits_contract_over_https() {
     let mut replies = [
         response(200, r#"{"userId":"user-1","subscriptionTier":"SuperGrokPro"}"#),
         response(200, r#"{"allow_access":true}"#),
@@ -111,12 +113,12 @@ fn supergrok_business_queries_use_the_credits_contract_over_https() {
     );
     let client = crate::supergrok::Client::new(&transport, &target).unwrap();
     let token = CancellationSource::new().token();
-    assert_eq!(client.read_account(&token).unwrap().user_id, "user-1");
+    assert_eq!(client.read_account(&token).await.unwrap().user_id, "user-1");
     assert_eq!(
-        client.read_settings(&token).unwrap().allow_access,
+        client.read_settings(&token).await.unwrap().allow_access,
         Some(true)
     );
-    let billing = client.read_billing(&token).unwrap().unwrap();
+    let billing = client.read_billing(&token).await.unwrap().unwrap();
     assert_eq!(billing.credit_usage_percent, Some(12.125));
     assert_eq!(billing.prepaid_balance.unwrap().val, 9_007_199_254_740_993);
     for path in [
@@ -146,11 +148,11 @@ fn client() -> AshClient {
             Timeout::After(WAIT),
             Timeout::After(WAIT),
         ));
-    AshClient::new(Arc::new(UreqHttpClient::with_config(config).unwrap()))
+    AshClient::new(Arc::new(ReqwestHttpClient::with_config(config).unwrap()))
 }
 
-#[test]
-fn supergrok_catalog_uses_its_own_route_and_authentication_over_https() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn supergrok_catalog_uses_its_own_route_and_authentication_over_https() {
     let server = Server::reply(response(
         200,
         r#"{"data":[{"model":"grok-test","apiBackend":"responses","contextWindow":500000,"baseUrl":"https://untrusted.example"}]}"#,
@@ -170,6 +172,7 @@ fn supergrok_catalog_uses_its_own_route_and_authentication_over_https() {
     let models = crate::supergrok::Client::new(&transport, &target)
         .unwrap()
         .read_models(&CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(models[0].id, "grok-test");
     assert_eq!(models[0].context_window, Some(500000));
@@ -182,8 +185,8 @@ fn supergrok_catalog_uses_its_own_route_and_authentication_over_https() {
     server.assert_no_more_requests();
 }
 
-#[test]
-fn both_routes_send_authentication_queries_and_json_over_https() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn both_routes_send_authentication_queries_and_json_over_https() {
     for (route, prefix) in [
         (RouteStyle::Codex, "api/codex"),
         (RouteStyle::ChatGpt, "wham"),
@@ -203,7 +206,7 @@ fn both_routes_send_authentication_queries_and_json_over_https() {
         let target = target(&format!("{}/backend-api/", server.url()));
         let backend = Client::new(&transport, &target, route).unwrap();
         let token = CancellationSource::new().token();
-        assert_eq!(backend.read_rate_limits(&token).unwrap().plan, "plus");
+        assert_eq!(backend.read_rate_limits(&token).await.unwrap().plan, "plus");
         let list = backend
             .list_tasks(
                 &TaskListQuery {
@@ -214,12 +217,14 @@ fn both_routes_send_authentication_queries_and_json_over_https() {
                 },
                 &token,
             )
+            .await
             .unwrap();
         assert_eq!(list.cursor.as_deref(), Some("next"));
         let payload = json!({"environment_id":"env","input_items":[{"type":"message","content":["检查 Rust"]}]});
         assert_eq!(
             backend
                 .create_task(payload.as_object().unwrap(), &token)
+                .await
                 .unwrap(),
             "new-task"
         );
@@ -264,8 +269,8 @@ fn both_routes_send_authentication_queries_and_json_over_https() {
     }
 }
 
-#[test]
-fn failed_task_creations_are_never_replayed_by_the_transport() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_task_creations_are_never_replayed_by_the_transport() {
     for status in [429, 503] {
         let server = Server::reply(response(status, "private-account-response"));
         let transport = client();
@@ -276,6 +281,7 @@ fn failed_task_creations_are_never_replayed_by_the_transport() {
                 json!({"input_items":[]}).as_object().unwrap(),
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap_err();
         assert_eq!(error, RequestError::HttpStatus(status));
         assert!(!format!("{error:?} {error}").contains("private-account"));
@@ -289,8 +295,8 @@ fn failed_task_creations_are_never_replayed_by_the_transport() {
     }
 }
 
-#[test]
-fn malformed_and_truncated_success_bodies_are_redacted_without_replay() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_and_truncated_success_bodies_are_redacted_without_replay() {
     for (wire, expected) in [
         (
             response(200, "<html>private-account</html>"),
@@ -311,6 +317,7 @@ fn malformed_and_truncated_success_bodies_are_redacted_without_replay() {
                 json!({"input_items":[]}).as_object().unwrap(),
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap_err();
         assert_eq!(error, expected);
         assert!(!format!("{error:?} {error}").contains("private-account"));

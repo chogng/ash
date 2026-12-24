@@ -38,8 +38,8 @@ fn retry_backoff_is_bounded() {
     assert_eq!(backoff.delay_before_retry(2), Duration::from_millis(120));
 }
 
-#[test]
-fn cancellation_stops_waiting_for_an_active_transport_attempt() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_stops_waiting_for_an_active_transport_attempt() {
     let transport = Arc::new(BlockingHttpClient::default());
     let client = AshClient::new(transport.clone());
     let request = ClientRequest::post(
@@ -57,7 +57,9 @@ fn cancellation_stops_waiting_for_an_active_transport_attempt() {
         canceller_source.cancel();
     });
 
-    let result = client.execute_with_cancellation(&request, &cancellation.token());
+    let result = client
+        .execute_async(&request, &cancellation.token(), None)
+        .await;
 
     assert!(matches!(result, Err(ClientError::Cancelled(_))));
     transport.release();
@@ -65,8 +67,8 @@ fn cancellation_stops_waiting_for_an_active_transport_attempt() {
     canceller.join().unwrap();
 }
 
-#[test]
-fn streaming_transport_failure_after_a_chunk_is_never_replayed() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn streaming_transport_failure_after_a_chunk_is_never_replayed() {
     let transport = Arc::new(PartialStreamingHttpClient::default());
     let client = AshClient::new(transport.clone());
     let request = ClientRequest::post(
@@ -82,7 +84,7 @@ fn streaming_transport_failure_after_a_chunk_is_never_replayed() {
     .unwrap();
     let mut sink = CollectedBytes::default();
 
-    let result = client.execute_streaming(&request, &mut sink);
+    let result = client.execute_streaming(&request, &mut sink).await;
 
     assert!(matches!(result, Err(ClientError::Transport(_))));
     assert_eq!(sink.bytes, b"partial");
@@ -130,8 +132,8 @@ fn sse_decoder_keeps_comments_separate_from_protocol_events() {
     );
 }
 
-#[test]
-fn telemetry_client_records_only_safe_operation_metadata() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn telemetry_client_records_only_safe_operation_metadata() {
     let telemetry = Arc::new(CapturingTelemetry::default());
     let client = TelemetryOperationClient::new(
         Arc::new(StaticClient),
@@ -149,6 +151,7 @@ fn telemetry_client_records_only_safe_operation_metadata() {
             )
             .unwrap(),
         )
+        .await
         .unwrap();
 
     let event = telemetry.events.lock().unwrap()[0];
@@ -175,8 +178,8 @@ impl crate::ClientTelemetrySpan for &CapturingTelemetry {
 
 struct StaticClient;
 
-#[test]
-fn operation_retries_only_retryable_http_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operation_retries_only_retryable_http_failures() {
     use ash_http_client::HttpClientError;
     use ash_http_client::HttpConnectionFailure;
 
@@ -223,14 +226,14 @@ fn operation_retries_only_retryable_http_failures() {
                 let source = CancellationSource::new();
                 let mut sink = CollectedBytes::default();
                 let result = match (streaming, cancellable) {
-                    (false, false) => client.execute(&request),
-                    (false, true) => client.execute_with_cancellation(&request, &source.token()),
-                    (true, false) => client.execute_streaming(&request, &mut sink),
-                    (true, true) => client.execute_streaming_with_cancellation(
-                        &request,
-                        &source.token(),
-                        &mut sink,
-                    ),
+                    (false, false) => client.execute(&request).await,
+                    (false, true) => client.execute_async(&request, &source.token(), None).await,
+                    (true, false) => client.execute_streaming(&request, &mut sink).await,
+                    (true, true) => {
+                        client
+                            .execute_async(&request, &source.token(), Some(&mut sink))
+                            .await
+                    }
                 };
                 assert_eq!(result, Err(ClientError::from(error.clone())));
                 assert_eq!(
@@ -251,29 +254,42 @@ struct FailingHttpClient {
 }
 
 impl ash_http_client::HttpClient for FailingHttpClient {
-    fn execute(
-        &self,
-        _: &ash_http_client::HttpRequest,
-    ) -> Result<ClientResponse, ash_http_client::HttpClientError> {
-        self.attempts.fetch_add(1, Ordering::Relaxed);
-        Err(self.error.clone())
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ash_http_client::HttpRequest,
-        _: &mut dyn ash_http_client::HttpBodySink,
-    ) -> Result<ClientResponse, ash_http_client::HttpClientError> {
-        self.execute(request)
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(_) => self.execute(request).await,
+                None => {
+                    self.attempts.fetch_add(1, Ordering::Relaxed);
+                    Err(self.error.clone())
+                }
+            }
+        })
     }
 }
 
-#[test]
-fn unary_operation_clients_reject_streaming_before_sending() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unary_operation_clients_reject_streaming_before_sending() {
     struct UnaryOnly;
     impl OperationClient for UnaryOnly {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            panic!("a streaming request must not execute a unary operation")
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a crate::ClientRequest,
+            _: &'a crate::CancellationToken,
+            sink: Option<&'a mut dyn crate::OperationStreamSink>,
+        ) -> crate::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(crate::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                panic!("a streaming request must not execute a unary operation")
+            })
         }
     }
     let request = ClientRequest::post(
@@ -285,7 +301,7 @@ fn unary_operation_clients_reject_streaming_before_sending() {
     .unwrap();
     let mut sink = CollectedBytes::default();
     assert_eq!(
-        UnaryOnly.execute_streaming(&request, &mut sink),
+        UnaryOnly.execute_streaming(&request, &mut sink).await,
         Err(ClientError::InvalidRequest(
             "operation client does not support streaming".into()
         ))
@@ -294,12 +310,24 @@ fn unary_operation_clients_reject_streaming_before_sending() {
 }
 
 impl OperationClient for StaticClient {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        Ok(ClientResponse::new(
-            200,
-            Vec::new(),
-            br#"{"ok":true}"#.to_vec(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a crate::ClientRequest,
+        _: &'a crate::CancellationToken,
+        sink: Option<&'a mut dyn crate::OperationStreamSink>,
+    ) -> crate::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(crate::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Ok(ClientResponse::new(
+                200,
+                Vec::new(),
+                br#"{"ok":true}"#.to_vec(),
+            ))
+        })
     }
 }
 
@@ -321,23 +349,26 @@ struct PartialStreamingHttpClient {
 }
 
 impl ash_http_client::HttpClient for PartialStreamingHttpClient {
-    fn execute(
-        &self,
-        _: &ash_http_client::HttpRequest,
-    ) -> Result<ClientResponse, ash_http_client::HttpClientError> {
-        panic!("streaming operation must use the streaming transport path")
-    }
-
-    fn execute_streaming(
-        &self,
-        _: &ash_http_client::HttpRequest,
-        sink: &mut dyn ash_http_client::HttpBodySink,
-    ) -> Result<ClientResponse, ash_http_client::HttpClientError> {
-        self.attempts.fetch_add(1, Ordering::Relaxed);
-        sink.emit(b"partial")?;
-        Err(ash_http_client::HttpClientError::Transport(
-            "fixture stream interrupted".into(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.attempts.fetch_add(1, Ordering::Relaxed);
+                    sink.emit(b"partial")?;
+                    Err(ash_http_client::HttpClientError::Transport(
+                        "fixture stream interrupted".into(),
+                    ))
+                }
+                None => {
+                    panic!("streaming operation must use the streaming transport path")
+                }
+            }
+        })
     }
 }
 
@@ -377,18 +408,27 @@ impl BlockingHttpClient {
 }
 
 impl ash_http_client::HttpClient for BlockingHttpClient {
-    fn execute(
-        &self,
-        _: &ash_http_client::HttpRequest,
-    ) -> Result<ClientResponse, ash_http_client::HttpClientError> {
-        let mut state = self.state.lock().unwrap();
-        state.entered = true;
-        self.changed.notify_all();
-        while !state.released {
-            state = self.changed.wait(state).unwrap();
-        }
-        state.finished = true;
-        self.changed.notify_all();
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            let mut state = self.state.lock().unwrap();
+            state.entered = true;
+            self.changed.notify_all();
+            while !state.released {
+                state = self.changed.wait(state).unwrap();
+            }
+            state.finished = true;
+            self.changed.notify_all();
+            Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+        })
     }
 }

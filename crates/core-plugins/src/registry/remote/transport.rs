@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use ash_http_client::HttpClient;
+use ash_http_client::BlockingHttpClient;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpMethod;
 use ash_http_client::HttpRequest;

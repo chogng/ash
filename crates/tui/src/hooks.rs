@@ -40,19 +40,21 @@ pub(crate) enum Command {
     Refresh,
 }
 
-pub(crate) fn load<T>(
+pub(crate) async fn load<T>(
     client: &mut AppServerClient<T>,
     session_id: Option<&SessionId>,
 ) -> Result<HookListResult, ClientError>
 where
     T: JsonRpcTransport,
 {
-    client.list_hooks(HookListParams {
-        session_id: session_id.cloned(),
-    })
+    client
+        .list_hooks(HookListParams {
+            session_id: session_id.cloned(),
+        })
+        .await
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut AppServerClient<T>,
     session_id: Option<&SessionId>,
     command: Command,
@@ -62,6 +64,7 @@ where
 {
     match command {
         Command::Refresh => load(client, session_id)
+            .await
             .map(Event::Updated)
             .map_err(|error| error.to_string()),
     }

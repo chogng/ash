@@ -152,8 +152,8 @@ fn connector(activation: &PluginActivationSnapshot) -> ConnectorDefinition {
         .clone()
 }
 
-#[test]
-fn activation_materializes_package_rooted_stdio_with_exact_permission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activation_materializes_package_rooted_stdio_with_exact_permission() {
     let source = tempdir().unwrap();
     let activation = activation(package(source.path(), "bin/review-server"));
     let connector = connector(&activation);
@@ -161,7 +161,7 @@ fn activation_materializes_package_rooted_stdio_with_exact_permission() {
 
     let fence = provider.invocation_fence(&connector).unwrap();
     assert_eq!(fence.chat_session_digest(), None);
-    assert!(fence.acquire().is_some());
+    assert!(fence.acquire().await.is_some());
     assert!(
         fence
             .package_tool_set()
@@ -219,8 +219,8 @@ fn activation_materializes_connector_free_plugin_mcp_as_standalone() {
     );
 }
 
-#[test]
-fn live_authority_fences_old_connector_runtime_after_disable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_authority_fences_old_connector_runtime_after_disable() {
     let source = tempdir().unwrap();
     let authority = enabled_authority(package(source.path(), "bin/review-server"));
     let snapshot = authority.snapshot();
@@ -248,7 +248,7 @@ fn live_authority_fences_old_connector_runtime_after_disable() {
         })
         .unwrap();
     assert!(!fence.authorizes());
-    assert!(fence.acquire().is_none());
+    assert!(fence.acquire().await.is_none());
 }
 
 #[test]

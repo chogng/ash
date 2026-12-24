@@ -16,11 +16,13 @@ use model_provider_info::ProviderAccessMode;
 use std::collections::BTreeSet;
 
 impl ConfigBackedModelService {
-    pub(super) fn picker_catalog(
+    pub(super) async fn picker_catalog(
         &self,
         read: ModelPickerRead,
     ) -> Result<ModelListResult, CoreError> {
-        let (mut config, preferred) = self.resolve_config_connections(&self.config_snapshot()?)?;
+        let (mut config, preferred) = self
+            .resolve_config_connections(&self.config_snapshot()?)
+            .await?;
         // Do not contact optional local endpoints merely because an adapter is installed.
         config.providers = preferred
             .into_iter()
@@ -36,15 +38,18 @@ impl ConfigBackedModelService {
         let manager = self.models_manager.with_registry(registry);
         // The subscription observer refreshes on login. Keyed connections discover on their
         // first picker read, using the endpoint and credential-scoped cache on later reads.
-        let loads = config.providers.values().filter_map(|provider| {
+        let mut loads = Vec::new();
+        for provider in config.providers.values() {
             if read == ModelPickerRead::Auto
                 && provider.access_mode() == ProviderAccessMode::Subscription
             {
-                return None;
+                continue;
             }
-            let binding = self.catalog_provider.catalog_binding(provider).ok()??;
+            let Ok(Some(binding)) = self.catalog_provider.catalog_binding(provider).await else {
+                continue;
+            };
             let manager = manager.clone();
-            Some(async move {
+            loads.push(async move {
                 let scope = binding.scope().clone();
                 // The manager records discovery errors on this connection's snapshot. One
                 // unavailable endpoint must not discard other providers or manual declarations.
@@ -60,11 +65,10 @@ impl ConfigBackedModelService {
                     }
                     ModelPickerRead::Refresh => manager.refresh(scope, binding.source()).await,
                 }
-            })
-        });
-        self.catalog_runtime
-            .block_on(futures::future::join_all(loads));
-        let contexts = self.context_catalog(&config)?;
+            });
+        }
+        futures::future::join_all(loads).await;
+        let contexts = self.context_catalog(&config).await?;
         let scopes = ["kimi-desktop", "kimi-cli"]
             .into_iter()
             .map(|connection| ModelCatalogScope {
@@ -85,7 +89,7 @@ impl ConfigBackedModelService {
                 )
             });
             let mut seen = BTreeSet::new();
-            let mut append = |model: &ModelRef, discovered: bool| -> Result<(), CoreError> {
+            let mut append = async |model: &ModelRef, discovered: bool| -> Result<(), CoreError> {
                 if !seen.insert(model.model.clone()) || is_non_chat_model(model) {
                     return Ok(());
                 }
@@ -106,7 +110,8 @@ impl ConfigBackedModelService {
                     &config,
                     contexts.registry(),
                     &self.catalog_provider,
-                )?;
+                )
+                .await?;
                 row.discovered = Some(discovered);
                 models.push(row);
                 Ok(())
@@ -114,7 +119,7 @@ impl ConfigBackedModelService {
             if observed {
                 // A successful empty list is authoritative. Never fill it with product seeds.
                 for entry in contexts.discovered(&provider.provider) {
-                    append(entry.model(), true)?;
+                    append(entry.model(), true).await?;
                 }
             } else if provider.custom.is_none()
                 && snapshot.is_none_or(|snapshot| {
@@ -127,14 +132,14 @@ impl ConfigBackedModelService {
                 for spec in model_provider_info::STATIC_MODEL_CATALOG.iter() {
                     let model = spec.model_ref();
                     if model.provider == provider.provider {
-                        append(&model, false)?;
+                        append(&model, false).await?;
                     }
                 }
             }
             // A custom endpoint can accept explicit model IDs even without a listing API.
             if provider.custom.is_some() {
                 for id in provider.model_context.keys() {
-                    append(&ModelRef::new(provider.provider.clone(), id.clone()), false)?;
+                    append(&ModelRef::new(provider.provider.clone(), id.clone()), false).await?;
                 }
             }
         }

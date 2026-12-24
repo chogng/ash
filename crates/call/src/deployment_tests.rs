@@ -1,12 +1,12 @@
 use super::*;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::ProxyPolicy;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use std::sync::Arc;
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires ASH_TEST_LIVEKIT_SERVER and ASH_TEST_COLLABORATION_SERVER"]
-fn local_deployment_issues_real_media_grants_and_releases_both_listeners() {
+async fn local_deployment_issues_real_media_grants_and_releases_both_listeners() {
     let directory = tempfile::tempdir().unwrap();
     let deployment = LocalDeployment::start(
         &ServicePaths {
@@ -28,15 +28,18 @@ fn local_deployment_issues_real_media_grants_and_releases_both_listeners() {
         deployment.url(),
         MemberCredential::generate(),
         Arc::new(
-            UreqHttpClient::with_config(
+            ReqwestHttpClient::with_config(
                 HttpClientConfig::default().with_proxy_policy(ProxyPolicy::Direct),
             )
             .unwrap(),
         ),
     )
     .unwrap();
-    let created = client.create(deployment.administrator(), "create").unwrap();
-    let grant = client.join("device").unwrap();
+    let created = client
+        .create(deployment.administrator(), "create")
+        .await
+        .unwrap();
+    let grant = client.join("device").await.unwrap();
     assert_eq!(
         (created.id, grant.microphone, grant.member.role),
         (grant.call.id, true, crate::CallRole::Owner)

@@ -79,13 +79,9 @@ impl ModelCatalogSource for OllamaCatalogSource {
         Box::pin(async move {
             let cancel_on_drop = cancellation.cancel_on_drop();
             let mut models = Vec::new();
-            for model in client
-                .list_models_async(&token)
-                .await
-                .map_err(catalog_error)?
-            {
+            for model in client.list_models(&token).await.map_err(catalog_error)? {
                 let info = client
-                    .show_model_async(&model.name, &token)
+                    .show_model(&model.name, &token)
                     .await
                     .map_err(catalog_error)?;
                 if info.supports("completion") != Some(false) {

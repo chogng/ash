@@ -29,7 +29,7 @@ impl ThreadController {
                 "Turn steering cannot change the frozen Skill selection".into(),
             ));
         }
-        let input = user_input::normalize_attachments(&request.input, &self.attachments)?;
+        let input = user_input::normalize_attachments(&request.input, &self.attachments).await?;
         if let Some(selection) = user_input::tool_selection(&input)? {
             let thread = self.read_thread(thread_id).await?;
             let profile = thread

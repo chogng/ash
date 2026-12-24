@@ -10,7 +10,7 @@ struct Transport {
     fail_first_turn: bool,
 }
 impl JsonRpcTransport for Transport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: serde_json::Value = serde_json::from_str(request).unwrap();
         self.requests.lock().unwrap().push(request.clone());
         let result = match request["method"].as_str().unwrap() {
@@ -39,8 +39,8 @@ impl JsonRpcTransport for Transport {
     }
 }
 
-#[test]
-fn issue_start_selects_the_root_role_and_retries_the_same_initial_input() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn issue_start_selects_the_root_role_and_retries_the_same_initial_input() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut client = AppServerClient::new(Transport {
         requests: requests.clone(),
@@ -56,9 +56,14 @@ fn issue_start_selects_the_root_role_and_retries_the_same_initial_input() {
         },
         numbers: vec![3, 5],
     };
-    assert!(start_session(&mut client, command.clone(), std::path::Path::new("/repo")).is_err());
+    assert!(
+        start_session(&mut client, command.clone(), std::path::Path::new("/repo"))
+            .await
+            .is_err()
+    );
     assert_eq!(
         start_session(&mut client, command, std::path::Path::new("/repo"))
+            .await
             .unwrap()
             .as_str(),
         "root"

@@ -78,12 +78,12 @@ pub(super) enum Direction {
     Increase,
 }
 
-pub(super) fn update<T: JsonRpcTransport>(
+pub(super) async fn update<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     change: Change,
     catalog: &ModelListResult,
 ) -> Result<ModelUpdate, ModelCommandError> {
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
     let (supported, current) = selected_efforts(&config, catalog)?;
     let effort = match change {
         Change::Set(effort) if supported.iter().any(|option| option.effort == effort) => effort,
@@ -131,32 +131,34 @@ pub(super) fn update<T: JsonRpcTransport>(
             supported[next].effort
         }
     };
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        advisor: Default::default(),
-        time_context: Default::default(),
-        features: Default::default(),
-        command_id: new_command_id("effort"),
-        expected_revision: config.revision,
-        model: Patch::Missing,
-        model_reasoning_effort: Patch::Value(effort),
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Missing,
-        gui: Patch::Missing,
-        tui: Patch::Missing,
-    })?;
-    let config = client.read_config()?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            advisor: Default::default(),
+            time_context: Default::default(),
+            features: Default::default(),
+            command_id: new_command_id("effort"),
+            expected_revision: config.revision,
+            model: Patch::Missing,
+            model_reasoning_effort: Patch::Value(effort),
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Missing,
+            gui: Patch::Missing,
+            tui: Patch::Missing,
+        })
+        .await?;
+    let config = client.read_config().await?;
     let summary = ModelSummary::from_catalog(
         config.model.clone(),
         config.model_reasoning_effort,

@@ -358,7 +358,7 @@ fn usage_hints(providers: bool) -> KeyHints {
         .with_compact_action("Esc", "close")
 }
 
-pub(crate) fn open<T: JsonRpcTransport>(
+pub(crate) async fn open<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     scope: Option<context::RequestScope<'_>>,
 ) -> Event {
@@ -366,7 +366,9 @@ pub(crate) fn open<T: JsonRpcTransport>(
         client,
         scope,
         ash_app_server_protocol::protocol::model::ContextReadDetail::Usage,
-    ) {
+    )
+    .await
+    {
         Ok(panel) => ContextPage::Loaded(panel),
         Err(error) => ContextPage::Unavailable(Text::template(
             "Could not load context usage: {0}",
@@ -376,14 +378,18 @@ pub(crate) fn open<T: JsonRpcTransport>(
     Event::Opened(Box::new(Panel::new(context)))
 }
 
-pub(crate) fn read_quotas<T: JsonRpcTransport>(client: &mut AppServerClient<T>) -> Event {
-    Event::QuotasLoaded(load_quotas(client).unwrap_or_else(|error| message(&error)))
+pub(crate) async fn read_quotas<T: JsonRpcTransport>(client: &mut AppServerClient<T>) -> Event {
+    Event::QuotasLoaded(
+        load_quotas(client)
+            .await
+            .unwrap_or_else(|error| message(&error)),
+    )
 }
 
-fn load_quotas<T: JsonRpcTransport>(
+async fn load_quotas<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
 ) -> Result<ListSelectionModel, String> {
-    let accounts = client.read_accounts().map_err(query_error)?;
+    let accounts = client.read_accounts().await.map_err(query_error)?;
     let accounts: Vec<_> = accounts
         .accounts
         .into_iter()
@@ -421,10 +427,13 @@ fn load_quotas<T: JsonRpcTransport>(
         }
         // Each subscription owns its result; one provider's failure must not hide
         // successful queries or prevent the remaining accounts from being read.
-        let group = match client.read_account_rate_limits(AccountRateLimitsReadParams {
-            provider: account.provider,
-            account_id: account.account_id,
-        }) {
+        let group = match client
+            .read_account_rate_limits(AccountRateLimitsReadParams {
+                provider: account.provider,
+                account_id: account.account_id,
+            })
+            .await
+        {
             Ok(usage) => choices(usage),
             Err(error) => ListSelectionGroup::new(name, vec![detail("Status", query_error(error))]),
         };

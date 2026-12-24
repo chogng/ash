@@ -14,7 +14,6 @@ use ash_http_client::OutboundNetworkPolicy;
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::OnceLock;
-use tokio_util::context::RuntimeExt as _;
 
 #[derive(Debug)]
 struct BrowserTcpAuthorization(ash_http_client::NetworkPermit);
@@ -56,7 +55,7 @@ impl<'a> BrowserRequestProcessor<'a> {
         }
     }
 
-    pub(super) fn read_favicon(
+    pub(super) async fn read_favicon(
         authority: super::ConnectionAuthority,
         favicons: &OnceLock<Option<BrowserFavicons>>,
         policy: OutboundNetworkPolicy,
@@ -67,11 +66,13 @@ impl<'a> BrowserRequestProcessor<'a> {
             return Err(RpcError::new(-32000, AppServerErrorName::ResourceNotOwner));
         }
         let params: BrowserFaviconReadParams = decode(params)?;
-        let data_url = favicons
-            .get_or_init(|| BrowserFavicons::new(policy).ok())
-            .as_ref()
-            .and_then(|favicons| favicons.read(&params.url, cancellation))
-            .map(|data_url| data_url.to_string());
+        let data_url = match favicons.get_or_init(|| BrowserFavicons::new(policy).ok()) {
+            Some(favicons) => favicons
+                .read(&params.url, cancellation)
+                .await
+                .map(|data_url| data_url.to_string()),
+            None => None,
+        };
         result(&BrowserFaviconReadResult { data_url })
     }
 
@@ -126,13 +127,13 @@ impl<'a> BrowserRequestProcessor<'a> {
                     .network_policy
                     .acquire(&format!("https://{}/", destination.authority()))
                     .map_err(|_| RpcError::new(-32000, AppServerErrorName::ResourceNotOwner))?;
-                super::request_dispatch::runtime()
-                    .map_err(failed)?
-                    .wrap(connection.tcp_streams.open(
+                connection
+                    .tcp_streams
+                    .open(
                         params.stream.stream_id,
                         &destination,
                         Arc::new(BrowserTcpAuthorization(permit)),
-                    ))
+                    )
                     .await
                     .map_err(failed)?;
                 result(&())
@@ -226,7 +227,7 @@ impl<'a> BrowserRequestProcessor<'a> {
         }
         result(&())
     }
-    pub(super) fn authorize_network(
+    pub(super) async fn authorize_network(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -246,13 +247,14 @@ impl<'a> BrowserRequestProcessor<'a> {
             && self
                 .browser_host
                 .authorize_network(connection.connection_id, &params)
+                .await
             && policy.check_url(&params.url).is_ok()
             && cancellation.check().is_ok();
         result(
             &ash_app_server_protocol::protocol::browser::BrowserNetworkAuthorizeResult { allowed },
         )
     }
-    pub(super) fn set_sharing(
+    pub(super) async fn set_sharing(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -271,6 +273,7 @@ impl<'a> BrowserRequestProcessor<'a> {
         }
         self.browser_host
             .set_sharing(connection.connection_id, &params, cancellation)
+            .await
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ResourceNotOwner))?;
         result(&())
     }

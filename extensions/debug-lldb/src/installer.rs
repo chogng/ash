@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -197,18 +196,26 @@ impl Drop for LaunchWaiter {
 pub(crate) struct Installer {
     state: Mutex<State>,
     changed: Condvar,
-    worker: Mutex<Option<JoinHandle<()>>>,
+    executor: tokio::runtime::Handle,
+    jobs: tokio_util::task::TaskTracker,
     status: StatusBar,
     output: OutputChannel,
     messages: Messages,
 }
 
 impl Installer {
-    pub(crate) fn new(status: StatusBar, output: OutputChannel, messages: Messages) -> Arc<Self> {
+    pub(crate) fn new(
+        status: StatusBar,
+        output: OutputChannel,
+        messages: Messages,
+        executor: tokio::runtime::Handle,
+        jobs: tokio_util::task::TaskTracker,
+    ) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(State::Idle),
             changed: Condvar::new(),
-            worker: Mutex::new(None),
+            executor,
+            jobs,
             status,
             output,
             messages,
@@ -224,44 +231,32 @@ impl Installer {
         root: PathBuf,
         owner: Lifetime,
     ) -> Result<Option<CancellationId>, InstallError> {
-        let mut worker = self
-            .worker
-            .lock()
-            .expect("installer worker is not poisoned");
-        {
-            let mut state = self.state.lock().expect("installer state is not poisoned");
-            match &mut *state {
-                State::Installing {
-                    root: current,
-                    cancellation,
-                    lifetime,
-                    waiters,
-                } if *current == root => {
-                    match owner {
-                        Lifetime::Manual => *lifetime = Lifetime::Manual,
-                        Lifetime::Launches => *waiters += 1,
-                    }
-                    return Ok(Some(cancellation.id()));
+        let mut state = self.state.lock().expect("installer state is not poisoned");
+        match &mut *state {
+            State::Installing {
+                root: current,
+                cancellation,
+                lifetime,
+                waiters,
+            } if *current == root => {
+                match owner {
+                    Lifetime::Manual => *lifetime = Lifetime::Manual,
+                    Lifetime::Launches => *waiters += 1,
                 }
-                State::Installing { .. } => return Err(InstallError::Busy),
-                State::Ready {
-                    root: current,
-                    executable,
-                } if *current == root
-                    && executable.is_file()
-                    && runtime_library_exists(executable) =>
-                {
-                    return Ok(None);
-                }
-                State::Idle | State::Ready { .. } | State::Failed { .. } => {}
+                return Ok(Some(cancellation.id()));
             }
-        }
-        if let Some(previous) = worker.take() {
-            let _ = previous.join();
+            State::Installing { .. } => return Err(InstallError::Busy),
+            State::Ready {
+                root: current,
+                executable,
+            } if *current == root && executable.is_file() && runtime_library_exists(executable) => {
+                return Ok(None);
+            }
+            State::Idle | State::Ready { .. } | State::Failed { .. } => {}
         }
         let source = CancellationSource::new();
         let job = source.id();
-        *self.state.lock().expect("installer state is not poisoned") = State::Installing {
+        *state = State::Installing {
             root: root.clone(),
             cancellation: source.clone(),
             lifetime: owner,
@@ -271,41 +266,48 @@ impl Installer {
             },
         };
         let this = Arc::clone(self);
-        *worker = Some(std::thread::spawn(move || {
-            let result = Artifact::current().and_then(|artifact| {
-                prepare_runtime(
-                    &root,
-                    &artifact,
-                    &DownloadClient::default(),
-                    &source.token(),
-                    &|progress| this.report(progress),
-                )
-            });
-            match &result {
-                Ok(_) => {
-                    let _ = this.status.set_entries(Vec::new());
-                    let _ = this.output.append_line(&this.messages.installed);
+        drop(state);
+        self.jobs.spawn_on(
+            async move {
+                let result = async {
+                    let artifact = Artifact::current()?;
+                    prepare_runtime(
+                        &root,
+                        &artifact,
+                        &DownloadClient::default(),
+                        &source.token(),
+                        &|progress| this.report(progress),
+                    )
+                    .await
                 }
-                Err(InstallError::Cancelled) => {
-                    let _ = this.status.set_entries(Vec::new());
-                    let _ = this.output.append_line(&this.messages.cancelled);
+                .await;
+                match &result {
+                    Ok(_) => {
+                        let _ = this.status.set_entries(Vec::new());
+                        let _ = this.output.append_line(&this.messages.installed);
+                    }
+                    Err(InstallError::Cancelled) => {
+                        let _ = this.status.set_entries(Vec::new());
+                        let _ = this.output.append_line(&this.messages.cancelled);
+                    }
+                    Err(error) => {
+                        let message = this.messages.install_error(error).message;
+                        let _ = this.output.append_line(&message);
+                        let _ = this.status.set_entries(vec![this.entry(
+                            this.messages.retry.clone(),
+                            message,
+                            INSTALL_COMMAND,
+                        )]);
+                    }
                 }
-                Err(error) => {
-                    let message = this.messages.install_error(error).message;
-                    let _ = this.output.append_line(&message);
-                    let _ = this.status.set_entries(vec![this.entry(
-                        this.messages.retry.clone(),
-                        message,
-                        INSTALL_COMMAND,
-                    )]);
-                }
-            }
-            *this.state.lock().expect("installer state is not poisoned") = match result {
-                Ok(executable) => State::Ready { root, executable },
-                Err(error) => State::Failed { root, error },
-            };
-            this.changed.notify_all();
-        }));
+                *this.state.lock().expect("installer state is not poisoned") = match result {
+                    Ok(executable) => State::Ready { root, executable },
+                    Err(error) => State::Failed { root, error },
+                };
+                this.changed.notify_all();
+            },
+            &self.executor,
+        );
         Ok(Some(job))
     }
 
@@ -359,18 +361,6 @@ impl Installer {
             &*self.state.lock().expect("installer state is not poisoned")
         {
             cancellation.cancel();
-        }
-    }
-
-    pub(crate) fn shutdown(&self) {
-        self.cancel();
-        if let Some(worker) = self
-            .worker
-            .lock()
-            .expect("installer worker is not poisoned")
-            .take()
-        {
-            let _ = worker.join();
         }
     }
 
@@ -465,20 +455,13 @@ impl DownloadClient {
 }
 
 impl HttpClient for DownloadClient {
-    fn execute(
-        &self,
-        request: &HttpRequest,
-    ) -> Result<ash_http_client::HttpResponse, HttpClientError> {
-        self.client()?.execute(request)
-    }
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        token: &CancellationToken,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<ash_http_client::HttpResponse, HttpClientError> {
-        self.client()?
-            .execute_streaming_with_cancellation(request, token, sink)
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        token: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move { self.client()?.send_async(request, token, sink).await })
     }
 }
 
@@ -497,12 +480,12 @@ struct InstalledFile {
     sha256: Option<String>,
 }
 
-pub(crate) fn prepare_runtime(
+pub(crate) async fn prepare_runtime(
     root: &Path,
     artifact: &Artifact,
     http: &dyn HttpClient,
     token: &CancellationToken,
-    progress: &dyn Fn(Progress),
+    progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<PathBuf, InstallError> {
     check(token)?;
     let root = if root.is_dir() {
@@ -538,7 +521,7 @@ pub(crate) fn prepare_runtime(
                     progress(Progress::Waiting);
                     announced = true;
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
             Err(error) => return Err(error.into()),
         }
@@ -575,7 +558,7 @@ pub(crate) fn prepare_runtime(
             token,
             progress,
         };
-        let response = download(http, &artifact.url, token, &mut sink)?;
+        let response = download(http, &artifact.url, token, &mut sink).await?;
         if !(200..300).contains(&response.status()) {
             return Err(InstallError::Failed(format!("HTTP {}", response.status())));
         }
@@ -789,11 +772,11 @@ fn safe_path(name: &str) -> bool {
             .all(|component| matches!(component, Component::Normal(_)))
 }
 
-fn download(
+async fn download(
     http: &dyn HttpClient,
     initial: &str,
     token: &CancellationToken,
-    sink: &mut dyn HttpBodySink,
+    sink: &mut (dyn HttpBodySink + Send),
 ) -> Result<ash_http_client::HttpResponse, InstallError> {
     let mut url = Url::parse(initial).map_err(|error| InstallError::Failed(error.to_string()))?;
     for _ in 0..6 {
@@ -826,7 +809,8 @@ fn download(
         )
         .map_err(|error| InstallError::Failed(error.to_string()))?;
         let response = http
-            .execute_streaming_with_cancellation(&request, token, sink)
+            .send_async(&request, token, Some(sink))
+            .await
             .map_err(|error| {
                 if token.is_cancelled() {
                     InstallError::Cancelled
@@ -878,7 +862,7 @@ struct Download<'a> {
     bytes: u64,
     last_report: Instant,
     token: &'a CancellationToken,
-    progress: &'a dyn Fn(Progress),
+    progress: &'a (dyn Fn(Progress) + Sync),
 }
 
 impl HttpBodySink for Download<'_> {

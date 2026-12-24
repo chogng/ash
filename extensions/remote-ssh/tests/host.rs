@@ -37,8 +37,8 @@ fn invocation() -> host::ExtensionInvocation {
     }
 }
 
-#[test]
-fn rust_provider_uses_shared_registration_invocation_and_retirement_fences() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rust_provider_uses_shared_registration_invocation_and_retirement_fences() {
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_ash-remote-ssh-extension"));
     let directory = tempfile::tempdir().unwrap();
     let authority = Arc::new(Authority(AtomicBool::new(true)));
@@ -77,34 +77,36 @@ fn rust_provider_uses_shared_registration_invocation_and_retirement_fences() {
         host::RestartPolicy::default(),
     )
     .unwrap();
-    let started = supervisor.start().unwrap();
+    let started = supervisor.start().await.unwrap();
     assert_eq!(started.registrations.len(), 1);
     assert_eq!(
-        supervisor.invoke(invocation()).unwrap().payload,
+        supervisor.invoke(invocation()).await.unwrap().payload,
         json!({"connectionName":"build"})
     );
     let mut invalid = invocation();
     invalid.payload = json!({"authority":"other+build"});
-    assert!(supervisor.invoke(invalid).is_err());
-    supervisor.shutdown().unwrap();
+    assert!(supervisor.invoke(invalid).await.is_err());
+    supervisor.shutdown().await.unwrap();
     assert!(supervisor.snapshot().registrations.is_empty());
-    let restarted = supervisor.start().unwrap();
+    let restarted = supervisor.start().await.unwrap();
     assert!(restarted.incarnation > started.incarnation);
     assert!(matches!(
-        supervisor.begin_fenced_invoke(
-            host::ExtensionInvocationTarget {
-                registration_generation: None,
-                incarnation: NonZeroU64::new(started.incarnation).unwrap(),
-                activation_generation: NonZeroU64::new(1).unwrap()
-            },
-            invocation()
-        ),
+        supervisor
+            .begin_fenced_invoke(
+                host::ExtensionInvocationTarget {
+                    registration_generation: None,
+                    incarnation: NonZeroU64::new(started.incarnation).unwrap(),
+                    activation_generation: NonZeroU64::new(1).unwrap()
+                },
+                invocation()
+            )
+            .await,
         Err(host::ExtensionHostError::RegistrationNotFound)
     ));
     authority.0.store(false, Ordering::Release);
     assert!(matches!(
-        supervisor.invoke(invocation()),
+        supervisor.invoke(invocation()).await,
         Err(host::ExtensionHostError::AuthorityDenied)
     ));
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
 }

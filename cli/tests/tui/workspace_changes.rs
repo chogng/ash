@@ -8,8 +8,8 @@ use ash_protocol::SessionExecutionTarget;
 use std::fs;
 use std::process::Command;
 
-#[test]
-fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
     let fixture = Fixture::new();
     let workspace = fixture.workspace();
     let path = "checkpoint.txt";
@@ -107,13 +107,13 @@ fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
     process.enter();
     process.wait_for_stable_screen("Restored Before: user: Update checkpoint file");
 
-    let reopened = fixture.sessions();
+    let reopened = fixture.sessions().await;
     let restored = reopened
         .iter()
         .flat_map(|session| session.threads.iter().map(move |thread| (session, thread)))
         .find(|(_, thread)| thread.thread_id.as_str() != thread_id)
         .unwrap();
-    let inspector = fixture.connect();
+    let inspector = fixture.connect().await;
     let restored = inspector
         .client()
         .read_session_thread(SessionThreadReadParams {
@@ -121,6 +121,7 @@ fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
             thread_id: restored.1.thread_id.clone(),
             history: None,
         })
+        .await
         .unwrap();
     let Some(SessionExecutionTarget::Local { root }) = restored.directory else {
         panic!(
@@ -132,7 +133,7 @@ fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
         fs::read_to_string(std::path::Path::new(&root).join(path)).unwrap(),
         "baseline\n"
     );
-    inspector.shutdown().unwrap();
+    inspector.shutdown().await.unwrap();
     process.quit();
     assert_eq!(
         server.request_count(),

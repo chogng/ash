@@ -270,6 +270,9 @@ impl ExtensionHostProcess for TestProcess {
         String::new()
     }
 
+    fn background_ready(&self) -> Arc<tokio::sync::Notify> {
+        Arc::default()
+    }
     fn drain_background_client_requests(
         &self,
     ) -> Vec<external_ext_protocol::ExtensionBackgroundClientRequest> {
@@ -360,8 +363,8 @@ fn invocation() -> ExtensionInvocation {
     }
 }
 
-#[test]
-fn scm_updates_during_an_invocation_preserve_its_registration_lifetime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scm_updates_during_an_invocation_preserve_its_registration_lifetime() {
     let supervisor = supervisor_with_capabilities(
         Arc::new(TestLauncher::default()),
         Arc::new(TestAuthority::authorized()),
@@ -370,7 +373,7 @@ fn scm_updates_during_an_invocation_preserve_its_registration_lifetime() {
             ExtensionCapability::SourceControl,
         ],
     );
-    let original = supervisor.start().unwrap().registrations[0].clone();
+    let original = supervisor.start().await.unwrap().registrations[0].clone();
     supervisor.inner.state.lock().unwrap().registrations[0].kind =
         RegistrationKind::SourceControl {
             revision: 1,
@@ -378,7 +381,7 @@ fn scm_updates_during_an_invocation_preserve_its_registration_lifetime() {
         };
     let mut request = invocation();
     request.operation = "scm".into();
-    let pending = supervisor.begin_invoke(request.clone()).unwrap();
+    let pending = supervisor.begin_invoke(request.clone()).await.unwrap();
     ash_async_utils::block_on(supervisor.inner.service_client_operation(
         1,
         external_ext_protocol::ExtensionClientOperation::ScmUpdate {
@@ -390,25 +393,25 @@ fn scm_updates_during_an_invocation_preserve_its_registration_lifetime() {
     ))
     .unwrap()
     .unwrap();
-    assert_eq!(pending.wait().unwrap().payload, json!({"ok":true}));
+    assert_eq!(pending.wait().await.unwrap().payload, json!({"ok":true}));
     assert!(
         matches!(&supervisor.snapshot().registrations[0].kind, RegistrationKind::SourceControl { revision: 2, providers } if providers[0]["statusMessage"] == "Recorded")
     );
-    let retired = supervisor.begin_invoke(request).unwrap();
+    let retired = supervisor.begin_invoke(request).await.unwrap();
     // Keeping an ID while changing its capability is a different registration.
     supervisor.inner.state.lock().unwrap().registrations[0] = original;
     assert!(matches!(
-        retired.wait(),
+        retired.wait().await,
         Err(ExtensionHostError::RegistrationNotFound)
     ));
 }
 
-#[test]
-fn handshake_activation_and_invoke_hold_exact_authority_leases() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn handshake_activation_and_invoke_hold_exact_authority_leases() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    let snapshot = supervisor.start().unwrap();
+    let snapshot = supervisor.start().await.unwrap();
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
     assert_eq!(snapshot.extension_id, "acme.review");
     assert_eq!(snapshot.runtime_api_version, 1);
@@ -417,9 +420,9 @@ fn handshake_activation_and_invoke_hold_exact_authority_leases() {
     assert_eq!(snapshot.activation_generation, 9);
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 1);
 
-    let handle = Arc::new(supervisor.begin_invoke(invocation()).unwrap());
+    let handle = Arc::new(supervisor.begin_invoke(invocation()).await.unwrap());
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 2);
-    assert_eq!(handle.wait().unwrap().payload, json!({"ok": true}));
+    assert_eq!(handle.wait().await.unwrap().payload, json!({"ok": true}));
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 1);
     handle.cancel(CancelReason::Caller).unwrap();
     assert_eq!(
@@ -430,12 +433,12 @@ fn handshake_activation_and_invoke_hold_exact_authority_leases() {
     );
 }
 
-#[test]
-fn snapshot_retains_ordered_process_fenced_output_events() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn snapshot_retains_ordered_process_fenced_output_events() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), authority);
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let process = launcher.processes.lock().unwrap()[0].clone();
     process
         .output_events
@@ -459,12 +462,12 @@ fn snapshot_retains_ordered_process_fenced_output_events() {
     assert_eq!(second.output_events, first.output_events);
 }
 
-#[test]
-fn a_debugger_pause_never_extends_revoked_authority_or_a_later_call() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_debugger_pause_never_extends_revoked_authority_or_a_later_call() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     *process.debug_pause.lock().unwrap() = Some(Duration::from_secs(40));
     let host: Arc<dyn ExtensionHostProcess> = process.clone();
@@ -477,25 +480,25 @@ fn a_debugger_pause_never_extends_revoked_authority_or_a_later_call() {
     assert_eq!(second.elapsed(&host), super::DebugPause::LIMIT);
 
     process.hang_invocations.store(true, Ordering::Release);
-    let handle = supervisor.begin_invoke(invocation()).unwrap();
+    let handle = supervisor.begin_invoke(invocation()).await.unwrap();
     assert_eq!(handle.debug_pause_budget(), Some(super::DebugPause::LIMIT));
     authority.authorized.store(false, Ordering::Release);
-    assert!(handle.wait().is_err());
+    assert!(handle.wait().await.is_err());
     assert_eq!(process.cancels.load(Ordering::Acquire), 1);
     assert!(process.has_exited());
     assert_eq!(launcher.spawns.load(Ordering::Acquire), 1);
 }
 
-#[test]
-fn timeout_dispatches_cancel_then_restarts_and_replays_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn timeout_dispatches_cancel_then_restarts_and_replays_activation() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let first = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     first.hang_invocations.store(true, Ordering::Release);
 
-    let error = supervisor.invoke(invocation()).unwrap_err();
+    let error = supervisor.invoke(invocation()).await.unwrap_err();
 
     assert!(matches!(error, ExtensionHostError::OutcomeIndeterminate));
     assert_eq!(first.cancels.load(Ordering::Acquire), 1);
@@ -506,41 +509,50 @@ fn timeout_dispatches_cancel_then_restarts_and_replays_activation() {
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 1);
 }
 
-#[test]
-fn caller_cancel_is_dispatched_while_invoke_is_pending() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn caller_cancel_is_dispatched_while_invoke_is_pending() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), authority);
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     process.hang_invocations.store(true, Ordering::Release);
-    let handle = Arc::new(supervisor.begin_invoke(invocation()).unwrap());
+    let handle = Arc::new(supervisor.begin_invoke(invocation()).await.unwrap());
     let waiting = Arc::clone(&handle);
-    let waiter = thread::spawn(move || waiting.wait());
+    let waiter = tokio::spawn(async move { waiting.wait().await });
     thread::sleep(Duration::from_millis(2));
 
     handle.cancel(CancelReason::Caller).unwrap();
 
-    assert!(waiter.join().unwrap().is_err());
+    assert!(waiter.await.unwrap().is_err());
     assert!(process.cancels.load(Ordering::Acquire) >= 1);
 }
 
-#[test]
-fn delayed_wait_does_not_run_client_calls_after_the_original_deadline() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delayed_wait_does_not_run_client_calls_after_the_original_deadline() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     process.client_on_invoke.store(true, Ordering::Release);
-    let handle = supervisor.begin_invoke(invocation()).unwrap();
+    let handle = supervisor.begin_invoke(invocation()).await.unwrap();
     // The public begin/wait API permits a caller to schedule its waiter later.
     thread::sleep(Duration::from_millis(60));
     let calls = AtomicUsize::new(0);
-    let result = handle.wait_with_client(|_, _, _| {
-        calls.fetch_add(1, Ordering::AcqRel);
-        Ok(external_ext_protocol::ExtensionClientResult::Configuration { value: json!({}) })
-    });
+    let result = handle
+        .wait_with_client_async(
+            || true,
+            |_, _, _| async {
+                calls.fetch_add(1, Ordering::AcqRel);
+                Ok(
+                    external_ext_protocol::ExtensionClientResult::Configuration {
+                        value: json!({}),
+                    },
+                )
+            },
+        )
+        .await;
     assert!(matches!(
         result,
         Err(ExtensionHostError::OutcomeIndeterminate)
@@ -550,43 +562,43 @@ fn delayed_wait_does_not_run_client_calls_after_the_original_deadline() {
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 1);
 }
 
-#[test]
-fn revoked_authority_blocks_new_invocations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoked_authority_blocks_new_invocations() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(launcher, Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     authority.authorized.store(false, Ordering::Release);
     assert!(matches!(
-        supervisor.begin_invoke(invocation()),
+        supervisor.begin_invoke(invocation()).await,
         Err(ExtensionHostError::AuthorityDenied)
     ));
 }
 
-#[test]
-fn shutdown_releases_in_flight_authority_leases_even_if_handle_is_retained() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_releases_in_flight_authority_leases_even_if_handle_is_retained() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     launcher.processes.lock().unwrap()[0]
         .hang_invocations
         .store(true, Ordering::Release);
-    let handle = supervisor.begin_invoke(invocation()).unwrap();
+    let handle = supervisor.begin_invoke(invocation()).await.unwrap();
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 2);
 
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
 
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 0);
     drop(handle);
 }
 
-#[test]
-fn process_authority_drain_waits_until_the_child_is_confirmed_terminated() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_authority_drain_waits_until_the_child_is_confirmed_terminated() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     authority.authorized.store(false, Ordering::Release);
     let leases = Arc::clone(&authority.active_leases);
@@ -601,15 +613,15 @@ fn process_authority_drain_waits_until_the_child_is_confirmed_terminated() {
     assert!(receiver.recv_timeout(Duration::from_millis(10)).is_err());
     assert!(!process.has_exited());
 
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
 
     receiver.recv_timeout(Duration::from_secs(1)).unwrap();
     assert!(process.has_exited());
     waiter.join().unwrap();
 }
 
-#[test]
-fn request_identity_exhaustion_fails_closed_without_reuse() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn request_identity_exhaustion_fails_closed_without_reuse() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(launcher, authority);
@@ -619,22 +631,22 @@ fn request_identity_exhaustion_fails_closed_without_reuse() {
         .store(u64::MAX, Ordering::Release);
 
     assert!(matches!(
-        supervisor.start(),
+        supervisor.start().await,
         Err(ExtensionHostError::RequestIdentityExhausted)
     ));
 }
 
-#[test]
-fn reconcile_recovers_an_idle_crash_and_replays_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconcile_recovers_an_idle_crash_and_replays_activation() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), authority);
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     launcher.processes.lock().unwrap()[0]
         .exited
         .store(true, Ordering::Release);
 
-    let snapshot = supervisor.reconcile().unwrap();
+    let snapshot = supervisor.reconcile().await.unwrap();
 
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
     assert_eq!(snapshot.incarnation, 2);
@@ -642,19 +654,19 @@ fn reconcile_recovers_an_idle_crash_and_replays_activation() {
     assert_eq!(snapshot.registrations.len(), 1);
 }
 
-#[test]
-fn reconcile_retires_an_idle_unresponsive_peer_and_replays_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconcile_retires_an_idle_unresponsive_peer_and_replays_activation() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::clone(&authority));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let first = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     first.hang_pings.store(true, Ordering::Release);
     std::thread::sleep(Duration::from_millis(35));
-    assert_eq!(supervisor.reconcile().unwrap().incarnation, 1);
+    assert_eq!(supervisor.reconcile().await.unwrap().incarnation, 1);
     std::thread::sleep(Duration::from_millis(35));
 
-    let snapshot = supervisor.reconcile().unwrap();
+    let snapshot = supervisor.reconcile().await.unwrap();
 
     assert!(first.has_exited());
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
@@ -663,43 +675,46 @@ fn reconcile_retires_an_idle_unresponsive_peer_and_replays_activation() {
     assert_eq!(authority.active_leases.load(Ordering::Acquire), 1);
 }
 
-#[test]
-fn shutdown_wins_over_an_in_flight_health_probe_without_restarting_the_peer() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_wins_over_an_in_flight_health_probe_without_restarting_the_peer() {
     let launcher = Arc::new(TestLauncher::default());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::new(TestAuthority::authorized()));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let first = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     first.hang_pings.store(true, Ordering::Release);
     std::thread::sleep(Duration::from_millis(35));
-    supervisor.reconcile().unwrap();
+    supervisor.reconcile().await.unwrap();
     assert_eq!(first.pings.load(Ordering::Acquire), 1);
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
     std::thread::sleep(Duration::from_millis(35));
     assert_eq!(
-        supervisor.reconcile().unwrap().status,
+        supervisor.reconcile().await.unwrap().status,
         ExtensionHostStatus::Stopped
     );
     assert_eq!(launcher.spawns.load(Ordering::Acquire), 1);
 }
 
-#[test]
-fn fenced_invoke_never_replays_on_a_new_incarnation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fenced_invoke_never_replays_on_a_new_incarnation() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), authority);
-    let advertised = supervisor.start().unwrap();
+    let advertised = supervisor.start().await.unwrap();
     launcher.processes.lock().unwrap()[0]
         .exited
         .store(true, Ordering::Release);
 
-    let error = match supervisor.begin_fenced_invoke(
-        ExtensionInvocationTarget {
-            registration_generation: None,
-            incarnation: NonZeroU64::new(advertised.incarnation).unwrap(),
-            activation_generation: NonZeroU64::new(advertised.activation_generation).unwrap(),
-        },
-        invocation(),
-    ) {
+    let error = match supervisor
+        .begin_fenced_invoke(
+            ExtensionInvocationTarget {
+                registration_generation: None,
+                incarnation: NonZeroU64::new(advertised.incarnation).unwrap(),
+                activation_generation: NonZeroU64::new(advertised.activation_generation).unwrap(),
+            },
+            invocation(),
+        )
+        .await
+    {
         Ok(_) => panic!("stale incarnation was accepted"),
         Err(error) => error,
     };
@@ -711,8 +726,8 @@ fn fenced_invoke_never_replays_on_a_new_incarnation() {
     );
 }
 
-#[test]
-fn initialization_is_bound_once_and_replayed_after_an_idle_crash() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn initialization_is_bound_once_and_replayed_after_an_idle_crash() {
     let launcher = Arc::new(TestLauncher::default());
     let authority = Arc::new(TestAuthority::authorized());
     let supervisor = supervisor(Arc::clone(&launcher), authority);
@@ -727,11 +742,13 @@ fn initialization_is_bound_once_and_replayed_after_an_idle_crash() {
     };
     supervisor
         .start_with_initialization(Some(initial.clone()))
+        .await
         .unwrap();
     let mut replacement = initial.clone();
     replacement.configuration_values = json!({"different":true});
     supervisor
         .start_with_initialization(Some(replacement))
+        .await
         .unwrap();
     let first = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     assert_eq!(
@@ -739,13 +756,13 @@ fn initialization_is_bound_once_and_replayed_after_an_idle_crash() {
         vec![Some(initial.clone())]
     );
     first.exited.store(true, Ordering::Release);
-    supervisor.reconcile().unwrap();
+    supervisor.reconcile().await.unwrap();
     let second = Arc::clone(&launcher.processes.lock().unwrap()[1]);
     assert_eq!(*second.initializations.lock().unwrap(), vec![Some(initial)]);
 }
 
-#[test]
-fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
     let launcher = Arc::new(TestLauncher::default());
     let host = supervisor_with_capabilities(
         launcher.clone(),
@@ -755,7 +772,7 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
             ExtensionCapability::SpeechProvider,
         ],
     );
-    host.start().unwrap();
+    host.start().await.unwrap();
     let process = launcher.processes.lock().unwrap()[0].clone();
     let handler = process
         .registration_handler
@@ -794,7 +811,7 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
     process.hang_invocations.store(true, Ordering::Release);
     let mut request = invocation();
     request.registration_id = speech.registration_id.clone();
-    let pending = host.begin_invoke(request).unwrap();
+    let pending = host.begin_invoke(request).await.unwrap();
     handler(event(HostEventContext::new(1, 9), 3, vec![])).unwrap();
     let mut replacement = speech.clone();
     if let RegistrationKind::SpeechProvider {
@@ -806,7 +823,7 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
     }
     handler(event(HostEventContext::new(1, 9), 4, vec![replacement])).unwrap();
     assert!(matches!(
-        pending.wait(),
+        pending.wait().await,
         Err(ExtensionHostError::RegistrationNotFound)
     ));
     assert_eq!(process.cancels.load(Ordering::SeqCst), 1);
@@ -814,7 +831,7 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
     handler(event(HostEventContext::new(1, 9), 99, vec![speech.clone()])).unwrap();
     assert_eq!(host.snapshot().registrations.len(), 1);
     assert_eq!(changes.load(Ordering::SeqCst), 3);
-    host.shutdown().unwrap();
+    host.shutdown().await.unwrap();
     handler(event(HostEventContext::new(1, 9), 100, vec![speech])).unwrap();
     assert!(host.snapshot().registrations.is_empty());
 
@@ -822,7 +839,7 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
         Arc::new(TestLauncher::default()),
         Arc::new(TestAuthority::authorized()),
     );
-    unauthorized.start().unwrap();
+    unauthorized.start().await.unwrap();
     assert!(
         unauthorized
             .inner
@@ -841,8 +858,8 @@ fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activation() {
     );
 }
 
-#[test]
-fn starting_speech_updates_keep_the_observed_generation_after_the_activate_receipt() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starting_speech_updates_keep_the_observed_generation_after_the_activate_receipt() {
     for mode in [1, 2] {
         let launcher = Arc::new(TestLauncher::default());
         launcher.starting_speech.store(mode, Ordering::Release);
@@ -854,7 +871,7 @@ fn starting_speech_updates_keep_the_observed_generation_after_the_activate_recei
                 ExtensionCapability::SpeechProvider,
             ],
         );
-        host.start().unwrap();
+        host.start().await.unwrap();
         assert_eq!(
             host.snapshot().registrations.len(),
             if mode == 1 { 1 } else { 2 }
@@ -892,12 +909,12 @@ fn starting_speech_updates_keep_the_observed_generation_after_the_activate_recei
         }
         handler(event).unwrap();
         assert_eq!(host.snapshot().registrations.len(), 2);
-        host.shutdown().unwrap();
+        host.shutdown().await.unwrap();
     }
 }
 
-#[test]
-fn process_registration_callback_does_not_retain_its_supervisor() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_registration_callback_does_not_retain_its_supervisor() {
     let launcher = Arc::new(TestLauncher::default());
     let host = supervisor_with_capabilities(
         launcher.clone(),
@@ -907,7 +924,7 @@ fn process_registration_callback_does_not_retain_its_supervisor() {
             ExtensionCapability::SpeechProvider,
         ],
     );
-    host.start().unwrap();
+    host.start().await.unwrap();
     let process = launcher.processes.lock().unwrap()[0].clone();
     let handler = process
         .registration_handler
@@ -916,7 +933,7 @@ fn process_registration_callback_does_not_retain_its_supervisor() {
         .clone()
         .unwrap();
     let weak = Arc::downgrade(&host.inner);
-    host.shutdown().unwrap();
+    host.shutdown().await.unwrap();
     drop(host);
     assert!(weak.upgrade().is_none());
     handler(crate::ExtensionHostRegistrationEvent {
@@ -932,8 +949,8 @@ fn process_registration_callback_does_not_retain_its_supervisor() {
     .unwrap();
 }
 
-#[test]
-fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_authority() {
     let launcher = Arc::new(TestLauncher::default());
     let host = supervisor_with_capabilities(
         launcher.clone(),
@@ -946,7 +963,7 @@ fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_authority
             ExtensionCapability::TerminalQuickFixProvider,
         ],
     );
-    host.start().unwrap();
+    host.start().await.unwrap();
     let process = launcher.processes.lock().unwrap()[0].clone();
     let handler = process
         .registration_handler
@@ -1001,34 +1018,34 @@ fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_authority
     let mut request = invocation();
     request.registration_id = "completion.1".into();
     request.operation = "provideTerminalCompletions".into();
-    let pending = host.begin_invoke(request).unwrap();
+    let pending = host.begin_invoke(request).await.unwrap();
     handler(event(HostEventContext::new(1, 9), 2, vec![])).unwrap();
     assert!(handler(event(HostEventContext::new(1, 9), 3, providers.clone())).is_err());
     assert!(matches!(
-        pending.wait(),
+        pending.wait().await,
         Err(ExtensionHostError::RegistrationNotFound)
     ));
     assert_eq!(process.cancels.load(Ordering::SeqCst), 1);
     assert_eq!(host.snapshot().registrations.len(), 1);
-    host.shutdown().unwrap();
+    host.shutdown().await.unwrap();
     handler(event(HostEventContext::new(1, 9), 99, providers.clone())).unwrap();
     assert!(host.snapshot().registrations.is_empty());
     let denied = supervisor(
         Arc::new(TestLauncher::default()),
         Arc::new(TestAuthority::authorized()),
     );
-    denied.start().unwrap();
+    denied.start().await.unwrap();
     assert!(
         denied
             .inner
             .update_registrations(event(HostEventContext::new(1, 9), 1, providers))
             .is_err()
     );
-    denied.shutdown().unwrap();
+    denied.shutdown().await.unwrap();
 }
 
-#[test]
-fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handles() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handles() {
     for channel in ["canvas.provider.v1", "chat.context.v1", "chat.sessions.v1"] {
         let launcher = Arc::new(TestLauncher::default());
         let host = supervisor_with_capabilities(
@@ -1039,7 +1056,7 @@ fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handl
                 ExtensionCapability::DataChannel,
             ],
         );
-        host.start().unwrap();
+        host.start().await.unwrap();
         let process = launcher.processes.lock().unwrap()[0].clone();
         let handler = process
             .registration_handler
@@ -1082,18 +1099,18 @@ fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handl
         handler(event(2, vec![])).unwrap();
         assert!(!host.snapshot().registrations.contains(&canvas));
         assert!(handler(event(3, vec![canvas])).is_err());
-        host.shutdown().unwrap();
+        host.shutdown().await.unwrap();
     }
 }
 
-#[test]
-fn async_wait_rechecks_live_caller_authority_after_yielding() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn async_wait_rechecks_live_caller_authority_after_yielding() {
     let launcher = Arc::new(TestLauncher::default());
     let supervisor = supervisor(Arc::clone(&launcher), Arc::new(TestAuthority::authorized()));
-    supervisor.start().unwrap();
+    supervisor.start().await.unwrap();
     let process = Arc::clone(&launcher.processes.lock().unwrap()[0]);
     process.hang_invocations.store(true, Ordering::Release);
-    let handle = supervisor.begin_invoke(invocation()).unwrap();
+    let handle = supervisor.begin_invoke(invocation()).await.unwrap();
     let active = AtomicBool::new(true);
     let mut waiting = Box::pin(handle.wait_while(|| active.load(Ordering::Acquire)));
     assert!(

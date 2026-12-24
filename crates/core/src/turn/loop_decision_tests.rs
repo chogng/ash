@@ -284,24 +284,27 @@ struct CancelBeforeCommitModel {
 }
 
 impl ModelService for CancelBeforeCommitModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.threads.interrupt_turn(
-            &self.thread,
-            crate::InterruptTurnRequest {
-                command_id: CommandId::new("cancel-before-commit").unwrap(),
-                expected_sequence: SequenceExpectation::Any,
-                turn_id: self.turn.clone(),
-            },
-        ))?;
-        Ok(phased_response(
-            Some(MessagePhase::FinalAnswer),
-            "stale answer",
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            ash_async_utils::block_on(self.threads.interrupt_turn(
+                &self.thread,
+                crate::InterruptTurnRequest {
+                    command_id: CommandId::new("cancel-before-commit").unwrap(),
+                    expected_sequence: SequenceExpectation::Any,
+                    turn_id: self.turn.clone(),
+                },
+            ))?;
+            Ok(phased_response(
+                Some(MessagePhase::FinalAnswer),
+                "stale answer",
+            ))
+        })
     }
 }
 
@@ -335,36 +338,30 @@ async fn cancellation_accepted_before_response_commit_cannot_complete_or_fail_th
 }
 
 impl ModelService for MessageStreamModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        unreachable!("stream is implemented")
-    }
-
-    fn stream(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-        sink: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        for item in &self.0.output {
-            if let ResponseItem::Message(message) = item {
-                sink.emit(ModelStreamEvent::MessageStarted {
-                    id: message.id.clone(),
-                    phase: None,
-                })?;
-                sink.emit(ModelStreamEvent::MessageDelta {
-                    id: message.id.clone(),
-                    text: message.text.clone(),
-                })?;
-                sink.emit(ModelStreamEvent::MessageCompleted(message.clone()))?;
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let sink = sink.expect("streaming invocation");
+            for item in &self.0.output {
+                if let ResponseItem::Message(message) = item {
+                    sink.emit(ModelStreamEvent::MessageStarted {
+                        id: message.id.clone(),
+                        phase: None,
+                    })?;
+                    sink.emit(ModelStreamEvent::MessageDelta {
+                        id: message.id.clone(),
+                        text: message.text.clone(),
+                    })?;
+                    sink.emit(ModelStreamEvent::MessageCompleted(message.clone()))?;
+                }
             }
-        }
-        Ok(self.0.clone())
+            Ok(self.0.clone())
+        })
     }
 }
 

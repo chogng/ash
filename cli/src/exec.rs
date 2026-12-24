@@ -23,7 +23,7 @@ use ash_protocol::ThreadId;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(super) fn ask(prompt: String) -> Result<(), CliError> {
+pub(super) async fn ask(prompt: String) -> Result<(), CliError> {
     if prompt.trim().is_empty() {
         return Err(CliError::usage("ask requires a prompt"));
     }
@@ -38,6 +38,7 @@ pub(super) fn ask(prompt: String) -> Result<(), CliError> {
         trace_output: None,
         changes_output: None,
     })
+    .await
 }
 
 #[derive(clap::Args)]
@@ -114,11 +115,11 @@ impl Options {
     }
 }
 
-pub(super) fn execute(options: Options) -> Result<(), CliError> {
-    run_headless(options.into_headless()?)
+pub(super) async fn execute(options: Options) -> Result<(), CliError> {
+    run_headless(options.into_headless()?).await
 }
 
-fn run_headless(options: HeadlessCliOptions) -> Result<(), CliError> {
+async fn run_headless(options: HeadlessCliOptions) -> Result<(), CliError> {
     let entry = match options.entry {
         HeadlessEntry::New => ExecEntry::New {
             title: options.title,
@@ -152,20 +153,22 @@ fn run_headless(options: HeadlessCliOptions) -> Result<(), CliError> {
     let interrupt = InterruptSignal::register()?;
     let outcome = match options.output {
         ExecOutputMode::Human => {
-            runner.run(request, DiscardExecEventSink, interrupt.cancellation())
+            runner
+                .run(request, DiscardExecEventSink, interrupt.cancellation())
+                .await
         }
         ExecOutputMode::JsonLines => {
             let stdout = std::io::stdout();
             let sink = JsonLinesExecEventSink::new(stdout.lock());
-            runner.run(request, sink, interrupt.cancellation())
+            runner.run(request, sink, interrupt.cancellation()).await
         }
     }
     .map_err(exec_error)?;
     if let Some(path) = options.trace_output {
-        save_trace(&outcome, path)?;
+        save_trace(&outcome, path).await?;
     }
     if let Some(path) = options.changes_output {
-        save_changes(&outcome, path)?;
+        save_changes(&outcome, path).await?;
     }
     finish_headless_outcome(outcome, options.output)
 }
@@ -195,7 +198,7 @@ fn headless_command() -> Result<(StdioAppServerCommand, PathBuf), CliError> {
     Ok((command, execution_root))
 }
 
-fn save_trace(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
+async fn save_trace(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
     let session_id = match outcome {
         ExecOutcome::Completed { session_id, .. }
         | ExecOutcome::Failed { session_id, .. }
@@ -206,25 +209,28 @@ fn save_trace(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
     let (command, _) = headless_command()?;
     let session =
         AppServerSession::start_stdio(command, exec_client_info(), ClientCapabilities::default())
+            .await
             .map_err(CliError::failure)?;
-    let captured = (|| -> Result<(), CliError> {
+    let captured = (async || -> Result<(), CliError> {
         let trace = session
             .client()
             .export_session_trace(&session_id)
+            .await
             .map_err(CliError::failure)?;
         std::fs::write(
             path,
             serde_json::to_vec_pretty(&trace).map_err(CliError::failure)?,
         )
         .map_err(CliError::failure)
-    })();
-    let shutdown = session.shutdown().map_err(CliError::failure);
+    })()
+    .await;
+    let shutdown = session.shutdown().await.map_err(CliError::failure);
     captured
         .and(shutdown)
         .map_err(|error| CliError::failure(nls::format(Message::ExecTraceFailed, error.message)))
 }
 
-fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
+async fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
     use ash_app_server_protocol::protocol::turn_changes::TurnChangeCaptureStateDto;
     use ash_app_server_protocol::protocol::turn_changes::TurnChangesListParams;
     use ash_app_server_protocol::protocol::turn_changes::TurnChangesReadFileParams;
@@ -265,8 +271,9 @@ fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
     let (command, _) = headless_command()?;
     let session =
         AppServerSession::start_stdio(command, exec_client_info(), ClientCapabilities::default())
+            .await
             .map_err(CliError::failure)?;
-    let captured = (|| -> Result<(), CliError> {
+    let captured = (async || -> Result<(), CliError> {
         let mut client = session.client();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         // Turn termination precedes asynchronous change sealing. Read its immutable result rather
@@ -276,7 +283,7 @@ fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
                 .list_turn_changes(TurnChangesListParams {
                     session_id: session_id.clone(),
                     thread_id: thread_id.clone(),
-                })
+                }).await
                 .map_err(CliError::failure)?
                 .change_sets
                 .into_iter()
@@ -294,7 +301,7 @@ fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
                     Message::ExecChangesUnavailable,
                 )));
             }
-            std::thread::sleep(Duration::from_millis(50));
+            tokio::time::sleep(Duration::from_millis(50)).await;
         };
         let mut change_sets = Vec::new();
         for record in records {
@@ -303,7 +310,7 @@ fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
                     session_id: session_id.clone(),
                     thread_id: thread_id.clone(),
                     change_set_id: record.change_set_id.clone(),
-                })
+                }).await
                 .map_err(CliError::failure)?;
             let mut files = Vec::new();
             for file in changes.files {
@@ -313,7 +320,7 @@ fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
                         thread_id: thread_id.clone(),
                         change_set_id: record.change_set_id.clone(),
                         path: file.path.clone(),
-                    })
+                    }).await
                     .map_err(CliError::failure)?;
                 files.push(serde_json::json!({ "file": file, "content": content }));
             }
@@ -325,8 +332,8 @@ fn save_changes(outcome: &ExecOutcome, path: PathBuf) -> Result<(), CliError> {
             serde_json::to_vec_pretty(&artifact).map_err(CliError::failure)?,
         )
         .map_err(CliError::failure)
-    })();
-    let shutdown = session.shutdown().map_err(CliError::failure);
+    })().await;
+    let shutdown = session.shutdown().await.map_err(CliError::failure);
     captured
         .and(shutdown)
         .map_err(|error| CliError::failure(nls::format(Message::ExecChangesFailed, error.message)))

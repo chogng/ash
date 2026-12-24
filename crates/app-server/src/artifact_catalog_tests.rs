@@ -12,18 +12,18 @@ fn registration() -> Value {
     }})
 }
 
-fn initialize(server: &crate::AppServer, connection: &mut crate::ConnectionState) {
+async fn initialize(server: &crate::AppServer, connection: &mut crate::ConnectionState) {
     let response = call(
         server,
         connection,
         json!({"jsonrpc":"2.0", "id":1,
             "method":"initialize", "params":{"clientInfo":{"name":"generated-files-test", "version":"1"}, "capabilities":{}}
         }),
-    );
+    ).await;
     assert!(response.get("result").is_some(), "{response}");
 }
 
-fn list(
+async fn list(
     server: &crate::AppServer,
     connection: &mut crate::ConnectionState,
     client_id: &str,
@@ -36,38 +36,40 @@ fn list(
             "method":"artifactCatalog/list", "params":{"clientId":client_id}
         }),
     )
+    .await
 }
 
-#[test]
-fn artifact_catalog_rpc_persists_profile_references_and_isolates_namespaces() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn artifact_catalog_rpc_persists_profile_references_and_isolates_namespaces() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let open = || super::directory_test_server(profile.path(), directory.path());
-    let first = open();
+    let open = async || super::directory_test_server(profile.path(), directory.path()).await;
+    let first = open().await;
     let mut writer = first.product_host_connection();
-    initialize(&first, &mut writer);
+    initialize(&first, &mut writer).await;
     let response = call(
         &first,
         &mut writer,
         json!({"jsonrpc":"2.0", "id":2,
             "method":"artifactCatalog/register", "params":registration()
         }),
-    );
+    )
+    .await;
     assert!(response.get("result").is_some(), "{response}");
     let file = response["result"]["file"].clone();
     assert!(file["source"]["accountId"].is_null());
     assert!(file["createdAt"].as_i64().unwrap() > 0);
-    first.close_connection(writer);
+    first.close_connection(writer).await;
     drop(first);
-    let reopened = open();
+    let reopened = open().await;
     let mut reader = reopened.product_host_connection();
-    initialize(&reopened, &mut reader);
+    initialize(&reopened, &mut reader).await;
     assert_eq!(
-        list(&reopened, &mut reader, "ui", 2)["result"]["files"],
+        list(&reopened, &mut reader, "ui", 2).await["result"]["files"],
         json!([file])
     );
     assert_eq!(
-        list(&reopened, &mut reader, "other-ui", 3)["result"]["files"],
+        list(&reopened, &mut reader, "other-ui", 3).await["result"]["files"],
         json!([])
     );
     let retry = call(
@@ -76,7 +78,8 @@ fn artifact_catalog_rpc_persists_profile_references_and_isolates_namespaces() {
         json!({"jsonrpc":"2.0", "id":4,
             "method":"artifactCatalog/register", "params":registration()
         }),
-    );
+    )
+    .await;
     assert_eq!(retry["result"]["file"], file);
     let mut conflicting = registration();
     conflicting["file"]["source"]["itemId"] = json!("other");
@@ -86,18 +89,23 @@ fn artifact_catalog_rpc_persists_profile_references_and_isolates_namespaces() {
         json!({"jsonrpc":"2.0", "id":5,
             "method":"artifactCatalog/register", "params":conflicting
         }),
-    );
+    )
+    .await;
     assert_eq!(conflict["error"]["data"]["kind"], "ArtifactCatalogConflict");
     assert_eq!(conflict["error"]["code"], -32003);
-    reopened.close_connection(reader);
+    reopened.close_connection(reader).await;
 }
 
-#[test]
-fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_scopes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_scopes() {
     let profile = tempfile::tempdir().unwrap();
     let directories = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
-    let runtime = Arc::new(crate::LocalProfileRuntime::open(profile.path()).unwrap());
-    let open = |directory: &std::path::Path| {
+    let runtime = Arc::new(
+        crate::LocalProfileRuntime::open(profile.path())
+            .await
+            .unwrap(),
+    );
+    let open = async |directory: &std::path::Path| {
         crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
                 .with_profile_runtime(runtime.clone())
@@ -108,21 +116,22 @@ fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_s
                 ))),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open(directories[0].path());
-    let second = open(directories[1].path());
+    let first = open(directories[0].path()).await;
+    let second = open(directories[1].path()).await;
     let mut writer = first.product_host_connection();
     let mut observer = second.product_host_connection();
     let mut untrusted = second.connection();
     let mut pending = second.product_host_connection();
-    initialize(&first, &mut writer);
-    initialize(&second, &mut observer);
-    initialize(&second, &mut untrusted);
+    initialize(&first, &mut writer).await;
+    initialize(&second, &mut observer).await;
+    initialize(&second, &mut untrusted).await;
     first.drain_notifications(&mut writer);
     second.drain_notifications(&mut observer);
     second.drain_notifications(&mut untrusted);
-    let denied = list(&second, &mut untrusted, "ui", 2);
+    let denied = list(&second, &mut untrusted, "ui", 2).await;
     assert_eq!(denied["error"]["data"]["kind"], "PermissionRequired");
     let response = call(
         &first,
@@ -130,7 +139,8 @@ fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_s
         json!({"jsonrpc":"2.0", "id":2,
             "method":"artifactCatalog/register", "params":registration()
         }),
-    );
+    )
+    .await;
     assert!(response.get("result").is_some(), "{response}");
     let notifications = |server: &crate::AppServer, connection: &mut crate::ConnectionState| {
         server
@@ -149,7 +159,7 @@ fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_s
     assert!(notifications(&second, &mut untrusted).is_empty());
     assert!(notifications(&second, &mut pending).is_empty());
     assert_eq!(
-        list(&second, &mut observer, "ui", 3)["result"]["files"],
+        list(&second, &mut observer, "ui", 3).await["result"]["files"],
         json!([response["result"]["file"]])
     );
     let retry = call(
@@ -158,11 +168,12 @@ fn artifact_catalog_rpc_invalidates_initialized_product_hosts_across_directory_s
         json!({"jsonrpc":"2.0", "id":4,
             "method":"artifactCatalog/register", "params":registration()
         }),
-    );
+    )
+    .await;
     assert_eq!(retry["result"], response["result"]);
     assert!(notifications(&second, &mut observer).is_empty());
-    first.close_connection(writer);
-    second.close_connection(observer);
-    second.close_connection(untrusted);
-    second.close_connection(pending);
+    first.close_connection(writer).await;
+    second.close_connection(observer).await;
+    second.close_connection(untrusted).await;
+    second.close_connection(pending).await;
 }

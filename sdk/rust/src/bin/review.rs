@@ -44,11 +44,14 @@ impl Extension for ReviewExtension {
                 Ok(json!(invocation.arguments))
             },
         )?;
-        context.commands.register_command(
+        context.commands.register_async_command(
             Command::new("review.wait", "Review: Wait for cancellation"),
             move |_, token| {
-                output.append_line("waiting")?;
-                Err(token.wait_for_cancellation())
+                let output = output.clone();
+                async move {
+                    output.append_line("waiting")?;
+                    Err(token.cancelled().await)
+                }
             },
         )?;
         context.commands.register_command(
@@ -77,6 +80,7 @@ impl Extension for ReviewExtension {
     }
 }
 
-fn main() -> Result<(), RuntimeError> {
-    run_stdio(ReviewExtension)
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() -> Result<(), RuntimeError> {
+    run_stdio(ReviewExtension).await
 }

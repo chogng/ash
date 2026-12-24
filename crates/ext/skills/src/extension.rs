@@ -27,8 +27,9 @@ pub fn install(builder: &mut ExtensionRegistryBuilder, runtime: Arc<SkillRuntime
     builder.turn_input_contributor(SKILL_TURN_INPUT_CONTRIBUTOR, runtime);
 }
 
+#[async_trait::async_trait]
 impl SkillActivationContributor for SkillRuntime {
-    fn contribute(
+    async fn contribute(
         &self,
         input: SkillActivationContext<'_>,
     ) -> Result<Vec<FrozenSkillActivation>, ExtensionError> {
@@ -63,12 +64,13 @@ impl SkillActivationContributor for SkillRuntime {
             .iter()
             .map(|activation| activation.id.clone())
             .collect::<Vec<_>>();
-        let automatic = input.session_id().map_or_else(
-            || self.select_automatic(input.user_input(), &excluded),
-            |session_id| {
+        let automatic = match input.session_id() {
+            None => self.select_automatic(input.user_input(), &excluded),
+            Some(session_id) => {
                 self.select_automatic_for_session(session_id, input.user_input(), &excluded)
-            },
-        );
+                    .await
+            }
+        };
         if let Some(selected) = automatic.map_err(ExtensionError::new)? {
             activations.push(selected.activation().clone());
         }
@@ -82,13 +84,11 @@ impl TurnInputContributor for SkillRuntime {
         input: TurnInputContext<'a>,
     ) -> ash_extension_api::TurnInputFuture<'a> {
         Box::pin(async move {
-            let snapshot = input
-                .session_id()
-                .map_or_else(
-                    || self.list(crate::SkillCatalogReload::Cached),
-                    |session_id| self.list_context_for_session(session_id),
-                )
-                .map_err(ExtensionError::new)?;
+            let snapshot = match input.session_id() {
+                None => self.list(crate::SkillCatalogReload::Cached),
+                Some(session_id) => self.list_context_for_session(session_id).await,
+            }
+            .map_err(ExtensionError::new)?;
             let mut fragments = catalog_prompt(snapshot.as_ref())
                 .into_iter()
                 .collect::<Vec<_>>();

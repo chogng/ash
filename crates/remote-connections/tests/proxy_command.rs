@@ -58,9 +58,9 @@ fn helper_reports_invalid_origin_on_stderr_without_writing_ssh_bytes() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid gateway URL"));
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a host Remote runtime archive and an OpenSSH server"]
-fn remote_install_connect_and_forward_through_proxy_command() {
+async fn remote_install_connect_and_forward_through_proxy_command() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();
     // The release fixture supplies isolated sshd, keys, and a strict known_hosts entry.
@@ -74,10 +74,6 @@ fn remote_install_connect_and_forward_through_proxy_command() {
     let token_file = root.join("token");
     fs::write(&token_file, TOKEN).unwrap();
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
     let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
     let ca = root.join("gateway.pem");
     fs::write(&ca, cert.cert.pem()).unwrap();
@@ -96,10 +92,8 @@ fn remote_install_connect_and_forward_through_proxy_command() {
     let server_config = quinn::ServerConfig::with_crypto(Arc::new(
         quinn::crypto::rustls::QuicServerConfig::try_from(tls).unwrap(),
     ));
-    let gateway = {
-        let _enter = runtime.enter();
-        quinn::Endpoint::server(server_config, "127.0.0.1:0".parse().unwrap()).unwrap()
-    };
+    let gateway =
+        { quinn::Endpoint::server(server_config, "127.0.0.1:0".parse().unwrap()).unwrap() };
     let config = root.join("ssh_config");
     let original = fs::read_to_string(ssh_config).unwrap();
     let helper_log = root.join("proxy-helper.log");
@@ -136,10 +130,11 @@ fn remote_install_connect_and_forward_through_proxy_command() {
     .unwrap();
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
 
-    std::thread::scope(|scope| {
+    {
         let server = gateway.clone();
-        let worker = scope.spawn(move || runtime.block_on(serve(server, ssh_port)));
-        let result = std::panic::catch_unwind(|| exercise(&root, &ssh, Path::new(&archive)));
+        let worker = tokio::spawn(serve(server, ssh_port));
+        let result =
+            tokio::spawn(async move { exercise(&root, &ssh, Path::new(&archive)).await }).await;
         let drained = result.is_ok() && {
             // Let sshd and the helper exchange FIN before closing the test gateway.
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -147,12 +142,12 @@ fn remote_install_connect_and_forward_through_proxy_command() {
                 if Instant::now() >= deadline {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
             gateway.open_connections() == 0
         };
         gateway.close(0u8.into(), b"");
-        let connections = worker.join().unwrap();
+        let connections = worker.await.unwrap();
         result.unwrap();
         let diagnostics = fs::read_to_string(helper_log).unwrap();
         assert!(diagnostics.is_empty(), "{diagnostics}");
@@ -161,7 +156,7 @@ fn remote_install_connect_and_forward_through_proxy_command() {
             connections >= 4,
             "each SSH operation must reach the gateway"
         );
-    });
+    }
 }
 
 async fn serve(endpoint: quinn::Endpoint, port: u16) -> usize {
@@ -218,7 +213,7 @@ async fn serve(endpoint: quinn::Endpoint, port: u16) -> usize {
     connections
 }
 
-fn exercise(root: &Path, ssh: &Path, archive: &Path) {
+async fn exercise(root: &Path, ssh: &Path, archive: &Path) {
     let host = SshHost::parse(HOST).unwrap();
     let installer = SshRemoteRuntimeInstaller::new(host.clone())
         .with_ssh_executable(ssh)
@@ -239,13 +234,15 @@ fn exercise(root: &Path, ssh: &Path, archive: &Path) {
         installed.runtime().clone(),
     ))
     .with_ssh_executable(ssh);
-    let initialization = connection.probe_compatibility(
-        ClientInfo {
-            name: "proxy-command-test".into(),
-            version: "0.1.0".into(),
-        },
-        ClientCapabilities::default(),
-    );
+    let initialization = connection
+        .probe_compatibility(
+            ClientInfo {
+                name: "proxy-command-test".into(),
+                version: "0.1.0".into(),
+            },
+            ClientCapabilities::default(),
+        )
+        .await;
     let daemon =
         Path::new(installed.runtime().executable()).with_file_name("ash-app-server-daemon");
     let stopped = Command::new(ssh)
@@ -273,7 +270,7 @@ fn exercise(root: &Path, ssh: &Path, archive: &Path) {
             Instant::now() < deadline,
             "SSH forward did not become ready"
         );
-        std::thread::sleep(Duration::from_millis(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let mut local = TcpStream::connect(("127.0.0.1", local_port.get())).unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -286,7 +283,7 @@ fn exercise(root: &Path, ssh: &Path, archive: &Path) {
             Ok((socket, _)) => break socket,
             Err(error) => assert!(Instant::now() < deadline, "{error}"),
         }
-        std::thread::sleep(Duration::from_millis(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
     };
     remote
         .set_read_timeout(Some(Duration::from_secs(5)))

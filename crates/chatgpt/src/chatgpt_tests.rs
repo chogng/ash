@@ -38,18 +38,30 @@ impl ScriptedClient {
 }
 
 impl OperationClient for ScriptedClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+        })
     }
 }
 
-#[test]
-fn device_flow_creates_codex_compatible_credentials_and_subscription_headers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn device_flow_creates_codex_compatible_credentials_and_subscription_headers() {
     let id_token = jwt(serde_json::json!({
         "email": "person@example.com",
         "https://api.openai.com/auth": {
@@ -84,10 +96,13 @@ fn device_flow_creates_codex_compatible_credentials_and_subscription_headers() {
         ChatGptAuthManagement::Ash,
     );
     let driver: Arc<dyn InteractiveLoginDriver> = runtime.clone();
-    let service = Arc::new(LoginService::new(driver).unwrap());
+    let service = Arc::new(LoginService::new(driver).await.unwrap());
     runtime.install_login_service(&service).unwrap();
 
-    let started = service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap();
+    let started = service
+        .begin(LoginMethod::OpenAiChatGptDeviceCode)
+        .await
+        .unwrap();
     assert!(matches!(
         started,
         BeginLogin::DeviceCode {
@@ -110,7 +125,7 @@ fn device_flow_creates_codex_compatible_credentials_and_subscription_headers() {
     assert_eq!(account.plan.as_deref(), Some("plus"));
     assert_eq!(account.status, AccountStatus::Ready);
 
-    let target = runtime.api_target().unwrap().into_api_target();
+    let target = runtime.api_target().await.unwrap().into_api_target();
     assert_eq!(target.base_url(), CHATGPT_RESPONSES_BASE_URL);
     assert!(target.headers().iter().any(|header| {
         header.name() == "Authorization" && header.value() == format!("Bearer {access_token}")
@@ -150,8 +165,8 @@ fn device_flow_creates_codex_compatible_credentials_and_subscription_headers() {
     );
 }
 
-#[test]
-fn existing_codex_tokens_are_read_only_and_expiration_never_refreshes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn existing_codex_tokens_are_read_only_and_expiration_never_refreshes() {
     let home = tempfile::tempdir().unwrap();
     let client = Arc::new(ScriptedClient::new([]));
     let secrets = Arc::new(MemorySecretStore::default());
@@ -164,31 +179,33 @@ fn existing_codex_tokens_are_read_only_and_expiration_never_refreshes() {
     let tokens = test_tokens(4_000_000_000);
     CodexAuthStore::new(home.path().into())
         .create(&tokens)
+        .await
         .unwrap();
     let auth = home.path().join("auth.json");
     let original = std::fs::read(&auth).unwrap();
-    runtime.api_target().unwrap();
+    runtime.api_target().await.unwrap();
     assert_eq!(std::fs::read(&auth).unwrap(), original);
     let mut encoded: serde_json::Value = serde_json::from_slice(&original).unwrap();
     encoded["tokens"]["access_token"] = jwt(serde_json::json!({"exp":1})).into();
     std::fs::write(&auth, serde_json::to_vec(&encoded).unwrap()).unwrap();
     let expired = std::fs::read(&auth).unwrap();
     assert_eq!(
-        runtime.read_account().unwrap().unwrap().status,
+        runtime.read_account().await.unwrap().unwrap().status,
         AccountStatus::ReauthenticationRequired
     );
-    assert!(runtime.api_target().is_err());
+    assert!(runtime.api_target().await.is_err());
     assert_eq!(std::fs::read(&auth).unwrap(), expired);
     assert!(client.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn disconnect_and_reconnect_leave_codex_unchanged_and_external_logout_is_observed() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_and_reconnect_leave_codex_unchanged_and_external_logout_is_observed() {
     let home = tempfile::tempdir().unwrap();
     let client = Arc::new(ScriptedClient::new([]));
     let secrets = Arc::new(MemorySecretStore::default());
     CodexAuthStore::new(home.path().into())
         .create(&test_tokens(4_000_000_000))
+        .await
         .unwrap();
     let auth = home.path().join("auth.json");
     let original = std::fs::read(&auth).unwrap();
@@ -198,22 +215,26 @@ fn disconnect_and_reconnect_leave_codex_unchanged_and_external_logout_is_observe
         client.clone(),
         ChatGptAuthManagement::Codex,
     );
-    let service = Arc::new(LoginService::new(runtime.clone()).unwrap());
+    let service = Arc::new(LoginService::new(runtime.clone()).await.unwrap());
     runtime.install_login_service(&service).unwrap();
     service
         .logout_provider(CHATGPT_SUBSCRIPTION_PROVIDER_ID)
+        .await
         .unwrap();
-    assert!(runtime.read_account().unwrap().is_none());
-    assert!(runtime.api_target().is_err());
+    assert!(runtime.read_account().await.unwrap().is_none());
+    assert!(runtime.api_target().await.is_err());
     let restarted = ChatGptOAuth::with_client(
         home.path().into(),
         secrets,
         client.clone(),
         ChatGptAuthManagement::Codex,
     );
-    assert!(restarted.read_account().unwrap().is_none());
+    assert!(restarted.read_account().await.unwrap().is_none());
     assert!(matches!(
-        service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap(),
+        service
+            .begin(LoginMethod::OpenAiChatGptDeviceCode)
+            .await
+            .unwrap(),
         BeginLogin::Connected { .. }
     ));
     assert_eq!(
@@ -223,12 +244,12 @@ fn disconnect_and_reconnect_leave_codex_unchanged_and_external_logout_is_observe
     assert_eq!(std::fs::read(&auth).unwrap(), original);
     assert!(client.requests.lock().unwrap().is_empty());
     std::fs::remove_file(auth).unwrap();
-    assert!(runtime.read_account().unwrap().is_none());
-    assert!(runtime.api_target().is_err());
+    assert!(runtime.read_account().await.unwrap().is_none());
+    assert!(runtime.api_target().await.is_err());
 }
 
-#[test]
-fn keyring_unavailable_after_disconnect_blocks_codex_credential_reuse() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keyring_unavailable_after_disconnect_blocks_codex_credential_reuse() {
     let home = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let client = Arc::new(ScriptedClient::new([]));
@@ -244,30 +265,32 @@ fn keyring_unavailable_after_disconnect_blocks_codex_credential_reuse() {
     };
     CodexAuthStore::new(home.path().into())
         .create(&test_tokens(4_000_000_000))
+        .await
         .unwrap();
     let auth = home.path().join("auth.json");
     let original = std::fs::read(&auth).unwrap();
 
     let runtime = open_runtime(keyring.clone());
-    assert!(runtime.api_target().is_ok());
-    let account = runtime.read_account().unwrap().unwrap().account;
-    runtime.logout(&account).unwrap();
+    assert!(runtime.api_target().await.is_ok());
+    let account = runtime.read_account().await.unwrap().unwrap().account;
+    runtime.logout(&account).await.unwrap();
     drop(runtime);
 
     let restarted = open_runtime(Arc::new(UnavailableSecretStore));
     assert_eq!(
         restarted
             .api_target()
+            .await
             .err()
             .map(|error| error.to_string())
             .as_deref(),
         Some("Ash connection state could not be read")
     );
-    assert!(restarted.read_account().is_err());
+    assert!(restarted.read_account().await.is_err());
 
     let recovered = open_runtime(keyring);
-    assert!(recovered.read_account().unwrap().is_none());
-    assert!(recovered.api_target().is_err());
+    assert!(recovered.read_account().await.unwrap().is_none());
+    assert!(recovered.api_target().await.is_err());
     assert_eq!(std::fs::read(auth).unwrap(), original);
     assert!(client.requests.lock().unwrap().is_empty());
 }
@@ -289,29 +312,41 @@ struct LateTokenClient {
 }
 
 impl OperationClient for LateTokenClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        if request.url() == "https://auth.openai.com/oauth/token" {
-            self.entered.send(()).unwrap();
-            let (released, timeout) = self
-                .gate
-                .1
-                .wait_timeout_while(
-                    self.gate.0.lock().unwrap(),
-                    Duration::from_secs(5),
-                    |released| !*released,
-                )
-                .unwrap();
-            assert!(
-                *released && !timeout.timed_out(),
-                "test must release token exchange"
-            );
-        }
-        self.scripted.execute(request)
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            if request.url() == "https://auth.openai.com/oauth/token" {
+                self.entered.send(()).unwrap();
+                let (released, timeout) = self
+                    .gate
+                    .1
+                    .wait_timeout_while(
+                        self.gate.0.lock().unwrap(),
+                        Duration::from_secs(5),
+                        |released| !*released,
+                    )
+                    .unwrap();
+                assert!(
+                    *released && !timeout.timed_out(),
+                    "test must release token exchange"
+                );
+            }
+            self.scripted.execute(request).await
+        })
     }
 }
 
-#[test]
-fn cancellation_and_shutdown_prevent_late_tokens_from_creating_auth_json() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_and_shutdown_prevent_late_tokens_from_creating_auth_json() {
     for shutdown in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let tokens = test_tokens(4_000_000_000);
@@ -332,13 +367,16 @@ fn cancellation_and_shutdown_prevent_late_tokens_from_creating_auth_json() {
             ChatGptAuthManagement::Ash,
         );
         let weak = Arc::downgrade(&runtime);
-        let service = Arc::new(LoginService::new(runtime.clone()).unwrap());
+        let service = Arc::new(LoginService::new(runtime.clone()).await.unwrap());
         runtime.install_login_service(&service).unwrap();
-        let started = service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap();
+        let started = service
+            .begin(LoginMethod::OpenAiChatGptDeviceCode)
+            .await
+            .unwrap();
         waiting.recv_timeout(Duration::from_secs(5)).unwrap();
         if !shutdown {
             assert_eq!(
-                service.cancel(started.login_id()).unwrap(),
+                service.cancel(started.login_id()).await.unwrap(),
                 ash_login::CancelLoginOutcome::Cancelled
             );
         }

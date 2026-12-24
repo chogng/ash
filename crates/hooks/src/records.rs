@@ -25,7 +25,8 @@ pub(crate) struct HookRunLog {
     records: RwLock<VecDeque<HookRunRecord>>,
 }
 
-pub(crate) struct StartedHookRun {
+pub(crate) struct StartedHookRun<'a> {
+    log: &'a HookRunLog,
     pub(crate) record: HookRunRecord,
     started: Instant,
 }
@@ -41,7 +42,7 @@ impl HookRunLog {
         &self,
         hook: &HookConfig,
         invocation: &HookInvocation<'_>,
-    ) -> StartedHookRun {
+    ) -> StartedHookRun<'_> {
         let ordinal = NEXT_RUN_ID.fetch_add(1, Ordering::Relaxed);
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -68,6 +69,7 @@ impl HookRunLog {
             records.pop_front();
         }
         StartedHookRun {
+            log: self,
             record,
             started: Instant::now(),
         }
@@ -75,7 +77,7 @@ impl HookRunLog {
 
     pub(crate) fn finish(
         &self,
-        mut started: StartedHookRun,
+        mut started: StartedHookRun<'_>,
         result: &Result<HookDecision, CoreError>,
     ) -> HookRunRecord {
         let record = &mut started.record;
@@ -92,6 +94,11 @@ impl HookRunLog {
                 message: error.to_string(),
             },
         };
+        self.replace(record);
+        record.clone()
+    }
+
+    fn replace(&self, record: &HookRunRecord) {
         let mut records = self
             .records
             .write()
@@ -102,7 +109,6 @@ impl HookRunLog {
         {
             *retained = record.clone();
         }
-        started.record
     }
 
     pub(crate) fn snapshot(&self) -> Vec<HookRunRecord> {
@@ -112,6 +118,18 @@ impl HookRunLog {
             .iter()
             .cloned()
             .collect()
+    }
+}
+
+impl Drop for StartedHookRun<'_> {
+    fn drop(&mut self) {
+        if self.record.status == HookRunStatus::Running {
+            self.record.duration_ms = millis(self.started.elapsed());
+            self.record.status = HookRunStatus::Cancelled {
+                reason: "Hook execution stopped before completion".into(),
+            };
+            self.log.replace(&self.record);
+        }
     }
 }
 

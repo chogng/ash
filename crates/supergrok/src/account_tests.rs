@@ -2,7 +2,6 @@ use super::*;
 use crate::TokenCredential;
 use crate::now_epoch_seconds;
 use ash_async_utils::CancellationSource;
-use ash_client::ClientError;
 use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
@@ -17,8 +16,8 @@ const PROFILE: &str = r#"{"userId":"user-a","email":"ada@example.test","firstNam
 const TOKEN: &str =
     r#"{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}"#;
 
-#[test]
-fn borrowed_grok_login_reads_subscription_without_writing_grok_or_ash_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn borrowed_grok_login_reads_subscription_without_writing_grok_or_ash_credentials() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("auth.json");
     let contents = serde_json::to_vec(&serde_json::json!({
@@ -56,13 +55,14 @@ fn borrowed_grok_login_reads_subscription_without_writing_grok_or_ash_credential
     let account_id = auth.account_id().unwrap().unwrap();
     let data = auth
         .read_subscription(&account_id, &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(
         data.account.subscription_tier.as_deref(),
         Some("SuperGrokPro")
     );
     assert_eq!(
-        auth.read_account().unwrap().unwrap().plan.as_deref(),
+        auth.read_account().await.unwrap().unwrap().plan.as_deref(),
         Some("SuperGrok Heavy")
     );
     assert_eq!(transport.requests.lock().unwrap().len(), 3);
@@ -76,8 +76,8 @@ fn borrowed_grok_login_reads_subscription_without_writing_grok_or_ash_credential
     );
 }
 
-#[test]
-fn borrowed_grok_login_rejects_a_changed_remote_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn borrowed_grok_login_rejects_a_changed_remote_identity() {
     for profile in [
         r#"{"userId":"user-a","principalId":"other-principal"}"#,
         r#"{"userId":"user-a","principalId":"principal-a","teamId":"other-team"}"#,
@@ -109,6 +109,7 @@ fn borrowed_grok_login_rejects_a_changed_remote_identity() {
         let account_id = auth.account_id().unwrap().unwrap();
         assert_eq!(
             auth.refresh_account(&account_id, &CancellationSource::new().token())
+                .await
                 .unwrap_err()
                 .kind(),
             SuperGrokErrorKind::AccountChanged
@@ -126,7 +127,14 @@ fn borrowed_grok_login_rejects_a_changed_remote_identity() {
 struct Transport {
     responses: Mutex<VecDeque<ClientResponse>>,
     requests: Mutex<Vec<ClientRequest>>,
-    after_request: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    after_request: Mutex<
+        Option<
+            Box<
+                dyn FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>
+                    + Send,
+            >,
+        >,
+    >,
 }
 
 impl Transport {
@@ -147,18 +155,30 @@ impl Transport {
 }
 
 impl OperationClient for Transport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        let after = self.after_request.lock().unwrap().take();
-        if let Some(after) = after {
-            after();
-        }
-        Ok(self
-            .responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("unexpected request"))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            let after = self.after_request.lock().unwrap().take();
+            if let Some(after) = after {
+                after().await;
+            }
+            Ok(self
+                .responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected request"))
+        })
     }
 }
 
@@ -178,8 +198,8 @@ fn credential() -> TokenCredential {
     }
 }
 
-#[test]
-fn subscription_load_updates_login_metadata_and_reads_all_business_endpoints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_load_updates_login_metadata_and_reads_all_business_endpoints() {
     let dir = tempfile::tempdir().unwrap();
     let transport = Transport::new(&[
         (200, PROFILE),
@@ -198,10 +218,11 @@ fn subscription_load_updates_login_metadata_and_reads_all_business_endpoints() {
         dir.path().join("lock"),
     );
     auth.store_credential(&credential()).unwrap();
-    let service = Arc::new(LoginService::new(auth.clone()).unwrap());
+    let service = Arc::new(LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&service).unwrap();
     let data = auth
         .read_subscription("login-a", &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(data.plan(), Some("SuperGrok Heavy"));
     assert_eq!(data.settings.allow_access, Some(false));
@@ -231,8 +252,8 @@ fn subscription_load_updates_login_metadata_and_reads_all_business_endpoints() {
     );
 }
 
-#[test]
-fn account_refresh_shows_settings_tier_when_user_has_no_tier() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_refresh_shows_settings_tier_when_user_has_no_tier() {
     let dir = tempfile::tempdir().unwrap();
     let transport = Transport::new(&[
         (200, r#"{"userId":"user-a","email":"ada@example.test"}"#),
@@ -244,10 +265,11 @@ fn account_refresh_shows_settings_tier_when_user_has_no_tier() {
         dir.path().join("lock"),
     );
     auth.store_credential(&credential()).unwrap();
-    let service = Arc::new(LoginService::new(auth.clone()).unwrap());
+    let service = Arc::new(LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&service).unwrap();
 
     auth.refresh_account("login-a", &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(
         service.read().unwrap().accounts[0].plan.as_deref(),
@@ -255,8 +277,8 @@ fn account_refresh_shows_settings_tier_when_user_has_no_tier() {
     );
 }
 
-#[test]
-fn profile_refresh_recovers_one_401_and_preserves_metadata_across_token_rotation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_refresh_recovers_one_401_and_preserves_metadata_across_token_rotation() {
     let dir = tempfile::tempdir().unwrap();
     let transport = Transport::new(&[
         (401, "private"),
@@ -272,25 +294,26 @@ fn profile_refresh_recovers_one_401_and_preserves_metadata_across_token_rotation
     );
     auth.store_credential(&credential()).unwrap();
     auth.refresh_account("login-a", &CancellationSource::new().token())
+        .await
         .unwrap();
-    let target = auth.api_target().unwrap();
-    auth.recover_unauthorized(&target).unwrap().unwrap();
+    let target = auth.api_target().await.unwrap();
+    auth.recover_unauthorized(&target).await.unwrap().unwrap();
     let saved = auth.load_credential().unwrap().unwrap();
     assert_eq!(saved.refresh_token, "new-refresh");
     assert_eq!(saved.credential_revision, 3);
     assert_eq!(
-        auth.read_account().unwrap().unwrap().plan.as_deref(),
+        auth.read_account().await.unwrap().unwrap().plan.as_deref(),
         Some("SuperGrok Heavy")
     );
     assert_eq!(
-        auth.read_account().unwrap().unwrap().email.as_deref(),
+        auth.read_account().await.unwrap().unwrap().email.as_deref(),
         Some("ada@example.test")
     );
     assert_eq!(transport.requests.lock().unwrap().len(), 5);
 }
 
-#[test]
-fn cancelled_or_wrong_account_requests_do_not_send_or_publish_metadata() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_or_wrong_account_requests_do_not_send_or_publish_metadata() {
     let dir = tempfile::tempdir().unwrap();
     let transport = Transport::new(&[(200, PROFILE)]);
     let auth = SuperGrokOAuth::with_client(
@@ -303,12 +326,14 @@ fn cancelled_or_wrong_account_requests_do_not_send_or_publish_metadata() {
     cancel.cancel();
     assert_eq!(
         auth.refresh_account("login-a", &cancel.token())
+            .await
             .unwrap_err()
             .kind(),
         SuperGrokErrorKind::Cancelled
     );
     assert_eq!(
         auth.refresh_account("login-b", &CancellationSource::new().token())
+            .await
             .unwrap_err()
             .kind(),
         SuperGrokErrorKind::AccountChanged
@@ -316,12 +341,15 @@ fn cancelled_or_wrong_account_requests_do_not_send_or_publish_metadata() {
     assert!(transport.requests.lock().unwrap().is_empty());
     let weak = Arc::downgrade(&auth);
     *transport.after_request.lock().unwrap() = Some(Box::new(move || {
-        let mut next = credential();
-        next.account_id = "login-b".into();
-        weak.upgrade().unwrap().store_credential(&next).unwrap();
+        Box::pin(async move {
+            let mut next = credential();
+            next.account_id = "login-b".into();
+            weak.upgrade().unwrap().store_credential(&next).unwrap();
+        })
     }));
     assert_eq!(
         auth.refresh_account("login-a", &CancellationSource::new().token())
+            .await
             .unwrap_err()
             .kind(),
         SuperGrokErrorKind::AccountChanged
@@ -331,8 +359,8 @@ fn cancelled_or_wrong_account_requests_do_not_send_or_publish_metadata() {
     assert!(saved.profile.is_none());
 }
 
-#[test]
-fn a_changed_remote_identity_is_not_saved_and_status_failures_are_not_refreshed() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_remote_identity_is_not_saved_and_status_failures_are_not_refreshed() {
     for (status, body, expected) in [
         (
             200,
@@ -355,6 +383,7 @@ fn a_changed_remote_identity_is_not_saved_and_status_failures_are_not_refreshed(
         auth.store_credential(&initial).unwrap();
         let error = auth
             .refresh_account("login-a", &CancellationSource::new().token())
+            .await
             .unwrap_err();
         assert_eq!(error.kind(), expected);
         assert!(!error.to_string().contains("secret"));
@@ -372,9 +401,9 @@ fn a_changed_remote_identity_is_not_saved_and_status_failures_are_not_refreshed(
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Reads the existing Grok access token without refreshing or modifying Grok credentials"]
-fn live_subscription_backend() {
+async fn live_subscription_backend() {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .expect("home directory");
     let path = std::path::PathBuf::from(home).join(".grok/auth.json");
@@ -386,7 +415,9 @@ fn live_subscription_backend() {
         .account_id()
         .unwrap()
         .expect("Grok OAuth login required");
-    let result = auth.read_subscription(&account_id, &CancellationSource::new().token());
+    let result = auth
+        .read_subscription(&account_id, &CancellationSource::new().token())
+        .await;
     let after = zeroize::Zeroizing::new(std::fs::read(&path).unwrap());
     assert!(*before == *after, "Grok auth changed during read-only test");
     let data = result.unwrap_or_else(|error| panic!("subscription query failed: {error}"));
@@ -396,8 +427,8 @@ fn live_subscription_backend() {
     );
 }
 
-#[test]
-fn profile_commit_keeps_a_concurrently_rotated_token_and_discards_cancelled_results() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_commit_keeps_a_concurrently_rotated_token_and_discards_cancelled_results() {
     let dir = tempfile::tempdir().unwrap();
     let transport = Transport::new(&[
         (200, PROFILE),
@@ -412,13 +443,16 @@ fn profile_commit_keeps_a_concurrently_rotated_token_and_discards_cancelled_resu
     auth.store_credential(&credential()).unwrap();
     let weak = Arc::downgrade(&auth);
     *transport.after_request.lock().unwrap() = Some(Box::new(move || {
-        let mut rotated = credential();
-        rotated.access_token = "rotated-access".into();
-        rotated.refresh_token = "rotated-refresh".into();
-        rotated.credential_revision = 2;
-        weak.upgrade().unwrap().store_credential(&rotated).unwrap();
+        Box::pin(async move {
+            let mut rotated = credential();
+            rotated.access_token = "rotated-access".into();
+            rotated.refresh_token = "rotated-refresh".into();
+            rotated.credential_revision = 2;
+            weak.upgrade().unwrap().store_credential(&rotated).unwrap();
+        })
     }));
     auth.refresh_account("login-a", &CancellationSource::new().token())
+        .await
         .unwrap();
     let saved = auth.load_credential().unwrap().unwrap();
     assert_eq!(saved.access_token, "rotated-access");
@@ -427,10 +461,13 @@ fn profile_commit_keeps_a_concurrently_rotated_token_and_discards_cancelled_resu
     let cancel = CancellationSource::new();
     let source = cancel.clone();
     *transport.after_request.lock().unwrap() = Some(Box::new(move || {
-        source.cancel();
+        Box::pin(async move {
+            source.cancel();
+        })
     }));
     assert_eq!(
         auth.refresh_account("login-a", &cancel.token())
+            .await
             .unwrap_err()
             .kind(),
         SuperGrokErrorKind::Cancelled
@@ -448,8 +485,8 @@ fn profile_commit_keeps_a_concurrently_rotated_token_and_discards_cancelled_resu
     );
 }
 
-#[test]
-fn a_slower_profile_read_cannot_overwrite_a_newer_read() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slower_profile_read_cannot_overwrite_a_newer_read() {
     let dir = tempfile::tempdir().unwrap();
     let transport = Transport::new(&[
         (200, PROFILE),
@@ -466,23 +503,27 @@ fn a_slower_profile_read_cannot_overwrite_a_newer_read() {
         dir.path().join("lock"),
     );
     auth.store_credential(&credential()).unwrap();
-    let service = Arc::new(LoginService::new(auth.clone()).unwrap());
+    let service = Arc::new(LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&service).unwrap();
     let weak = Arc::downgrade(&auth);
     *transport.after_request.lock().unwrap() = Some(Box::new(move || {
-        weak.upgrade()
-            .unwrap()
-            .refresh_account("login-a", &CancellationSource::new().token())
-            .unwrap();
+        Box::pin(async move {
+            weak.upgrade()
+                .unwrap()
+                .refresh_account("login-a", &CancellationSource::new().token())
+                .await
+                .unwrap();
+        })
     }));
     assert_eq!(
         auth.refresh_account("login-a", &CancellationSource::new().token())
+            .await
             .unwrap_err()
             .kind(),
         SuperGrokErrorKind::AccountChanged
     );
     assert_eq!(
-        auth.read_account().unwrap().unwrap().email.as_deref(),
+        auth.read_account().await.unwrap().unwrap().email.as_deref(),
         Some("ada@example.test")
     );
     assert_eq!(

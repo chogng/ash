@@ -64,11 +64,16 @@ pub(crate) fn settings_from_tui(section: &FrontendConfigDto) -> Result<KeymapSet
     compile_settings(&document)
 }
 
-pub(crate) fn read_keymap<T>(client: &mut AppServerClient<T>) -> Result<KeymapEditorUpdate, String>
+pub(crate) async fn read_keymap<T>(
+    client: &mut AppServerClient<T>,
+) -> Result<KeymapEditorUpdate, String>
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     let settings = crate::config::TuiSettings::from_tui(&config.tui)?.keymap;
     let choices = keymap_choices(
         settings.keymap.setup_actions(),
@@ -82,14 +87,17 @@ where
     })
 }
 
-pub(crate) fn set_keymap<T>(
+pub(crate) async fn set_keymap<T>(
     client: &mut AppServerClient<T>,
     edit: KeymapEdit,
 ) -> Result<KeymapEditorUpdate, String>
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     if config.revision != edit.expected_revision {
         return Err(
             "configuration changed after the shortcut editor opened; reopen /shortcuts and try again"
@@ -135,9 +143,13 @@ where
             gui: Patch::Missing,
             tui: Patch::Value(tui),
         })
+        .await
         .map_err(|error| error.to_string())?;
 
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     let settings = crate::config::TuiSettings::from_tui(&config.tui)?.keymap;
     let choices = keymap_choices(
         settings.keymap.setup_actions(),

@@ -3,7 +3,7 @@ use std::io::BufReader;
 #[cfg(unix)]
 use std::sync::mpsc;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gateway_deletes_local_session_after_its_workspace_disappears() {
     use crate::server::request_dispatch::tests::Client;
     use ash_app_server_daemon::ConnectionOptions;
@@ -13,8 +13,11 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
     let workspace = tempfile::tempdir().unwrap();
     let options =
         ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None);
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
     let directory_server = registry
         .server_for(ConnectionOptions::new(
             profile.path(),
@@ -22,6 +25,7 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
             GrantSource::HostConfiguration,
             None,
         ))
+        .await
         .unwrap();
     let mut connection = directory_server.product_host_connection();
     let initialized = crate::tests::call(
@@ -32,7 +36,8 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
                 "clientInfo":{"name":"missing-workspace-test","version":"1"}
             }
         }),
-    );
+    )
+    .await;
     assert!(initialized["result"].is_object(), "{initialized}");
     let created = crate::tests::call(
         &directory_server,
@@ -43,11 +48,12 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
                 "executionTarget":{"type":"local","root":workspace.path()}
             }
         }),
-    );
+    )
+    .await;
     let id = created["result"]["session"]["sessionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{created}"));
-    directory_server.close_connection(connection);
+    directory_server.close_connection(connection).await;
     drop(directory_server);
     #[cfg(windows)]
     drop(super::super::registry::RetireDisconnectedDirectories(
@@ -55,9 +61,9 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
     ));
     workspace.close().unwrap();
 
-    let server = registry.server_for(options).unwrap();
+    let server = registry.server_for(options).await.unwrap();
     let (mut client, host) = Client::pair();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         serve(
             registry,
             server,
@@ -65,6 +71,7 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
             host,
             RemoteLaunch::from_environment(),
         )
+        .await
     });
     client.initialize();
     let read_reply = |client: &mut Client, id| loop {
@@ -96,10 +103,10 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
         "{listed}"
     );
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     let profile = tempfile::tempdir().unwrap();
     let old = tempfile::tempdir().unwrap();
@@ -118,14 +125,18 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
         .unwrap()
         .canonical_path()
         .to_path_buf();
-    let registry = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS).unwrap();
+    let registry = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let old_server = registry
         .server_for(options(Some(old.path().to_path_buf())))
+        .await
         .unwrap();
     let new_server = registry
         .server_for(options(Some(new.path().to_path_buf())))
+        .await
         .unwrap();
-    let initialize = |server: &AppServer| {
+    let initialize = async |server: &AppServer| {
         let mut connection = server.product_host_connection();
         let result = crate::tests::call(
             server,
@@ -133,12 +144,12 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             serde_json::json!({
                 "jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"directory-test","version":"1"}}
             }),
-        );
+        ).await;
         assert!(result.get("error").is_none(), "{result}");
         connection
     };
-    let mut old_connection = initialize(&old_server);
-    let mut new_connection = initialize(&new_server);
+    let mut old_connection = initialize(&old_server).await;
+    let mut new_connection = initialize(&new_server).await;
     let created = crate::tests::call(
         &old_server,
         &mut old_connection,
@@ -147,7 +158,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
                 "commandId":"directory-session","title":"Directory history","access":"workspace", "executionTarget":{"type":"local","root":old.path()}
             }
         }),
-    );
+    ).await;
     let id = created["result"]["session"]["sessionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{created}"));
@@ -155,7 +166,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
     let read = serde_json::json!({
         "jsonrpc":"2.0","id":3,"method":"session/thread/read","params":{"sessionId":id,"threadId":id}
     });
-    let before = crate::tests::call(&old_server, &mut old_connection, read.clone());
+    let before = crate::tests::call(&old_server, &mut old_connection, read.clone()).await;
     let old_copy = PathBuf::from(
         before["result"]["directory"]["root"]
             .as_str()
@@ -170,22 +181,22 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
                 "sessionId":id,"commandId":"directory-peer","request":{"type":"createThread","title":"Peer"}
             }
         }),
-    );
+    ).await;
     let peer_id = peer["result"]["value"]["threadId"]
         .as_str()
         .unwrap_or_else(|| panic!("{peer}"));
     let peer_read = serde_json::json!({
         "jsonrpc":"2.0","id":42,"method":"session/thread/read","params":{"sessionId":id,"threadId":peer_id}
     });
-    let peer_dir = |server: &AppServer, connection: &mut _| {
-        let value = crate::tests::call(server, connection, peer_read.clone());
+    let peer_dir = async |server: &AppServer, connection: &mut _| {
+        let value = crate::tests::call(server, connection, peer_read.clone()).await;
         PathBuf::from(
             value["result"]["directory"]["root"]
                 .as_str()
                 .unwrap_or_else(|| panic!("{value}")),
         )
     };
-    let old_peer = peer_dir(&old_server, &mut old_connection);
+    let old_peer = peer_dir(&old_server, &mut old_connection).await;
     assert_ne!(old_peer, old_copy);
     std::fs::write(old_peer.join("peer-only.txt"), "uncommitted peer changes").unwrap();
     let change = serde_json::json!({
@@ -198,7 +209,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
     let mut unauthorized = change.clone();
     unauthorized["id"] = serde_json::json!(2);
     unauthorized["params"]["request"]["root"] = serde_json::json!(old.path());
-    let denied = crate::tests::call(&new_server, &mut new_connection, unauthorized);
+    let denied = crate::tests::call(&new_server, &mut new_connection, unauthorized).await;
     assert!(denied.get("error").is_some(), "{denied}");
     assert_ne!(
         selected_execution_target(&registry, &remotes, &read)
@@ -215,7 +226,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
     let mut stale = change.clone();
     stale["id"] = serde_json::json!(48);
     stale["params"]["request"]["expectedRoot"] = serde_json::json!(root);
-    let denied = crate::tests::call(&new_server, &mut new_connection, stale);
+    let denied = crate::tests::call(&new_server, &mut new_connection, stale).await;
     assert!(denied.get("error").is_some(), "{denied}");
     assert_ne!(
         selected_execution_target(&registry, &remotes, &peer_read)
@@ -223,7 +234,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             .unwrap(),
         target
     );
-    let result = crate::tests::call(&new_server, &mut new_connection, change.clone());
+    let result = crate::tests::call(&new_server, &mut new_connection, change.clone()).await;
     assert_eq!(
         result["result"]["value"]["session"]["sessionId"], id,
         "{result}"
@@ -239,13 +250,13 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
     );
     let mut read_after = read.clone();
     read_after["id"] = serde_json::json!(5);
-    let after = crate::tests::call(&new_server, &mut new_connection, read_after);
+    let after = crate::tests::call(&new_server, &mut new_connection, read_after).await;
     let new_copy = PathBuf::from(
         after["result"]["directory"]["root"]
             .as_str()
             .unwrap_or_else(|| panic!("{after}")),
     );
-    let new_peer = peer_dir(&new_server, &mut new_connection);
+    let new_peer = peer_dir(&new_server, &mut new_connection).await;
     assert_ne!(new_peer, new_copy);
     assert_ne!(new_peer, old_peer);
     assert!(!new_peer.join("peer-only.txt").exists());
@@ -263,7 +274,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
     assert_eq!(after["result"]["thread"]["title"], "Directory history");
     let mut read_retired = read.clone();
     read_retired["id"] = serde_json::json!(4);
-    let retired = crate::tests::call(&old_server, &mut old_connection, read_retired);
+    let retired = crate::tests::call(&old_server, &mut old_connection, read_retired).await;
     assert!(retired["result"]["directory"].is_null(), "{retired}");
     let old_notifications = old_server.connection_notifications(&old_connection);
     let new_notifications = new_server.connection_notifications(&new_connection);
@@ -297,27 +308,32 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
         !receives(old_notifications.drain(), &old_copy_id),
         "old workspace watcher remained active"
     );
-    old_server.close_connection(old_connection);
-    new_server.close_connection(new_connection);
+    old_server.close_connection(old_connection).await;
+    new_server.close_connection(new_connection).await;
     drop(old_server);
     drop(new_server);
     drop(registry);
 
-    let restarted = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS).unwrap();
+    let restarted = ProfileAppServerRegistry::open(options(None), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     assert_eq!(
         selected_execution_target(&restarted, &remotes, &read)
             .await
             .unwrap(),
         target
     );
-    let server = restarted.server_for(options(Some(root.clone()))).unwrap();
-    let mut connection = initialize(&server);
-    assert_eq!(peer_dir(&server, &mut connection), new_peer);
+    let server = restarted
+        .server_for(options(Some(root.clone())))
+        .await
+        .unwrap();
+    let mut connection = initialize(&server).await;
+    assert_eq!(peer_dir(&server, &mut connection).await, new_peer);
     assert_eq!(
         std::fs::read_to_string(new_peer.join("new-peer-only")).unwrap(),
         "persist across restart"
     );
-    let recovered = crate::tests::call(&server, &mut connection, read);
+    let recovered = crate::tests::call(&server, &mut connection, read).await;
     assert_eq!(
         recovered["result"]["directory"]["root"], after["result"]["directory"]["root"],
         "{recovered}"
@@ -326,12 +342,13 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
         recovered["result"]["thread"]["sequence"],
         after["result"]["thread"]["sequence"]
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 
     let original = restarted
         .server_for(options(Some(old.path().to_path_buf())))
+        .await
         .unwrap();
-    let mut connection = initialize(&original);
+    let mut connection = initialize(&original).await;
     let switched_back = crate::tests::call(
         &original,
         &mut connection,
@@ -340,7 +357,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
                 "sessionId":id,"commandId":"switch-back","request":{"type":"changeDirectory","root":old.path()}
             }
         }),
-    );
+    ).await;
     assert!(switched_back.get("error").is_none(), "{switched_back}");
     restarted
         .release_previous_session_directories(&session_id, &original)
@@ -351,7 +368,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
         serde_json::json!({
             "jsonrpc":"2.0","id":6,"method":"session/thread/read","params":{"sessionId":id,"threadId":id}
         }),
-    );
+    ).await;
     assert_eq!(
         recovered["result"]["directory"]["root"], before["result"]["directory"]["root"],
         "{recovered}"
@@ -360,7 +377,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
         std::fs::read_to_string(old_copy.join("from-old.txt")).unwrap(),
         "keep my changes"
     );
-    assert_eq!(peer_dir(&original, &mut connection), old_peer);
+    assert_eq!(peer_dir(&original, &mut connection).await, old_peer);
     assert_eq!(
         std::fs::read_to_string(old_peer.join("peer-only.txt")).unwrap(),
         "uncommitted peer changes"
@@ -376,7 +393,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             .unwrap(),
         Some(SessionExecutionTarget::Local { .. })
     ));
-    let cleared = crate::tests::call(&original, &mut connection, clear.clone());
+    let cleared = crate::tests::call(&original, &mut connection, clear.clone()).await;
     assert_eq!(
         cleared["result"]["value"]["session"]["sessionId"], id,
         "{cleared}"
@@ -390,9 +407,9 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             .unwrap(),
         None
     );
-    let profile = restarted.server_for(options(None)).unwrap();
-    let mut profile_connection = initialize(&profile);
-    let retried = crate::tests::call(&profile, &mut profile_connection, clear);
+    let profile = restarted.server_for(options(None)).await.unwrap();
+    let mut profile_connection = initialize(&profile).await;
+    let retried = crate::tests::call(&profile, &mut profile_connection, clear).await;
     assert_eq!(retried["result"]["value"], cleared["result"]["value"]);
 
     // The gateway can select the profile host before a concurrent bind takes effect.
@@ -424,19 +441,19 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             .unwrap(),
         target
     );
-    let late_server = restarted.server_for(options(Some(root))).unwrap();
-    let mut late_connection = initialize(&late_server);
-    let rebound = crate::tests::call(&original, &mut connection, bind.clone());
+    let late_server = restarted.server_for(options(Some(root))).await.unwrap();
+    let mut late_connection = initialize(&late_server).await;
+    let rebound = crate::tests::call(&original, &mut connection, bind.clone()).await;
     assert!(rebound.get("error").is_none(), "{rebound}");
     bind["id"] = serde_json::json!(11);
-    let retried = crate::tests::call(&original, &mut connection, bind);
+    let retried = crate::tests::call(&original, &mut connection, bind).await;
     assert_eq!(retried["result"], rebound["result"], "{retried}");
-    let delayed = crate::tests::call(&late_server, &mut late_connection, delayed_bind);
+    let delayed = crate::tests::call(&late_server, &mut late_connection, delayed_bind).await;
     assert_eq!(
         delayed["error"]["message"], "CoreOperationFailed",
         "{delayed}"
     );
-    late_server.close_connection(late_connection);
+    late_server.close_connection(late_connection).await;
     let rebound_route = selected_execution_target(&restarted, &remotes, &stale_clear)
         .await
         .unwrap();
@@ -447,7 +464,7 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             root: old_root.canonical_path().to_path_buf(),
         })
     );
-    let stale = crate::tests::call(&profile, &mut profile_connection, stale_clear.clone());
+    let stale = crate::tests::call(&profile, &mut profile_connection, stale_clear.clone()).await;
     assert!(stale.get("error").is_some(), "{stale}");
     assert_eq!(
         selected_execution_target(&restarted, &remotes, &stale_clear)
@@ -455,13 +472,13 @@ async fn saved_session_switches_directory_and_keeps_its_previous_working_copy() 
             .unwrap(),
         rebound_route
     );
-    let cleared_after_rebind = crate::tests::call(&original, &mut connection, stale_clear);
+    let cleared_after_rebind = crate::tests::call(&original, &mut connection, stale_clear).await;
     assert_eq!(
         cleared_after_rebind["result"]["value"]["session"],
         cleared["result"]["value"]["session"]
     );
-    profile.close_connection(profile_connection);
-    original.close_connection(connection);
+    profile.close_connection(profile_connection).await;
+    original.close_connection(connection).await;
 }
 
 #[test]
@@ -524,7 +541,7 @@ fn session_git_repository_handles_route_requests_and_notifications() {
     assert_eq!(kind.decode("gateway-git:7:repo_workspace"), None);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn message_history_keeps_local_profile_authority_with_remote_thread_origins() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -533,8 +550,10 @@ async fn message_history_keeps_local_profile_authority_with_remote_thread_origin
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap();
-    let _server = registry.server_for(options).unwrap();
+    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
+    let _server = registry.server_for(options).await.unwrap();
     let remote: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::from([(
         "remote-thread".into(),
         RemoteKey::Ssh("build-host".into(), "/work/source".into()),
@@ -558,7 +577,7 @@ async fn message_history_keeps_local_profile_authority_with_remote_thread_origin
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_directory_file_requests_route_to_the_session_execution_authority() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -567,8 +586,10 @@ async fn session_directory_file_requests_route_to_the_session_execution_authorit
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap();
-    let _server = registry.server_for(options).unwrap();
+    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
+    let _server = registry.server_for(options).await.unwrap();
     let remote: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::from([(
         "remote-session".into(),
         RemoteKey::Ssh("build-host".into(), "/work/source".into()),
@@ -673,7 +694,7 @@ async fn session_directory_file_requests_route_to_the_session_execution_authorit
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resource_openers_follow_the_session_execution_authority() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -683,8 +704,10 @@ async fn resource_openers_follow_the_session_execution_authority() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap();
-    let server = registry.server_for(options).unwrap();
+    let registry = ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
+    let server = registry.server_for(options).await.unwrap();
     let target = SessionExecutionTarget::Local {
         root: directory.path().to_path_buf(),
     };
@@ -743,7 +766,7 @@ async fn resource_openers_follow_the_session_execution_authority() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_remote_agent() {
     use ash_core::ThreadStore;
     let source_profile = tempfile::tempdir().unwrap();
@@ -802,10 +825,13 @@ async fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_rem
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
-    assert!(registry.remote_profiles().unwrap().is_empty());
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
+    assert!(registry.remote_profiles().await.unwrap().is_empty());
     assert!(
         registry
             .remote_profile("history-host", "/another/remote/root")
@@ -842,9 +868,9 @@ async fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_rem
         executable: marker.clone().into_os_string(),
         initialize_timeout: std::time::Duration::from_secs(1),
     };
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
-        let result = serve(registry, server, BufReader::new(reader), writer, launch);
+        let result = serve(registry, server, BufReader::new(reader), writer, launch).await;
         assert!(
             result.is_ok()
                 || result
@@ -880,7 +906,7 @@ async fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_rem
         }
     }
     client.close();
-    served.join().unwrap();
+    served.await.unwrap();
     assert!(!marker.exists());
     assert_eq!(local.list_thread_ids().await.unwrap().len(), 2);
 }
@@ -889,7 +915,7 @@ async fn imported_ssh_history_is_read_by_the_local_gateway_without_opening_a_rem
 struct TestGateway {
     client: crate::server::request_dispatch::tests::Client,
     completed: mpsc::Receiver<io::Result<()>>,
-    served: Option<thread::JoinHandle<()>>,
+    served: Option<tokio::task::JoinHandle<()>>,
     closed: bool,
     marker: PathBuf,
     _profile: tempfile::TempDir,
@@ -909,14 +935,11 @@ impl Drop for TestGateway {
         if !self.closed {
             self.client.close();
         }
-        if let Some(served) = self.served.take() {
-            served.join().unwrap();
-        }
     }
 }
 
 #[cfg(unix)]
-fn stalled_gateway(timeout: std::time::Duration) -> TestGateway {
+async fn stalled_gateway(timeout: std::time::Duration) -> TestGateway {
     gateway_with_ssh(timeout, |marker| {
         format!(
             concat!(
@@ -929,11 +952,11 @@ fn stalled_gateway(timeout: std::time::Duration) -> TestGateway {
             ),
             marker.display()
         )
-    })
+    }).await
 }
 
 #[cfg(unix)]
-fn gateway_with_ssh(
+async fn gateway_with_ssh(
     timeout: std::time::Duration,
     script: impl FnOnce(&std::path::Path) -> String,
 ) -> TestGateway {
@@ -963,12 +986,13 @@ fn gateway_with_ssh(
             ),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
-    let server = Arc::new(crate::server::request_dispatch::tests::server());
+    let server = Arc::new(crate::server::request_dispatch::tests::server().await);
     let (mut client, host) = crate::server::request_dispatch::tests::Client::pair();
     let (done, completed) = mpsc::channel();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, host) = ash_app_server_transport::LocalStream::pair(host).unwrap();
         let reader = BufReader::new(reader);
         let result = serve(
@@ -980,7 +1004,8 @@ fn gateway_with_ssh(
                 executable: executable.into_os_string(),
                 initialize_timeout: timeout,
             },
-        );
+        )
+        .await;
         let result = match result {
             Err(error) if crate::managed::is_peer_disconnect(&error) => Ok(()),
             result => result,
@@ -1016,9 +1041,9 @@ fn wait_for_ssh(marker: &std::path::Path) -> String {
 }
 
 #[cfg(unix)]
-#[test]
-fn stalled_ssh_initialize_leaves_local_requests_available_and_eof_reaps_the_child() {
-    let mut gateway = stalled_gateway(std::time::Duration::from_secs(10));
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stalled_ssh_initialize_leaves_local_requests_available_and_eof_reaps_the_child() {
+    let mut gateway = stalled_gateway(std::time::Duration::from_secs(10)).await;
     gateway
         .client
         .send(2, "session/list", serde_json::json!({}));
@@ -1041,7 +1066,7 @@ fn stalled_ssh_initialize_leaves_local_requests_available_and_eof_reaps_the_chil
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap()
         .unwrap();
-    gateway.served.take().unwrap().join().unwrap();
+    gateway.served.take().unwrap().await.unwrap();
     assert!(
         !std::process::Command::new("kill")
             .args(["-0", &pid])
@@ -1054,11 +1079,11 @@ fn stalled_ssh_initialize_leaves_local_requests_available_and_eof_reaps_the_chil
 }
 
 #[cfg(unix)]
-#[test]
-fn ssh_initialize_timeout_completes_the_catalog_and_preserves_the_gateway() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ssh_initialize_timeout_completes_the_catalog_and_preserves_the_gateway() {
     // Let the fixture read initialize under load, and let the client outwait the gateway deadline.
     let timeout = std::time::Duration::from_secs(5);
-    let mut gateway = stalled_gateway(timeout);
+    let mut gateway = stalled_gateway(timeout).await;
     gateway
         .client
         .writer
@@ -1087,7 +1112,7 @@ fn ssh_initialize_timeout_completes_the_catalog_and_preserves_the_gateway() {
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap()
         .unwrap();
-    gateway.served.take().unwrap().join().unwrap();
+    gateway.served.take().unwrap().await.unwrap();
     assert!(
         !std::process::Command::new("kill")
             .args(["-0", &pid])
@@ -1099,17 +1124,19 @@ fn ssh_initialize_timeout_completes_the_catalog_and_preserves_the_gateway() {
 }
 
 #[cfg(unix)]
-#[test]
-fn ssh_catalog_waits_for_initialize_and_maps_the_remote_response_to_the_client() {
-    let server = crate::server::request_dispatch::tests::server();
-    let initialize = server.handle_json(
-        &mut server.product_host_connection(),
-        &serde_json::json!({
-            "jsonrpc":"2.0", "id":1, "method":"initialize",
-            "params":{"clientInfo":{"name":"dispatch-test","version":"1"},"capabilities":{}}
-        })
-        .to_string(),
-    );
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ssh_catalog_waits_for_initialize_and_maps_the_remote_response_to_the_client() {
+    let server = crate::server::request_dispatch::tests::server().await;
+    let initialize = server
+        .handle_json(
+            &mut server.product_host_connection(),
+            &serde_json::json!({
+                "jsonrpc":"2.0", "id":1, "method":"initialize",
+                "params":{"clientInfo":{"name":"dispatch-test","version":"1"},"capabilities":{}}
+            })
+            .to_string(),
+        )
+        .await;
     let catalog =
         serde_json::json!({"jsonrpc":"2.0", "id":catalog_request_id(1), "result":{"sessions":[]}})
             .to_string();
@@ -1120,7 +1147,7 @@ fn ssh_catalog_waits_for_initialize_and_maps_the_remote_response_to_the_client()
             marker.display(),
             catalog,
         )
-    });
+    }).await;
     gateway
         .client
         .send(2, "session/list", serde_json::json!({}));
@@ -1143,13 +1170,13 @@ fn ssh_catalog_waits_for_initialize_and_maps_the_remote_response_to_the_client()
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap()
         .unwrap();
-    gateway.served.take().unwrap().join().unwrap();
+    gateway.served.take().unwrap().await.unwrap();
 }
 
 #[cfg(unix)]
-#[test]
-fn saturated_ssh_route_rejects_new_work_without_blocking_local_requests() {
-    let mut gateway = stalled_gateway(std::time::Duration::from_secs(10));
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saturated_ssh_route_rejects_new_work_without_blocking_local_requests() {
+    let mut gateway = stalled_gateway(std::time::Duration::from_secs(10)).await;
     for id in 2..=66 {
         gateway.client.send(id, "session/create", serde_json::json!({"executionTarget":{"type":"ssh","host":"stalled-host","root":"/workspace"}}));
     }
@@ -1167,7 +1194,7 @@ fn saturated_ssh_route_rejects_new_work_without_blocking_local_requests() {
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap()
         .unwrap();
-    gateway.served.take().unwrap().join().unwrap();
+    gateway.served.take().unwrap().await.unwrap();
     assert!(
         !std::process::Command::new("kill")
             .args(["-0", &pid])
@@ -1178,7 +1205,7 @@ fn saturated_ssh_route_rejects_new_work_without_blocking_local_requests() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
     use crate::server::request_dispatch::tests::Client;
     use crate::server::request_dispatch::tests::blocking_catalog_server;
@@ -1193,11 +1220,12 @@ async fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
             ),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
-    let (server, entered, release) = blocking_catalog_server();
+    let (server, entered, release) = blocking_catalog_server().await;
     let (mut client, host) = Client::pair();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         serve(
             registry,
             server,
@@ -1205,6 +1233,7 @@ async fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
             host,
             RemoteLaunch::from_environment(),
         )
+        .await
     });
     client.initialize();
     client.send(2, "model/list", serde_json::json!({}));
@@ -1232,7 +1261,7 @@ async fn agents_gateway_serves_the_catalog_while_another_request_is_running() {
     drop(release);
     assert_eq!(client.read()["id"], 2);
     client.close();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
 }
 
 #[test]
@@ -1265,11 +1294,10 @@ fn remote_catalog_preserves_each_session_root_and_deduplicates_host_views() {
             has_more: false,
         },
     )])));
-    let (outbound, received) = crate::server::message_queue::outbound_queue(16);
-    complete_catalog(&catalogs, 1, remote.clone(), &outbound);
+    assert!(complete_catalog(&catalogs, 1, remote.clone()).is_none());
     assert_eq!(catalogs.lock().unwrap().get(&1).unwrap().remaining, 1);
-    complete_catalog(&catalogs, 1, remote, &outbound);
-    let merged: Value = serde_json::from_str(&received.recv().unwrap().raw).unwrap();
+    let response = complete_catalog(&catalogs, 1, remote).unwrap();
+    let merged: Value = serde_json::from_str(&response).unwrap();
     assert_eq!(merged["result"]["sessions"].as_array().unwrap().len(), 2);
 }
 
@@ -1284,20 +1312,19 @@ fn merged_catalog_pages_seek_across_hosts_and_break_timestamp_ties_by_identity()
             has_more: false,
         },
     )])));
-    let (outbound, received) = crate::server::message_queue::outbound_queue(16);
+    let mut response = None;
     let row = |id: &str, time: u64| serde_json::json!({"sessionId":id,"manager":{"statusChangedAtUnixMs":time}});
     for rows in [
         vec![row("a", 10), row("d", 9)],
         vec![row("b", 11), row("c", 10)],
     ] {
-        complete_catalog(
+        response = complete_catalog(
             &catalogs,
             1,
             serde_json::json!({"result":{"sessions":rows}}),
-            &outbound,
         );
     }
-    let merged: Value = serde_json::from_str(&received.recv().unwrap().raw).unwrap();
+    let merged: Value = serde_json::from_str(&response.unwrap()).unwrap();
     assert_eq!(
         merged["result"]["sessions"],
         serde_json::json!([row("b", 11), row("c", 10)])
@@ -1337,7 +1364,7 @@ fn provider_catalog_and_thread_directories_keep_container_authority() {
     assert_eq!(index.lock().unwrap().get("container-thread"), Some(&key));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn container_file_search_and_cancellation_use_the_session_route() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -1346,7 +1373,9 @@ async fn container_file_search_and_cancellation_use_the_session_route() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS).unwrap();
+    let registry = ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let key = RemoteKey::Provider {
         provider_id: "ash.dev-containers".into(),
         workspace: profile.path().to_owned(),
@@ -1372,6 +1401,7 @@ async fn container_file_search_and_cancellation_use_the_session_route() {
 
 #[test]
 fn preparing_a_runtime_probes_the_real_protocol_and_rejects_incompatible_children() {
+    let host = crate::host_runtime::build().unwrap();
     use ash_app_server_protocol::protocol::initialize::ProtocolVersion;
     use ash_app_server_protocol::protocol::initialize::ServerCapabilities;
     let mut capabilities = ServerCapabilities {
@@ -1419,6 +1449,7 @@ fn preparing_a_runtime_probes_the_real_protocol_and_rejects_incompatible_childre
             .filter_map(|key| std::env::var_os(key).map(|value| (key.into(), value)))
             .collect();
         let authority = crate::session_runtime_provider::SessionRuntimeProvider::open(
+            host.handle(),
             profile.path(),
             policy,
             Some(
@@ -1520,19 +1551,19 @@ fn document_callbacks_preserve_nested_gateway_proofs() {
 }
 
 #[cfg(unix)]
-#[test]
-fn document_tools_read_and_edit_through_the_issuing_directory_gateway() {
-    run_gateway_file_tools(crate::client_host::TextDocumentMode::Client);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_tools_read_and_edit_through_the_issuing_directory_gateway() {
+    run_gateway_file_tools(crate::client_host::TextDocumentMode::Client).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn file_tools_run_without_an_editor_host() {
-    run_gateway_file_tools(crate::client_host::TextDocumentMode::FileSystem);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_tools_run_without_an_editor_host() {
+    run_gateway_file_tools(crate::client_host::TextDocumentMode::FileSystem).await;
 }
 
 #[cfg(unix)]
-fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
+async fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
     use serde_json::json;
     use std::io::Write;
     use std::time::Duration;
@@ -1601,15 +1632,18 @@ fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
     client
         .writer
         .set_read_timeout(Some(Duration::from_secs(20)))
         .unwrap();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
         let result = serve(
             registry,
@@ -1617,7 +1651,8 @@ fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
             BufReader::new(reader),
             writer,
             RemoteLaunch::from_environment(),
-        );
+        )
+        .await;
         assert!(
             result.is_ok()
                 || result
@@ -1783,7 +1818,7 @@ fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
         }
     }
     drop(client);
-    served.join().unwrap();
+    served.await.unwrap();
     model_runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(5), model)
             .await
@@ -1826,12 +1861,12 @@ fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentMode) {
 }
 
 #[cfg(unix)]
-fn remote_initialize_result() -> String {
-    let server = crate::server::request_dispatch::tests::server();
+async fn remote_initialize_result() -> String {
+    let server = crate::server::request_dispatch::tests::server().await;
     server.handle_json(
         &mut server.product_host_connection(),
         &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"dispatch-test","version":"1"},"capabilities":{}}}).to_string(),
-    )
+    ).await
 }
 
 #[cfg(unix)]
@@ -1865,9 +1900,9 @@ fn task_ssh_fixture(
 }
 
 #[cfg(unix)]
-#[test]
-fn task_delivery_ssh_checks_its_contract_and_pairs_the_task_response() {
-    let mut initialized: Value = serde_json::from_str(&remote_initialize_result()).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_delivery_ssh_checks_its_contract_and_pairs_the_task_response() {
+    let mut initialized: Value = serde_json::from_str(&remote_initialize_result().await).unwrap();
     initialized["result"]["capabilities"]["contracts"]["taskDelivery"] =
         serde_json::json!({"version":1});
     let (directory, profile, launch) = task_ssh_fixture(|root| {
@@ -1893,9 +1928,9 @@ fn task_delivery_ssh_checks_its_contract_and_pairs_the_task_response() {
 }
 
 #[cfg(unix)]
-#[test]
-fn task_delivery_ssh_rejects_an_old_backend_before_sending_a_task() {
-    let initialized = remote_initialize_result();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_delivery_ssh_rejects_an_old_backend_before_sending_a_task() {
+    let initialized = remote_initialize_result().await;
     let (directory, profile, launch) = task_ssh_fixture(|root| {
         format!(
             "IFS= read -r initialize\nprintf '%s\\n' '{}'\nif IFS= read -r request; then printf '%s' \"$request\" > '{}'; fi\n",
@@ -1944,9 +1979,9 @@ fn task_delivery_ssh_cancellation_closes_a_stalled_handshake() {
 }
 
 #[cfg(unix)]
-#[test]
-fn ssh_stop_is_delivered_while_all_ordinary_pending_slots_are_occupied() {
-    let initialize = remote_initialize_result();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ssh_stop_is_delivered_while_all_ordinary_pending_slots_are_occupied() {
+    let initialize = remote_initialize_result().await;
     let catalog = serde_json::json!({"jsonrpc":"2.0","id":catalog_request_id(1),"result":{"sessions":[{"sessionId":"remote-session","threads":[],"executionTarget":{"type":"local","root":"/workspace"}}]}}).to_string();
     let mut gateway = gateway_with_ssh(std::time::Duration::from_secs(10), |marker| {
         format!(
@@ -1955,7 +1990,7 @@ fn ssh_stop_is_delivered_while_all_ordinary_pending_slots_are_occupied() {
             catalog,
             marker.display(),
         )
-    });
+    }).await;
     gateway
         .client
         .send(2, "session/list", serde_json::json!({}));
@@ -1984,19 +2019,19 @@ fn ssh_stop_is_delivered_while_all_ordinary_pending_slots_are_occupied() {
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap()
         .unwrap();
-    gateway.served.take().unwrap().join().unwrap();
+    gateway.served.take().unwrap().await.unwrap();
 }
 
 #[cfg(unix)]
-#[test]
-fn ssh_host_reply_overflow_ends_only_its_route_and_completes_each_request_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ssh_host_reply_overflow_ends_only_its_route_and_completes_each_request_once() {
     use std::io::Write;
     let mut gateway = gateway_with_ssh(std::time::Duration::from_secs(10), |marker| {
         format!(
             "IFS= read -r initialize\nprintf '%s' $$ > '{}'\ni=0\nwhile [ \"$i\" -lt 17 ]; do\nprintf '{{\"jsonrpc\":\"2.0\",\"id\":\"host:%s\",\"method\":\"browser/open\",\"params\":{{}}}}\\n' \"$i\"\ni=$((i+1))\ndone\nwhile IFS= read -r request; do :; done\n",
             marker.display(),
         )
-    });
+    }).await;
     // The remote never completes initialize, so its writer cannot drain any of these queues.
     for id in 2..=65 {
         gateway.client.send(id, "session/create", serde_json::json!({"executionTarget":{"type":"ssh","host":"stalled-host","root":"/workspace"}}));
@@ -2040,7 +2075,7 @@ fn ssh_host_reply_overflow_ends_only_its_route_and_completes_each_request_once()
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap()
         .unwrap();
-    gateway.served.take().unwrap().join().unwrap();
+    gateway.served.take().unwrap().await.unwrap();
 }
 
 #[test]
@@ -2088,7 +2123,7 @@ fn ssh_buffered_response_cannot_complete_an_id_already_finished_by_route_failure
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
     use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
@@ -2107,15 +2142,18 @@ async fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
     let (mut client, host) = UnixStream::pair().unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     let mut reader = BufReader::new(client.try_clone().unwrap());
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         serve(
             registry,
             server,
@@ -2123,6 +2161,7 @@ async fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
             host,
             RemoteLaunch::from_environment(),
         )
+        .await
     });
     let mut changes = Vec::new();
     let mut call = |id, method, params| {
@@ -2213,13 +2252,13 @@ async fn gateway_delivers_one_config_change_with_multiple_directory_routes() {
         }
     }
     client.shutdown(Shutdown::Write).unwrap();
-    served.join().unwrap().unwrap();
+    served.await.unwrap().unwrap();
     assert_eq!(changes, [expected]);
 }
 
 #[cfg(unix)]
-#[test]
-fn directory_resources_remain_on_their_creating_gateway_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_resources_remain_on_their_creating_gateway_connection() {
     use base64::Engine;
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -2231,14 +2270,17 @@ fn directory_resources_remain_on_their_creating_gateway_connection() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
     let start = || {
         let registry = Arc::clone(&registry);
         let server = Arc::clone(&server);
         let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
-        let served = thread::spawn(move || {
+        let served = tokio::spawn(async move {
             let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
             let result = serve(
                 registry,
@@ -2246,7 +2288,8 @@ fn directory_resources_remain_on_their_creating_gateway_connection() {
                 BufReader::new(reader),
                 writer,
                 RemoteLaunch::from_environment(),
-            );
+            )
+            .await;
             assert!(
                 result.is_ok()
                     || result
@@ -2451,14 +2494,14 @@ fn directory_resources_remain_on_their_creating_gateway_connection() {
     assert!(missing.get("error").is_some());
     other.close();
     owner.close();
-    other_served.join().unwrap();
-    served.join().unwrap();
+    other_served.await.unwrap();
+    served.await.unwrap();
 }
 
 #[cfg(unix)]
-#[test]
-fn ssh_resources_route_back_to_the_live_connection_without_a_session_parameter() {
-    let initialize = remote_initialize_result();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ssh_resources_route_back_to_the_live_connection_without_a_session_parameter() {
+    let initialize = remote_initialize_result().await;
     let catalog = serde_json::json!({"jsonrpc":"2.0","id":catalog_request_id(1),"result":{"sessions":[{"sessionId":"remote-session","threads":[],"executionTarget":{"type":"local","root":"/workspace"}}]}}).to_string();
     let mut gateway = gateway_with_ssh(std::time::Duration::from_secs(10), |marker| {
         format!(
@@ -2467,7 +2510,7 @@ fn ssh_resources_route_back_to_the_live_connection_without_a_session_parameter()
             catalog,
             marker.display(),
         )
-    });
+    }).await;
     gateway
         .client
         .send(2, "session/list", serde_json::json!({}));
@@ -2517,10 +2560,10 @@ fn ssh_resources_route_back_to_the_live_connection_without_a_session_parameter()
 }
 
 #[cfg(unix)]
-#[test]
-fn ssh_document_callbacks_preserve_nested_owners_and_fail_after_route_close() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ssh_document_callbacks_preserve_nested_owners_and_fail_after_route_close() {
     use std::io::Write;
-    let initialize = remote_initialize_result();
+    let initialize = remote_initialize_result().await;
     let catalog =
         serde_json::json!({"jsonrpc":"2.0","id":catalog_request_id(1),"result":{"sessions":[]}});
     let callback = serde_json::json!({
@@ -2543,7 +2586,8 @@ printf '%s\n' "$reply" >> '{marker}'
             initialize = initialize.replace('\'', "'\"'\"'"),
             marker = marker.display(),
         )
-    });
+    })
+    .await;
     gateway
         .client
         .send(2, "session/list", serde_json::json!({}));
@@ -2595,8 +2639,8 @@ printf '%s\n' "$reply" >> '{marker}'
 }
 
 #[cfg(unix)]
-#[test]
-fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_directory_thread() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_directory_thread() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -2605,11 +2649,14 @@ fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_director
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
         let result = serve(
             registry,
@@ -2617,7 +2664,8 @@ fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_director
             BufReader::new(reader),
             writer,
             RemoteLaunch::from_environment(),
-        );
+        )
+        .await;
         assert!(
             result.is_ok()
                 || result
@@ -2660,7 +2708,7 @@ fn voice_media_stays_in_profile_while_the_gateway_resolves_the_original_director
         "the actual directory Core must be read before provider admission: {result}"
     );
     drop(client);
-    served.join().unwrap();
+    served.await.unwrap();
 }
 
 #[cfg(unix)]
@@ -2748,9 +2796,14 @@ async fn voice_gateway_real_room_records_directory_speech_and_stops_profile_medi
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = Arc::new(ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS).unwrap());
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
     let server = Arc::new(
         crate::tests::server()
+            .await
             .with_config_store(store)
             .with_home(Arc::new(ash_home::AshHome::new(
                 ash_utils_absolute_path::AbsolutePathBuf::try_from(profile.path()).unwrap(),
@@ -2758,7 +2811,7 @@ async fn voice_gateway_real_room_records_directory_speech_and_stops_profile_medi
             .with_provider_runtime(provider),
     );
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
         let result = serve(
             registry,
@@ -2766,7 +2819,8 @@ async fn voice_gateway_real_room_records_directory_speech_and_stops_profile_medi
             BufReader::new(reader),
             writer,
             RemoteLaunch::from_environment(),
-        );
+        )
+        .await;
         assert!(
             result.is_ok()
                 || result
@@ -2839,12 +2893,12 @@ async fn voice_gateway_real_room_records_directory_speech_and_stops_profile_medi
     assert_eq!(stop["result"]["usageMilliseconds"], 500);
     model.await.unwrap();
     drop(client);
-    served.join().unwrap();
+    served.await.unwrap();
 }
 
 #[cfg(unix)]
-#[test]
-fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
     use std::io::Write;
     let profile = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
@@ -2856,11 +2910,14 @@ fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
     let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
-    let served = thread::spawn(move || {
+    let served = tokio::spawn(async move {
         let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
         let result = serve(
             registry,
@@ -2868,7 +2925,8 @@ fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
             BufReader::new(reader),
             writer,
             RemoteLaunch::from_environment(),
-        );
+        )
+        .await;
         assert!(
             result.is_ok()
                 || result
@@ -2991,10 +3049,10 @@ fn ide_attachment_follows_one_gateway_connection_across_directory_routes() {
         })]
     );
     client.close();
-    served.join().unwrap();
+    served.await.unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
     let profile = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -3003,7 +3061,9 @@ async fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry = ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS).unwrap();
+    let registry = ProfileAppServerRegistry::open(options, crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let sessions: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::new()));
     for target in [
         SessionExecutionTarget::Ssh {
@@ -3027,8 +3087,8 @@ async fn browser_tcp_routes_every_chunk_to_its_selected_runtime() {
     }
 }
 
-#[test]
-fn wire_log_records_the_renderer_boundary_across_directory_routes_and_connections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wire_log_records_the_renderer_boundary_across_directory_routes_and_connections() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let options = ash_app_server_daemon::ConnectionOptions::new(
@@ -3037,14 +3097,17 @@ fn wire_log_records_the_renderer_boundary_across_directory_routes_and_connection
         ash_app_server_daemon::GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.server_for(options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.server_for(options).await.unwrap();
     let start = || {
         let registry = Arc::clone(&registry);
         let server = Arc::clone(&server);
         let (mut client, stream) = crate::server::request_dispatch::tests::Client::pair();
-        let served = thread::spawn(move || {
+        let served = tokio::spawn(async move {
             let (reader, writer) = ash_app_server_transport::LocalStream::pair(stream).unwrap();
             let result = serve(
                 registry,
@@ -3052,7 +3115,8 @@ fn wire_log_records_the_renderer_boundary_across_directory_routes_and_connection
                 BufReader::new(reader),
                 writer,
                 RemoteLaunch::from_environment(),
-            );
+            )
+            .await;
             assert!(
                 result.is_ok()
                     || result
@@ -3129,14 +3193,14 @@ fn wire_log_records_the_renderer_boundary_across_directory_routes_and_connection
         -32004
     );
     other.close();
-    other_served.join().unwrap();
+    other_served.await.unwrap();
     owner.close();
-    served.join().unwrap();
+    served.await.unwrap();
     let (mut reconnected, served) = start();
     assert_eq!(
         call(&mut reconnected, 2, "diagnostics/wireLog/read", query)["error"]["code"],
         -32004
     );
     reconnected.close();
-    served.join().unwrap();
+    served.await.unwrap();
 }

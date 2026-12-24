@@ -193,7 +193,7 @@ impl<'a> Runtime<'a> {
 
     async fn publish(&self, thread_id: &ThreadId, after: u64) -> Result<(), CoreError> {
         for update in self.threads.thread_updates_after(thread_id, after).await? {
-            self.updates.publish(update);
+            self.updates.publish_committed(update).await;
         }
         Ok(())
     }
@@ -777,9 +777,13 @@ impl AgentRuntime for Runtime<'_> {
         let snapshot = self.threads.read_thread(thread_id).await?;
         let result = self.threads.set_goal(thread_id, request).await?;
         if result.created {
-            self.threads.observe_goal_creation(|| {
-                self.executor.goal_creation_effort(snapshot.turns.last())
-            });
+            self.threads
+                .observe_goal_creation(async || {
+                    self.executor
+                        .goal_creation_effort(snapshot.turns.last())
+                        .await
+                })
+                .await;
         }
         let before = snapshot.sequence;
         drop(snapshot);

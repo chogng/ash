@@ -11,6 +11,7 @@ name = "ash_hooks"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 ash-package-store = { workspace = true, features = ["installation"] }
 ash-hook-actions.workspace = true
 core-api = { workspace = true }
@@ -27,6 +28,7 @@ ash-tool-executor = { workspace = true }
 ash-file-access = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = { workspace = true }
 
 [lints]

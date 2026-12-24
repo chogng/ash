@@ -44,7 +44,11 @@ impl BrowserFavicons {
         })
     }
 
-    pub(crate) fn read(&self, url: &str, cancellation: &CancellationToken) -> Option<Arc<str>> {
+    pub(crate) async fn read(
+        &self,
+        url: &str,
+        cancellation: &CancellationToken,
+    ) -> Option<Arc<str>> {
         cancellation.check().ok()?;
         let revision = self.policy.revision();
         if let Some(cached) = self.cache.get(url)
@@ -57,6 +61,7 @@ impl BrowserFavicons {
         let data_url = self
             .fetcher
             .fetch_with_cancellation(url, "image/*", cancellation)
+            .await
             .ok()
             .and_then(|bytes| favicon_data_url(&bytes))
             .map(Arc::from);

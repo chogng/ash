@@ -35,13 +35,25 @@ impl RecordingHttpClient {
 }
 
 impl HttpClient for RecordingHttpClient {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| HttpClientError::Transport("missing test response".into()))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| HttpClientError::Transport("missing test response".into()))
+        })
     }
 }
 
@@ -72,8 +84,8 @@ fn provider(
     (provider, http)
 }
 
-#[test]
-fn authorization_and_exchange_use_pkce_and_publish_provider_account_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authorization_and_exchange_use_pkce_and_publish_provider_account_identity() {
     let (provider, http) = provider([
         HttpResponse::new(
             200,
@@ -95,6 +107,7 @@ fn authorization_and_exchange_use_pkce_and_publish_provider_account_identity() {
                 redirect_uri: "http://127.0.0.1:49152/callback",
             },
         )
+        .await
         .unwrap();
     assert!(authorization.contains("code_challenge=challenge"));
     assert!(authorization.contains("scope=read%3Auser+repo"));
@@ -109,6 +122,7 @@ fn authorization_and_exchange_use_pkce_and_publish_provider_account_identity() {
                 redirect_uri: "http://127.0.0.1:49152/callback",
             },
         )
+        .await
         .unwrap();
 
     assert_eq!(credential.account_id.as_str(), "42");
@@ -119,8 +133,8 @@ fn authorization_and_exchange_use_pkce_and_publish_provider_account_identity() {
     assert!(!format!("{:?}", requests[0].headers()).contains("client-secret"));
 }
 
-#[test]
-fn refresh_rotates_the_complete_secret_bundle_and_revoke_deletes_the_access_token() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_rotates_the_complete_secret_bundle_and_revoke_deletes_the_access_token() {
     let (provider, http) = provider([
         HttpResponse::new(
             200,
@@ -137,6 +151,7 @@ fn refresh_rotates_the_complete_secret_bundle_and_revoke_deletes_the_access_toke
             &definition(),
             ConnectorOAuthRefreshRequest { credential: old },
         )
+        .await
         .unwrap();
     let refreshed_json: serde_json::Value =
         serde_json::from_slice(refreshed.secret.expose()).unwrap();
@@ -150,6 +165,7 @@ fn refresh_rotates_the_complete_secret_bundle_and_revoke_deletes_the_access_toke
                 credential: refreshed.secret,
             },
         )
+        .await
         .unwrap();
 
     let requests = http.requests.lock().unwrap();

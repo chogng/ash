@@ -580,7 +580,7 @@ fn uninstall_waits_for_a_pending_installation_before_collecting_its_object() {
         )
         .unwrap()
         .package;
-    let subscription = authority.subscribe();
+    let mut subscription = authority.subscribe();
 
     thread::scope(|scope| {
         // Hold the same ownership used by install_local between object materialization
@@ -602,13 +602,7 @@ fn uninstall_waits_for_a_pending_installation_before_collecting_its_object() {
             completed_sender.send(()).unwrap();
             result
         });
-        assert_eq!(
-            subscription
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .revision,
-            2
-        );
+        assert_eq!(subscription.blocking_recv().unwrap().revision, 2);
         assert!(authority.snapshot().installed().is_empty());
         let completion = completed_receiver.recv_timeout(Duration::from_millis(50));
         let pending_object = authority.inner.store.read(&pending);
@@ -921,7 +915,7 @@ fn disable_commits_then_waits_for_exact_invocation_drain() {
         .invocation_fence(activation, &activation.packages()[0])
         .unwrap();
     let lease = fence.acquire().unwrap();
-    let subscription = authority.subscribe();
+    let mut subscription = authority.subscribe();
     let expected_revision = authority.snapshot().revision();
     let disable_authority = authority.clone();
     let package = installed;
@@ -937,10 +931,7 @@ fn disable_commits_then_waits_for_exact_invocation_drain() {
     });
 
     assert_eq!(
-        subscription
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap()
-            .activation_generation,
+        subscription.blocking_recv().unwrap().activation_generation,
         3
     );
     assert!(!fence.authorizes());

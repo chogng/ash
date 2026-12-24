@@ -16,9 +16,7 @@ use ash_api::ToolResult;
 use ash_async_utils::CancellationSource;
 use ash_client::ClientError;
 use ash_client::ClientRequest;
-use ash_client::ClientResponse;
 use ash_client::OperationClient;
-use ash_client::OperationStreamSink;
 use ash_client::ResolvedApiTarget;
 use ash_http_client::HttpHeader;
 use serde_json::Value;
@@ -28,16 +26,21 @@ use std::sync::Mutex;
 #[derive(Default)]
 struct HeaderCapture(Mutex<Option<ClientRequest>>);
 impl OperationClient for HeaderCapture {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        *self.0.lock().unwrap() = Some(request.clone());
-        Err(ClientError::Transport("captured".into()))
-    }
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        _: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.execute(request)
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(_) => self.execute(request).await,
+                None => {
+                    *self.0.lock().unwrap() = Some(request.clone());
+                    Err(ClientError::Transport("captured".into()))
+                }
+            }
+        })
     }
 }
 struct IgnoreEvents;
@@ -58,8 +61,8 @@ fn header<'a>(request: &'a ClientRequest, name: &str) -> Option<&'a str> {
     values.first().copied()
 }
 
-#[test]
-fn every_generation_profile_builds_json_and_stream_headers_at_the_api_boundary() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_generation_profile_builds_json_and_stream_headers_at_the_api_boundary() {
     for endpoint in [
         ApiEndpoint::OpenAiResponses,
         ApiEndpoint::ChatGptResponses,
@@ -95,10 +98,12 @@ fn every_generation_profile_builds_json_and_stream_headers_at_the_api_boundary()
                         &CancellationSource::new().token(),
                         &mut IgnoreEvents,
                     )
+                    .await
                     .unwrap_err()
             } else {
                 endpoint
                     .complete_with_client(&target, "gpt-5.6-luna", &input, &capture)
+                    .await
                     .unwrap_err()
             };
             assert!(matches!(error, ApiError::Transport(_)), "{error:?}");
@@ -160,8 +165,9 @@ fn every_generation_profile_builds_json_and_stream_headers_at_the_api_boundary()
     }
 }
 
-#[test]
-fn header_collisions_are_case_insensitive_and_rejected_without_sending_or_disclosing_values() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn header_collisions_are_case_insensitive_and_rejected_without_sending_or_disclosing_values()
+{
     for headers in [
         vec![
             HttpHeader::new("Authorization", "Bearer private-a"),
@@ -185,6 +191,7 @@ fn header_collisions_are_case_insensitive_and_rejected_without_sending_or_disclo
         request.prompt_cache_key = Some("correct-scope".into());
         let error = ApiEndpoint::ChatGptResponses
             .complete_with_client(&target, "gpt-5.6-luna", &request, &capture)
+            .await
             .unwrap_err();
         assert!(matches!(error, ApiError::InvalidRequest(_)));
         assert!(!error.to_string().contains("private"));
@@ -202,20 +209,22 @@ fn header_collisions_are_case_insensitive_and_rejected_without_sending_or_disclo
             ash_client::RequestIdentity::Anonymous,
         ),
     );
-    let _ = ApiEndpoint::OpenAiResponses.complete_with_client(
-        &target,
-        "gpt-5.6-luna",
-        &ModelRequest::text("input"),
-        &capture,
-    );
+    let _ = ApiEndpoint::OpenAiResponses
+        .complete_with_client(
+            &target,
+            "gpt-5.6-luna",
+            &ModelRequest::text("input"),
+            &capture,
+        )
+        .await;
     assert_eq!(
         header(capture.0.lock().unwrap().as_ref().unwrap(), "content-type"),
         Some("application/json")
     );
 }
 
-#[test]
-fn preflight_has_json_headers_and_subscription_preflight_is_rejected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preflight_has_json_headers_and_subscription_preflight_is_rejected() {
     for endpoint in [
         InputTokenCountEndpoint::OpenAiResponses,
         InputTokenCountEndpoint::AnthropicMessages,
@@ -239,6 +248,7 @@ fn preflight_has_json_headers_and_subscription_preflight_is_rejected() {
                 &ModelRequest::text("input"),
                 &capture,
             )
+            .await
             .unwrap_err();
         let request = capture
             .0
@@ -265,13 +275,14 @@ fn preflight_has_json_headers_and_subscription_preflight_is_rejected() {
             &ModelRequest::text("input"),
             &capture,
         )
+        .await
         .unwrap_err();
     assert!(matches!(error, ApiError::InvalidRequest(_)));
     assert!(capture.0.lock().unwrap().is_none());
 }
 
-#[test]
-fn subscription_preserves_structured_tool_results_while_omitting_cache_breakpoints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_preserves_structured_tool_results_while_omitting_cache_breakpoints() {
     let mut request = ModelRequest::text("question");
     let call = ToolCall {
         id: ToolCallId::new("call").unwrap(),
@@ -313,6 +324,7 @@ fn subscription_preserves_structured_tool_results_while_omitting_cache_breakpoin
                 &request,
                 &capture,
             )
+            .await
             .unwrap_err();
         let captured = capture.0.lock().unwrap().clone().unwrap();
         let body: Value = serde_json::from_slice(captured.body()).unwrap();
@@ -326,8 +338,8 @@ fn subscription_preserves_structured_tool_results_while_omitting_cache_breakpoin
     }
 }
 
-#[test]
-fn purpose_mismatch_stops_generation_and_preflight_before_transport() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn purpose_mismatch_stops_generation_and_preflight_before_transport() {
     for purpose in [
         ash_client::RequestPurpose::Account,
         ash_client::RequestPurpose::InputTokenCount,
@@ -346,6 +358,7 @@ fn purpose_mismatch_stops_generation_and_preflight_before_transport() {
                     &ModelRequest::text("input"),
                     &capture
                 )
+                .await
                 .is_err()
         );
         assert!(capture.0.lock().unwrap().is_none());
@@ -367,6 +380,7 @@ fn purpose_mismatch_stops_generation_and_preflight_before_transport() {
                 &ModelRequest::text("input"),
                 &capture
             )
+            .await
             .is_err()
     );
     assert!(capture.0.lock().unwrap().is_none());

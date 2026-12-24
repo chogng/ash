@@ -35,7 +35,7 @@ use serde_json::Value;
 /// Coordinates the existing owners needed by the search adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait SearchRequestProcessorContext: Send + Sync {
-    fn content_search_service_for(
+    async fn content_search_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError>;
@@ -316,7 +316,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
                     .content_search_service_for_session_directory(selector)
                     .await
             }
-            (_, None) => self.context.content_search_service_for(dir_id),
+            (_, None) => self.context.content_search_service_for(dir_id).await,
         }
     }
 }

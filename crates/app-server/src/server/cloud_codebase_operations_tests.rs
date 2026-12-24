@@ -92,7 +92,7 @@ impl CloudCodebaseProvider for RecordingProvider {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
     let dir = tempfile::tempdir().expect("dir");
     std::fs::create_dir(dir.path().join(".git")).expect("git marker");
@@ -105,11 +105,13 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
     let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).expect("providers");
     let server = server()
+        .await
         .with_cloud_codebase_providers(providers)
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .expect("host");
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -129,7 +131,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert_eq!(initialize["result"]["capabilities"]["cloudCodebase"], true);
 
     let status = call(
@@ -138,7 +141,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         2,
         "codebase/cloud/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(status["result"]["deploymentMode"], "localOnly");
 
     let preview = call(
@@ -150,7 +154,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
             "selection": {"type": "entireIndex"},
             "maxEgressBytes": 1048576
         }),
-    );
+    )
+    .await;
     assert_eq!(preview["result"]["withinLimit"], true);
     assert_eq!(preview["result"]["fileCount"], 1);
     assert_eq!(
@@ -168,7 +173,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
             "selection": {"type": "entireIndex"},
             "maxEgressBytes": 1048576
         }),
-    );
+    )
+    .await;
     assert_eq!(legacy_preview["error"]["message"], "InvalidParams");
 
     let cloud_grant = grant_json("cloud-grant");
@@ -178,7 +184,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         5,
         "codebase/cloud/authorize",
         serde_json::json!({"grant": cloud_grant}),
-    );
+    )
+    .await;
     assert_eq!(authorized["result"]["state"], "granted");
 
     let legacy_grant = call(
@@ -198,7 +205,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
             "selection": {"type": "entireIndex"},
             "maxEgressBytes": 1048576
         }}),
-    );
+    )
+    .await;
     assert_eq!(legacy_grant["error"]["message"], "InvalidParams");
     let synced = call(
         &server,
@@ -206,7 +214,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         6,
         "codebase/cloud/sync",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(synced["result"]["deploymentMode"], "cloud");
     assert_eq!(synced["result"]["state"], "ready");
 
@@ -238,7 +247,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         7,
         "codebase/retrieve",
         serde_json::json!({"query": "cloud_mode_selection", "maxResults": 10}),
-    );
+    )
+    .await;
     assert!(retrieval["result"]["hits"][0].get("origins").is_none());
     assert_eq!(
         retrieval["result"]["degradations"],
@@ -273,7 +283,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         71,
         "codebase/cloud/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(stale["result"]["state"], "stale");
     let changed = call(
         &server,
@@ -283,7 +294,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         serde_json::json!({
             "query": "changed_source", "maxResults": 10
         }),
-    );
+    )
+    .await;
     assert!(
         changed["result"]["hits"][0]["content"]
             .as_str()
@@ -303,7 +315,8 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         8,
         "codebase/cloud/authorize",
         serde_json::json!({"grant": grant_json("conflicting-grant")}),
-    );
+    )
+    .await;
     assert_eq!(conflict["error"]["message"], "CloudCodebaseConsentConflict");
 
     let revoked = call(
@@ -312,15 +325,16 @@ async fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
         9,
         "codebase/cloud/revoke",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(revoked["result"]["deploymentMode"], "localOnly");
 
     assert_eq!(*provider.publications.lock().unwrap(), 1);
     assert_eq!(*provider.deletions.lock().unwrap(), 1);
 }
 
-#[test]
-fn standard_local_composition_can_install_cloud_provider_registry_before_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standard_local_composition_can_install_cloud_provider_registry_before_activation() {
     let profile = tempfile::tempdir().expect("profile");
     let dir = tempfile::tempdir().expect("dir");
     std::fs::write(dir.path().join("lib.rs"), "pub fn indexed() {}\n").expect("source");
@@ -331,6 +345,7 @@ fn standard_local_composition_can_install_cloud_provider_registry_before_activat
         .without_built_in_skills();
     let server =
         crate::open_app_server_with_cloud_providers(options, providers, crate::TEST_ADAPTERS)
+            .await
             .expect("local server");
     let mut connection = server.connection();
 
@@ -343,7 +358,8 @@ fn standard_local_composition_can_install_cloud_provider_registry_before_activat
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
 
     assert_eq!(initialize["result"]["capabilities"]["cloudCodebase"], true);
     assert!(server.cloud_codebase_service().is_ok());
@@ -363,7 +379,7 @@ fn grant_json(id: &str) -> serde_json::Value {
     })
 }
 
-fn server() -> AppServer {
+async fn server() -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -372,10 +388,12 @@ fn server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut super::super::ConnectionState,
     id: u64,
@@ -383,16 +401,18 @@ fn call(
     params: serde_json::Value,
 ) -> serde_json::Value {
     serde_json::from_str(
-        &server.handle_json(
-            connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "method": method,
-                "params": params
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": method,
+                    "params": params
+                })
+                .to_string(),
+            )
+            .await,
     )
     .expect("response")
 }

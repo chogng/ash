@@ -56,34 +56,37 @@ impl ActionPolicyService for ComputerUsePolicy {
         REVISION.into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let name = request.provenance().source_id();
-        if request.action_policy_revision().as_str() != REVISION
-            || request.provenance().source() != &ActionSource::BuiltInTool
-            || Tool::from_name(name).is_none()
-            || request.action().kind() != &ActionKind::SystemOperation
-            || request.action().required_capabilities() != &capability()
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-        {
-            return Err(CoreError::Policy(
-                "Computer Use action does not match its registered authority".into(),
-            ));
-        }
-        // Authority to dispatch is distinct from the user-selected window grant. The provider
-        // cannot observe or modify any UI until the originating client answers the selection.
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: GrantId::new(format!("ash-computer-use:{name}")),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let name = request.provenance().source_id();
+            if request.action_policy_revision().as_str() != REVISION
+                || request.provenance().source() != &ActionSource::BuiltInTool
+                || Tool::from_name(name).is_none()
+                || request.action().kind() != &ActionKind::SystemOperation
+                || request.action().required_capabilities() != &capability()
+                || !matches!(request.phase(), ActionReviewPhase::Initial)
+                || !matches!(
+                    request.sandbox(),
+                    SandboxCompatibility::NotApplicable { .. }
+                )
+            {
+                return Err(CoreError::Policy(
+                    "Computer Use action does not match its registered authority".into(),
+                ));
+            }
+            // Authority to dispatch is distinct from the user-selected window grant. The provider
+            // cannot observe or modify any UI until the originating client answers the selection.
+            Ok(ExecutionDecision::RunUnsandboxed {
+                grant_id: GrantId::new(format!("ash-computer-use:{name}")),
+            })
         })
     }
 }

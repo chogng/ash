@@ -10,8 +10,8 @@ use http_client::HttpMethod;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-#[test]
-fn thread_usage_keeps_unknown_amounts_and_checks_every_returned_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_usage_keeps_unknown_amounts_and_checks_every_returned_identity() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let client = Transport::response(200, &json!({"threads":[
@@ -19,7 +19,10 @@ fn thread_usage_keeps_unknown_amounts_and_checks_every_returned_identity() {
         {"thread_id":"b","estimated_usage_credits_micros":null}
     ]}).to_string());
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-    let rows = backend.read_thread_usage(&["a", "b", "c"], &token).unwrap();
+    let rows = backend
+        .read_thread_usage(&["a", "b", "c"], &token)
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(
         rows[0].estimated_usage_credits_micros,
@@ -44,14 +47,15 @@ fn thread_usage_keeps_unknown_amounts_and_checks_every_returned_identity() {
         assert_eq!(
             Client::new(&client, &target, RouteStyle::Codex)
                 .unwrap()
-                .read_thread_usage(&["a"], &token),
+                .read_thread_usage(&["a"], &token)
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }
 }
 
-#[test]
-fn usage_queries_reject_empty_duplicate_overlapping_and_oversized_batches() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_queries_reject_empty_duplicate_overlapping_and_oversized_batches() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let client = Transport::response(200, r#"{"threads":[]}"#);
@@ -66,7 +70,7 @@ fn usage_queries_reject_empty_duplicate_overlapping_and_oversized_batches() {
         oversized.iter().map(String::as_str).collect(),
     ] {
         assert_eq!(
-            backend.read_thread_usage(&ids, &token),
+            backend.read_thread_usage(&ids, &token).await,
             Err(RequestError::InvalidRequest)
         );
     }
@@ -84,24 +88,25 @@ fn usage_queries_reject_empty_duplicate_overlapping_and_oversized_batches() {
         oversized.iter().map(|id| thread(id, vec![])).collect(),
     ] {
         assert_eq!(
-            backend.read_task_usage(&threads, &token),
+            backend.read_task_usage(&threads, &token).await,
             Err(RequestError::InvalidRequest)
         );
     }
     assert!(client.requests.lock().unwrap().is_empty());
     let hundred: Vec<_> = oversized.iter().take(100).map(String::as_str).collect();
-    backend.read_thread_usage(&hundred, &token).unwrap();
+    backend.read_thread_usage(&hundred, &token).await.unwrap();
     backend
         .read_task_usage(
             &[thread("root", (0..999).map(|id| id.to_string()).collect())],
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(client.requests.lock().unwrap().len(), 2);
 }
 
-#[test]
-fn task_usage_preserves_decimal_balances_partial_results_and_descendant_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_usage_preserves_decimal_balances_partial_results_and_descendant_scope() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let threads = [TaskUsageThread {
@@ -115,7 +120,7 @@ fn task_usage_preserves_decimal_balances_partial_results_and_descendant_scope() 
         &json!({"data_as_of":"2026-09-22","threads":[row.clone()]}).to_string(),
     );
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-    let usage = backend.read_task_usage(&threads, &token).unwrap();
+    let usage = backend.read_task_usage(&threads, &token).await.unwrap();
     assert_eq!(usage.threads[0].data_status, TaskUsageStatus::Partial);
     assert_eq!(
         usage.threads[0].amounts.five_hour_limit_percent,
@@ -142,14 +147,15 @@ fn task_usage_preserves_decimal_balances_partial_results_and_descendant_scope() 
         assert_eq!(
             Client::new(&client, &target, RouteStyle::ChatGpt)
                 .unwrap()
-                .read_task_usage(&threads, &token),
+                .read_task_usage(&threads, &token)
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }
 }
 
-#[test]
-fn task_usage_rejects_invalid_credit_amounts_in_totals_and_groups() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_usage_rejects_invalid_credit_amounts_in_totals_and_groups() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let query = [TaskUsageThread {
@@ -178,7 +184,8 @@ fn task_usage_rejects_invalid_credit_amounts_in_totals_and_groups() {
             let client = Transport::response(200, &json!({"threads":[row]}).to_string());
             let result = Client::new(&client, &target, RouteStyle::ChatGpt)
                 .unwrap()
-                .read_task_usage(&query, &token);
+                .read_task_usage(&query, &token)
+                .await;
             assert_eq!(
                 result,
                 Err(RequestError::InvalidResponse),
@@ -188,8 +195,8 @@ fn task_usage_rejects_invalid_credit_amounts_in_totals_and_groups() {
     }
 }
 
-#[test]
-fn task_usage_preserves_signed_decimal_and_exponent_notation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_usage_preserves_signed_decimal_and_exponent_notation() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let query = [TaskUsageThread {
@@ -211,6 +218,7 @@ fn task_usage_preserves_signed_decimal_and_exponent_notation() {
         let response = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_task_usage(&query, &token)
+            .await
             .unwrap();
         assert_eq!(
             response.threads[0].amounts.balance_usage_credits.as_deref(),
@@ -219,8 +227,8 @@ fn task_usage_preserves_signed_decimal_and_exponent_notation() {
     }
 }
 
-#[test]
-fn task_usage_requires_finite_numeric_percentages_without_clamping() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_usage_requires_finite_numeric_percentages_without_clamping() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let query = [TaskUsageThread {
@@ -245,7 +253,8 @@ fn task_usage_requires_finite_numeric_percentages_without_clamping() {
                 assert_eq!(
                     Client::new(&client, &target, RouteStyle::ChatGpt)
                         .unwrap()
-                        .read_task_usage(&query, &token),
+                        .read_task_usage(&query, &token)
+                        .await,
                     Err(RequestError::InvalidResponse),
                     "{location}.{name}: {number}"
                 );
@@ -259,6 +268,7 @@ fn task_usage_requires_finite_numeric_percentages_without_clamping() {
     let response = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_task_usage(&query, &token)
+        .await
         .unwrap();
     assert_eq!(
         response.threads[0].amounts.five_hour_limit_percent,
@@ -270,15 +280,18 @@ fn task_usage_requires_finite_numeric_percentages_without_clamping() {
     );
 }
 
-#[test]
-fn chatgpt_turn_costs_preserve_settlement_and_validate_thread_and_turn_pairs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chatgpt_turn_costs_preserve_settlement_and_validate_thread_and_turn_pairs() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let threads = BTreeMap::from([("thread".into(), vec!["turn".into(), "pending".into()])]);
     let row = json!({"thread_id":"thread","turns":[{"turn_id":"turn","estimated_usage_usd_micros":7,"settled_response_ids":["response-1"]},{"turn_id":"pending"}]});
     let client = Transport::response(200, &json!({"threads":[row.clone()]}).to_string());
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-    let costs = backend.query_chatgpt_turn_costs(&threads, &token).unwrap();
+    let costs = backend
+        .query_chatgpt_turn_costs(&threads, &token)
+        .await
+        .unwrap();
     assert_eq!(
         costs[0].turns[0].settled_response_ids.as_ref().unwrap(),
         &["response-1"]
@@ -299,7 +312,8 @@ fn chatgpt_turn_costs_preserve_settlement_and_validate_thread_and_turn_pairs() {
         assert_eq!(
             Client::new(&client, &target, RouteStyle::ChatGpt)
                 .unwrap()
-                .query_chatgpt_turn_costs(&threads, &token),
+                .query_chatgpt_turn_costs(&threads, &token)
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }
@@ -309,15 +323,15 @@ fn chatgpt_turn_costs_preserve_settlement_and_validate_thread_and_turn_pairs() {
         BTreeMap::from([("thread".into(), vec!["turn".into(), "turn".into()])]),
     ] {
         assert_eq!(
-            backend.query_chatgpt_turn_costs(&threads, &token),
+            backend.query_chatgpt_turn_costs(&threads, &token).await,
             Err(RequestError::InvalidRequest)
         );
     }
     assert_eq!(client.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn api_key_costs_use_the_explicit_origin_auth_and_provider_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn api_key_costs_use_the_explicit_origin_auth_and_provider_scope() {
     let target = ResolvedApiTarget::new(
         "https://billing.example.test/v1",
         vec![
@@ -338,6 +352,7 @@ fn api_key_costs_use_the_explicit_origin_auth_and_provider_scope() {
     let backend = Client::new(&client, &target, RouteStyle::Codex).unwrap();
     let costs = backend
         .query_api_key_turn_costs(&["priced".into(), "pending".into()], &token)
+        .await
         .unwrap();
     assert_eq!(costs[0].total_usd.as_deref(), Some("0.000000123456789"));
     assert_eq!(costs[1].status, ApiKeyTurnCostStatus::Pending);
@@ -360,12 +375,14 @@ fn api_key_costs_use_the_explicit_origin_auth_and_provider_scope() {
     let cancelled = CancellationSource::new();
     cancelled.cancel();
     assert_eq!(
-        backend.query_api_key_turn_costs(&["priced".into()], &cancelled.token()),
+        backend
+            .query_api_key_turn_costs(&["priced".into()], &cancelled.token())
+            .await,
         Err(RequestError::Cancelled)
     );
     for ids in [vec![], vec!["".into()], vec!["same".into(), "same".into()]] {
         assert_eq!(
-            backend.query_api_key_turn_costs(&ids, &token),
+            backend.query_api_key_turn_costs(&ids, &token).await,
             Err(RequestError::InvalidRequest)
         );
     }
@@ -388,7 +405,8 @@ fn api_key_costs_use_the_explicit_origin_auth_and_provider_scope() {
         assert_eq!(
             Client::new(&client, &target, RouteStyle::Codex)
                 .unwrap()
-                .query_api_key_turn_costs(&["priced".into()], &token),
+                .query_api_key_turn_costs(&["priced".into()], &token)
+                .await,
             Err(expected)
         );
     }

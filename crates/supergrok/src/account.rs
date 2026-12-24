@@ -46,41 +46,45 @@ fn settings_plan(settings: &Settings) -> Option<&str> {
 }
 
 impl SuperGrokOAuth {
-    pub fn models(
+    pub async fn models(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<Vec<CatalogModel>, SuperGrokError> {
-        self.read_backend(account_id, cancellation, |client| {
-            client.read_models(cancellation)
+        self.read_backend(account_id, cancellation, |client, token| {
+            Box::pin(client.read_models(token))
         })
+        .await
     }
 
     /// Refreshes display metadata without replacing the local login identity or rotated tokens.
-    pub fn refresh_account(
+    pub async fn refresh_account(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<Account, SuperGrokError> {
         self.refresh_account_and_settings(account_id, cancellation)
+            .await
             .map(|(account, _)| account)
     }
 
-    fn refresh_account_and_settings(
+    async fn refresh_account_and_settings(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<(Account, Settings), SuperGrokError> {
         let generation = {
-            let _lock = self.lock_credentials()?;
+            let _lock = self.lock_credentials().await?;
             self.check_account(account_id, cancellation)?;
             self.account_reads.fetch_add(1, Ordering::Relaxed) + 1
         };
-        let account = self.read_backend(account_id, cancellation, |client| {
-            client.read_account(cancellation)
-        })?;
+        let account = self
+            .read_backend(account_id, cancellation, |client, token| {
+                Box::pin(client.read_account(token))
+            })
+            .await?;
         {
-            let _lock = self.lock_credentials()?;
+            let _lock = self.lock_credentials().await?;
             check_cancelled(cancellation)?;
             let mut credential = self.active_credential()?.ok_or_else(account_changed)?;
             if self.account_reads.load(Ordering::Relaxed) != generation
@@ -108,10 +112,12 @@ impl SuperGrokOAuth {
             credential.subscription_tier_display = None;
             self.save_account_metadata(&credential, &account)?;
         }
-        let settings = self.read_backend(account_id, cancellation, |client| {
-            client.read_settings(cancellation)
-        })?;
-        let _lock = self.lock_credentials()?;
+        let settings = self
+            .read_backend(account_id, cancellation, |client, token| {
+                Box::pin(client.read_settings(token))
+            })
+            .await?;
+        let _lock = self.lock_credentials().await?;
         check_cancelled(cancellation)?;
         let mut credential = self.active_credential()?.ok_or_else(account_changed)?;
         if self.account_reads.load(Ordering::Relaxed) != generation
@@ -147,15 +153,19 @@ impl SuperGrokOAuth {
         Ok(())
     }
 
-    pub fn read_subscription(
+    pub async fn read_subscription(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<Subscription, SuperGrokError> {
-        let (account, settings) = self.refresh_account_and_settings(account_id, cancellation)?;
-        let billing = self.read_backend(account_id, cancellation, |client| {
-            client.read_billing(cancellation)
-        })?;
+        let (account, settings) = self
+            .refresh_account_and_settings(account_id, cancellation)
+            .await?;
+        let billing = self
+            .read_backend(account_id, cancellation, |client, token| {
+                Box::pin(client.read_billing(token))
+            })
+            .await?;
         self.check_account(account_id, cancellation)?;
         Ok(Subscription {
             account,
@@ -176,35 +186,48 @@ impl SuperGrokOAuth {
         Ok(())
     }
 
-    fn read_backend<T>(
+    async fn read_backend<T>(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
-        read: impl Fn(&Client<'_>) -> Result<T, RequestError>,
+        read: impl for<'a> Fn(
+            &'a Client<'a>,
+            &'a CancellationToken,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<T, RequestError>> + Send + 'a>,
+        > + Send
+        + Sync,
     ) -> Result<T, SuperGrokError> {
         self.check_account(account_id, cancellation)?;
-        let target = self.resolve_target(ash_client::RequestPurpose::Account)?;
+        let target = self
+            .resolve_target(ash_client::RequestPurpose::Account)
+            .await?;
         self.check_account(account_id, cancellation)?;
         if target.account_id != account_id {
             return Err(account_changed());
         }
-        let result =
-            read(&Client::new(self.client.as_ref(), &target.target).map_err(backend_error)?);
+        let result = read(
+            &Client::new(self.client.as_ref(), &target.target).map_err(backend_error)?,
+            cancellation,
+        )
+        .await;
         self.check_account(account_id, cancellation)?;
         let result = match result {
             Err(RequestError::HttpStatus(401)) => {
-                let renewed = self.recover_unauthorized(&target)?;
+                let renewed = self.recover_unauthorized(&target).await?;
                 self.check_account(account_id, cancellation)?;
                 let Some(renewed) = renewed else {
-                    self.note_rejected(&target);
+                    self.note_rejected(&target).await;
                     return Err(backend_error(RequestError::HttpStatus(401)));
                 };
                 let result = read(
                     &Client::new(self.client.as_ref(), &renewed.target).map_err(backend_error)?,
-                );
+                    cancellation,
+                )
+                .await;
                 self.check_account(account_id, cancellation)?;
                 if matches!(result, Err(RequestError::HttpStatus(401))) {
-                    self.note_rejected(&renewed);
+                    self.note_rejected(&renewed).await;
                 }
                 result
             }

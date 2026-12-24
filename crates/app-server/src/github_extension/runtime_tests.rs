@@ -1,32 +1,43 @@
 use super::*;
-use ash_http_client::HttpClientError;
-use ash_http_client::HttpResponse;
 
 struct Credentials;
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for Credentials {
-    fn authorization(&self) -> Result<GitHubAuthorization, ash_login::LoginError> {
+    async fn authorization(&self) -> Result<GitHubAuthorization, ash_login::LoginError> {
         Ok(GitHubAuthorization {
             host: "github.com".into(),
             account_id: "42".into(),
             grant_id: "grant".into(),
         })
     }
-    fn token(
+    async fn token(
         &self,
         grant: &GitHubAuthorization,
     ) -> Result<ash_secrets::SecretValue, ash_login::LoginError> {
-        assert_eq!(grant, &self.authorization()?);
+        assert_eq!(grant, &self.authorization().await?);
         Ok(ash_secrets::SecretValue::new(b"token".to_vec()))
     }
 }
 struct NoHttp;
 impl HttpClient for NoHttp {
-    fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        panic!("denied requests must not reach HTTP")
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            panic!("denied requests must not reach HTTP")
+        })
     }
 }
-#[test]
-fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
     let profile = tempfile::tempdir().unwrap();
     let policy = Arc::new(
         ash_core_plugins::EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap(),
@@ -35,7 +46,7 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
     assert!(runtime.supervisor.get().is_none());
     assert!(!runtime.is_running());
     let credentials = Arc::new(Credentials);
-    let grant = credentials.authorization().unwrap();
+    let grant = credentials.authorization().await.unwrap();
     let provider = Provider {
         runtime,
         credentials: Some(credentials),
@@ -50,32 +61,36 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
         "https://api.github.com/repos/a/b#fragment",
     ] {
         assert!(
-            ash_async_utils::block_on(provider.service(
+            provider
+                .service(
+                    ExtensionClientOperation::CoreService {
+                        request: CoreServiceRequest::HttpExecute {
+                            method: CoreHttpMethod::Get,
+                            url: url.into(),
+                            headers: vec![],
+                            body: vec![]
+                        }
+                    },
+                    &Access::Account(&grant),
+                    source.token()
+                )
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        provider
+            .service(
                 ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::HttpExecute {
-                        method: CoreHttpMethod::Get,
-                        url: url.into(),
-                        headers: vec![],
-                        body: vec![]
+                    request: CoreServiceRequest::SecretLoad {
+                        key: "provider/github/accounts".into()
                     }
                 },
                 &Access::Account(&grant),
                 source.token()
-            ))
+            )
+            .await
             .is_err()
-        );
-    }
-    assert!(
-        ash_async_utils::block_on(provider.service(
-            ExtensionClientOperation::CoreService {
-                request: CoreServiceRequest::SecretLoad {
-                    key: "provider/github/accounts".into()
-                }
-            },
-            &Access::Account(&grant),
-            source.token()
-        ))
-        .is_err()
     );
     let labels = Access::PublicGet("/repos/team/repo/labels".into());
     let repository =
@@ -125,49 +140,56 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
         (&Access::Offline, CoreHttpMethod::Get, url, vec![]),
     ] {
         assert!(
-            ash_async_utils::block_on(provider.service(
-                ExtensionClientOperation::CoreService {
-                    request: CoreServiceRequest::HttpExecute {
-                        method,
-                        url: target.into(),
-                        headers,
-                        body: vec![],
-                    }
-                },
-                scope,
-                source.token()
-            ))
-            .is_err()
+            provider
+                .service(
+                    ExtensionClientOperation::CoreService {
+                        request: CoreServiceRequest::HttpExecute {
+                            method,
+                            url: target.into(),
+                            headers,
+                            body: vec![],
+                        }
+                    },
+                    scope,
+                    source.token()
+                )
+                .await
+                .is_err()
         );
     }
     let mut other = grant.clone();
     other.grant_id = "different".into();
     assert!(
-        ash_async_utils::block_on(provider.service(
-            ExtensionClientOperation::BackendRequest {
-                capability: "authentication.github".into(),
-                method: "receiveData".into(),
-                params: serde_json::to_value(GitHubAuthenticationRequest::Token(other)).unwrap(),
-                progress: None
-            },
-            &Access::Account(&grant),
-            source.token()
-        ))
-        .is_err()
+        provider
+            .service(
+                ExtensionClientOperation::BackendRequest {
+                    capability: "authentication.github".into(),
+                    method: "receiveData".into(),
+                    params: serde_json::to_value(GitHubAuthenticationRequest::Token(other))
+                        .unwrap(),
+                    progress: None
+                },
+                &Access::Account(&grant),
+                source.token()
+            )
+            .await
+            .is_err()
     );
     assert!(
-        ash_async_utils::block_on(provider.service(
-            ExtensionClientOperation::CoreService {
-                request: CoreServiceRequest::HttpExecute {
-                    method: CoreHttpMethod::Post,
-                    url: "https://api.github.com/repos/a/b/issues".into(),
-                    headers: vec![],
-                    body: vec![]
-                }
-            },
-            &Access::PublicGet("/search/issues".into()),
-            source.token()
-        ))
-        .is_err()
+        provider
+            .service(
+                ExtensionClientOperation::CoreService {
+                    request: CoreServiceRequest::HttpExecute {
+                        method: CoreHttpMethod::Post,
+                        url: "https://api.github.com/repos/a/b/issues".into(),
+                        headers: vec![],
+                        body: vec![]
+                    }
+                },
+                &Access::PublicGet("/search/issues".into()),
+                source.token()
+            )
+            .await
+            .is_err()
     );
 }

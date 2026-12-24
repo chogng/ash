@@ -50,6 +50,7 @@ impl CatalogTools {
     }
 }
 
+#[async_trait::async_trait]
 impl ToolService for CatalogTools {
     fn conditional_tool_definitions(&self) -> Vec<ToolDefinition> {
         self.conditional.clone()
@@ -68,7 +69,7 @@ impl ToolService for CatalogTools {
         }]
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         call: &ToolCall,
         uri: &str,
@@ -83,32 +84,43 @@ impl ToolService for CatalogTools {
         ))
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(call.name.as_str()),
-                ActionKind::SystemOperation,
-                call.name.to_string(),
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::McpServer, "test-server"),
-            SandboxCompatibility::NotApplicable {
-                reason: "test".into(),
-            },
-            ActionPolicyRevision::new("test-mcp-v1"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(call.name.as_str()),
+                    ActionKind::SystemOperation,
+                    call.name.to_string(),
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::McpServer, "test-server"),
+                SandboxCompatibility::NotApplicable {
+                    reason: "test".into(),
+                },
+                ActionPolicyRevision::new("test-mcp-v1"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Success(format!(
-            "{}:{}",
-            call.name, call.arguments
-        )))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            Ok(ToolExecutionOutput::Success(format!(
+                "{}:{}",
+                call.name, call.arguments
+            )))
+        })
     }
 }
 
@@ -119,13 +131,16 @@ impl core_api::ActionPolicyService for CatalogPolicy {
         "test-policy".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-        Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
-            grant_id: ash_action_policy::GrantId::new("test"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
+                grant_id: ash_action_policy::GrantId::new("test"),
+            })
         })
     }
 }
@@ -192,8 +207,8 @@ fn tool_count_threshold_switches_the_entire_mcp_catalog() {
     );
 }
 
-#[test]
-fn catalog_changes_keep_meta_definitions_stable_and_reject_previous_bindings() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_changes_keep_meta_definitions_stable_and_reject_previous_bindings() {
     let original = compose_mcp(Arc::new(CatalogTools::with_count(16))).tools;
     let updated = compose_mcp(Arc::new(CatalogTools {
         connection_generation: 2,
@@ -210,7 +225,10 @@ fn catalog_changes_keep_meta_definitions_stable_and_reject_previous_bindings() {
         name: ToolName::new(MCP_SEARCH_TOOLS_NAME).unwrap(),
         arguments: serde_json::json!({"query": "tool 7"}),
     };
-    let review = original.prepare(&search).unwrap();
+    let review = original
+        .prepare_with_facts(&search, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
     let ash_action_policy::ExecutionDecision::RunUnsandboxed { grant_id } =
         decide_mcp_catalog_search(&review, &cancellation.token()).unwrap()
@@ -218,11 +236,15 @@ fn catalog_changes_keep_meta_definitions_stable_and_reject_previous_bindings() {
         panic!("catalog search must receive its read-only grant");
     };
     let ToolExecutionOutput::Success(result) = original
-        .execute(
+        .execute_async(
             &search,
             &ToolAuthorization::UnsandboxedGrant { grant_id },
             &cancellation.token(),
+            &ash_core::ToolExecutionFacts::test_turn(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
         )
+        .await
         .unwrap()
     else {
         panic!("catalog search must succeed");
@@ -239,9 +261,13 @@ fn catalog_changes_keep_meta_definitions_stable_and_reject_previous_bindings() {
             "arguments": {"value": 7}
         }),
     };
-    original.prepare(&call).unwrap();
+    original
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let resource = original
         .read_resource(&call, "docs://result", &cancellation.token())
+        .await
         .unwrap();
     assert!(
         matches!(resource.data, ash_protocol::ToolOutputArtifactData::Text { text } if text.contains("server__tool_7") && text.contains("\"value\":7"))
@@ -249,23 +275,34 @@ fn catalog_changes_keep_meta_definitions_stable_and_reject_previous_bindings() {
     assert!(
         updated
             .read_resource(&call, "docs://result", &cancellation.token())
+            .await
             .is_err()
     );
     assert!(
         original
             .read_resource(&search, "docs://result", &cancellation.token())
+            .await
             .is_err()
     );
-    assert!(updated.prepare(&call).is_err());
     assert!(
         updated
-            .execute(
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .is_err()
+    );
+    assert!(
+        updated
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: ash_action_policy::GrantId::new("test")
                 },
                 &cancellation.token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .is_err()
     );
 }
@@ -295,8 +332,8 @@ fn token_threshold_is_inclusive_and_uses_the_stable_v1_estimate() {
     assert_eq!(model_definitions(meta.as_ref()).len(), 3);
 }
 
-#[test]
-fn large_mcp_catalog_loads_one_bound_definition_through_shared_discovery() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn large_mcp_catalog_loads_one_bound_definition_through_shared_discovery() {
     let combined = compose_mcp(Arc::new(CatalogTools::with_count(512)));
     let before = model_definitions(combined.tools.as_ref());
     assert_eq!(before.len(), 3);
@@ -331,21 +368,30 @@ fn large_mcp_catalog_loads_one_bound_definition_through_shared_discovery() {
             name: ToolName::new(name).unwrap(),
             arguments,
         };
-        let request = combined.tools.prepare(&call).unwrap();
+        let request = combined
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         let ash_action_policy::ExecutionDecision::RunUnsandboxed { grant_id } = combined
             .policy
-            .decide(&request, &cancellation.token())
+            .decide_async(None, &request, &cancellation.token())
+            .await
             .unwrap()
         else {
             panic!("discovery requires its host grant");
         };
         let ToolExecutionOutput::Success(output) = combined
             .tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant { grant_id },
                 &cancellation.token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort,
             )
+            .await
             .unwrap()
         else {
             panic!("discovery did not find the exact tool");
@@ -409,49 +455,52 @@ async fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal(
     }
 
     impl ModelService for ReloadingModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            request: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(request.clone());
-            let output = match requests.len() {
-                1 => {
-                    self.ports.replace(self.replacement.lock().unwrap().take());
-                    ResponseItem::ToolCall(ToolCall {
-                        id: ash_protocol::ToolCallId::new("find").unwrap(),
-                        name: ToolName::new("tool_search").unwrap(),
-                        arguments: json!({"query":"^server__tool_[012]$","strategy":"regex","limit":3}),
-                    })
-                }
-                2 => ResponseItem::ToolCall(ToolCall {
-                    id: ash_protocol::ToolCallId::new("read").unwrap(),
-                    name: ToolName::new("server__tool_0").unwrap(),
-                    arguments: json!({}),
-                }),
-                3 => {
-                    self.ports
-                        .replace(self.small_catalog.lock().unwrap().take());
-                    ResponseItem::Message(ash_protocol::AssistantMessage {
-                        id: "continue".into(),
-                        text: "Finishing the requested work.".into(),
-                        phase: Some(ash_protocol::MessagePhase::Commentary),
-                        citations: None,
-                    })
-                }
-                _ => ResponseItem::Text("done".into()),
-            };
-            let stop_reason = match &output {
-                ResponseItem::ToolCall(_) => StopReason::ToolUse,
-                _ => StopReason::Completed,
-            };
-            Ok(ModelResponse {
-                output: vec![output],
-                usage: None,
-                billing: None,
-                stop_reason,
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            request: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let mut requests = self.requests.lock().unwrap();
+                requests.push(request.clone());
+                let output = match requests.len() {
+                    1 => {
+                        self.ports.replace(self.replacement.lock().unwrap().take());
+                        ResponseItem::ToolCall(ToolCall {
+                            id: ash_protocol::ToolCallId::new("find").unwrap(),
+                            name: ToolName::new("tool_search").unwrap(),
+                            arguments: json!({"query":"^server__tool_[012]$","strategy":"regex","limit":3}),
+                        })
+                    }
+                    2 => ResponseItem::ToolCall(ToolCall {
+                        id: ash_protocol::ToolCallId::new("read").unwrap(),
+                        name: ToolName::new("server__tool_0").unwrap(),
+                        arguments: json!({}),
+                    }),
+                    3 => {
+                        self.ports
+                            .replace(self.small_catalog.lock().unwrap().take());
+                        ResponseItem::Message(ash_protocol::AssistantMessage {
+                            id: "continue".into(),
+                            text: "Finishing the requested work.".into(),
+                            phase: Some(ash_protocol::MessagePhase::Commentary),
+                            citations: None,
+                        })
+                    }
+                    _ => ResponseItem::Text("done".into()),
+                };
+                let stop_reason = match &output {
+                    ResponseItem::ToolCall(_) => StopReason::ToolUse,
+                    _ => StopReason::Completed,
+                };
+                Ok(ModelResponse {
+                    output: vec![output],
+                    usage: None,
+                    billing: None,
+                    stop_reason,
+                })
             })
         }
     }
@@ -577,15 +626,18 @@ async fn tool_search_revalidates_bindings_and_the_turn_survives_catalog_removal(
     )));
 }
 
-#[test]
-fn meta_call_requires_the_exact_search_result_binding() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn meta_call_requires_the_exact_search_result_binding() {
     let meta = compose_mcp(Arc::new(CatalogTools::with_count(16))).tools;
     let search = ToolCall {
         id: ash_protocol::ToolCallId::new("search").unwrap(),
         name: ToolName::new(MCP_SEARCH_TOOLS_NAME).unwrap(),
         arguments: serde_json::json!({"query": "tool 7"}),
     };
-    let review = meta.prepare(&search).unwrap();
+    let review = meta
+        .prepare_with_facts(&search, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let ash_action_policy::ExecutionDecision::RunUnsandboxed { grant_id } =
         decide_mcp_catalog_search(&review, &ash_async_utils::CancellationSource::new().token())
             .unwrap()
@@ -593,11 +645,15 @@ fn meta_call_requires_the_exact_search_result_binding() {
         panic!("search must receive an internal read-only grant");
     };
     let ToolExecutionOutput::Success(output) = meta
-        .execute(
+        .execute_async(
             &search,
             &ToolAuthorization::UnsandboxedGrant { grant_id },
             &ash_async_utils::CancellationSource::new().token(),
+            &ash_core::ToolExecutionFacts::test_turn(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
         )
+        .await
         .unwrap()
     else {
         panic!("search must succeed");
@@ -615,29 +671,34 @@ fn meta_call_requires_the_exact_search_result_binding() {
         }),
     };
     assert_eq!(
-        meta.prepare(&call).unwrap().provenance().source(),
+        meta.prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap()
+            .provenance()
+            .source(),
         &ActionSource::McpServer
     );
     assert!(matches!(
-        meta.execute(
-            &call,
-            &ToolAuthorization::UnsandboxedGrant {
+        meta.execute_async(&call,&ToolAuthorization::UnsandboxedGrant {
                 grant_id: ash_action_policy::GrantId::new("test")
-            },
-            &ash_async_utils::CancellationSource::new().token(),
-        )
+            },&ash_async_utils::CancellationSource::new().token(),&ash_core::ToolExecutionFacts::test_turn(),std::sync::Arc::new(ash_core::test_support::TestToolPort),&mut ash_core::test_support::TestToolPort).await
         .unwrap(),
         ToolExecutionOutput::Success(result) if result.contains("server__tool_7")
     ));
 
     let mut invalid = call.clone();
     invalid.arguments["arguments"] = serde_json::json!([]);
-    assert!(matches!(meta.prepare(&invalid), Err(CoreError::Policy(_))));
+    assert!(matches!(
+        meta.prepare_with_facts(&invalid, &ash_core::ToolExecutionFacts::test_turn())
+            .await,
+        Err(CoreError::Policy(_))
+    ));
 
     let mut forged = call;
     forged.arguments["definition_digest"] = serde_json::json!("sha256:forged");
     assert!(
-        meta.prepare(&forged)
+        meta.prepare_with_facts(&forged, &ash_core::ToolExecutionFacts::test_turn())
+            .await
             .unwrap_err()
             .to_string()
             .contains("use search_tools first")
@@ -686,17 +747,20 @@ async fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn
 
         struct CatalogModel(Mutex<VecDeque<ModelResponse>>);
         impl ModelService for CatalogModel {
-            fn invoke(
-                &self,
-                _: core_api::ModelSelection<'_>,
-                _: &ModelRequest,
-                _: &CancellationToken,
-            ) -> Result<ModelResponse, CoreError> {
-                self.0
-                    .lock()
-                    .unwrap()
-                    .pop_front()
-                    .ok_or_else(|| CoreError::Execution("unexpected model call".into()))
+            fn execute_async<'a>(
+                &'a self,
+                _: core_api::ModelSelection<'a>,
+                _: &'a ModelRequest,
+                _: &'a CancellationToken,
+                _: Option<&'a mut dyn core_api::ModelStreamSink>,
+            ) -> core_api::ModelFuture<'a> {
+                Box::pin(async move {
+                    self.0
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .ok_or_else(|| CoreError::Execution("unexpected model call".into()))
+                })
             }
         }
         struct CountedTools {
@@ -707,18 +771,29 @@ async fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn
             fn definitions(&self) -> Vec<ToolDefinition> {
                 self.inner.definitions()
             }
-            fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-                self.inner.prepare(call)
+            fn prepare_with_facts<'a>(
+                &'a self,
+                call: &'a ToolCall,
+                facts: &'a ash_core::ToolExecutionFacts,
+            ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+                Box::pin(async move { self.inner.prepare_with_facts(call, facts).await })
             }
-            fn execute(
-                &self,
-                call: &ToolCall,
-                authorization: &ToolAuthorization,
-                cancellation: &CancellationToken,
-            ) -> Result<ToolExecutionOutput, CoreError> {
-                self.calls
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                self.inner.execute(call, authorization, cancellation)
+            fn execute_async<'a>(
+                &'a self,
+                call: &'a ToolCall,
+                authorization: &'a ToolAuthorization,
+                cancellation: &'a CancellationToken,
+                facts: &'a ash_core::ToolExecutionFacts,
+                interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+                sink: &'a mut dyn ash_core::ToolOutputSink,
+            ) -> ash_core::ToolServiceFuture<'a> {
+                Box::pin(async move {
+                    self.calls
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    self.inner
+                        .execute_async(call, authorization, cancellation, facts, interactions, sink)
+                        .await
+                })
             }
         }
         let actual = Arc::new(CountedTools {

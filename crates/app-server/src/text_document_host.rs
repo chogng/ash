@@ -15,7 +15,6 @@ use ash_app_server_protocol::protocol::text_document::TextDocumentReadResult;
 use ash_app_server_protocol::protocol::text_document::TextDocumentReferencesResult;
 use ash_app_server_protocol::protocol::text_document::TextDocumentReleaseParams;
 use ash_app_server_protocol::protocol::text_document::TextDocumentSymbolParams;
-use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Authorization;
 use ash_file_system::FileContent;
@@ -385,54 +384,52 @@ impl ConnectionDocuments {
 }
 
 impl TextDocumentEditor for ConnectionDocuments {
-    fn open_documents(
-        &self,
-        root: &Path,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<TextDocumentContent>, TextDocumentError> {
-        let result: TextDocumentListResult = self
-            .clients
-            .request(
-                self.owner,
-                host_requests::TextDocumentList,
-                &TextDocumentListParams {
-                    root: root.to_string_lossy().into_owned(),
-                },
-                cancellation,
-            )
-            .map_err(read_error)?;
-        match result {
-            TextDocumentListResult::Documents { documents } => Ok(documents
-                .into_iter()
-                .map(|document| TextDocumentContent {
-                    path: root.join(document.relative_path),
-                    text: document.text,
-                })
-                .collect()),
-            TextDocumentListResult::Failed { message } => Err(TextDocumentError::Failed(message)),
-        }
+    fn open_documents<'a>(
+        &'a self,
+        root: &'a Path,
+        cancellation: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Vec<TextDocumentContent>> {
+        Box::pin(async move {
+            let result: TextDocumentListResult = self
+                .clients
+                .request_async(
+                    self.owner,
+                    host_requests::TextDocumentList,
+                    &TextDocumentListParams {
+                        root: root.to_string_lossy().into_owned(),
+                    },
+                    cancellation,
+                )
+                .await
+                .map_err(read_error)?;
+            match result {
+                TextDocumentListResult::Documents { documents } => Ok(documents
+                    .into_iter()
+                    .map(|document| TextDocumentContent {
+                        path: root.join(document.relative_path),
+                        text: document.text,
+                    })
+                    .collect()),
+                TextDocumentListResult::Failed { message } => {
+                    Err(TextDocumentError::Failed(message))
+                }
+            }
+        })
     }
 
-    fn read_with_policy(
-        &self,
-        _path: &Path,
-        _policy: &ash_file_access::PathAccessPolicy,
-        _cancellation: &CancellationToken,
-    ) -> Result<Option<TextDocumentSnapshot>, TextDocumentError> {
-        // A relative policy alone cannot authorize deferred IO against a directory.
-        Err(TextDocumentError::Unavailable)
+    fn read_with_policy<'a>(
+        &'a self,
+        _path: &'a Path,
+        _policy: &'a ash_file_access::PathAccessPolicy,
+        _cancellation: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Option<TextDocumentSnapshot>> {
+        Box::pin(async move {
+            // A relative policy alone cannot authorize deferred IO against a directory.
+            Err(TextDocumentError::Unavailable)
+        })
     }
 
-    fn read_authorized(
-        &self,
-        path: &Path,
-        authorization: &Authorization,
-        cancellation: &CancellationToken,
-    ) -> Result<Option<TextDocumentSnapshot>, TextDocumentError> {
-        ash_async_utils::block_on(self.read_authorized_async(path, authorization, cancellation))
-    }
-
-    fn read_authorized_async<'a>(
+    fn read_authorized<'a>(
         &'a self,
         path: &'a Path,
         authorization: &'a Authorization,
@@ -465,16 +462,7 @@ impl TextDocumentEditor for ConnectionDocuments {
         })
     }
 
-    fn apply_with_policy(
-        &self,
-        changes: Vec<TextDocumentChange>,
-        _policy: &ash_file_access::PathAccessPolicy,
-        cancellation: &CancellationToken,
-    ) -> Result<(), TextDocumentError> {
-        ash_async_utils::block_on(self.apply_with_policy_async(changes, _policy, cancellation))
-    }
-
-    fn apply_with_policy_async<'a>(
+    fn apply_with_policy<'a>(
         &'a self,
         changes: Vec<TextDocumentChange>,
         _policy: &'a ash_file_access::PathAccessPolicy,
@@ -545,11 +533,10 @@ impl TextDocumentEditor for ConnectionDocuments {
         if snapshots.is_empty() {
             return;
         }
-        let _ = self.clients.request(
+        let _ = self.clients.send_cleanup(
             self.owner,
             host_requests::TextDocumentRelease,
             &TextDocumentReleaseParams { snapshots },
-            &CancellationSource::new().token(),
         );
     }
 }

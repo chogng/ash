@@ -21,7 +21,7 @@ impl<'a> SessionRuntimeRequestProcessor<'a> {
             request_scheduler,
         }
     }
-    pub(super) fn invoke(
+    pub(super) async fn invoke(
         runtimes: Option<&Arc<crate::session_runtime_provider::SessionRuntimeProvider>>,
         params: &Value,
         cancellation: &ash_async_utils::CancellationToken,
@@ -32,6 +32,7 @@ impl<'a> SessionRuntimeRequestProcessor<'a> {
             runtimes.ok_or_else(|| RpcError::new(-32601, AppServerErrorName::MethodNotFound))?;
         let value = runtimes
             .invoke(&params.provider_id, params.request, cancellation)
+            .await
             .map_err(|error| {
                 RpcError::with_details(-32603, AppServerErrorName::InternalError, error)
             })?;

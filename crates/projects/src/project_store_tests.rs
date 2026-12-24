@@ -216,8 +216,8 @@ fn sqlite_project_deletion_survives_reopen_and_replays_its_receipt() {
     );
 }
 
-#[test]
-fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("projects.sqlite3");
     let projects = ProjectCoordinator::new(Arc::new(
@@ -232,7 +232,13 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
     projects.apply(a.clone()).unwrap();
     projects.apply(b.clone()).unwrap();
     let session = SessionId::new("session").unwrap();
-    assert!(projects.active_for_session(&session).unwrap().is_none());
+    assert!(
+        projects
+            .active_for_session(&session)
+            .await
+            .unwrap()
+            .is_none()
+    );
     for (index, command) in [
         ProjectCommand::LinkSession {
             session_id: SessionId::new("session").unwrap(),
@@ -258,7 +264,11 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
         assert_eq!(projects.read(&a.project_id).unwrap(), before);
         if index == 0 {
             assert_eq!(
-                projects.active_for_session(&session).unwrap().as_ref(),
+                projects
+                    .active_for_session(&session)
+                    .await
+                    .unwrap()
+                    .as_ref(),
                 Some(&before)
             );
         }
@@ -270,7 +280,7 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
         assert!(projects.apply(original).unwrap().previous_owners.is_empty());
         assert_eq!(projects.read(&a.project_id).unwrap(), previous);
         assert_eq!(
-            projects.active_for_session(&session).unwrap(),
+            projects.active_for_session(&session).await.unwrap(),
             Some(moved.project)
         );
     }
@@ -279,15 +289,19 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
     ));
     let destination = reopened.read(&b.project_id).unwrap();
     assert_eq!(
-        reopened.active_for_session(&session).unwrap().as_ref(),
+        reopened
+            .active_for_session(&session)
+            .await
+            .unwrap()
+            .as_ref(),
         Some(&destination)
     );
     assert_eq!(destination.session_ids.len(), 1);
     assert_eq!(destination.external_conversation_ids.len(), 1);
 }
 
-#[test]
-fn legacy_duplicate_memberships_are_repaired_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn legacy_duplicate_memberships_are_repaired_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let a = create_request();
@@ -329,6 +343,7 @@ fn legacy_duplicate_memberships_are_repaired_once() {
         assert_eq!(
             reopened
                 .active_for_session(&SessionId::new("same").unwrap())
+                .await
                 .unwrap()
                 .as_ref(),
             Some(&owner)

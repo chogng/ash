@@ -36,13 +36,25 @@ impl ScriptedClient {
 }
 
 impl OperationClient for ScriptedClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+        })
     }
 }
 
@@ -92,21 +104,21 @@ fn client_for(provider: GlmProvider) -> Arc<ScriptedClient> {
     Arc::new(ScriptedClient::new(bodies))
 }
 
-#[test]
-fn account_login_acquires_private_coding_plan_credentials_for_each_region() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_login_acquires_private_coding_plan_credentials_for_each_region() {
     for provider in [GlmProvider::BigModel, GlmProvider::Zai] {
         let client = client_for(provider);
         let secrets = Arc::new(MemorySecretStore::default());
         let auth = GlmOAuth::with_client(provider, secrets.clone(), client.clone());
         let driver: Arc<dyn InteractiveLoginDriver> = auth.clone();
-        let service = Arc::new(LoginService::new(driver).unwrap());
+        let service = Arc::new(LoginService::new(driver).await.unwrap());
         auth.install_login_service(&service).unwrap();
         let (sender, receiver) = mpsc::channel();
         service
             .install_events(Arc::new(CompletionEvents(sender)))
             .unwrap();
 
-        let started = service.begin(provider.login_method()).unwrap();
+        let started = service.begin(provider.login_method()).await.unwrap();
         assert!(
             matches!(started, BeginLogin::Browser { authorization_url, .. } if authorization_url == "https://zcode.z.ai/authorize")
         );
@@ -145,30 +157,36 @@ fn account_login_acquires_private_coding_plan_credentials_for_each_region() {
             serde_json::json!({"provider":provider.oauth_id()})
         );
         drop(requests);
-        service.logout_provider(provider.provider_id()).unwrap();
+        service
+            .logout_provider(provider.provider_id())
+            .await
+            .unwrap();
         assert!(auth.api_target().is_err());
     }
 }
 
-#[test]
-fn cancelled_login_does_not_save_a_model_credential() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_login_does_not_save_a_model_credential() {
     let provider = GlmProvider::BigModel;
     let client = Arc::new(ScriptedClient::new(vec![init_response()]));
     let secrets = Arc::new(MemorySecretStore::default());
     let auth = GlmOAuth::with_client(provider, secrets.clone(), client);
-    let service =
-        Arc::new(LoginService::new(auth.clone() as Arc<dyn InteractiveLoginDriver>).unwrap());
+    let service = Arc::new(
+        LoginService::new(auth.clone() as Arc<dyn InteractiveLoginDriver>)
+            .await
+            .unwrap(),
+    );
     auth.install_login_service(&service).unwrap();
-    let started = service.begin(provider.login_method()).unwrap();
+    let started = service.begin(provider.login_method()).await.unwrap();
     assert_eq!(
-        service.cancel(started.login_id()).unwrap(),
+        service.cancel(started.login_id()).await.unwrap(),
         CancelLoginOutcome::Cancelled
     );
     assert!(secrets.load(&provider.credential_key()).unwrap().is_none());
 }
 
-#[test]
-fn zcode_coding_plan_credentials_are_read_live_without_copying_them() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_coding_plan_credentials_are_read_live_without_copying_them() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     let write_account = |identity: &str, key: &str| {
@@ -187,14 +205,14 @@ fn zcode_coding_plan_credentials_are_read_live_without_copying_them() {
         Arc::new(ScriptedClient::new(Vec::new())),
         Some(zcode::ZCodeCredentials::at(path.clone())),
     );
-    let account = auth.read_account().unwrap().unwrap();
+    let account = auth.read_account().await.unwrap().unwrap();
     assert_eq!(account.account.account_id, "user-1");
     let first = auth.api_target().unwrap();
     assert_eq!(first.account_id, "user-1");
     assert_eq!(first.target.headers()[0].value(), "Bearer key-1.secret");
     let service = LoginService::deferred(auth.clone() as Arc<dyn InteractiveLoginDriver>);
     assert!(matches!(
-        service.begin(LoginMethod::ZaiBrowser).unwrap(),
+        service.begin(LoginMethod::ZaiBrowser).await.unwrap(),
         BeginLogin::Connected { .. }
     ));
     assert!(
@@ -206,22 +224,23 @@ fn zcode_coding_plan_credentials_are_read_live_without_copying_them() {
     let external_bytes = std::fs::read(&path).unwrap();
     service
         .logout_provider(GlmProvider::Zai.provider_id())
+        .await
         .unwrap();
-    assert!(auth.read_account().unwrap().is_none());
+    assert!(auth.read_account().await.unwrap().is_none());
     assert!(auth.api_target().is_err());
     assert_eq!(std::fs::read(&path).unwrap(), external_bytes);
 
     write_account("user-2", "key-2.secret");
-    assert!(auth.read_account().unwrap().is_none());
+    assert!(auth.read_account().await.unwrap().is_none());
     let restarted = GlmOAuth::with_client_and_zcode(
         GlmProvider::Zai,
         secrets.clone(),
         Arc::new(ScriptedClient::new(Vec::new())),
         Some(zcode::ZCodeCredentials::at(path.clone())),
     );
-    assert!(restarted.read_account().unwrap().is_none());
+    assert!(restarted.read_account().await.unwrap().is_none());
     assert!(matches!(
-        service.begin(LoginMethod::ZaiBrowser).unwrap(),
+        service.begin(LoginMethod::ZaiBrowser).await.unwrap(),
         BeginLogin::Connected { .. }
     ));
     let next = auth.api_target().unwrap();
@@ -236,8 +255,8 @@ fn zcode_coding_plan_credentials_are_read_live_without_copying_them() {
     );
 }
 
-#[test]
-fn disconnect_is_persisted_per_connection_and_reconnect_preserves_zcode() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_is_persisted_per_connection_and_reconnect_preserves_zcode() {
     for provider in [
         GlmProvider::BigModel,
         GlmProvider::Zai,
@@ -300,15 +319,16 @@ fn disconnect_is_persisted_per_connection_and_reconnect_preserves_zcode() {
             auth.clone() as Arc<dyn InteractiveLoginDriver>,
             other.clone() as Arc<dyn InteractiveLoginDriver>,
         ])
+        .await
         .unwrap();
-        login.logout_provider(provider.provider_id()).unwrap();
-        assert!(auth.read_account().unwrap().is_none());
-        assert!(make_auth(provider).read_account().unwrap().is_none());
+        login.logout_provider(provider.provider_id()).await.unwrap();
+        assert!(auth.read_account().await.unwrap().is_none());
+        assert!(make_auth(provider).read_account().await.unwrap().is_none());
         assert!(auth.api_target().is_err());
         assert!(secrets.load(&provider.credential_key()).unwrap().is_none());
-        assert!(other.read_account().unwrap().is_some());
+        assert!(other.read_account().await.unwrap().is_some());
         assert!(matches!(
-            login.begin(provider.login_method()).unwrap(),
+            login.begin(provider.login_method()).await.unwrap(),
             BeginLogin::Connected { .. }
         ));
         assert_eq!(auth.account_id().unwrap().as_deref(), Some("user-1"));
@@ -322,8 +342,8 @@ fn disconnect_is_persisted_per_connection_and_reconnect_preserves_zcode() {
     }
 }
 
-#[test]
-fn zcode_account_without_coding_plan_key_allows_ash_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_account_without_coding_plan_key_allows_ash_login() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     std::fs::write(
@@ -337,15 +357,15 @@ fn zcode_account_without_coding_plan_key_allows_ash_login() {
         Arc::new(ScriptedClient::new(vec![init_response()])),
         Some(zcode::ZCodeCredentials::at(path)),
     );
-    assert!(auth.read_account().unwrap().is_none());
+    assert!(auth.read_account().await.unwrap().is_none());
     assert!(auth.api_target().is_err());
     let service = LoginService::deferred(auth as Arc<dyn InteractiveLoginDriver>);
-    let started = service.begin(LoginMethod::ZaiBrowser).unwrap();
+    let started = service.begin(LoginMethod::ZaiBrowser).await.unwrap();
     assert!(matches!(&started, BeginLogin::Browser { .. }));
 }
 
-#[test]
-fn zcode_bigmodel_profile_without_coding_plan_key_is_disconnected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_bigmodel_profile_without_coding_plan_key_is_disconnected() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     std::fs::write(
@@ -362,11 +382,11 @@ fn zcode_bigmodel_profile_without_coding_plan_key_is_disconnected() {
         Arc::new(ScriptedClient::new(Vec::new())),
         Some(zcode::ZCodeCredentials::at(path)),
     );
-    assert!(auth.read_account().unwrap().is_none());
+    assert!(auth.read_account().await.unwrap().is_none());
 }
 
-#[test]
-fn zcode_account_with_empty_coding_plan_key_allows_ash_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_account_with_empty_coding_plan_key_allows_ash_login() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     let provider = "account:bigmodel-individual-coding-plan";
@@ -385,16 +405,16 @@ fn zcode_account_with_empty_coding_plan_key_allows_ash_login() {
         Arc::new(ScriptedClient::new(vec![init_response()])),
         Some(zcode::ZCodeCredentials::at(path)),
     );
-    assert!(auth.read_account().unwrap().is_none());
+    assert!(auth.read_account().await.unwrap().is_none());
     let service = LoginService::deferred(auth as Arc<dyn InteractiveLoginDriver>);
     assert!(matches!(
-        service.begin(LoginMethod::BigModelBrowser).unwrap(),
+        service.begin(LoginMethod::BigModelBrowser).await.unwrap(),
         BeginLogin::Browser { .. }
     ));
 }
 
-#[test]
-fn zcode_reuse_precedes_ash_login_until_zcode_is_unusable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_reuse_precedes_ash_login_until_zcode_is_unusable() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     let provider = "account:bigmodel-individual-coding-plan";
@@ -427,7 +447,7 @@ fn zcode_reuse_precedes_ash_login_until_zcode_is_unusable() {
         Arc::new(ScriptedClient::new(Vec::new())),
         Some(zcode::ZCodeCredentials::at(path.clone())),
     );
-    let external = auth.read_account().unwrap().unwrap();
+    let external = auth.read_account().await.unwrap().unwrap();
     assert_eq!(external.account.account_id, "zcode-person");
     assert_eq!(
         auth.api_target().unwrap().target.headers()[0].value(),
@@ -435,18 +455,18 @@ fn zcode_reuse_precedes_ash_login_until_zcode_is_unusable() {
     );
 
     write_zcode("enc:v1:invalid");
-    let account = auth.read_account().unwrap().unwrap();
+    let account = auth.read_account().await.unwrap().unwrap();
     assert_eq!(account.account.account_id, "ash-person");
     let target = auth.api_target().unwrap();
     assert_eq!(target.account_id, "ash-person");
     assert_eq!(target.target.headers()[0].value(), "Bearer ash-key.secret");
-    auth.logout(&account.account).unwrap();
-    assert!(auth.read_account().unwrap().is_none());
+    auth.logout(&account.account).await.unwrap();
+    assert!(auth.read_account().await.unwrap().is_none());
     assert!(path.exists());
 }
 
-#[test]
-fn zcode_bigmodel_account_uses_its_own_request_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_bigmodel_account_uses_its_own_request_key() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     std::fs::write(
@@ -471,13 +491,13 @@ fn zcode_bigmodel_account_uses_its_own_request_key() {
         "Bearer bigmodel-key.secret"
     );
     assert_eq!(
-        auth.read_account().unwrap().unwrap().email.as_deref(),
+        auth.read_account().await.unwrap().unwrap().email.as_deref(),
         Some("person@example.test")
     );
 }
 
-#[test]
-fn zcode_zai_profile_identifies_the_matching_account_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zcode_zai_profile_identifies_the_matching_account_key() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("credentials.json");
     std::fs::write(
@@ -495,7 +515,7 @@ fn zcode_zai_profile_identifies_the_matching_account_key() {
         Arc::new(ScriptedClient::new(Vec::new())),
         Some(zcode::ZCodeCredentials::at(path)),
     );
-    let account = auth.read_account().unwrap().unwrap();
+    let account = auth.read_account().await.unwrap().unwrap();
     assert_eq!(account.account.account_id, "zai-user");
     assert_eq!(account.display_name.as_deref(), Some("Zai User"));
     assert_eq!(
@@ -527,8 +547,8 @@ fn jwt(subject: &str) -> String {
     )
 }
 
-#[test]
-fn start_plan_browser_login_keeps_the_zcode_jwt_without_creating_a_coding_plan_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_plan_browser_login_keeps_the_zcode_jwt_without_creating_a_coding_plan_key() {
     for provider in [GlmProvider::BigModelStartPlan, GlmProvider::ZaiStartPlan] {
         let token = jwt("user-1");
         let ready = serde_json::json!({"code":0,"data":{"status":"ready","token":token,"user":{"user_id":"user-1"}}});
@@ -538,13 +558,13 @@ fn start_plan_browser_login_keeps_the_zcode_jwt_without_creating_a_coding_plan_k
         ]));
         let secrets = Arc::new(MemorySecretStore::default());
         let auth = GlmOAuth::with_client(provider, secrets.clone(), client.clone());
-        let service = Arc::new(LoginService::new(auth.clone()).unwrap());
+        let service = Arc::new(LoginService::new(auth.clone()).await.unwrap());
         auth.install_login_service(&service).unwrap();
         let (sender, receiver) = mpsc::channel();
         service
             .install_events(Arc::new(CompletionEvents(sender)))
             .unwrap();
-        service.begin(provider.login_method()).unwrap();
+        service.begin(provider.login_method()).await.unwrap();
         assert!(matches!(
             receiver
                 .recv_timeout(Duration::from_secs(4))
@@ -568,7 +588,10 @@ fn start_plan_browser_login_keeps_the_zcode_jwt_without_creating_a_coding_plan_k
                 .unwrap()
                 .is_none()
         );
-        service.logout_provider(provider.provider_id()).unwrap();
+        service
+            .logout_provider(provider.provider_id())
+            .await
+            .unwrap();
         assert!(auth.account_id().unwrap().is_none());
     }
 }
@@ -646,36 +669,48 @@ fn expired_future_and_unrelated_start_plan_buckets_do_not_grant_models() {
     assert_eq!(usage.limits[0].available_units, 0);
 }
 
-#[test]
-fn start_plan_balance_does_not_publish_after_a_credential_change_or_cancellation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_plan_balance_does_not_publish_after_a_credential_change_or_cancellation() {
     struct ChangingClient {
         secrets: Arc<MemorySecretStore>,
         cancellation: Arc<CancellationSource>,
         cancel: bool,
     }
     impl OperationClient for ChangingClient {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            if self.cancel {
-                self.cancellation.cancel();
-            } else {
-                self.secrets
-                    .store(
-                        &GlmProvider::BigModelStartPlan.credential_key(),
-                        &SecretValue::new(
-                            serde_json::to_vec(&serde_json::json!({
-                                "account_id":"account", "email":null, "display_name":null,
-                                "model_key":"rotated-jwt", "revision":2
-                            }))
-                            .unwrap(),
-                        ),
-                    )
-                    .unwrap();
-            }
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                br#"{"code":0,"data":{"server_time":1000,"plans":[],"balances":[]}}"#.to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                if self.cancel {
+                    self.cancellation.cancel();
+                } else {
+                    self.secrets
+                        .store(
+                            &GlmProvider::BigModelStartPlan.credential_key(),
+                            &SecretValue::new(
+                                serde_json::to_vec(&serde_json::json!({
+                                    "account_id":"account", "email":null, "display_name":null,
+                                    "model_key":"rotated-jwt", "revision":2
+                                }))
+                                .unwrap(),
+                            ),
+                        )
+                        .unwrap();
+                }
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    br#"{"code":0,"data":{"server_time":1000,"plans":[],"balances":[]}}"#.to_vec(),
+                ))
+            })
         }
     }
     for cancel in [false, true] {
@@ -704,6 +739,7 @@ fn start_plan_balance_does_not_publish_after_a_credential_change_or_cancellation
         );
         assert_eq!(
             auth.read_start_plan("account", &cancellation.token())
+                .await
                 .unwrap_err(),
             if cancel {
                 GlmUsageError::Cancelled
@@ -714,39 +750,51 @@ fn start_plan_balance_does_not_publish_after_a_credential_change_or_cancellation
     }
 }
 
-#[test]
-fn start_plan_generation_keeps_preflight_identity_and_rejects_rotation_during_policy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_plan_generation_keeps_preflight_identity_and_rejects_rotation_during_policy() {
     struct PolicyClient {
         secrets: Arc<MemorySecretStore>,
         rotate: bool,
         requests: Mutex<Vec<ClientRequest>>,
     }
     impl OperationClient for PolicyClient {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            assert!(
-                request
-                    .headers()
-                    .iter()
-                    .any(|header| header.name().eq_ignore_ascii_case("Authorization")
-                        && header.value() == "Bearer checked-token")
-            );
-            let response = if request.url().contains("billing/balance") {
-                serde_json::json!({"code":0,"data":{"server_time":1000,
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                self.requests.lock().unwrap().push(request.clone());
+                assert!(
+                    request
+                        .headers()
+                        .iter()
+                        .any(|header| header.name().eq_ignore_ascii_case("Authorization")
+                            && header.value() == "Bearer checked-token")
+                );
+                let response = if request.url().contains("billing/balance") {
+                    serde_json::json!({"code":0,"data":{"server_time":1000,
                     "plans":[{"user_plan_id":"plan","name":"Start Plan","status":"active","starts_at":900,"ends_at":2000}],
                     "balances":[{"bucket_id":"bucket","user_plan_id":"plan","show_name":"GLM Flash","capabilities":["model:glm-5.3-flash"],"total_units":1000,"used_units":0,"available_units":1000,"period_start":900,"period_end":2000,"expires_at":2000}]}})
-            } else {
-                assert!(request.url().contains("client/configs"));
-                if self.rotate {
-                    self.secrets.store(&GlmProvider::BigModelStartPlan.credential_key(), &SecretValue::new(serde_json::to_vec(&serde_json::json!({"account_id":"account", "email":null,"display_name":null,"model_key":"unchecked-token","revision":8})).unwrap())).unwrap();
-                }
-                serde_json::json!({"code":0,"data":{"configs":{"captcha":{"enabled":true,"skip_model_request":true}}}})
-            };
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&response).unwrap(),
-            ))
+                } else {
+                    assert!(request.url().contains("client/configs"));
+                    if self.rotate {
+                        self.secrets.store(&GlmProvider::BigModelStartPlan.credential_key(), &SecretValue::new(serde_json::to_vec(&serde_json::json!({"account_id":"account", "email":null,"display_name":null,"model_key":"unchecked-token","revision":8})).unwrap())).unwrap();
+                    }
+                    serde_json::json!({"code":0,"data":{"configs":{"captcha":{"enabled":true,"skip_model_request":true}}}})
+                };
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    serde_json::to_vec(&response).unwrap(),
+                ))
+            })
         }
     }
     for rotate in [false, true] {
@@ -758,7 +806,9 @@ fn start_plan_generation_keeps_preflight_identity_and_rejects_rotation_during_po
             requests: Mutex::new(vec![]),
         });
         let auth = GlmOAuth::with_client(GlmProvider::BigModelStartPlan, secrets, client.clone());
-        let result = auth.model_api_target("glm-5.3-flash", &CancellationSource::new().token());
+        let result = auth
+            .model_api_target("glm-5.3-flash", &CancellationSource::new().token())
+            .await;
         if rotate {
             assert!(result.is_err());
         } else {

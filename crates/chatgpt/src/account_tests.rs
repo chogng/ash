@@ -1,7 +1,6 @@
 use super::*;
 use crate::ChatGptAuthManagement;
 use ash_async_utils::CancellationSource;
-use ash_client::ClientError;
 use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
@@ -29,22 +28,34 @@ impl Client {
 }
 
 impl OperationClient for Client {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        if let Some(action) = self.during_request.lock().unwrap().take() {
-            action();
-        }
-        let (status, body) = self
-            .responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("unexpected request");
-        Ok(ClientResponse::new(
-            status,
-            Vec::new(),
-            serde_json::to_vec(&body).unwrap(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            if let Some(action) = self.during_request.lock().unwrap().take() {
+                action();
+            }
+            let (status, body) = self
+                .responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected request");
+            Ok(ClientResponse::new(
+                status,
+                Vec::new(),
+                serde_json::to_vec(&body).unwrap(),
+            ))
+        })
     }
 }
 
@@ -80,8 +91,8 @@ fn usage() -> serde_json::Value {
         "primary_window":{"used_percent":25,"limit_window_seconds":18000,"reset_at":2000000000}}})
 }
 
-#[test]
-fn usage_reuses_credentials_read_only_and_preserves_account_routing() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_reuses_credentials_read_only_and_preserves_account_routing() {
     let home = tempfile::tempdir().unwrap();
     credentials(home.path(), "account-1", 4_000_000_000);
     let original = std::fs::read(home.path().join("auth.json")).unwrap();
@@ -89,6 +100,7 @@ fn usage_reuses_credentials_read_only_and_preserves_account_routing() {
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Codex);
     let result = auth
         .read_rate_limits("account-1", &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(result.limits[0].primary.as_ref().unwrap().used_percent, 25);
     assert_eq!(
@@ -121,15 +133,16 @@ fn usage_reuses_credentials_read_only_and_preserves_account_routing() {
     );
 }
 
-#[test]
-fn rejected_codex_credentials_are_not_refreshed_or_retried() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_codex_credentials_are_not_refreshed_or_retried() {
     let home = tempfile::tempdir().unwrap();
     credentials(home.path(), "account-1", 4_000_000_000);
     let original = std::fs::read(home.path().join("auth.json")).unwrap();
     let client = Client::new([(401, serde_json::json!({"error":"secret"}))]);
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Codex);
     assert_eq!(
-        auth.read_rate_limits("account-1", &CancellationSource::new().token()),
+        auth.read_rate_limits("account-1", &CancellationSource::new().token())
+            .await,
         Err(ChatGptUsageError::AuthenticationRequired)
     );
     assert_eq!(client.requests.lock().unwrap().len(), 1);
@@ -139,8 +152,8 @@ fn rejected_codex_credentials_are_not_refreshed_or_retried() {
     );
 }
 
-#[test]
-fn ash_managed_credentials_recover_once_on_the_same_backend_route() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_managed_credentials_recover_once_on_the_same_backend_route() {
     for final_status in [200, 401] {
         let home = tempfile::tempdir().unwrap();
         credentials(home.path(), "account-1", 4_000_000_000);
@@ -151,7 +164,9 @@ fn ash_managed_credentials_recover_once_on_the_same_backend_route() {
             (final_status, usage()),
         ]);
         let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-        let result = auth.read_rate_limits("account-1", &CancellationSource::new().token());
+        let result = auth
+            .read_rate_limits("account-1", &CancellationSource::new().token())
+            .await;
         if final_status == 200 {
             assert!(result.is_ok());
         } else {
@@ -176,15 +191,16 @@ fn ash_managed_credentials_recover_once_on_the_same_backend_route() {
     }
 }
 
-#[test]
-fn usage_rejects_stale_account_ids_and_account_changes_during_a_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_rejects_stale_account_ids_and_account_changes_during_a_request() {
     for status in [200, 401] {
         let home = tempfile::tempdir().unwrap();
         credentials(home.path(), "account-1", 4_000_000_000);
         let client = Client::new([(status, usage())]);
         let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Codex);
         assert_eq!(
-            auth.read_rate_limits("account-2", &CancellationSource::new().token()),
+            auth.read_rate_limits("account-2", &CancellationSource::new().token())
+                .await,
             Err(ChatGptUsageError::AccountChanged)
         );
         assert!(client.requests.lock().unwrap().is_empty());
@@ -193,15 +209,16 @@ fn usage_rejects_stale_account_ids_and_account_changes_during_a_request() {
             credentials(&path, "account-2", 4_000_000_000)
         }));
         assert_eq!(
-            auth.read_rate_limits("account-1", &CancellationSource::new().token()),
+            auth.read_rate_limits("account-1", &CancellationSource::new().token())
+                .await,
             Err(ChatGptUsageError::AccountChanged)
         );
         assert_eq!(client.requests.lock().unwrap().len(), 1);
     }
 }
 
-#[test]
-fn external_rotation_for_the_same_account_retries_without_refreshing_codex_tokens() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn external_rotation_for_the_same_account_retries_without_refreshing_codex_tokens() {
     let home = tempfile::tempdir().unwrap();
     credentials(home.path(), "account-1", 4_000_000_000);
     let client = Client::new([(401, serde_json::json!({})), (200, usage())]);
@@ -212,6 +229,7 @@ fn external_rotation_for_the_same_account_retries_without_refreshing_codex_token
     }));
     assert!(
         auth.read_rate_limits("account-1", &CancellationSource::new().token())
+            .await
             .is_ok()
     );
     let requests = client.requests.lock().unwrap();
@@ -233,8 +251,8 @@ fn external_rotation_for_the_same_account_retries_without_refreshing_codex_token
     );
 }
 
-#[test]
-fn a_response_for_another_account_is_not_returned_to_the_caller() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_response_for_another_account_is_not_returned_to_the_caller() {
     let home = tempfile::tempdir().unwrap();
     credentials(home.path(), "account-1", 4_000_000_000);
     let client = Client::new([(
@@ -243,13 +261,14 @@ fn a_response_for_another_account_is_not_returned_to_the_caller() {
     )]);
     let auth = runtime(home.path(), client, ChatGptAuthManagement::Codex);
     assert_eq!(
-        auth.read_rate_limits("account-1", &CancellationSource::new().token()),
+        auth.read_rate_limits("account-1", &CancellationSource::new().token())
+            .await,
         Err(ChatGptUsageError::AccountChanged)
     );
 }
 
-#[test]
-fn usage_rejects_a_user_switch_within_the_same_workspace_before_returning_or_retrying() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_rejects_a_user_switch_within_the_same_workspace_before_returning_or_retrying() {
     for status in [200, 401] {
         let home = tempfile::tempdir().unwrap();
         credentials(home.path(), "account-1", 4_000_000_000);
@@ -268,15 +287,16 @@ fn usage_rejects_a_user_switch_within_the_same_workspace_before_returning_or_ret
             std::fs::write(file, serde_json::to_vec(&value).unwrap()).unwrap();
         }));
         assert_eq!(
-            auth.read_rate_limits("account-1", &CancellationSource::new().token()),
+            auth.read_rate_limits("account-1", &CancellationSource::new().token())
+                .await,
             Err(ChatGptUsageError::AccountChanged)
         );
         assert_eq!(client.requests.lock().unwrap().len(), 1);
     }
 }
 
-#[test]
-fn usage_rejects_a_response_for_another_user_in_the_same_workspace() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_rejects_a_response_for_another_user_in_the_same_workspace() {
     let home = tempfile::tempdir().unwrap();
     credentials(home.path(), "account-1", 4_000_000_000);
     let mut body = usage();
@@ -287,13 +307,14 @@ fn usage_rejects_a_response_for_another_user_in_the_same_workspace() {
         ChatGptAuthManagement::Codex,
     );
     assert_eq!(
-        auth.read_rate_limits("account-1", &CancellationSource::new().token()),
+        auth.read_rate_limits("account-1", &CancellationSource::new().token())
+            .await,
         Err(ChatGptUsageError::AccountChanged)
     );
 }
 
-#[test]
-fn cancellation_stops_usage_after_any_started_credential_refresh_commits() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_stops_usage_after_any_started_credential_refresh_commits() {
     for expiry in [1, 4_000_000_000] {
         let home = tempfile::tempdir().unwrap();
         credentials(home.path(), "account-1", expiry);
@@ -312,7 +333,8 @@ fn cancellation_stops_usage_after_any_started_credential_refresh_commits() {
             source.cancel();
         }));
         assert_eq!(
-            auth.read_rate_limits("account-1", &cancellation.token()),
+            auth.read_rate_limits("account-1", &cancellation.token())
+                .await,
             Err(ChatGptUsageError::Cancelled)
         );
         assert_eq!(client.requests.lock().unwrap().len(), 1);
@@ -325,23 +347,25 @@ fn cancellation_stops_usage_after_any_started_credential_refresh_commits() {
     }
 }
 
-#[test]
-fn missing_or_cancelled_account_queries_do_not_send_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_or_cancelled_account_queries_do_not_send_requests() {
     let home = tempfile::tempdir().unwrap();
     let client = Client::new([]);
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Codex);
     let cancellation = CancellationSource::new();
     assert_eq!(
-        auth.read_rate_limits("account-1", &cancellation.token()),
+        auth.read_rate_limits("account-1", &cancellation.token())
+            .await,
         Err(ChatGptUsageError::AccountUnavailable)
     );
     assert_eq!(
-        auth.read_rate_limits(" ", &cancellation.token()),
+        auth.read_rate_limits(" ", &cancellation.token()).await,
         Err(ChatGptUsageError::InvalidAccount)
     );
     cancellation.cancel();
     assert_eq!(
-        auth.read_rate_limits("account-1", &cancellation.token()),
+        auth.read_rate_limits("account-1", &cancellation.token())
+            .await,
         Err(ChatGptUsageError::Cancelled)
     );
     assert!(client.requests.lock().unwrap().is_empty());

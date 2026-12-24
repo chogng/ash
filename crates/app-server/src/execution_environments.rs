@@ -381,100 +381,29 @@ impl ToolService for EnvironmentTools {
     fn bind_session_parameters(&self, catalog: &mut ash_core::ModelToolCatalogSnapshot) {
         let tools = self.clone();
         catalog.bind_session_parameters("environment", move |session, parameters| {
-            let aliases = ash_async_utils::block_on(tools.ids(session))?
-                .iter()
-                .map(|id| id.model().to_string())
-                .collect::<Vec<_>>();
-            parameters["properties"]["environment"]["enum"] = json!(aliases);
-            Ok(())
+            let tools = tools.clone();
+            Box::pin(async move {
+                let aliases = tools
+                    .ids(session)
+                    .await?
+                    .iter()
+                    .map(|id| id.model().to_string())
+                    .collect::<Vec<_>>();
+                parameters["properties"]["environment"]["enum"] = json!(aliases);
+                Ok(())
+            })
         });
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Err(CoreError::Policy(
-            "execution requires durable execution facts".into(),
-        ))
-    }
-
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        let (_, environment, request) = ash_async_utils::block_on(self.materialize(call, facts))?;
-        let kind = match &request {
-            PreparedOperation::Read { .. } => CapabilityKind::FileRead,
-            PreparedOperation::Write { .. } => CapabilityKind::FileWrite,
-            PreparedOperation::Command(_) => CapabilityKind::ProcessSpawn,
-        };
-        // Operation IDs prevent transport replay; they are not part of the action being approved.
-        let action_value = match &request {
-            PreparedOperation::Command(start) => {
-                json!({"type":"command", "program": start.program, "arguments": start.arguments,
-                "cwd": start.cwd, "timeoutMillis": start.timeout_millis, "input": start.input})
-            }
-            PreparedOperation::Read { path } => json!({"type":"read", "path": path}),
-            PreparedOperation::Write {
-                path,
-                bytes,
-                condition,
-                ..
-            } => json!({"type":"write", "path": path, "bytes": bytes, "condition": condition}),
-        };
-        let canonical =
-            serde_json::to_vec(&json!({"environment":environment.info(),"permissions":environment.constraints(),"request":action_value}))
-                .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let mut action = ResolvedAction::new(
-            ActionDigest::from_canonical_bytes(&canonical),
-            match &request {
-                PreparedOperation::Command(_) => {
-                    ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct)
-                }
-                PreparedOperation::Read { .. } => ActionKind::SystemOperation,
-                PreparedOperation::Write { .. } => ActionKind::FileSystemMutation,
-            },
-            match &request {
-                PreparedOperation::Command(start) => format!(
-                    "Run {} in environment {} (directory {})",
-                    start.program,
-                    environment.info().environment_id,
-                    start.cwd
-                ),
-                PreparedOperation::Read { path } => format!(
-                    "Read {path} in environment {}",
-                    environment.info().environment_id
-                ),
-                PreparedOperation::Write { path, .. } => format!(
-                    "Write {path} in environment {}",
-                    environment.info().environment_id
-                ),
-            },
-            CapabilitySet::new([Capability::new(
-                kind,
-                format!(
-                    "{}:{}",
-                    environment.info().environment_id,
-                    environment.info().incarnation
-                ),
-            )]),
-        );
-        if let PreparedOperation::Command(start) = &request {
-            action = action.with_command(start.program.clone(), start.arguments.clone());
-        }
-        Ok(ActionReviewRequest::new(action,
-            ActionProvenance::new(ActionSource::BuiltInTool, "environment"),
-            match &request {
-                PreparedOperation::Command(_) => SandboxCompatibility::Supported(ash_sandboxing::SandboxPolicy::new(
-                    if environment.constraints().command_access == exec_server_protocol::FileAccess::ReadOnly { ash_sandboxing::FileSystemAccess::ReadOnly }
-                    else { ash_sandboxing::FileSystemAccess::DirectoryWrite }, match environment.constraints().network {
-                        exec_server_protocol::NetworkAccess::Denied => ash_sandboxing::NetworkAccess::Denied,
-                        exec_server_protocol::NetworkAccess::Managed => ash_sandboxing::NetworkAccess::Managed,
-                        exec_server_protocol::NetworkAccess::Allowed => ash_sandboxing::NetworkAccess::Allowed })),
-                PreparedOperation::Read { .. } | PreparedOperation::Write { .. } => SandboxCompatibility::NotApplicable {
-                    reason: "the execution host enforces its own immutable filesystem and caller ceilings".into() },
-            },
-            ActionPolicyRevision::new(REVISION),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            let (_, environment, request) = self.materialize(call, facts).await?;
+            review_operation(&environment, &request)
+        })
     }
 
     fn execute_async<'a>(
@@ -486,76 +415,12 @@ impl ToolService for EnvironmentTools {
         interactions: std::sync::Arc<dyn ash_core::ToolInteractionService>,
         sink: &'a mut dyn ash_core::ToolOutputSink,
     ) -> ash_core::ToolServiceFuture<'a> {
-        crate::tool_composition::execute_legacy(
-            self.clone(),
+        Box::pin(self.execute_admitted(
             call,
             authorization,
             cancellation,
             facts,
             interactions,
-            sink,
-        )
-    }
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Policy(
-            "execution requires durable execution facts".into(),
-        ))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_streaming_with_facts(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            &mut DiscardOutput,
-        )
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_admitted(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            None,
-            sink,
-        ))
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        interactions: Arc<dyn ash_core::ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_admitted(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            Some(interactions),
             sink,
         ))
     }
@@ -568,13 +433,16 @@ impl EnvironmentTools {
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
-        interactions: Option<Arc<dyn ash_core::ToolInteractionService>>,
+        interactions: Arc<dyn ash_core::ToolInteractionService>,
         sink: &mut dyn ToolOutputSink,
     ) -> Result<ToolExecutionOutput, CoreError> {
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let (id, mut environment, request) = self.materialize(call, facts).await?;
+        // Resolve aliases and permissions once. The network review must refer to this
+        // exact execution host even if session registrations change while scheduling.
+        let parent = review_operation(&environment, &request)?;
         if let ToolAuthorization::Sandboxed(policy) = authorization {
             let mut ceiling = environment.constraints();
             if policy.file_system() == ash_sandboxing::FileSystemAccess::ReadOnly {
@@ -587,87 +455,209 @@ impl EnvironmentTools {
                 .constrained(ceiling)
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
         }
-        let parent = self.prepare_with_facts(call, facts)?;
-        let outcome = match request {
-            PreparedOperation::Command(start) => {
-                return run_command(
-                    &environment,
-                    start,
-                    cancellation,
-                    interactions,
-                    parent,
-                    sink,
-                )
-                .map(|output| describe_availability(id, &environment, output));
-            }
-            PreparedOperation::Read { path } => match environment.read_file(&path, cancellation) {
-                Ok(content) => Ok(match String::from_utf8(content.bytes) {
-                    Ok(text) => ToolExecutionOutput::Success(
-                        json!({"content":text,"revision":content.revision}).to_string(),
-                    ),
-                    Err(_) => ToolExecutionOutput::Failure("file is not UTF-8 text".into()),
-                }),
-                Err(error @ exec_server::Error::Cancelled(_)) => Err(error),
-                Err(error) => Ok(ToolExecutionOutput::Failure(error.to_string())),
-            },
-            PreparedOperation::Write {
-                operation_id,
-                path,
-                bytes,
-                condition,
-            } => environment
-                .write_file(&operation_id, &path, &bytes, condition, cancellation)
-                .map(|()| ToolExecutionOutput::Success("file written".into())),
-        };
-        let output = match outcome {
-            Ok(output) => Ok(output),
-            Err(exec_server::Error::Cancelled(reason)) => Err(CoreError::Cancelled(reason)),
-            Err(error @ exec_server::Error::FileNotPublished(_)) => {
-                Ok(ToolExecutionOutput::Failure(error.to_string()))
-            }
-            Err(exec_server::Error::Remote(error)) => Ok(ToolExecutionOutput::Failure(format!(
-                "execution rejected: {error:?}"
-            ))),
-            Err(error) => Ok(ToolExecutionOutput::OutcomeUnknown(error.to_string())),
-        }?;
-        Ok(describe_availability(id, &environment, output))
+        if let PreparedOperation::Command(start) = request {
+            return run_command(
+                &environment,
+                start,
+                cancellation,
+                interactions,
+                parent,
+                sink,
+            )
+            .await
+            .map(|output| describe_availability(id, &environment, output));
+        }
+        let token = cancellation.clone();
+        tokio::task::spawn_blocking(move || {
+            token
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let cancellation = &token;
+            let outcome = match request {
+                PreparedOperation::Command(_) => unreachable!("commands are dispatched separately"),
+                PreparedOperation::Read { path } => {
+                    match environment.read_file(&path, cancellation) {
+                        Ok(content) => Ok(match String::from_utf8(content.bytes) {
+                            Ok(text) => ToolExecutionOutput::Success(
+                                json!({"content":text,"revision":content.revision}).to_string(),
+                            ),
+                            Err(_) => ToolExecutionOutput::Failure("file is not UTF-8 text".into()),
+                        }),
+                        Err(error @ exec_server::Error::Cancelled(_)) => Err(error),
+                        Err(error) => Ok(ToolExecutionOutput::Failure(error.to_string())),
+                    }
+                }
+                PreparedOperation::Write {
+                    operation_id,
+                    path,
+                    bytes,
+                    condition,
+                } => environment
+                    .write_file(&operation_id, &path, &bytes, condition, cancellation)
+                    .map(|()| ToolExecutionOutput::Success("file written".into())),
+            };
+            let output = match outcome {
+                Ok(output) => Ok(output),
+                Err(exec_server::Error::Cancelled(reason)) => Err(CoreError::Cancelled(reason)),
+                Err(error @ exec_server::Error::FileNotPublished(_)) => {
+                    Ok(ToolExecutionOutput::Failure(error.to_string()))
+                }
+                Err(exec_server::Error::Remote(error)) => Ok(ToolExecutionOutput::Failure(
+                    format!("execution rejected: {error:?}"),
+                )),
+                Err(error) => Ok(ToolExecutionOutput::OutcomeUnknown(error.to_string())),
+            }?;
+            Ok(describe_availability(id, &environment, output))
+        })
+        .await
+        .map_err(|error| CoreError::Execution(error.to_string()))?
     }
 }
 
-struct DiscardOutput;
-impl ToolOutputSink for DiscardOutput {
-    fn emit(&mut self, _: ToolOutputStream, _: String) -> Result<(), CoreError> {
-        Ok(())
+fn review_operation(
+    environment: &ExecutionEnvironment,
+    request: &PreparedOperation,
+) -> Result<ActionReviewRequest, CoreError> {
+    let kind = match request {
+        PreparedOperation::Read { .. } => CapabilityKind::FileRead,
+        PreparedOperation::Write { .. } => CapabilityKind::FileWrite,
+        PreparedOperation::Command(_) => CapabilityKind::ProcessSpawn,
+    };
+    // Operation IDs prevent transport replay; they are not part of the action being approved.
+    let action_value = match request {
+        PreparedOperation::Command(start) => {
+            json!({
+                "type": "command",
+                "program": start.program,
+                "arguments": start.arguments,
+                "cwd": start.cwd,
+                "timeoutMillis": start.timeout_millis,
+                "input": start.input,
+            })
+        }
+        PreparedOperation::Read { path } => json!({"type":"read", "path": path}),
+        PreparedOperation::Write {
+            path,
+            bytes,
+            condition,
+            ..
+        } => json!({"type":"write", "path": path, "bytes": bytes, "condition": condition}),
+    };
+    let canonical = serde_json::to_vec(&json!({
+        "environment": environment.info(),
+        "permissions": environment.constraints(),
+        "request": action_value,
+    }))
+    .map_err(|error| CoreError::Policy(error.to_string()))?;
+    let mut action = ResolvedAction::new(
+        ActionDigest::from_canonical_bytes(&canonical),
+        match request {
+            PreparedOperation::Command(_) => {
+                ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct)
+            }
+            PreparedOperation::Read { .. } => ActionKind::SystemOperation,
+            PreparedOperation::Write { .. } => ActionKind::FileSystemMutation,
+        },
+        match request {
+            PreparedOperation::Command(start) => format!(
+                "Run {} in environment {} (directory {})",
+                start.program,
+                environment.info().environment_id,
+                start.cwd
+            ),
+            PreparedOperation::Read { path } => format!(
+                "Read {path} in environment {}",
+                environment.info().environment_id
+            ),
+            PreparedOperation::Write { path, .. } => format!(
+                "Write {path} in environment {}",
+                environment.info().environment_id
+            ),
+        },
+        CapabilitySet::new([Capability::new(
+            kind,
+            format!(
+                "{}:{}",
+                environment.info().environment_id,
+                environment.info().incarnation
+            ),
+        )]),
+    );
+    if let PreparedOperation::Command(start) = request {
+        action = action.with_command(start.program.clone(), start.arguments.clone());
     }
+    let sandbox = match request {
+        PreparedOperation::Command(_) => {
+            let constraints = environment.constraints();
+            let access = if constraints.command_access == exec_server_protocol::FileAccess::ReadOnly
+            {
+                ash_sandboxing::FileSystemAccess::ReadOnly
+            } else {
+                ash_sandboxing::FileSystemAccess::DirectoryWrite
+            };
+            let network = match constraints.network {
+                exec_server_protocol::NetworkAccess::Denied => {
+                    ash_sandboxing::NetworkAccess::Denied
+                }
+                exec_server_protocol::NetworkAccess::Managed => {
+                    ash_sandboxing::NetworkAccess::Managed
+                }
+                exec_server_protocol::NetworkAccess::Allowed => {
+                    ash_sandboxing::NetworkAccess::Allowed
+                }
+            };
+            SandboxCompatibility::Supported(ash_sandboxing::SandboxPolicy::new(access, network))
+        }
+        PreparedOperation::Read { .. } | PreparedOperation::Write { .. } => {
+            SandboxCompatibility::NotApplicable {
+                reason:
+                    "the execution host enforces its own immutable filesystem and caller ceilings"
+                        .into(),
+            }
+        }
+    };
+    Ok(ActionReviewRequest::new(
+        action,
+        ActionProvenance::new(ActionSource::BuiltInTool, "environment"),
+        sandbox,
+        ActionPolicyRevision::new(REVISION),
+    ))
 }
 
-fn run_command(
+// The execution transport uses blocking pipes. Release its worker between reads
+// so an outstanding user approval never holds a blocking thread.
+async fn process_request(
+    environment: &ExecutionEnvironment,
+    request: Request,
+) -> Result<Response, exec_server::Error> {
+    let environment = environment.clone();
+    tokio::task::spawn_blocking(move || environment.request(request))
+        .await
+        .map_err(|error| exec_server::Error::Transport(std::io::Error::other(error)))?
+}
+
+async fn run_command(
     environment: &ExecutionEnvironment,
     start: ProcessStart,
     cancellation: &CancellationToken,
-    interactions: Option<Arc<dyn ash_core::ToolInteractionService>>,
+    interactions: Arc<dyn ash_core::ToolInteractionService>,
     parent: ActionReviewRequest,
     sink: &mut dyn ToolOutputSink,
 ) -> Result<ToolExecutionOutput, CoreError> {
-    let network = if environment.constraints().network
-        == exec_server_protocol::NetworkAccess::Managed
-    {
-        Some(crate::network_policy::ExecutionNetworkPolicy::new(
-            parent,
-            interactions.ok_or_else(|| {
-                CoreError::Policy(
-                    "managed execution networking requires Core's live approval authority".into(),
-                )
-            })?,
-        ))
-    } else {
-        None
-    };
+    let network =
+        if environment.constraints().network == exec_server_protocol::NetworkAccess::Managed {
+            Some(crate::network_policy::ExecutionNetworkPolicy::new(
+                parent,
+                interactions,
+            ))
+        } else {
+            None
+        };
     let id = start.operation_id.clone();
     let deadline =
         Instant::now() + Duration::from_millis(start.timeout_millis) + Duration::from_secs(10);
     // A lost start response is reconciled with read, never by sending start again.
-    let started = environment.request(Request::ProcessStart(start));
+    let started = process_request(environment, Request::ProcessStart(start)).await;
     if let Err(exec_server::Error::Remote(error)) = started {
         return Ok(ToolExecutionOutput::Failure(format!(
             "execution rejected: {error:?}"
@@ -686,14 +676,23 @@ fn run_command(
         if cancellation.check().is_err() && !cancelled {
             cancelled = true;
             cancel_deadline = Some(Instant::now() + RECOVERY_BUDGET);
-            let _ = environment.request(Request::ProcessCancel {
-                operation_id: id.clone(),
-            });
+            let _ = process_request(
+                environment,
+                Request::ProcessCancel {
+                    operation_id: id.clone(),
+                },
+            )
+            .await;
         }
         if let Some(network) = &network {
-            match environment.request(Request::ProcessNetworkRequests {
-                operation_id: id.clone(),
-            }) {
+            match process_request(
+                environment,
+                Request::ProcessNetworkRequests {
+                    operation_id: id.clone(),
+                },
+            )
+            .await
+            {
                 Ok(Response::ProcessNetworkRequests(requests)) => {
                     for request in requests {
                         exec_server_protocol::validate_id(&request.request_id).map_err(|_| {
@@ -719,19 +718,31 @@ fn run_command(
                             target = target.with_method(method);
                         }
                         let allow = matches!(
-                            network.decide_blocking(target, cancellation),
+                            network_proxy::NetworkPolicy::decide(
+                                network,
+                                target,
+                                cancellation.clone()
+                            )
+                            .await,
                             network_proxy::NetworkDecision::Allow
                         );
-                        if let Err(error) =
-                            environment.request(Request::ResolveProcessNetworkRequest {
+                        if let Err(error) = process_request(
+                            environment,
+                            Request::ResolveProcessNetworkRequest {
                                 operation_id: id.clone(),
                                 request_id: request.request_id,
                                 allow,
-                            })
+                            },
+                        )
+                        .await
                         {
-                            let _ = environment.request(Request::ProcessCancel {
-                                operation_id: id.clone(),
-                            });
+                            let _ = process_request(
+                                environment,
+                                Request::ProcessCancel {
+                                    operation_id: id.clone(),
+                                },
+                            )
+                            .await;
                             return Ok(ToolExecutionOutput::OutcomeUnknown(format!(
                                 "remote network approval reply was lost: {error}"
                             )));
@@ -740,21 +751,30 @@ fn run_command(
                 }
                 Err(exec_server::Error::Remote(exec_server_protocol::ExecError::NotFound)) => {}
                 other => {
-                    let _ = environment.request(Request::ProcessCancel {
-                        operation_id: id.clone(),
-                    });
+                    let _ = process_request(
+                        environment,
+                        Request::ProcessCancel {
+                            operation_id: id.clone(),
+                        },
+                    )
+                    .await;
                     return Ok(ToolExecutionOutput::OutcomeUnknown(format!(
                         "remote network approval authority is unavailable: {other:?}"
                     )));
                 }
             }
         }
-        match environment.request(Request::ProcessRead(ProcessRead {
-            operation_id: id.clone(),
-            stdout_cursor,
-            stderr_cursor,
-            wait_millis: READ_WAIT_MILLIS,
-        })) {
+        match process_request(
+            environment,
+            Request::ProcessRead(ProcessRead {
+                operation_id: id.clone(),
+                stdout_cursor,
+                stderr_cursor,
+                wait_millis: READ_WAIT_MILLIS,
+            }),
+        )
+        .await
+        {
             Ok(Response::Process(mut snapshot)) => {
                 recovery_deadline = None;
                 stdout_gap |= snapshot.stdout.gap;
@@ -804,7 +824,7 @@ fn run_command(
                 }
                 // Reconnect only to observe the same operation and incarnation. Never repeat
                 // start, write, or control requests whose response may have been lost.
-                std::thread::sleep(Duration::from_millis(100));
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
             Err(error) => {
                 return Ok(ToolExecutionOutput::OutcomeUnknown(format!(
@@ -851,25 +871,28 @@ impl ActionPolicyService for EnvironmentPolicy {
         }
         Ok(())
     }
-    fn permission_context(
-        &self,
-        session: &ash_protocol::SessionId,
-        _: &ash_protocol::ThreadId,
-    ) -> Result<Vec<ash_protocol::ReviewEvidence>, CoreError> {
-        let Some(tools) = &self.tools else {
-            return Ok(vec![]);
-        };
-        ash_async_utils::block_on(tools.ids(session))?
-            .into_iter()
-            .take(32)
-            .map(|id| {
-                let environment = &tools.environments[id.registered()];
-                let constrained = tools.permission_snapshot(environment)?;
-                // These facts enter model instructions. The action digest and capability
-                // checks still use the execution host's unmodified registration.
-                let mut info = environment.info().clone();
-                info.environment_id = id.model().to_string();
-                Ok(ash_protocol::ReviewEvidence::new(
+    fn permission_context<'a>(
+        &'a self,
+        session: &'a ash_protocol::SessionId,
+        _: &'a ash_protocol::ThreadId,
+    ) -> core_api::PolicyFuture<'a, Vec<ash_protocol::ReviewEvidence>> {
+        Box::pin(async move {
+            let Some(tools) = &self.tools else {
+                return Ok(vec![]);
+            };
+            tools
+                .ids(session)
+                .await?
+                .into_iter()
+                .take(32)
+                .map(|id| {
+                    let environment = &tools.environments[id.registered()];
+                    let constrained = tools.permission_snapshot(environment)?;
+                    // These facts enter model instructions. The action digest and capability
+                    // checks still use the execution host's unmodified registration.
+                    let mut info = environment.info().clone();
+                    info.environment_id = id.model().to_string();
+                    Ok(ash_protocol::ReviewEvidence::new(
                     ash_protocol::ReviewEvidenceKind::EnvironmentFact,
                     ash_protocol::ReviewEvidenceTrust::TrustedHost,
                     format!("execution-permissions:{}", id.model()),
@@ -877,32 +900,36 @@ impl ActionPolicyService for EnvironmentPolicy {
                     "networkApproval": "core-exact-request"})
                     .to_string(),
                 ))
-            })
-            .collect()
+                })
+                .collect()
+        })
     }
     fn revision(&self) -> String {
         REVISION.into()
     }
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        if request.action_policy_revision().as_str() != REVISION
-            || request.provenance().source_id() != "environment"
-        {
-            return Err(CoreError::Policy(
-                "execution policy revision mismatch".into(),
-            ));
-        }
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            request.action().required_capabilities().clone(),
-            "Approve this operation in the selected execution environment.",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            if request.action_policy_revision().as_str() != REVISION
+                || request.provenance().source_id() != "environment"
+            {
+                return Err(CoreError::Policy(
+                    "execution policy revision mismatch".into(),
+                ));
+            }
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "Approve this operation in the selected execution environment.",
+            )))
+        })
     }
 }
 

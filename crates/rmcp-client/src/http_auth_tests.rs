@@ -10,8 +10,9 @@ use tokio::io::BufReader;
 struct Credential {
     refreshes: AtomicUsize,
 }
+#[async_trait::async_trait]
 impl HttpCredentialProvider for Credential {
-    fn bearer(&self, rejected: Option<&str>) -> Result<String, std::io::Error> {
+    async fn bearer(&self, rejected: Option<&str>) -> Result<String, std::io::Error> {
         if rejected == Some("old") {
             self.refreshes.fetch_add(1, Ordering::SeqCst);
             return Ok("fresh".into());
@@ -149,8 +150,9 @@ async fn http_retries_one_definitive_401_with_fresh_credentials_but_never_retrie
 }
 
 struct ScopedCredential(Arc<HttpCredentialScope>);
+#[async_trait::async_trait]
 impl HttpCredentialProvider for ScopedCredential {
-    fn bearer(&self, _: Option<&str>) -> Result<String, std::io::Error> {
+    async fn bearer(&self, _: Option<&str>) -> Result<String, std::io::Error> {
         Ok("scoped".into())
     }
     fn scope(&self) -> Option<Arc<HttpCredentialScope>> {

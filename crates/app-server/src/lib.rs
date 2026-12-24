@@ -15,6 +15,7 @@ mod extension_packages_editor_extensions;
 mod extension_tools;
 mod git_service;
 mod host_resource_host;
+mod host_runtime;
 mod ide_registry;
 mod lightweight_model;
 mod local;

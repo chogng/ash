@@ -125,9 +125,11 @@ pub(super) async fn read(
             .ok_or_else(denied)?;
         #[cfg(test)]
         tests::before_read_snapshot();
-        let snapshot = LocalFileSystem::from_authorization(authorization.clone())
-            .read_file_snapshot(&relative, remaining)
-            .map_err(|_| denied())?;
+        let snapshot = crate::host_runtime::blocking(|| {
+            LocalFileSystem::from_authorization(authorization.clone())
+                .read_file_snapshot(&relative, remaining)
+        })
+        .map_err(|_| denied())?;
         // A path denial cannot identify hard-link aliases; inspect the object that supplied bytes.
         if snapshot.has_multiple_links() {
             return Err(denied());

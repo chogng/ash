@@ -31,6 +31,7 @@ pub fn install_notifications(
 ) {
     let notifications = Arc::new(Notifications {
         host,
+        executor: tokio::runtime::Handle::current(),
         state: registry.state(),
         board,
     });
@@ -39,6 +40,7 @@ pub fn install_notifications(
 }
 
 struct Notifications {
+    executor: tokio::runtime::Handle,
     host: Arc<dyn BoardTurnHost>,
     state: Arc<ExtensionState>,
     board: Arc<RemoteMessageBoard>,
@@ -71,69 +73,64 @@ impl Notifications {
         let session = session.clone();
         let caller = caller.clone();
         let turn_id = turn.clone();
-        std::thread::Builder::new()
-            .name("agent-board-notifications".into())
-            .spawn(move || {
-                let mut after = 0;
-                while !token.is_cancelled() {
-                    let observation = unread.start_observation(&token);
-                    let attempt = (|| {
-                        let (scope, members) = async_utils::block_on(host.tree_members(&caller))?;
-                        if scope.session != session {
-                            return Err(Error::Input(
-                                "board receiver belongs to another Session".into(),
-                            ));
+        self.executor.spawn(async move {
+            let mut after = 0;
+            while !token.is_cancelled() {
+                let observation = unread.start_observation(&token);
+                let attempt = async {
+                    let (scope, members) = host.tree_members(&caller).await?;
+                    if scope.session != session {
+                        return Err(Error::Input("board receiver belongs to another Session".into()));
+                    }
+                    board.register_members(&scope,&members,&observation).await?;
+                    let refresh = async || {
+                        let revision = unread.revision();
+                        let snapshot=board.unread(&scope,&caller,&observation).await?;
+                        if !observation.is_cancelled() {
+                            unread.publish(revision,snapshot);
                         }
-                        async_utils::block_on(board.register_members(
-                            &scope,
-                            &members,
-                            &observation,
-                        ))?;
-                        let refresh = || -> agent_message_board::Result<()> {
-                            let revision = unread.revision();
-                            let snapshot =
-                                async_utils::block_on(board.unread(&scope, &caller, &observation))?;
-                            if !observation.is_cancelled() {
-                                unread.publish(revision, snapshot);
-                            }
-                            Ok(())
-                        };
-                        refresh()?;
-                        board.notifications(
-                            &NotificationWatch {
-                                scope: scope.clone(),
-                                caller: caller.clone(),
-                                turn_id: turn_id.clone(),
-                                after,
-                            },
-                            &observation,
-                            &mut |notice| {
-                                // Use the durable unread page so replayed SSE frames cannot
-                                // restore notices that have already been acknowledged.
-                                refresh()?;
-                                if let Some(id) = notice.post["id"].as_i64() {
-                                    after = after.max(id);
+                        Ok::<(), Error>(())
+                    };
+                    refresh().await?;
+                    let watch=NotificationWatch {scope:scope.clone(),caller:caller.clone(),turn_id:turn_id.clone(),after};
+                    // SSE only invalidates the unread page. Coalesce bursts without
+                    // advancing the resume cursor until the durable read succeeds.
+                    let (changes,mut changed)=tokio::sync::watch::channel(after);
+                    let mut receive=|notice:agent_message_board::BoardNotification| {
+                        changes.send_modify(|cursor| {
+                            if let Some(id)=notice.post["id"].as_i64(){*cursor=(*cursor).max(id);}
+                        });
+                        Ok(())
+                    };
+                    let stream=board.notifications(&watch,&observation,&mut receive);
+                    tokio::pin!(stream);
+                    loop {
+                        tokio::select! {
+                            result=&mut stream=>{
+                                if changed.has_changed().unwrap_or(false) && !observation.is_cancelled() {
+                                    refresh().await?;
+                                    after=*changed.borrow_and_update();
                                 }
-                                Ok(())
-                            },
-                        )
-                    })();
-                    if observation.is_cancelled() {
-                        // A local acknowledgement or unsubscribe requests a fresh observation.
-                        continue;
-                    }
-                    if let Err(error) = attempt {
-                        log::warn!("Board notification connection failed: {error}");
-                    }
-                    for _ in 0..10 {
-                        if observation.is_cancelled() {
-                            break;
+                                break result;
+                            }
+                            _=changed.changed()=>{
+                                let next=*changed.borrow_and_update();
+                                refresh().await?;
+                                after=next;
+                            }
                         }
-                        std::thread::sleep(Duration::from_millis(100));
                     }
+                }.await;
+                if observation.is_cancelled(){continue;}
+                if let Err(error)=attempt {
+                    log::warn!("Board notification connection failed: {error}");
                 }
-            })
-            .map_err(|error| ExtensionError::new(error.to_string()))?;
+                tokio::select!{
+                    _=observation.cancelled()=>{},
+                    _=tokio::time::sleep(Duration::from_secs(1))=>{}
+                }
+            }
+        });
         *owner = Some(cancellation.cancel_on_drop());
         Ok(())
     }

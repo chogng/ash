@@ -30,7 +30,7 @@ fn request_scope_matches_only_the_session_and_thread_that_started_it() {
 }
 
 impl JsonRpcTransport for RecordingTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let message: serde_json::Value = serde_json::from_str(request).unwrap();
         if message["method"] == "ide/request" {
             return Ok(serde_json::json!({"jsonrpc":"2.0", "id":message["id"], "result":{"type":"context", "window":null, "context":null}}).to_string());
@@ -49,8 +49,8 @@ impl JsonRpcTransport for RecordingTransport {
     }
 }
 
-#[test]
-fn workspace_mentions_materialize_through_the_app_server_before_submission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_mentions_materialize_through_the_app_server_before_submission() {
     use ash_app_server_protocol::protocol::turn::InputItem;
     for (name, is_directory, method, result, content) in [
         (
@@ -85,6 +85,7 @@ fn workspace_mentions_materialize_through_the_app_server_before_submission() {
                 }],
             },
         )
+        .await
         .unwrap();
         let request: serde_json::Value =
             serde_json::from_str(recorded.lock().unwrap().as_ref().unwrap()).unwrap();
@@ -102,8 +103,8 @@ fn workspace_mentions_materialize_through_the_app_server_before_submission() {
     }
 }
 
-#[test]
-fn submit_prompt_uses_message_text_for_the_task_command() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn submit_prompt_uses_message_text_for_the_task_command() {
     use ash_app_server_protocol::protocol::session::SessionRequest;
     use ash_app_server_protocol::protocol::session::SessionRequestParams;
     use ash_app_server_protocol::protocol::turn::InputItem;
@@ -138,6 +139,7 @@ fn submit_prompt_uses_message_text_for_the_task_command() {
             },
             ash_protocol::ApprovalMode::Manual,
         )
+        .await
         .unwrap();
         let request: serde_json::Value =
             serde_json::from_str(recorded.lock().unwrap().as_ref().unwrap()).unwrap();
@@ -150,8 +152,8 @@ fn submit_prompt_uses_message_text_for_the_task_command() {
     }
 }
 
-#[test]
-fn steer_prompt_uses_the_active_turn_typed_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steer_prompt_uses_the_active_turn_typed_request() {
     let recorded = Arc::new(Mutex::new(None));
     let result = SessionRequestResult::TurnSteer(TurnSteerResult {
         turn_id: TurnId::new("turn-1").unwrap(),
@@ -182,6 +184,7 @@ fn steer_prompt_uses_the_active_turn_typed_request() {
             input: vec![ChatInputItem::Text("change direction".into())],
         },
     )
+    .await
     .unwrap();
 
     assert_eq!(result.sequence, 8);
@@ -203,8 +206,8 @@ fn steer_prompt_uses_the_active_turn_typed_request() {
     );
 }
 
-#[test]
-fn audio_steering_preserves_the_uploaded_attachment_reference() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn audio_steering_preserves_the_uploaded_attachment_reference() {
     let recorded = Arc::new(Mutex::new(None));
     let result = SessionRequestResult::TurnSteer(TurnSteerResult {
         turn_id: TurnId::new("turn").unwrap(),
@@ -234,6 +237,7 @@ fn audio_steering_preserves_the_uploaded_attachment_reference() {
             input: vec![ChatInputItem::AudioAttachment(attachment.clone())],
         },
     )
+    .await
     .unwrap();
     let request: serde_json::Value =
         serde_json::from_str(recorded.lock().unwrap().as_ref().unwrap()).unwrap();
@@ -243,8 +247,8 @@ fn audio_steering_preserves_the_uploaded_attachment_reference() {
     );
 }
 
-#[test]
-fn compact_submission_uses_the_typed_operation_and_retention_prompt() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compact_submission_uses_the_typed_operation_and_retention_prompt() {
     use ash_app_server_protocol::protocol::session::SessionRequest;
     use ash_app_server_protocol::protocol::session::SessionRequestParams;
     use ash_app_server_protocol::protocol::turn::TurnStartResult;
@@ -280,6 +284,7 @@ fn compact_submission_uses_the_typed_operation_and_retention_prompt() {
             },
             ash_protocol::ApprovalMode::Manual,
         )
+        .await
         .unwrap();
         assert_eq!(result.turn_id.as_str(), "compact-turn");
         let request: serde_json::Value =
@@ -302,13 +307,13 @@ fn compact_submission_uses_the_typed_operation_and_retention_prompt() {
     }
 }
 
-#[test]
-fn ide_context_is_fresh_per_submission_and_pins_the_window_without_changing_user_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_context_is_fresh_per_submission_and_pins_the_window_without_changing_user_text() {
     struct IdeTransport {
         requests: Arc<Mutex<Vec<serde_json::Value>>>,
     }
     impl JsonRpcTransport for IdeTransport {
-        fn round_trip(&mut self, raw: &str) -> Result<String, ClientError> {
+        async fn round_trip(&mut self, raw: &str) -> Result<String, ClientError> {
             let request: serde_json::Value = serde_json::from_str(raw).unwrap();
             self.requests.lock().unwrap().push(request.clone());
             let value = match request["method"].as_str().unwrap() {
@@ -349,6 +354,7 @@ fn ide_context_is_fresh_per_submission_and_pins_the_window_without_changing_user
             },
             ash_protocol::ApprovalMode::Manual,
         )
+        .await
         .unwrap();
     }
     let requests = requests.lock().unwrap();

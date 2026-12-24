@@ -146,7 +146,7 @@ impl Harness {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
-    fn session(&self) -> AppServerSession {
+    async fn session(&self) -> AppServerSession {
         AppServerSession::start_stdio(
             StdioAppServerCommand::new(cargo_bin::cargo_bin!("ash").unwrap())
                 .with_argument("app-server")
@@ -168,6 +168,7 @@ impl Harness {
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap()
     }
 }
@@ -650,15 +651,15 @@ fn mcp_commands_persist_declarations_and_enablement_across_processes() {
     );
 }
 
-#[test]
-fn session_commands_fork_archive_and_restore_the_exact_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_commands_fork_archive_and_restore_the_exact_session() {
     let mut harness = Harness::new();
     harness.start_server();
     assert_eq!(
         harness.json(&["sessions"])["sessions"],
         serde_json::json!([])
     );
-    let connection = harness.session();
+    let connection = harness.session().await;
     let created = connection
         .client()
         .create_session(SessionCreateParams {
@@ -673,8 +674,9 @@ fn session_commands_fork_archive_and_restore_the_exact_session() {
             execution_target: None,
             environment_variables: None,
         })
+        .await
         .unwrap();
-    connection.shutdown().unwrap();
+    connection.shutdown().await.unwrap();
     let session_id = created.session.session_id.as_str();
     let thread_id = created.session.threads[0].thread_id.as_str();
     let fork = harness.json(&["fork", session_id, thread_id, "--title", "Independent copy"]);
@@ -792,8 +794,8 @@ fn account_status_and_doctor_read_the_shared_server() {
     );
 }
 
-#[test]
-fn api_key_input_is_stored_without_appearing_in_command_output() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn api_key_input_is_stored_without_appearing_in_command_output() {
     let mut harness = Harness::new();
     let empty = harness.output(&["login", "api-key", "openai"]);
     assert_eq!(empty.status.code(), Some(2));
@@ -841,15 +843,15 @@ fn api_key_input_is_stored_without_appearing_in_command_output() {
             .unwrap()
             .contains(key)
     );
-    let session = harness.session();
-    let providers = session.client().list_providers().unwrap();
+    let session = harness.session().await;
+    let providers = session.client().list_providers().await.unwrap();
     assert!(
         providers
             .providers
             .iter()
             .any(|provider| provider.provider == "openai" && provider.api_key_configured)
     );
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     assert_eq!(
         harness.json(&["logout", "chatgpt-subscription"])["status"],
         "alreadyLoggedOut"
@@ -930,10 +932,10 @@ fn empty_account_status_and_failed_api_key_writes_do_not_require_plaintext_fallb
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "subprocess fixture launched by account command tests"]
-fn account_server_fixture() {
-    account_server::run();
+async fn account_server_fixture() {
+    account_server::run().await;
 }
 
 #[test]

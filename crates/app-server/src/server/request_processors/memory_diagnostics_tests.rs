@@ -73,7 +73,7 @@ fn memory_processor_records_and_exports_without_an_app_server() {
         target["instanceId"] == "test-ui" && target["latest"]["metrics"][0]["value"] == 10
     }));
 
-    assert!(first.mark_closed());
+    assert!(first.mark_closed().is_some());
     processor.connection_closed(first.connection_id);
     // Closing one connection retires its recordings without touching another owner's.
     assert_eq!(
@@ -95,7 +95,7 @@ fn memory_processor_rejects_closed_connections_before_decoding() {
     let resources = Arc::new(Mutex::new(ResourceStore::default()));
     let processor = MemoryDiagnosticsRequestProcessor::new(Arc::clone(&resources));
     let connection = ConnectionState::default();
-    assert!(connection.mark_closed());
+    assert!(connection.mark_closed().is_some());
     let operations = [
         MemoryDiagnosticsRequestProcessor::start,
         MemoryDiagnosticsRequestProcessor::read,

@@ -65,8 +65,10 @@ impl ModelProviderRuntime {
             ));
         }
         let connection = runtime.direct_connection(&normalized)?;
-        let provider = runtime.instantiate_normalized_with_connection(normalized, connection)?;
-        let target = provider.target.resolve()?;
+        let provider = runtime
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?;
+        let target = provider.target.resolve().await?;
         TranscriptionSession::connect(
             connector,
             target.api_target(),
@@ -108,8 +110,10 @@ impl ModelProviderRuntime {
             ));
         }
         let connection = runtime.direct_connection(&normalized)?;
-        let provider = runtime.instantiate_normalized_with_connection(normalized, connection)?;
-        let target = provider.target.resolve()?;
+        let provider = runtime
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?;
+        let target = provider.target.resolve().await?;
         XaiTranscriptionSession::connect(
             connector,
             target.api_target(),
@@ -133,9 +137,9 @@ impl ModelProviderRuntime {
         cancellation: &CancellationToken,
     ) -> Result<VoiceModelSession, ModelProviderError> {
         super::check_cancellation(cancellation)?;
-        let (provider, voice) = self.voice_provider(config, selection)?;
+        let (provider, voice) = self.voice_provider(config, selection).await?;
         let model = ModelRef::new(provider.definition.id.clone(), voice.model.clone());
-        let target = provider.target.resolve()?;
+        let target = provider.target.resolve().await?;
         let session = ash_api::LiveSession::connect(
             connector,
             target.api_target(),
@@ -156,17 +160,17 @@ impl ModelProviderRuntime {
     }
 
     /// Prepares the same direct voice target as `connect_voice`, without starting media or a socket.
-    pub fn check_voice_selection(
+    pub async fn check_voice_selection(
         &self,
         config: &ModelProviderConfig,
         selection: &model_provider_info::VoiceModelConfig,
     ) -> Result<(), ModelProviderError> {
-        let (provider, _) = self.voice_provider(config, selection)?;
-        provider.target.resolve()?;
+        let (provider, _) = self.voice_provider(config, selection).await?;
+        provider.target.resolve().await?;
         Ok(())
     }
 
-    fn voice_provider(
+    async fn voice_provider(
         &self,
         config: &ModelProviderConfig,
         selection: &model_provider_info::VoiceModelConfig,
@@ -185,7 +189,9 @@ impl ModelProviderRuntime {
         let voice = definition.resolve_voice(selection)?;
         // This factory always resolves direct provider credentials, independently of text subscriptions.
         let connection = runtime.direct_connection(&normalized)?;
-        let provider = runtime.instantiate_normalized_with_connection(normalized, connection)?;
+        let provider = runtime
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?;
         Ok((provider, voice))
     }
 
@@ -211,16 +217,18 @@ impl ModelProviderRuntime {
                 "provider has no declared Responses WebSocket protocol".into(),
             ));
         }
-        let connection = runtime.connection(&normalized)?;
+        let connection = runtime.connection(&normalized).await?;
         let credentials = if matches!(&connection, super::ProviderConnection::Direct { .. }) {
             runtime.credentials.clone()
         } else {
             None
         };
-        let provider = runtime.instantiate_normalized_with_connection(normalized, connection)?;
-        let resolved = provider.resolve_model(&model.model)?;
-        provider.selected_acceleration(&resolved)?;
-        let target = provider.target.resolve()?.into_api_target();
+        let provider = runtime
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?;
+        let resolved = provider.resolve_model(&model.model).await?;
+        provider.selected_acceleration(&resolved).await?;
+        let target = provider.target.resolve().await?.into_api_target();
         let endpoint = provider.target.endpoint(provider.adapter.endpoint());
         let session = ResponsesWebSocketSession::connect(
             &connector,
@@ -273,8 +281,10 @@ impl ModelProviderRuntime {
             ));
         }
         let connection = runtime.direct_connection(&normalized)?;
-        let provider = runtime.instantiate_normalized_with_connection(normalized, connection)?;
-        let target = provider.target.resolve()?;
+        let provider = runtime
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?;
+        let target = provider.target.resolve().await?;
         RealtimeSession::connect(
             connector,
             target.api_target(),
@@ -307,10 +317,13 @@ impl ResponsesModelSession {
         cancellation: &CancellationToken,
         sink: &mut dyn ModelEventSink,
     ) -> Result<ModelResponse, ModelProviderError> {
-        let model = self.provider.resolve_model(
-            &model_provider_info::ModelId::new(&self.model).expect("validated model ID"),
-        )?;
-        let request = self.provider.prepare_request(&model, request)?;
+        let model = self
+            .provider
+            .resolve_model(
+                &model_provider_info::ModelId::new(&self.model).expect("validated model ID"),
+            )
+            .await?;
+        let request = self.provider.prepare_request(&model, request).await?;
         self.refresh_auth(cancellation).await?;
         let mut events = Events {
             inner: sink,
@@ -330,10 +343,13 @@ impl ResponsesModelSession {
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ash_api::ResponsesWarmup, ModelProviderError> {
-        let model = self.provider.resolve_model(
-            &model_provider_info::ModelId::new(&self.model).expect("validated model ID"),
-        )?;
-        let request = self.provider.prepare_request(&model, request)?;
+        let model = self
+            .provider
+            .resolve_model(
+                &model_provider_info::ModelId::new(&self.model).expect("validated model ID"),
+            )
+            .await?;
+        let request = self.provider.prepare_request(&model, request).await?;
         self.refresh_auth(cancellation).await?;
         self.session
             .warm_up(&request, cancellation)
@@ -346,7 +362,7 @@ impl ResponsesModelSession {
         cancellation: &CancellationToken,
     ) -> Result<(), ModelProviderError> {
         super::check_cancellation(cancellation)?;
-        let target = match self.current_target() {
+        let target = match self.current_target().await {
             Ok(target) => target,
             Err(error) => {
                 self.session.abort();
@@ -355,9 +371,12 @@ impl ResponsesModelSession {
         };
         if target != self.target {
             self.session.abort();
-            let model = self.provider.resolve_model(
-                &model_provider_info::ModelId::new(&self.model).expect("validated model ID"),
-            )?;
+            let model = self
+                .provider
+                .resolve_model(
+                    &model_provider_info::ModelId::new(&self.model).expect("validated model ID"),
+                )
+                .await?;
             self.session = ResponsesWebSocketSession::connect(
                 &self.connector,
                 &target,
@@ -375,12 +394,13 @@ impl ResponsesModelSession {
         Ok(())
     }
 
-    fn current_target(&self) -> Result<ResolvedApiTarget, ModelProviderError> {
+    async fn current_target(&self) -> Result<ResolvedApiTarget, ModelProviderError> {
         let Some(credentials) = &self.credentials else {
             return self
                 .provider
                 .target
                 .resolve()
+                .await
                 .map(|target| target.into_api_target());
         };
         let authentication = credentials

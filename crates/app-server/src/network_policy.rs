@@ -9,6 +9,7 @@ use ash_protocol::ActionKind;
 use ash_protocol::Capability;
 use ash_protocol::CapabilityKind;
 use ash_protocol::CapabilitySet;
+use futures::FutureExt as _;
 use network_proxy::NetworkDecision;
 use network_proxy::NetworkDecisionFuture;
 use network_proxy::NetworkPolicy;
@@ -40,13 +41,8 @@ impl ExecutionNetworkPolicy {
         }
     }
 
-    pub(crate) fn decide_blocking(
-        &self,
-        target: NetworkRequest,
-        cancellation: &CancellationToken,
-    ) -> NetworkDecision {
-        let review = self.review(target);
-        match self.interactions.approve_network(&review, cancellation) {
+    fn decision(result: Result<ActionApprovalDecision, core_api::CoreError>) -> NetworkDecision {
+        match result {
             Ok(
                 ActionApprovalDecision::ApproveOnce
                 | ActionApprovalDecision::ApproveForSession
@@ -87,26 +83,15 @@ impl NetworkPolicy for ExecutionNetworkPolicy {
         cancellation: CancellationToken,
     ) -> NetworkDecisionFuture<'_> {
         let review = self.review(target);
-        let interactions = Arc::clone(&self.interactions);
         Box::pin(async move {
-            match tokio::spawn(async move {
-                interactions
+            // Keep approval tied to this request. A panicking provider still fails closed.
+            let approval = std::panic::AssertUnwindSafe(async {
+                self.interactions
                     .approve_network_async(&review, &cancellation)
                     .await
-            })
-            .await
-            {
-                Ok(Ok(
-                    ActionApprovalDecision::ApproveOnce
-                    | ActionApprovalDecision::ApproveForSession
-                    | ActionApprovalDecision::ApproveAndSaveRule,
-                )) => NetworkDecision::Allow,
-                Ok(Ok(
-                    ActionApprovalDecision::Decline
-                    | ActionApprovalDecision::ApproveFileWriteForSession
-                    | ActionApprovalDecision::ApproveCommandPrefixForSession,
-                )) => NetworkDecision::Deny("network request denied by policy or user".into()),
-                Ok(Err(error)) => NetworkDecision::Deny(error.to_string()),
+            });
+            match approval.catch_unwind().await {
+                Ok(result) => Self::decision(result),
                 Err(_) => NetworkDecision::Deny("network approval authority stopped".into()),
             }
         })

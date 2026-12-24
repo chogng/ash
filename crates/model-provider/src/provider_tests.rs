@@ -7,8 +7,8 @@ use ash_secrets::SecretValue;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-#[test]
-fn unavailable_keyring_does_not_block_credential_free_connections() {
+#[tokio::test]
+async fn unavailable_keyring_does_not_block_credential_free_connections() {
     let root = tempfile::tempdir().unwrap();
     let secrets = Arc::new(ash_secrets::UnavailableSecretStore);
     let client = production_client().unwrap();
@@ -36,6 +36,7 @@ fn unavailable_keyring_does_not_block_credential_free_connections() {
             custom.connection.clone(),
             custom.clone(),
         )]))
+        .await
         .unwrap();
     assert_eq!(
         selected[&ProviderId::new("ollama").unwrap()]
@@ -48,10 +49,12 @@ fn unavailable_keyring_does_not_block_credential_free_connections() {
     assert!(!selected.contains_key(&ProviderId::new("xai").unwrap()));
     assert!(!selected.contains_key(&custom.provider));
     assert!(matches!(
-        runtime.build_model(
-            &custom,
-            &ModelRef::new(custom.provider.clone(), ModelId::new("fixture").unwrap()),
-        ),
+        runtime
+            .build_model(
+                &custom,
+                &ModelRef::new(custom.provider.clone(), ModelId::new("fixture").unwrap()),
+            )
+            .await,
         Err(ModelProviderError::Credential(_))
     ));
     // Discovery may skip an unreadable account; selecting it still reports the error.
@@ -68,16 +71,24 @@ fn unavailable_keyring_does_not_block_credential_free_connections() {
             ModelId::new(model).unwrap(),
         );
         assert!(matches!(
-            runtime
-                .build_model(&config, &model)
-                .and_then(|model| model.invoke(&ModelRequest::text("hello"))),
+            match runtime.build_model(&config, &model).await {
+                Ok(model) =>
+                    model
+                        .execute_async(
+                            &ModelRequest::text("hello"),
+                            &ash_async_utils::CancellationSource::new().token(),
+                            None
+                        )
+                        .await,
+                Err(error) => Err(error),
+            },
             Err(ModelProviderError::Credential(_))
         ));
     }
 }
 
-#[test]
-fn unreadable_subscription_does_not_block_its_ready_api_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unreadable_subscription_does_not_block_its_ready_api_connection() {
     let root = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
     let client = production_client().unwrap();
@@ -108,7 +119,10 @@ fn unreadable_subscription_does_not_block_its_ready_api_connection() {
             )
             .unwrap();
     }
-    let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
+    let selected = runtime
+        .preferred_connections(&BTreeMap::new())
+        .await
+        .unwrap();
     for provider in ["kimi", "xai"] {
         assert_eq!(
             selected[&ProviderId::new(provider).unwrap()]
@@ -119,8 +133,8 @@ fn unreadable_subscription_does_not_block_its_ready_api_connection() {
     }
 }
 
-#[test]
-fn unreadable_api_key_does_not_block_another_ready_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unreadable_api_key_does_not_block_another_ready_connection() {
     struct PartlyUnavailable(MemorySecretStore);
     impl SecretStore for PartlyUnavailable {
         fn load(
@@ -165,14 +179,17 @@ fn unreadable_api_key_does_not_block_another_ready_connection() {
         )
         .unwrap();
     let runtime = ModelProviderRuntime::with_secrets(ProviderConfigRegistry::builtin(), secrets);
-    let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
+    let selected = runtime
+        .preferred_connections(&BTreeMap::new())
+        .await
+        .unwrap();
     assert!(selected.contains_key(&ProviderId::new("anthropic").unwrap()));
     assert!(!selected.contains_key(&ProviderId::new("openai").unwrap()));
     assert!(credentials.catalog().is_err());
 }
 
-#[test]
-fn glm_connection_priority_follows_ready_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn glm_connection_priority_follows_ready_credentials() {
     let secrets = Arc::new(MemorySecretStore::default());
     let client = production_client().unwrap();
     let runtime = ModelProviderRuntime::with_client_and_secrets(
@@ -196,6 +213,7 @@ fn glm_connection_priority_follows_ready_credentials() {
     }
     let resolution = runtime
         .resolve_connection_selection(&BTreeMap::new())
+        .await
         .unwrap();
     for id in ["bigmodel", "zai"] {
         let connection = ash_protocol::ModelConnectionId::new(id).unwrap();
@@ -221,13 +239,16 @@ fn glm_connection_priority_follows_ready_credentials() {
             expected
         );
     }
-    let selected = |provider: &str| {
-        let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
+    let selected = async |provider: &str| {
+        let selected = runtime
+            .preferred_connections(&BTreeMap::new())
+            .await
+            .unwrap();
         selected[&ProviderId::new(provider).unwrap()]
             .connection
             .to_string()
     };
-    assert_eq!(selected("bigmodel"), "bigmodel");
+    assert_eq!(selected("bigmodel").await, "bigmodel");
     let store_plan = |provider: &str| {
         secrets
             .store(
@@ -246,23 +267,23 @@ fn glm_connection_priority_follows_ready_credentials() {
             .unwrap();
     };
     store_plan("zai");
-    assert_eq!(selected("zai"), "zai-coding-plan");
-    assert_eq!(selected("bigmodel"), "bigmodel");
+    assert_eq!(selected("zai").await, "zai-coding-plan");
+    assert_eq!(selected("bigmodel").await, "bigmodel");
     store_plan("bigmodel");
-    assert_eq!(selected("bigmodel"), "bigmodel-coding-plan");
+    assert_eq!(selected("bigmodel").await, "bigmodel-coding-plan");
     secrets
         .delete(&SecretKey::new("provider/bigmodel/current/oauth").unwrap())
         .unwrap();
-    assert_eq!(selected("zai"), "zai-coding-plan");
-    assert_eq!(selected("bigmodel"), "bigmodel");
+    assert_eq!(selected("zai").await, "zai-coding-plan");
+    assert_eq!(selected("bigmodel").await, "bigmodel");
     secrets
         .delete(&SecretKey::new("provider/zai/current/oauth").unwrap())
         .unwrap();
-    assert_eq!(selected("bigmodel"), "bigmodel");
+    assert_eq!(selected("bigmodel").await, "bigmodel");
 }
 
-#[test]
-fn unreadable_glm_login_does_not_block_other_connections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unreadable_glm_login_does_not_block_other_connections() {
     let secrets = Arc::new(MemorySecretStore::default());
     let client = production_client().unwrap();
     let bigmodel = GlmOAuth::with_client(GlmProvider::BigModel, secrets.clone(), client.clone());
@@ -285,6 +306,7 @@ fn unreadable_glm_login_does_not_block_other_connections() {
     assert!(
         !runtime
             .preferred_connections(&BTreeMap::new())
+            .await
             .unwrap()
             .contains_key(&ProviderId::new("bigmodel").unwrap())
     );
@@ -295,7 +317,10 @@ fn unreadable_glm_login_does_not_block_other_connections() {
             b"api-key".to_vec(),
         )
         .unwrap();
-    let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
+    let selected = runtime
+        .preferred_connections(&BTreeMap::new())
+        .await
+        .unwrap();
     assert_eq!(
         selected[&ProviderId::new("bigmodel").unwrap()]
             .connection
@@ -304,8 +329,8 @@ fn unreadable_glm_login_does_not_block_other_connections() {
     );
 }
 
-#[test]
-fn glm_request_rejects_an_account_switch_between_identity_and_target_reads() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn glm_request_rejects_an_account_switch_between_identity_and_target_reads() {
     let secrets = Arc::new(MemorySecretStore::default());
     let key = SecretKey::new("provider/zai/current/oauth").unwrap();
     let save = |account: &str, model_key: &str| {
@@ -332,9 +357,9 @@ fn glm_request_rejects_an_account_switch_between_identity_and_target_reads() {
         production_client().unwrap(),
     );
     let target = ProviderTarget::Glm(auth);
-    let bound = target.identity().unwrap();
+    let bound = target.identity().await.unwrap();
     save("account-b", "key-b");
-    let resolved = target.resolve().unwrap();
+    let resolved = target.resolve().await.unwrap();
     assert!(resolved.ensure_account(&bound).is_err());
     assert_eq!(resolved.api_target().headers()[0].value(), "Bearer key-b");
 }

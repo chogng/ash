@@ -11,8 +11,8 @@ use ash_protocol::TurnStatus;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {
     let fixture = Fixture::new();
     let first_turn = Gate::new();
     let server = ScenarioServer::start([
@@ -38,9 +38,9 @@ fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {
     assert!(process.screen().contains(compact));
     assert_eq!(server.request_count(), 1);
 
-    let inspector = fixture.connect();
+    let inspector = fixture.connect().await;
     let mut client = inspector.client();
-    let session = client.list_sessions().unwrap().sessions.remove(0);
+    let session = client.list_sessions().await.unwrap().sessions.remove(0);
     let thread_request = || SessionThreadReadParams {
         session_id: session.session_id.clone(),
         thread_id: session.threads[0].thread_id.clone(),
@@ -51,6 +51,7 @@ fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {
     assert_eq!(
         client
             .read_session_thread(thread_request())
+            .await
             .unwrap()
             .thread
             .turns
@@ -61,7 +62,11 @@ fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {
 
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let thread = client.read_session_thread(thread_request()).unwrap().thread;
+        let thread = client
+            .read_session_thread(thread_request())
+            .await
+            .unwrap()
+            .thread;
         if let [first, second] = thread.turns.as_slice() {
             assert_eq!(first.status, TurnStatus::Completed);
             assert_eq!(second.kind, TurnKind::ContextCompaction);
@@ -71,12 +76,12 @@ fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    inspector.shutdown().unwrap();
+    inspector.shutdown().await.unwrap();
     process.quit();
 }
 
-#[test]
-fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
     let fixture = Fixture::new();
     let reply = "Swarm combined both findings.";
     let workers = [
@@ -146,9 +151,9 @@ fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
     process.submit("/swarm Coordinate a review of the synthetic checklist.");
     process.wait_for_stable_screen(reply);
 
-    let inspector = fixture.connect();
+    let inspector = fixture.connect().await;
     let mut client = inspector.client();
-    let sessions = client.list_sessions().unwrap().sessions;
+    let sessions = client.list_sessions().await.unwrap().sessions;
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0];
     assert_eq!(session.threads.len(), workers.len() + 1);
@@ -172,6 +177,7 @@ fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
                     thread_id: thread.thread_id.clone(),
                     history: None,
                 })
+                .await
                 .unwrap();
             let turn = &restored.thread.turns[0];
             assert_eq!(turn.execution_approach(), mode);
@@ -183,7 +189,7 @@ fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
             std::thread::yield_now();
         }
     }
-    inspector.shutdown().unwrap();
+    inspector.shutdown().await.unwrap();
     process.quit();
     let stopped = fixture.stop_daemon().unwrap();
     assert!(stopped.status.success(), "{stopped:?}");
@@ -207,8 +213,8 @@ fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
     resumed.quit();
 }
 
-#[test]
-fn actual_tui_runs_three_complete_conversation_turns() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_runs_three_complete_conversation_turns() {
     let fixture = Fixture::new();
     let first = Gate::new();
     let second = Gate::new();
@@ -266,9 +272,9 @@ fn actual_tui_runs_three_complete_conversation_turns() {
     assert!(bodies[1].contains("第一轮正在流式回答"));
     assert!(bodies[2].contains("第二轮会引用上一轮"));
     assert!(bodies[2].contains("第三轮：总结前三轮是否稳定"));
-    let inspector = fixture.connect();
+    let inspector = fixture.connect().await;
     let mut client = inspector.client();
-    let sessions = client.list_sessions().unwrap().sessions;
+    let sessions = client.list_sessions().await.unwrap().sessions;
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0];
     let thread_id = &session.threads[0].thread_id;
@@ -278,6 +284,7 @@ fn actual_tui_runs_three_complete_conversation_turns() {
             thread_id: thread_id.clone(),
             history: None,
         })
+        .await
         .unwrap();
     assert_eq!(restored.thread.turns.len(), 3);
     for turn in restored.thread.turns {
@@ -285,7 +292,7 @@ fn actual_tui_runs_three_complete_conversation_turns() {
         assert_eq!(turn.execution_approach(), TaskExecution::Agent);
         assert!(turn.instructions.unwrap().task_command().is_none());
     }
-    inspector.shutdown().unwrap();
+    inspector.shutdown().await.unwrap();
     process.quit();
     let stopped = fixture.stop_daemon().unwrap();
     assert!(stopped.status.success(), "{stopped:?}");

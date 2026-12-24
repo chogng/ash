@@ -19,17 +19,20 @@ use std::collections::HashSet;
 
 impl Client<'_> {
     /// Queries 1–100 distinct threads. Missing rows and missing amounts remain unavailable.
-    pub fn read_thread_usage(
+    pub async fn read_thread_usage(
         &self,
         thread_ids: &[&str],
         cancellation: &CancellationToken,
     ) -> Result<Vec<ThreadUsage>, RequestError> {
         let requested = request_ids(thread_ids.iter().copied(), 100)?;
-        let response: ThreadUsageResponse = self.http.post(
-            self.endpoint(&["usage", "thread_usage", "query"])?,
-            &ThreadUsageRequest { thread_ids },
-            cancellation,
-        )?;
+        let response: ThreadUsageResponse = self
+            .http
+            .post(
+                self.endpoint(&["usage", "thread_usage", "query"])?,
+                &ThreadUsageRequest { thread_ids },
+                cancellation,
+            )
+            .await?;
         response_ids(
             response.threads.iter().map(|row| row.thread_id.as_str()),
             &requested,
@@ -38,7 +41,7 @@ impl Client<'_> {
     }
 
     /// Queries at most 100 disjoint tasks and 1,000 total root/descendant IDs.
-    pub fn read_task_usage(
+    pub async fn read_task_usage(
         &self,
         threads: &[TaskUsageThread],
         cancellation: &CancellationToken,
@@ -51,11 +54,14 @@ impl Client<'_> {
             }),
             1_000,
         )?;
-        let response: TaskUsageResponse = self.http.post(
-            self.endpoint(&["usage", "thread_usage", "query_v2"])?,
-            &TaskUsageRequest { threads },
-            cancellation,
-        )?;
+        let response: TaskUsageResponse = self
+            .http
+            .post(
+                self.endpoint(&["usage", "thread_usage", "query_v2"])?,
+                &TaskUsageRequest { threads },
+                cancellation,
+            )
+            .await?;
         response_ids(
             response.threads.iter().map(|row| row.thread_id.as_str()),
             &roots,
@@ -64,7 +70,7 @@ impl Client<'_> {
     }
 
     /// Uses the current account's workspace permissions and asks for settled response IDs.
-    pub fn query_chatgpt_turn_costs(
+    pub async fn query_chatgpt_turn_costs(
         &self,
         threads: &BTreeMap<String, Vec<String>>,
         cancellation: &CancellationToken,
@@ -89,11 +95,14 @@ impl Client<'_> {
                 .collect(),
             include_settled_response_ids: true,
         };
-        let response: ChatGptTurnCostsResponse = self.http.post(
-            self.endpoint(&["usage", "thread-estimates", "query"])?,
-            &query,
-            cancellation,
-        )?;
+        let response: ChatGptTurnCostsResponse = self
+            .http
+            .post(
+                self.endpoint(&["usage", "thread-estimates", "query"])?,
+                &query,
+                cancellation,
+            )
+            .await?;
         response_ids(
             response.threads.iter().map(|row| row.thread_id.as_str()),
             &roots,
@@ -110,17 +119,20 @@ impl Client<'_> {
     /// Uses an explicitly resolved API-key target (for example https://api.chatgpt.com).
     /// The caller supplies API-key auth and organization/project headers on that target.
     /// The client never moves credentials to a different origin or reuses ChatGPT login state.
-    pub fn query_api_key_turn_costs(
+    pub async fn query_api_key_turn_costs(
         &self,
         turn_ids: &[String],
         cancellation: &CancellationToken,
     ) -> Result<Vec<ApiKeyTurnCost>, RequestError> {
         let requested = request_ids(turn_ids.iter().map(String::as_str), usize::MAX)?;
-        let response: ApiKeyTurnCostsResponse = self.http.post(
-            self.api_key_endpoint(),
-            &ApiKeyTurnCostsRequest { turn_ids },
-            cancellation,
-        )?;
+        let response: ApiKeyTurnCostsResponse = self
+            .http
+            .post(
+                self.api_key_endpoint(),
+                &ApiKeyTurnCostsRequest { turn_ids },
+                cancellation,
+            )
+            .await?;
         response_ids(
             response.turns.iter().map(|turn| turn.turn_id.as_str()),
             &requested,

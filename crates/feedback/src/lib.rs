@@ -67,7 +67,7 @@ impl Feedback {
 
     /// Sends the exact reviewed digest once. A failed or uncertain upload requires preparing again.
     /// The caller must obtain the user's explicit approval before invoking this method.
-    pub fn upload(
+    pub async fn upload(
         &self,
         owner: u64,
         digest: &str,
@@ -94,7 +94,8 @@ impl Feedback {
         )
         .map_err(|error| error.to_string())?;
         let response = client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|_| "feedback upload failed")?;
         if !response.is_success() {
             return Err(format!(

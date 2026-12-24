@@ -45,7 +45,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::RwLock;
 use tokio::sync::OnceCell;
-use tokio_util::context::RuntimeExt as _;
 use worktree::ManagedDirBinding;
 use worktree::ManagedDirKind;
 use worktree::ManagedDirOwner;
@@ -75,19 +74,23 @@ pub(crate) struct ProfileTurnChanges {
 }
 
 impl ProfileTurnChanges {
-    pub(crate) async fn open(database: &Path) -> Result<Self, String> {
+    pub(crate) async fn open(
+        executor: &tokio::runtime::Handle,
+        database: &Path,
+    ) -> Result<Self, String> {
         let store = Arc::new(
             SqliteTurnChangeStore::open(database)
                 .await
                 .map_err(|error| error.to_string())?,
         );
-        let ledger = TurnChangeLedger::start(store.clone()).map_err(|error| error.to_string())?;
+        let ledger = TurnChangeLedger::start(executor, store.clone());
         Ok(Self { store, ledger })
     }
 }
 
 /// App Server adapter from Turn execution events to the Git ChangeSet domain.
 pub(super) struct GitTurnChangesRuntime {
+    pub(super) background: crate::host_runtime::BackgroundHandle,
     pub(super) weak: std::sync::Weak<Self>,
     pub(super) dirs: Arc<ThreadDirs>,
     pub(super) store: Arc<SqliteTurnChangeStore>,
@@ -98,10 +101,11 @@ pub(super) struct GitTurnChangesRuntime {
     pub(super) updates: Arc<UpdateBroker>,
     pub(super) workflows: Arc<workflows::Store>,
     pub(super) capture_failures: RwLock<BTreeMap<TurnId, String>>,
-    pub(super) tool_write_capabilities: RwLock<BTreeMap<(TurnId, ToolCallId), bool>>,
+    pub(super) tool_lifecycles:
+        RwLock<BTreeMap<(TurnId, ToolCallId), super::git_turn_changes_observer::ToolLifecycle>>,
     pub(super) tool_result_refreshes: RwLock<BTreeMap<(ThreadId, TurnId, ToolCallId), SessionId>>,
     pub(super) write_lifecycles: WriteLifecycleTracker,
-    pub(super) watchers: RwLock<BTreeMap<ThreadId, GitTurnChangeWatcher>>,
+    watchers: RwLock<BTreeMap<ThreadId, crate::host_runtime::Worker>>,
     managed_watchers: ManagedWatchers,
     file_watchers: RwLock<BTreeMap<ThreadId, FileSystemWatcher>>,
     checkpoint_diffs: CheckpointDiffCache,
@@ -141,6 +145,7 @@ impl Drop for GitTurnChangesRuntime {
 impl GitTurnChangesRuntime {
     pub(super) async fn open(
         changes: &ProfileTurnChanges,
+        background: crate::host_runtime::BackgroundHandle,
         config: Arc<ConfigStore>,
         threads: Arc<ThreadController>,
         model: Arc<dyn ModelService>,
@@ -150,6 +155,7 @@ impl GitTurnChangesRuntime {
     ) -> Result<Arc<Self>, String> {
         let history_restorations = changes.store.path().with_extension("history-restorations");
         let runtime = Arc::new_cyclic(|weak| Self {
+            background,
             weak: weak.clone(),
             dirs: Arc::clone(&dirs),
             store: Arc::clone(&changes.store),
@@ -160,7 +166,7 @@ impl GitTurnChangesRuntime {
             updates,
             workflows,
             capture_failures: RwLock::new(BTreeMap::new()),
-            tool_write_capabilities: RwLock::new(BTreeMap::new()),
+            tool_lifecycles: RwLock::new(BTreeMap::new()),
             tool_result_refreshes: RwLock::new(BTreeMap::new()),
             write_lifecycles: WriteLifecycleTracker::default(),
             watchers: RwLock::new(BTreeMap::new()),
@@ -171,13 +177,13 @@ impl GitTurnChangesRuntime {
         });
         let hook_observer = Arc::new(GitRuntimeHandle(Arc::downgrade(&runtime)));
         dirs.hooks.set_execution_observer(hook_observer);
-        for (thread_id, binding) in runtime
+        let bindings = runtime
             .dirs
             .bindings
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-        {
+            .clone();
+        for (thread_id, binding) in &bindings {
             runtime
                 .threads
                 .install_message_checkpoint_source(thread_id.clone(), runtime.clone())
@@ -215,21 +221,33 @@ impl GitTurnChangesRuntime {
         if watchers.contains_key(&thread_id) {
             return Ok(());
         }
-        let store: Arc<dyn TurnChangeStore> = self.store.clone();
+        let executor = &self.dirs.runtime;
+        let mut watcher = crate::host_runtime::blocking(|| {
+            let _guard = executor.enter();
+            let backend = self.managed_watchers.git_backend(executor)?;
+            GitTurnChangeWatcher::subscribe(&backend, roots.into_iter().collect())
+        })?;
+        let store = self.store.clone();
         let updates = Arc::clone(&self.updates);
-        let publish = Arc::new(move |records: &[TurnChangeSet]| {
-            publish_records(updates.as_ref(), records);
+        let ledger = self.ledger.clone();
+        let lifecycles = self.write_lifecycles.clone();
+        let thread = thread_id.clone();
+        let worker = crate::host_runtime::spawn_worker(executor, |stop| async move {
+            watcher
+                .run(
+                    &thread,
+                    &ledger,
+                    store.as_ref(),
+                    &lifecycles,
+                    &|records| {
+                        publish_records(&updates, records);
+                    },
+                    stop.cancelled(),
+                )
+                .await;
+            tokio::task::block_in_place(|| drop(watcher));
         });
-        let watcher = GitTurnChangeWatcher::start(
-            self.managed_watchers.git_backend()?,
-            thread_id.clone(),
-            roots.into_iter().collect(),
-            self.ledger.clone(),
-            store,
-            self.write_lifecycles.clone(),
-            publish,
-        )?;
-        watchers.insert(thread_id, watcher);
+        watchers.insert(thread_id, worker);
         Ok(())
     }
 
@@ -260,6 +278,7 @@ impl GitTurnChangesRuntime {
             ash_file_access::Dir::open_local(binding.dir()).map_err(|error| error.to_string())?;
         let id = dir.id().to_string();
         let watcher = FileSystemWatcher::start_for_dir(
+            &self.dirs.runtime,
             &self.managed_watchers,
             dir,
             Arc::clone(&self.updates),
@@ -298,6 +317,7 @@ impl GitTurnChangesRuntime {
                 ) && !record.files.is_empty()
                 {
                     spawn_message_job(
+                        &self.background,
                         Arc::clone(&self.store),
                         Arc::clone(&self.threads),
                         Arc::clone(&self.model),
@@ -326,6 +346,7 @@ impl GitTurnChangesRuntime {
                         .binding(&thread_id)
                         .ok_or("Thread has no directory binding")?;
                     spawn_commit_job(
+                        &self.background,
                         Arc::clone(&self.store),
                         Arc::clone(&self.updates),
                         binding,
@@ -415,6 +436,7 @@ impl GitTurnChangesRuntime {
             let refreshed = self
                 .ledger
                 .refresh_turn(session_id.clone(), thread_id.clone(), turn_id)
+                .await
                 .map_err(|error| error.to_string())?;
             let changed = refreshed
                 .into_iter()
@@ -448,21 +470,22 @@ impl GitTurnChangesRuntime {
             .collect())
     }
 
-    pub(super) fn history_files_ready(&self, thread: &ThreadId) -> Result<bool, String> {
-        Ok(
-            ash_async_utils::block_on(self.store.list_for_thread(thread))
-                .map_err(|error| error.to_string())?
-                .iter()
-                .all(|record| {
-                    record.capture_state != CaptureState::Open
-                        && !matches!(
-                            record.commit_state,
-                            CommitState::Queued
-                                | CommitState::Committing
-                                | CommitState::Recovering { .. }
-                        )
-                }),
-        )
+    pub(super) async fn history_files_ready(&self, thread: &ThreadId) -> Result<bool, String> {
+        Ok(self
+            .store
+            .list_for_thread(thread)
+            .await
+            .map_err(|error| error.to_string())?
+            .iter()
+            .all(|record| {
+                record.capture_state != CaptureState::Open
+                    && !matches!(
+                        record.commit_state,
+                        CommitState::Queued
+                            | CommitState::Committing
+                            | CommitState::Recovering { .. }
+                    )
+            }))
     }
 
     /// Selects endpoints from the canonical history cursor, not the last recorded Turn.
@@ -501,83 +524,80 @@ impl GitTurnChangesRuntime {
             .filter(|record| record.capture_state != CaptureState::Discarded)
             .flat_map(|record| record.warnings.clone())
             .collect();
-        let comparisons = self
-            .dirs
-            .runtime
-            .wrap(async {
-                let git = ash_git::GitClient::system();
-                let mut comparisons = Vec::new();
-                if binding.kind() != ManagedDirKind::Git {
-                    return Ok(comparisons);
-                }
-                for repository in binding.repositories() {
-                    let latest = thread.turns.iter().rev().find_map(|turn| {
-                        records.iter().find(|record| {
-                            record.turn_id == turn.turn_id
-                                && record.repository_id == repository.repository_id()
-                                && record.worktree_root == repository.worktree_root()
-                        })
-                    });
-                    let restored = match thread.restored_workspace() {
-                        Some(ash_protocol::WorkspaceCheckpoint::Git { repositories, .. }) => Some(
-                            repositories
-                                .iter()
-                                .find(|point| point.repository_id == repository.repository_id())
-                                .ok_or("Checkpoint repository coverage changed")?,
-                        ),
-                        Some(ash_protocol::WorkspaceCheckpoint::Unavailable { .. }) => {
-                            return Err("Thread checkpoint is unavailable".to_string());
-                        }
-                        Some(ash_protocol::WorkspaceCheckpoint::Directory { .. }) => {
-                            return Err("Thread checkpoint kind changed".to_string());
-                        }
-                        Some(ash_protocol::WorkspaceCheckpoint::NoFiles) | None => None,
-                    };
-                    let after = if matches!(
-                        thread.restored_workspace(),
-                        Some(ash_protocol::WorkspaceCheckpoint::NoFiles)
-                    ) || latest
-                        .is_some_and(|record| record.capture_state == CaptureState::Discarded)
+        let comparisons = async {
+            let git = ash_git::GitClient::system();
+            let mut comparisons = Vec::new();
+            if binding.kind() != ManagedDirKind::Git {
+                return Ok(comparisons);
+            }
+            for repository in binding.repositories() {
+                let latest = thread.turns.iter().rev().find_map(|turn| {
+                    records.iter().find(|record| {
+                        record.turn_id == turn.turn_id
+                            && record.repository_id == repository.repository_id()
+                            && record.worktree_root == repository.worktree_root()
+                    })
+                });
+                let restored = match thread.restored_workspace() {
+                    Some(ash_protocol::WorkspaceCheckpoint::Git { repositories, .. }) => Some(
+                        repositories
+                            .iter()
+                            .find(|point| point.repository_id == repository.repository_id())
+                            .ok_or("Checkpoint repository coverage changed")?,
+                    ),
+                    Some(ash_protocol::WorkspaceCheckpoint::Unavailable { .. }) => {
+                        return Err("Thread checkpoint is unavailable".to_string());
+                    }
+                    Some(ash_protocol::WorkspaceCheckpoint::Directory { .. }) => {
+                        return Err("Thread checkpoint kind changed".to_string());
+                    }
+                    Some(ash_protocol::WorkspaceCheckpoint::NoFiles) | None => None,
+                };
+                let after = if matches!(
+                    thread.restored_workspace(),
+                    Some(ash_protocol::WorkspaceCheckpoint::NoFiles)
+                ) || latest
+                    .is_some_and(|record| record.capture_state == CaptureState::Discarded)
+                {
+                    repository.baseline_tree()
+                } else if let Some(point) = restored {
+                    &point.tree_id
+                } else if let Some(record) = latest {
+                    if record.capture_state == CaptureState::Incomplete
+                        && record.terminal_state.is_none()
                     {
-                        repository.baseline_tree()
-                    } else if let Some(point) = restored {
-                        &point.tree_id
-                    } else if let Some(record) = latest {
-                        if record.capture_state == CaptureState::Incomplete
-                            && record.terminal_state.is_none()
-                        {
-                            return Err("Turn checkpoint capture is incomplete".to_string());
-                        }
-                        record
-                            .after_tree
-                            .as_deref()
-                            .ok_or("Turn checkpoint capture is pending")?
-                    } else {
-                        repository.baseline_tree()
-                    };
-                    let git_directory = if let Some(record) = latest {
-                        record.git_common_dir.clone()
-                    } else if let Some(point) = restored {
-                        std::path::PathBuf::from(&point.git_directory)
-                    } else {
-                        git.open_repository(repository.source_repository_root())
-                            .await
-                            .map_err(|error| error.to_string())?
-                            .common_dir()
-                            .to_path_buf()
-                    };
-                    comparisons.push(git_turn_changes::CheckpointComparison {
-                        repository_id: repository.repository_id().to_string(),
-                        git_directory,
-                        before: ash_git::GitTreeId::new(repository.baseline_tree().to_string())
-                            .map_err(|error| error.to_string())?,
-                        after: ash_git::GitTreeId::new(after.to_string())
-                            .map_err(|error| error.to_string())?,
-                    });
-                }
-                Ok(comparisons)
-            })
-            .await?;
+                        return Err("Turn checkpoint capture is incomplete".to_string());
+                    }
+                    record
+                        .after_tree
+                        .as_deref()
+                        .ok_or("Turn checkpoint capture is pending")?
+                } else {
+                    repository.baseline_tree()
+                };
+                let git_directory = if let Some(record) = latest {
+                    record.git_common_dir.clone()
+                } else if let Some(point) = restored {
+                    std::path::PathBuf::from(&point.git_directory)
+                } else {
+                    git.open_repository(repository.source_repository_root())
+                        .await
+                        .map_err(|error| error.to_string())?
+                        .common_dir()
+                        .to_path_buf()
+                };
+                comparisons.push(git_turn_changes::CheckpointComparison {
+                    repository_id: repository.repository_id().to_string(),
+                    git_directory,
+                    before: ash_git::GitTreeId::new(repository.baseline_tree().to_string())
+                        .map_err(|error| error.to_string())?,
+                    after: ash_git::GitTreeId::new(after.to_string())
+                        .map_err(|error| error.to_string())?,
+                });
+            }
+            Ok(comparisons)
+        }
+        .await?;
         let inputs = Arc::new(CheckpointComparisonSet::new(thread.sequence, comparisons));
         if expected_revision.is_some_and(|expected| expected != inputs.revision()) {
             return Err(CheckpointSummaryError::RevisionChanged);
@@ -588,17 +608,14 @@ impl GitTurnChangesRuntime {
             (session_id.clone(), thread_id.clone(), Arc::clone(&inputs)),
             || Arc::new(OnceCell::new()),
         );
-        let result = self
-            .dirs
-            .runtime
-            .wrap(async {
-                computation
-                    .get_or_try_init(|| async { inputs.summarize().await.map(Arc::new) })
-                    .await
-                    .cloned()
-            })
-            .await
-            .map_err(|error| error.to_string())?;
+        let result = async {
+            computation
+                .get_or_try_init(|| async { inputs.summarize().await.map(Arc::new) })
+                .await
+                .cloned()
+        }
+        .await
+        .map_err(|error| error.to_string())?;
         if self.history_restoration_pending(thread_id)?
             || self
                 .threads
@@ -633,6 +650,7 @@ impl GitTurnChangesRuntime {
         }
         self.publish(&[record.clone()]);
         spawn_message_job(
+            &self.background,
             Arc::clone(&self.store),
             Arc::clone(&self.threads),
             Arc::clone(&self.model),
@@ -862,25 +880,40 @@ pub(super) fn summary(record: &TurnChangeSet) -> TurnChangeSetSummary {
 }
 
 impl GitTurnChangesRuntime {
-    pub(super) fn require_session_publications_settled(
+    pub(super) async fn require_session_publications_settled(
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<(), String> {
         use git_turn_changes::TurnCommitStore;
-        for thread_id in self
-            .dirs
-            .bindings
-            .read()
-            .map_err(|_| "Thread binding lock poisoned")?
-            .keys()
-        {
-            let commits = ash_async_utils::block_on(self.store.list_commits(thread_id))
-                .map_err(|error| error.to_string())?;
-            let owned = commits
-                .into_iter()
-                .filter(|commit| &commit.session_id == session_id)
+        // Directory bindings can change during a store read. Pick up newly bound
+        // threads before returning without holding the registry lock across I/O.
+        let mut checked = std::collections::BTreeSet::new();
+        loop {
+            let pending = self
+                .dirs
+                .bindings
+                .read()
+                .map_err(|_| "Thread binding lock poisoned")?
+                .keys()
+                .filter(|thread| !checked.contains(*thread))
+                .cloned()
                 .collect::<Vec<_>>();
-            git_turn_changes::require_settled_publications(&owned)?;
+            if pending.is_empty() {
+                break;
+            }
+            for thread_id in pending {
+                let commits = self
+                    .store
+                    .list_commits(&thread_id)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let owned = commits
+                    .into_iter()
+                    .filter(|commit| &commit.session_id == session_id)
+                    .collect::<Vec<_>>();
+                git_turn_changes::require_settled_publications(&owned)?;
+                checked.insert(thread_id);
+            }
         }
         Ok(())
     }

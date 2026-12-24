@@ -26,9 +26,12 @@ use crossterm::event::MouseEventKind;
 use std::time::Duration;
 use std::time::Instant;
 
-pub(crate) fn run(mut session: AppServerSession, options: TuiOptions) -> Result<TuiExit, TuiError> {
-    let result = run_session(&mut session, options);
-    let shutdown = session.shutdown();
+pub(crate) async fn run(
+    mut session: AppServerSession,
+    options: TuiOptions,
+) -> Result<TuiExit, TuiError> {
+    let result = run_session(&mut session, options).await;
+    let shutdown = session.shutdown().await;
     match (result, shutdown) {
         (Err(error), _) => Err(error),
         (Ok(exit @ TuiExit::ConnectionLost { .. }), _) => Ok(exit),
@@ -37,12 +40,15 @@ pub(crate) fn run(mut session: AppServerSession, options: TuiOptions) -> Result<
     }
 }
 
-fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<TuiExit, TuiError> {
+async fn run_session(
+    session: &mut AppServerSession,
+    options: TuiOptions,
+) -> Result<TuiExit, TuiError> {
     let StartedSession {
         mut driver,
         mut pump,
         mut terminal,
-    } = super::start::start(session, options)?;
+    } = super::start::start(session, options).await?;
     let mut redraw = RedrawScheduler::default();
     let mut output = inline::Output::default();
     let mut process_resource_demand = ProcessResourceDemand::Disabled;
@@ -50,10 +56,10 @@ fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<Tu
     let mut terminal_focused = true;
     driver.report_recap_presence(terminal_focused);
     if let Err(error) = draw_terminal(&mut terminal, driver.app_mut(), &mut output) {
-        let _ = pump.shutdown();
+        let _ = pump.shutdown().await;
         return Err(error.into());
     }
-    let result = (|| {
+    let result = async {
         loop {
             advance_stream(driver.app_mut(), &mut redraw, Instant::now());
             if redraw.take_due(Instant::now()) {
@@ -69,11 +75,11 @@ fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<Tu
             let mut runtime_event = match pending_runtime_event.take() {
                 Some(event) => event,
                 None => match next_wait(driver.app(), &redraw, Instant::now()) {
-                    Some(timeout) => match pump.recv_timeout(timeout)? {
+                    Some(timeout) => match pump.recv_timeout(timeout).await? {
                         Some(event) => event,
                         None => continue,
                     },
-                    None => pump.recv()?,
+                    None => pump.recv().await?,
                 },
             };
             match &runtime_event {
@@ -108,7 +114,7 @@ fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<Tu
                                 if timeout.is_zero() {
                                     break;
                                 }
-                                let Some(next) = pump.recv_timeout(timeout)? else {
+                                let Some(next) = pump.recv_timeout(timeout).await? else {
                                     break;
                                 };
                                 match next {
@@ -248,7 +254,7 @@ fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<Tu
                 redraw.request(Instant::now(), RedrawPriority::Batched);
             }
             if let Some(command) = command {
-                match driver.execute(command) {
+                match driver.execute(command).await {
                     CommandEffect::None => {}
                     CommandEffect::Quit => return Ok(TuiExit::UserRequested),
                     CommandEffect::Suspend => terminal.suspend()?,
@@ -270,7 +276,8 @@ fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<Tu
                 draw_terminal(&mut terminal, driver.app_mut(), &mut output)?;
             }
         }
-    })();
+    }
+    .await;
     let result = result.and_then(|exit| {
         terminal.set_screen_mode(driver.app().screen_mode())?;
         if driver.app().screen_mode() == terminal::ScreenMode::Inline {
@@ -278,7 +285,7 @@ fn run_session(session: &mut AppServerSession, options: TuiOptions) -> Result<Tu
         }
         Ok(exit)
     });
-    let pump_result = pump.shutdown();
+    let pump_result = pump.shutdown().await;
     match (result, pump_result) {
         (Err(error), _) => Err(error),
         (Ok(_), Err(error)) => Err(error.into()),

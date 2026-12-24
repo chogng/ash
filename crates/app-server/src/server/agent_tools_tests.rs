@@ -1,26 +1,36 @@
 use serde_json::json;
 
-#[test]
-fn agent_tools_require_host_authority_and_only_accept_product_selections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_tools_require_host_authority_and_only_accept_product_selections() {
     let home = tempfile::tempdir().unwrap();
-    let server = crate::tests::server().with_home(std::sync::Arc::new(ash_home::AshHome::new(
-        ash_utils_absolute_path::AbsolutePathBuf::try_from(home.path()).unwrap(),
-    )));
+    let server =
+        crate::tests::server()
+            .await
+            .with_home(std::sync::Arc::new(ash_home::AshHome::new(
+                ash_utils_absolute_path::AbsolutePathBuf::try_from(home.path()).unwrap(),
+            )));
     let mut client = server.connection();
-    crate::tests::initialize(&server, &mut client);
-    assert_eq!(server.agent_tools(&client, None).unwrap_err().code, -32073);
+    crate::tests::initialize(&server, &mut client).await;
+    assert_eq!(
+        server.agent_tools(&client, None).await.unwrap_err().code,
+        -32073
+    );
     let mut host = server.product_host_connection();
-    crate::tests::initialize(&server, &mut host);
+    crate::tests::initialize(&server, &mut host).await;
     let mut id = 10;
-    let mut call = |method: &str, params: serde_json::Value| -> serde_json::Value {
+    let mut call = async |method: &str, params: serde_json::Value| -> serde_json::Value {
         id += 1;
-        serde_json::from_str(&server.handle_json(
-            &mut host,
-            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-        ))
+        serde_json::from_str(
+            &server
+                .handle_json(
+                    &mut host,
+                    &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
+                )
+                .await,
+        )
         .unwrap()
     };
-    let listed = call("agentTools/list", json!({}));
+    let listed = call("agentTools/list", json!({})).await;
     let tools = listed["result"]["tools"]
         .as_array()
         .unwrap_or_else(|| panic!("{listed}"));
@@ -34,14 +44,16 @@ fn agent_tools_require_host_authority_and_only_accept_product_selections() {
         call(
             "agentTools/update",
             json!({"operation":"repair","runtime":"node","url":"https://example.org"})
-        )["error"]["code"],
+        )
+        .await["error"]["code"],
         -32602
     );
     assert_eq!(
         call(
             "agentTools/update",
             json!({"operation":"repair","runtime":"shell"})
-        )["error"]["code"],
+        )
+        .await["error"]["code"],
         -32602
     );
     for operation in ["install", "installOffline", "remove"] {
@@ -49,7 +61,8 @@ fn agent_tools_require_host_authority_and_only_accept_product_selections() {
             call(
                 "agentTools/update",
                 json!({"runtime":"python", "operation":operation})
-            )["error"]["code"],
+            )
+            .await["error"]["code"],
             -32602
         );
     }
@@ -65,7 +78,8 @@ fn agent_tools_require_host_authority_and_only_accept_product_selections() {
     let checked = call(
         "agentTools/update",
         json!({"runtime":"node","operation":"check"}),
-    );
+    )
+    .await;
     if tools[0]["state"] == "missing" {
         assert_eq!(checked["result"], listed["result"]);
     }

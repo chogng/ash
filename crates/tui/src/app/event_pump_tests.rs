@@ -19,33 +19,41 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn terminal_input_is_received_before_queued_client_work() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_input_is_received_before_queued_client_work() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
-    assert!(queue.push_client(ClientEvent::ConnectorsChanged, &stop));
+    assert!(
+        queue
+            .push_client(ClientEvent::ConnectorsChanged, &stop)
+            .await
+    );
     assert!(queue.push_terminal(
         RuntimeEvent::Terminal(TerminalEvent::Input(Event::FocusGained)),
         &stop,
     ));
 
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Terminal(TerminalEvent::Input(
             Event::FocusGained
         )))
     ));
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Client(ClientEvent::ConnectorsChanged))
     ));
 }
 
-#[test]
-fn termination_is_received_before_every_queue_lane() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn termination_is_received_before_every_queue_lane() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
-    assert!(queue.push_client(ClientEvent::ConnectorsChanged, &stop));
+    assert!(
+        queue
+            .push_client(ClientEvent::ConnectorsChanged, &stop)
+            .await
+    );
     assert!(queue.push_terminal(
         RuntimeEvent::Terminal(TerminalEvent::Input(Event::FocusGained)),
         &stop,
@@ -53,13 +61,13 @@ fn termination_is_received_before_every_queue_lane() {
     assert!(queue.request_termination(&stop));
 
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::TerminationRequested)
     ));
 }
 
-#[test]
-fn ticks_coalesce_while_the_consumer_is_busy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ticks_coalesce_while_the_consumer_is_busy() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
     assert!(queue.push_tick(&stop));
@@ -67,19 +75,20 @@ fn ticks_coalesce_while_the_consumer_is_busy() {
     assert!(queue.push_tick(&stop));
 
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Terminal(TerminalEvent::Tick))
     ));
     assert!(
         queue
             .recv(Some(Duration::from_millis(1)))
+            .await
             .unwrap()
             .is_none()
     );
 }
 
-#[test]
-fn process_resource_readings_coalesce_and_remain_behind_user_input() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_resource_readings_coalesce_and_remain_behind_user_input() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
     assert!(queue.push_process_resources(resource_reading(1, 10), &stop));
@@ -90,31 +99,32 @@ fn process_resource_readings_coalesce_and_remain_behind_user_input() {
     ));
 
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Terminal(TerminalEvent::Input(
             Event::FocusGained
         )))
     ));
-    let Some(RuntimeEvent::ProcessResources(reading)) = queue.recv(None).unwrap() else {
+    let Some(RuntimeEvent::ProcessResources(reading)) = queue.recv(None).await.unwrap() else {
         panic!("expected a process resource reading");
     };
     assert_eq!(reading.current.unwrap().resident_bytes, Some(20));
     assert!(
         queue
             .recv(Some(Duration::from_millis(1)))
+            .await
             .unwrap()
             .is_none()
     );
 }
 
-#[test]
-fn stale_process_resource_reading_cannot_replace_a_newer_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stale_process_resource_reading_cannot_replace_a_newer_request() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
     assert!(queue.push_process_resources(resource_reading(2, 20), &stop));
     assert!(queue.push_process_resources(resource_reading(1, 10), &stop));
 
-    let Some(RuntimeEvent::ProcessResources(reading)) = queue.recv(None).unwrap() else {
+    let Some(RuntimeEvent::ProcessResources(reading)) = queue.recv(None).await.unwrap() else {
         panic!("expected a process resource reading");
     };
     assert_eq!(reading.request.revision, 2);
@@ -141,24 +151,25 @@ fn cpu_observation_cycle_restarts_only_after_cpu_was_not_requested() {
     assert_eq!(restarted.revision, 4);
 }
 
-#[test]
-fn consecutive_pointer_movements_keep_only_the_latest_position() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consecutive_pointer_movements_keep_only_the_latest_position() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
     assert!(queue.push_terminal(mouse(MouseEventKind::Moved, 2, 3), &stop));
     assert!(queue.push_terminal(mouse(MouseEventKind::Moved, 8, 5), &stop));
 
-    assert_mouse(queue.recv(None).unwrap(), MouseEventKind::Moved, 8, 5);
+    assert_mouse(queue.recv(None).await.unwrap(), MouseEventKind::Moved, 8, 5);
     assert!(
         queue
             .recv(Some(Duration::from_millis(1)))
+            .await
             .unwrap()
             .is_none()
     );
 }
 
-#[test]
-fn mouse_up_overtakes_pending_drag_positions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mouse_up_overtakes_pending_drag_positions() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
     assert!(queue.push_terminal(mouse(MouseEventKind::Down(MouseButton::Left), 1, 1), &stop,));
@@ -167,13 +178,13 @@ fn mouse_up_overtakes_pending_drag_positions() {
     assert!(queue.push_terminal(mouse(MouseEventKind::Up(MouseButton::Left), 10, 6), &stop,));
 
     assert_mouse(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         MouseEventKind::Down(MouseButton::Left),
         1,
         1,
     );
     assert_mouse(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         MouseEventKind::Up(MouseButton::Left),
         10,
         6,
@@ -181,16 +192,21 @@ fn mouse_up_overtakes_pending_drag_positions() {
     assert!(
         queue
             .recv(Some(Duration::from_millis(1)))
+            .await
             .unwrap()
             .is_none()
     );
 }
 
-#[test]
-fn client_control_is_served_after_a_bounded_terminal_burst() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_control_is_served_after_a_bounded_terminal_burst() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
-    assert!(queue.push_client(ClientEvent::ConnectorsChanged, &stop));
+    assert!(
+        queue
+            .push_client(ClientEvent::ConnectorsChanged, &stop)
+            .await
+    );
     for _ in 0..20 {
         assert!(queue.push_terminal(
             RuntimeEvent::Terminal(TerminalEvent::Input(Event::FocusGained)),
@@ -200,31 +216,31 @@ fn client_control_is_served_after_a_bounded_terminal_burst() {
 
     for _ in 0..super::TERMINAL_BURST_LIMIT {
         assert!(matches!(
-            queue.recv(None).unwrap(),
+            queue.recv(None).await.unwrap(),
             Some(RuntimeEvent::Terminal(TerminalEvent::Input(
                 Event::FocusGained
             )))
         ));
     }
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Client(ClientEvent::ConnectorsChanged))
     ));
 }
 
-#[test]
-fn client_control_overtakes_transcript_data() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_control_overtakes_transcript_data() {
     let queue = RuntimeQueue::default();
     let stop = AtomicBool::new(false);
-    assert!(queue.push_client(transcript_update(), &stop));
-    assert!(queue.push_client(ClientEvent::ConfigChanged, &stop));
+    assert!(queue.push_client(transcript_update(), &stop).await);
+    assert!(queue.push_client(ClientEvent::ConfigChanged, &stop).await);
 
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Client(ClientEvent::ConfigChanged))
     ));
     assert!(matches!(
-        queue.recv(None).unwrap(),
+        queue.recv(None).await.unwrap(),
         Some(RuntimeEvent::Client(ClientEvent::ThreadTranscriptUpdated(
             _
         )))

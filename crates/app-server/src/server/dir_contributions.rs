@@ -4,6 +4,7 @@ use super::fs_watcher::DirFileChangeSink;
 use super::fs_watcher::SessionDirFileChangeSink;
 use super::home_context::add_home_instructions;
 use super::home_context::catalog_instructions;
+use super::hook_events::HookEventQueue;
 use crate::dir_grants::DirGrants;
 use agent_roles::AgentRoleCatalog;
 use agent_roles::AgentRoleCatalogSnapshot;
@@ -30,7 +31,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
-use std::sync::mpsc;
 use worktree::ManagedDirKind;
 
 struct DirContributionCatalog {
@@ -49,11 +49,11 @@ pub(super) struct DirContributions {
     session_environments: Mutex<BTreeMap<SessionId, AgentEnvironmentSource>>,
     nested_warnings: Mutex<BTreeMap<SessionId, BTreeSet<String>>>,
     hooks: Arc<RwLock<Option<Arc<ash_hooks::DeclarativeHookRuntime>>>>,
-    file_hook_events: Mutex<Option<mpsc::SyncSender<HookEventRequest>>>,
+    file_hook_events: RwLock<Option<HookEventQueue>>,
 }
 
 impl DirContributions {
-    pub(super) fn discover(
+    pub(super) async fn discover(
         dir_root: impl AsRef<Path>,
         dir_grants: Arc<DirGrants>,
         authorization: Option<Authorization>,
@@ -81,7 +81,7 @@ impl DirContributions {
                     authorization,
                 }
             });
-        let environment = AgentEnvironmentSource::capture(&dir_root, repository_inspection)?;
+        let environment = AgentEnvironmentSource::capture(&dir_root, repository_inspection).await?;
         let hooks: Arc<RwLock<Option<Arc<ash_hooks::DeclarativeHookRuntime>>>> =
             Arc::new(RwLock::new(None));
         Ok(Arc::new(Self {
@@ -94,11 +94,20 @@ impl DirContributions {
             session_environments: Mutex::new(BTreeMap::new()),
             nested_warnings: Mutex::new(BTreeMap::new()),
             hooks,
-            file_hook_events: Mutex::new(None),
+            file_hook_events: RwLock::new(None),
         }))
     }
 
-    pub(super) fn bind_hooks(&self, hooks: Arc<ash_hooks::DeclarativeHookRuntime>) {
+    pub(super) fn bind_hooks(
+        &self,
+        background: &crate::host_runtime::BackgroundHandle,
+        hooks: Arc<ash_hooks::DeclarativeHookRuntime>,
+    ) {
+        let queue = HookEventQueue::start(background, hooks.clone());
+        *self
+            .file_hook_events
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(queue);
         *self
             .hooks
             .write()
@@ -168,7 +177,11 @@ impl DirContributions {
         snapshots
     }
 
-    pub(super) fn read_instruction(&self, session: &SessionId, path: &Path) -> Option<String> {
+    pub(super) async fn read_instruction(
+        &self,
+        session: &SessionId,
+        path: &Path,
+    ) -> Option<String> {
         let home_body = if let Some(home) = &self.home
             && let Some(body) =
                 home.instructions()
@@ -211,24 +224,27 @@ impl DirContributions {
             .flatten();
         let body = home_body.or(project_body).or(directory_body);
         if body.is_some() {
-            if let Some(hooks) = self
+            let hooks = self
                 .hooks
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone()
-            {
+                .clone();
+            if let Some(hooks) = hooks {
                 let cancellation = ash_async_utils::CancellationSource::new();
-                if let Err(error) = hooks.event(
-                    &HookEventRequest {
-                        event: ash_protocol::HookEvent::InstructionsLoaded,
-                        scope: HookEventScope::Session {
-                            session_id: session.clone(),
+                if let Err(error) = hooks
+                    .event(
+                        &HookEventRequest {
+                            event: ash_protocol::HookEvent::InstructionsLoaded,
+                            scope: HookEventScope::Session {
+                                session_id: session.clone(),
+                            },
+                            subject: Some(path.display().to_string()),
+                            tool_name: None,
                         },
-                        subject: Some(path.display().to_string()),
-                        tool_name: None,
-                    },
-                    &cancellation.token(),
-                ) {
+                        &cancellation.token(),
+                    )
+                    .await
+                {
                     log::warn!("InstructionsLoaded Hook failed: {error}");
                 }
             }
@@ -372,13 +388,13 @@ impl DirContributions {
             .map(|environment| environment.cwd().to_path_buf())
     }
 
-    pub(super) fn environment_for_directory(
+    pub(super) async fn environment_for_directory(
         &self,
         path: &Path,
         repository_inspection: RepositoryInspection,
     ) -> Result<AgentEnvironmentSource, ash_agent_environment::AgentEnvironmentError> {
         let environment = self.workspace_environment();
-        environment.for_directory(path, repository_inspection)
+        environment.for_directory(path, repository_inspection).await
     }
 
     pub(super) fn replace_repository_grant(&self, grant: &Grant) {
@@ -458,48 +474,22 @@ impl DirContributions {
 
     fn queue_file_events(&self, changed: &FsChanged, scope: HookEventScope) {
         if let FsChanged::PathsChanged { paths, .. } = changed {
-            let runtime = self
-                .hooks
+            let queue = self
+                .file_hook_events
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            let Some(runtime) = runtime else {
-                return;
-            };
-            if !runtime.has_enabled_event(ash_protocol::HookEvent::FileChanged) {
+            let Some(queue) = queue else { return };
+            if !queue.has_enabled_event(ash_protocol::HookEvent::FileChanged) {
                 return;
             }
-            let mut sender = self
-                .file_hook_events
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let sender = sender.get_or_insert_with(|| {
-                let (sender, pending) = mpsc::sync_channel(256);
-                let worker_hooks = Arc::clone(&self.hooks);
-                std::thread::spawn(move || {
-                    while let Ok(request) = pending.recv() {
-                        let runtime = worker_hooks
-                            .read()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .clone();
-                        if let Some(runtime) = runtime {
-                            let cancellation = ash_async_utils::CancellationSource::new();
-                            if let Err(error) = runtime.event(&request, &cancellation.token()) {
-                                log::warn!("FileChanged Hook failed: {error}");
-                            }
-                        }
-                    }
-                });
-                sender
-            });
             for path in paths {
-                if let Err(error) = sender.try_send(HookEventRequest {
+                if !queue.try_send(HookEventRequest {
                     event: ash_protocol::HookEvent::FileChanged,
                     scope: scope.clone(),
                     subject: Some(path.display().to_string()),
                     tool_name: None,
                 }) {
-                    log::warn!("FileChanged Hook queue is unavailable: {error}");
                     break;
                 }
             }
@@ -543,6 +533,7 @@ impl DirContributions {
     }
 }
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for DirContributions {
     fn validate_tool_context(
         &self,
@@ -641,7 +632,7 @@ impl HarnessContextProvider for DirContributions {
         )))
     }
 
-    fn snapshot(
+    async fn snapshot(
         &self,
         request: &HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
@@ -705,17 +696,17 @@ impl HarnessContextProvider for DirContributions {
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        let environments = self
-            .session_environments
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let source = request
             .scope
             .session_id()
-            .and_then(|session_id| environments.get(session_id))
-            .cloned()
+            .and_then(|id| {
+                self.session_environments
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(id)
+                    .cloned()
+            })
             .unwrap_or_else(|| self.workspace_environment());
-        drop(environments);
         // The Session retains its source context. A bound Thread owns Tool-relative paths,
         // so its invocation must describe that directory and its repository facts.
         let source = if let Some((dir, kind)) = thread_dir
@@ -746,6 +737,7 @@ impl HarnessContextProvider for DirContributions {
             };
             source
                 .for_directory(dir.canonical_path(), inspection)
+                .await
                 .map_err(|error| CoreError::Context(error.to_string()))?
         } else {
             source
@@ -753,6 +745,7 @@ impl HarnessContextProvider for DirContributions {
         roots.push(source.cwd().to_path_buf());
         let environment = source
             .snapshot(roots)
+            .await
             .map_err(|error| CoreError::Context(error.to_string()))?;
         let (dir_contributions, user_paths) = {
             let mut dirs = self

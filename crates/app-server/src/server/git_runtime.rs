@@ -90,10 +90,11 @@ use std::sync::RwLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
+use tokio::runtime::Handle;
+use tokio::sync::oneshot;
+use tokio::task::JoinSet;
 
 pub(crate) const SESSION_GIT_REPOSITORY_PREFIX: &str = "session_repo_";
 
@@ -101,10 +102,11 @@ const GIT_WATCH_INTERVAL: Duration = Duration::from_millis(100);
 const ALIASED_PATH_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 pub(crate) struct GitRuntime {
+    executor: Handle,
     dirs: Vec<(Option<String>, Authorization)>,
     dir_order: HashMap<String, usize>,
     updates: Arc<UpdateBroker>,
-    discovery: Mutex<()>,
+    discovery: tokio::sync::Mutex<()>,
     discovery_interests: Mutex<HashMap<u64, Vec<GitDiscoveryOptions>>>,
     registry: RwLock<GitRepositoryRegistry>,
     registry_changed: tokio::sync::watch::Sender<()>,
@@ -115,7 +117,7 @@ pub(super) struct SessionGitScope {
     pub(super) authorization: Authorization,
     pub(super) watch_authorization: Option<Authorization>,
     pub(super) runtime: Arc<GitRuntime>,
-    pub(super) _watcher: GitWatcher,
+    pub(super) watcher: GitWatcher,
 }
 
 impl std::fmt::Debug for SessionGitScope {
@@ -213,9 +215,10 @@ struct GitRepositoryRuntime {
     ignore_cache: Mutex<IgnoreCache>,
     status_watchers: Mutex<Vec<(CancellationToken, Authorization)>>,
     watcher_refresh: Mutex<WatcherRefresh>,
-    watcher_scan: Mutex<()>,
+    watcher_scan: tokio::sync::Mutex<()>,
+    publication: tokio::sync::Mutex<()>,
     state: Mutex<GitRuntimeState>,
-    graph_sessions: Mutex<HashMap<u64, GraphSession>>,
+    graph_sessions: Mutex<HashMap<u64, Arc<tokio::sync::Mutex<Option<GraphSession>>>>>,
     next_graph_token: AtomicU64,
     updates: Arc<UpdateBroker>,
 }
@@ -277,10 +280,8 @@ impl DiscoveryRegistration {
 #[derive(Debug, Default)]
 pub(super) struct GitWatcher {
     discovery_registration: Option<Arc<DiscoveryRegistration>>,
-    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    cancellation: Option<CancellationSource>,
-    thread: Option<JoinHandle<()>>,
-    children: Vec<GitWatcher>,
+    cancellation: CancellationSource,
+    tasks: JoinSet<()>,
 }
 
 struct GitRuntimeState {
@@ -335,76 +336,78 @@ pub(crate) enum GitRuntimeError {
 
 /// A request-local projection reuses Git's discovery and I/O contracts without creating
 /// another repository registry, watcher, history cursor, or environment selection.
-pub(super) fn repository_contexts(
+pub(super) async fn repository_contexts(
+    executor: &Handle,
     authorization: &Authorization,
     binding: Option<&worktree::ManagedDirBinding>,
     cancellation: &CancellationToken,
 ) -> Result<Vec<ash_app_server_protocol::protocol::git::GitRepositoryContextDto>, GitRuntimeError> {
     use ash_app_server_protocol::protocol::git::GitRepositoryContextDto;
-    session_repository_roots(authorization, cancellation)?
-        .into_iter()
-        .map(|root| {
-            let descriptor = repository_descriptor(None, authorization, &root)?;
-            let service = GitService::new(authorization.clone(), root.clone())
-                .map_err(GitRuntimeError::Service)?;
-            let (current_head, remotes) = service
-                .repository_context_for_request(cancellation)
-                .map_err(GitRuntimeError::Service)?;
-            cancellation
-                .check()
-                .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
-            let target_branch = if matches!(current_head, GitHead::Detached { .. }) {
-                binding
-                    .and_then(|binding| {
-                        binding
-                            .repositories()
-                            .iter()
-                            .find(|repo| repo.worktree_root() == root)
-                    })
-                    .and_then(|repo| repo.target_branch())
-                    .map(str::to_owned)
-            } else {
-                None
-            };
-            Ok(GitRepositoryContextDto {
-                id: descriptor.id,
-                label: descriptor.label,
-                path: descriptor.path,
-                root_path: wire_path(&root)?,
-                head: head(&current_head),
-                target_branch,
-                remotes: project_remotes(&remotes),
-            })
-        })
-        .collect()
+    let mut contexts = Vec::new();
+    for root in session_repository_roots(authorization, cancellation).await? {
+        let descriptor = repository_descriptor(None, authorization, &root)?;
+        let service = GitService::new(executor, authorization.clone(), root.clone())
+            .map_err(GitRuntimeError::Service)?;
+        let (current_head, remotes) = service
+            .repository_context_for_request(cancellation)
+            .await
+            .map_err(GitRuntimeError::Service)?;
+        cancellation
+            .check()
+            .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
+        let target_branch = if matches!(current_head, GitHead::Detached { .. }) {
+            binding
+                .and_then(|binding| {
+                    binding
+                        .repositories()
+                        .iter()
+                        .find(|repo| repo.worktree_root() == root)
+                })
+                .and_then(|repo| repo.target_branch())
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        contexts.push(GitRepositoryContextDto {
+            id: descriptor.id,
+            label: descriptor.label,
+            path: descriptor.path,
+            root_path: wire_path(&root)?,
+            head: head(&current_head),
+            target_branch,
+            remotes: project_remotes(&remotes),
+        });
+    }
+    Ok(contexts)
 }
 
-fn session_repository_roots(
+async fn session_repository_roots(
     authorization: &Authorization,
     cancellation: &CancellationToken,
 ) -> Result<Vec<PathBuf>, GitRuntimeError> {
     // Discovery directly traverses the authorized directory. Release that operation lease
     // before GitService performs its own grant checks; recursive read-locks can deadlock
     // when a revocation writer is waiting.
+    if authorization.permission() != ash_file_access::Permission::InspectRepository {
+        return Err(GitRuntimeError::Service(GitServiceError::Permission));
+    }
     authorization
-        .execute(
-            authorization.subject(),
-            authorization.dir(),
-            ash_file_access::Permission::InspectRepository,
-            || {
-                discover_repository_roots(
-                    authorization,
-                    &GitDiscoveryOptions::default(),
-                    &mut GitDiscoveryScans::default(),
-                    cancellation,
-                )
-            },
-        )
+        .execute_async(|| async {
+            discover_repository_roots(
+                authorization,
+                &GitDiscoveryOptions::default(),
+                &mut GitDiscoveryScans::default(),
+                cancellation,
+            )
+            .await
+        })
+        .await
         .map_err(|_| GitRuntimeError::Service(GitServiceError::Permission))?
 }
 
 /// Reads a Session worktree without registering it in the window workspace's Git runtime.
-pub(super) fn session_comparison(
+pub(super) async fn session_comparison(
+    executor: &Handle,
     authorization: &Authorization,
     repository_id: &str,
     comparison: GitSessionComparisonDto,
@@ -412,15 +415,15 @@ pub(super) fn session_comparison(
     cancellation: &CancellationToken,
 ) -> Result<GitSessionComparisonResult, GitRuntimeError> {
     let mut selected = None;
-    for root in session_repository_roots(authorization, cancellation)? {
+    for root in session_repository_roots(authorization, cancellation).await? {
         if repository_descriptor(None, authorization, &root)?.id == repository_id {
             selected = Some(root);
             break;
         }
     }
     let root = selected.ok_or(GitRuntimeError::RepositoryNotFound)?;
-    let service =
-        GitService::new(authorization.clone(), root.clone()).map_err(GitRuntimeError::Service)?;
+    let service = GitService::new(executor, authorization.clone(), root.clone())
+        .map_err(GitRuntimeError::Service)?;
     let known_baselines = previews
         .as_ref()
         .map(|scope| scope.known_baselines)
@@ -437,6 +440,7 @@ pub(super) fn session_comparison(
         COMPARISON_BYTES,
         cancellation,
     )
+    .await
     .map_err(GitRuntimeError::Service)?;
     let prefix = strip_native_prefix(&root, repository.worktree_root())
         .map_err(|_| GitRuntimeError::Boundary)?;
@@ -444,6 +448,7 @@ pub(super) fn session_comparison(
         GitSessionComparisonDto::Branches => {
             let state = service
                 .reference_state_for_request(&repository, cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?;
             let mut references = project_references(&state.references);
             references.retain(|reference| {
@@ -461,6 +466,7 @@ pub(super) fn session_comparison(
         GitSessionComparisonDto::Branch { base_ref } => Some(
             service
                 .branch_worktree_changes(&repository, &snapshot, &base_ref, cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?,
         ),
         GitSessionComparisonDto::Uncommitted => None,
@@ -477,12 +483,14 @@ pub(super) fn session_comparison(
             known_baselines,
             cancellation,
         },
-    )?;
+    )
+    .await?;
     Ok(GitSessionComparisonResult::Changes { files })
 }
 
 /// Inspects the selected directory without registering it in the window's Git runtime.
-pub(super) fn worktree_changes(
+pub(super) async fn worktree_changes(
+    executor: &Handle,
     authorization: &Authorization,
     query: GitWorktreeChangesQuery,
     previews: Option<PreviewScope<'_>>,
@@ -490,7 +498,7 @@ pub(super) fn worktree_changes(
     read: Option<&Authorization>,
 ) -> Result<GitWorktreeChangesResult, GitRuntimeError> {
     let root = authorization.dir().canonical_path();
-    let service = GitService::new(authorization.clone(), root.to_path_buf())
+    let service = GitService::new(executor, authorization.clone(), root.to_path_buf())
         .map_err(GitRuntimeError::Service)?;
     let known_baselines = previews
         .as_ref()
@@ -502,7 +510,8 @@ pub(super) fn worktree_changes(
         authorization,
         COMPARISON_BYTES,
         cancellation,
-    );
+    )
+    .await;
     let PreviewRead {
         repository,
         snapshot,
@@ -554,7 +563,8 @@ pub(super) fn worktree_changes(
                     known_baselines,
                     cancellation,
                 },
-            )?,
+            )
+            .await?,
         }),
         GitWorktreeChangesQuery::Status | GitWorktreeChangesQuery::Snapshot => {
             // A handoff shares paths between linked checkouts. Only the checkout root
@@ -612,7 +622,8 @@ pub(super) fn worktree_changes(
                     None,
                     None,
                     ComparisonContents::Snapshot(&unsupported),
-                )?;
+                )
+                .await?;
             }
             cancellation
                 .check()
@@ -665,7 +676,7 @@ fn is_snapshot_file(change: &GitRepositoryChange, read: &Authorization) -> bool 
 
 const COMPARISON_BYTES: usize = 8 * 1024 * 1024;
 
-fn repository_diff(
+async fn repository_diff(
     service: &GitService,
     repository: &GitRepository,
     snapshot: &GitRepositorySnapshot,
@@ -683,21 +694,26 @@ fn repository_diff(
         {
             let change = change?;
             let deleted = change.status == GitChangeStatusDto::Deleted;
-            files.push(repository_diff_file(
-                &mut remaining,
-                change.path,
-                change.original_path,
-                contents,
-                |path, original| {
-                    service.branch_worktree_file(
-                        repository,
-                        &base,
-                        Path::new(original.unwrap_or(path)),
-                        (!deleted).then(|| Path::new(path)),
-                    )
-                },
-                |file| (file.original(), file.modified()),
-            )?);
+            files.push(
+                repository_diff_file(
+                    &mut remaining,
+                    change.path,
+                    change.original_path,
+                    contents,
+                    async |path, original| {
+                        service
+                            .branch_worktree_file(
+                                repository,
+                                &base,
+                                Path::new(original.unwrap_or(path)),
+                                (!deleted).then(|| Path::new(path)),
+                            )
+                            .await
+                    },
+                    |file| (file.original(), file.modified()),
+                )
+                .await?,
+            );
         }
     } else {
         let mut previews = if let Some(files) = prepared {
@@ -710,6 +726,7 @@ fn repository_diff(
                     ..
                 } => service
                     .preview_files(store, repository, snapshot, remaining, cancellation)
+                    .await
                     .map_err(GitRuntimeError::Service)?,
                 _ => HashMap::new(),
             }
@@ -730,50 +747,53 @@ fn repository_diff(
                     change.path,
                     change.original_path,
                     contents,
-                    |_, _| Ok(file),
+                    async |_, _| Ok(file),
                     |file| (file.original(), file.modified()),
                 )
+                .await
             } else if change.conflicted {
                 repository_diff_file(
                     &mut remaining,
                     change.path,
                     change.original_path,
                     contents,
-                    |path, _| service.conflict_file(Path::new(path)),
+                    async |path, _| service.conflict_file(Path::new(path)).await,
                     |contents| (contents.current(), contents.result()),
                 )
+                .await
             } else {
                 repository_diff_file(
                     &mut remaining,
                     change.path,
                     change.original_path,
                     contents,
-                    |path, original| {
+                    async |path, original| {
                         let path = Path::new(path);
                         let original = original.map_or(path, Path::new);
-                        let read = |status, comparison| {
-                            (status != GitChangeStatusDto::Unmodified)
-                                .then(|| {
-                                    service.change_file_at_paths(
-                                        repository,
-                                        if matches!(
-                                            status,
-                                            GitChangeStatusDto::Renamed
-                                                | GitChangeStatusDto::Copied
-                                        ) {
-                                            original
-                                        } else {
-                                            path
-                                        },
-                                        path,
-                                        comparison,
-                                    )
-                                })
-                                .transpose()
+                        let read = async |status, comparison| {
+                            if status == GitChangeStatusDto::Unmodified {
+                                return Ok(None);
+                            }
+                            service
+                                .change_file_at_paths(
+                                    repository,
+                                    if matches!(
+                                        status,
+                                        GitChangeStatusDto::Renamed | GitChangeStatusDto::Copied
+                                    ) {
+                                        original
+                                    } else {
+                                        path
+                                    },
+                                    path,
+                                    comparison,
+                                )
+                                .await
+                                .map(Some)
                         };
                         Ok((
-                            read(change.index_status, GitChangeFileComparison::Staged)?,
-                            read(change.worktree_status, GitChangeFileComparison::Unstaged)?,
+                            read(change.index_status, GitChangeFileComparison::Staged).await?,
+                            read(change.worktree_status, GitChangeFileComparison::Unstaged).await?,
                         ))
                     },
                     |(staged, unstaged)| {
@@ -785,6 +805,7 @@ fn repository_diff(
                         )
                     },
                 )
+                .await
             };
             files.push(file?);
         }
@@ -792,12 +813,12 @@ fn repository_diff(
     Ok(files)
 }
 
-fn repository_diff_file<T>(
+async fn repository_diff_file<T>(
     remaining: &mut usize,
     path: String,
     original_path: Option<String>,
     format: ComparisonContents<'_>,
-    read: impl FnOnce(&str, Option<&str>) -> Result<T, GitServiceError>,
+    read: impl AsyncFnOnce(&str, Option<&str>) -> Result<T, GitServiceError>,
     sides: impl FnOnce(&T) -> (Option<&[u8]>, Option<&[u8]>),
 ) -> Result<GitSessionComparisonFileDto, GitRuntimeError> {
     let mut file = GitSessionComparisonFileDto {
@@ -816,7 +837,7 @@ fn repository_diff_file<T>(
             .check()
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
     }
-    let contents = match read(&file.path, file.original_path.as_deref()) {
+    let contents = match read(&file.path, file.original_path.as_deref()).await {
         Ok(contents) => contents,
         Err(GitServiceError::Git(ash_git::GitError::OutputLimitExceeded {
             stream: "file" | "stdout",
@@ -894,24 +915,33 @@ fn repository_diff_file<T>(
 }
 
 impl GitRuntime {
-    pub(super) fn new(
+    #[cfg(test)]
+    pub(super) async fn new(
+        executor: &Handle,
         authorization: Authorization,
         updates: Arc<UpdateBroker>,
     ) -> Result<Arc<Self>, GitRuntimeError> {
-        let runtime = Self::new_deferred(authorization, updates);
-        runtime.ensure_discovered()?;
+        let runtime = Self::new_deferred(executor, authorization, updates);
+        runtime.ensure_discovered().await?;
         Ok(runtime)
     }
 
     /// The Directory can serve file requests while Git discovers its repositories.
     pub(super) fn new_deferred(
+        executor: &Handle,
         authorization: Authorization,
         updates: Arc<UpdateBroker>,
     ) -> Arc<Self> {
-        Self::new_dirs(vec![(None, authorization)], HashMap::new(), updates)
+        Self::new_dirs(
+            executor,
+            vec![(None, authorization)],
+            HashMap::new(),
+            updates,
+        )
     }
 
     pub(super) fn new_for_dirs(
+        executor: &Handle,
         dirs: Vec<(String, Authorization)>,
         updates: Arc<UpdateBroker>,
     ) -> Arc<Self> {
@@ -927,19 +957,21 @@ impl GitRuntime {
         dirs.sort_by_key(|(_, authorization)| {
             std::cmp::Reverse(authorization.dir().canonical_path().components().count())
         });
-        Self::new_dirs(dirs, dir_order, updates)
+        Self::new_dirs(executor, dirs, dir_order, updates)
     }
 
     fn new_dirs(
+        executor: &Handle,
         dirs: Vec<(Option<String>, Authorization)>,
         dir_order: HashMap<String, usize>,
         updates: Arc<UpdateBroker>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            executor: executor.clone(),
             dirs,
             dir_order,
             updates,
-            discovery: Mutex::new(()),
+            discovery: tokio::sync::Mutex::new(()),
             discovery_interests: Mutex::new(HashMap::new()),
             registry_changed: tokio::sync::watch::channel(()).0,
             registry: RwLock::new(GitRepositoryRegistry::default()),
@@ -960,16 +992,10 @@ impl GitRuntime {
         if !authorized {
             return Err(GitRuntimeError::Service(GitServiceError::Permission));
         }
-        let executor = super::request_dispatch::runtime()
-            .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         use ash_async_utils::FutureCancellationExt;
-        use tokio_util::context::RuntimeExt as _;
-        executor
-            .wrap(
-                crate::git_service::current_client()
-                    .initialize_repository(root, branch)
-                    .with_cancellation(cancellation.clone()),
-            )
+        crate::git_service::current_client()
+            .initialize_repository(root, branch)
+            .with_cancellation(cancellation.clone())
             .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?
             .map_err(|error| GitRuntimeError::Service(GitServiceError::Git(error)))?;
@@ -977,8 +1003,9 @@ impl GitRuntime {
     }
 
     /// Keep unchanged repository owners alive: their streams and graph cursors belong to clients.
-    pub(super) fn reconcile(&self) -> Result<(), GitRuntimeError> {
+    pub(super) async fn reconcile(&self) -> Result<(), GitRuntimeError> {
         self.reconcile_discovery(Discovery::Refresh, &CancellationSource::new().token())
+            .await
     }
 
     fn has_discovered(&self) -> Result<bool, GitRuntimeError> {
@@ -989,29 +1016,34 @@ impl GitRuntime {
             .discovered)
     }
 
-    fn ensure_discovered(&self) -> Result<(), GitRuntimeError> {
+    async fn ensure_discovered(&self) -> Result<(), GitRuntimeError> {
         if self.has_discovered()? {
             return Ok(());
         }
         self.reconcile_discovery(Discovery::Initial, &CancellationSource::new().token())
+            .await
     }
 
-    fn reconcile_discovery(
+    async fn reconcile_discovery(
         &self,
         mode: Discovery,
         cancellation: &CancellationToken,
     ) -> Result<(), GitRuntimeError> {
         self.reconcile_with_scans(mode, cancellation, &mut GitDiscoveryScans::default())
+            .await
     }
 
-    fn reconcile_with_scans(
+    async fn reconcile_with_scans(
         &self,
         mode: Discovery,
         cancellation: &CancellationToken,
         scans: &mut GitDiscoveryScans,
     ) -> Result<(), GitRuntimeError> {
-        let _discovery = crate::git_service::lock_for_request(&self.discovery, cancellation)
-            .map_err(GitRuntimeError::Service)?;
+        let _discovery = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(GitRuntimeError::Service(GitServiceError::Cancelled)),
+            guard = self.discovery.lock() => guard,
+        };
         // If the watcher or another query completed discovery while we waited,
         // use its registry, including an empty result for a non-Git Directory.
         if matches!(mode, Discovery::Initial) && self.has_discovered()? {
@@ -1031,18 +1063,16 @@ impl GitRuntime {
                 &GitDiscoveryOptions::default(),
                 scans,
                 cancellation,
-            )?;
+            )
+            .await?;
             for options in interests
                 .values()
                 .flatten()
                 .filter(|options| options.dir_id.as_ref() == dir_id.as_ref())
             {
-                roots.extend(discover_repository_roots(
-                    authorization,
-                    options,
-                    scans,
-                    cancellation,
-                )?);
+                roots.extend(
+                    discover_repository_roots(authorization, options, scans, cancellation).await?,
+                );
             }
             roots.sort();
             roots.dedup();
@@ -1061,17 +1091,20 @@ impl GitRuntime {
                     && existing
                         .service
                         .repository_for_request(cancellation)
+                        .await
                         .is_ok_and(|identity| identity == existing.identity)
                 {
                     Arc::clone(existing)
                 } else {
                     let Some(runtime) = GitRepositoryRuntime::new(
+                        &self.executor,
                         authorization.clone(),
                         root,
                         descriptor,
                         Arc::clone(&self.updates),
                         cancellation,
-                    )?
+                    )
+                    .await?
                     else {
                         continue;
                     };
@@ -1145,7 +1178,7 @@ impl GitRuntime {
             .clone()
     }
 
-    pub(super) fn discover_for(
+    pub(super) async fn discover_for(
         &self,
         connection_id: u64,
         folders: Option<Vec<GitDiscoveryOptions>>,
@@ -1188,9 +1221,10 @@ impl GitRuntime {
                 Discovery::Refresh,
                 &CancellationSource::new().token(),
                 &mut scans,
-            )?;
+            )
+            .await?;
         } else {
-            self.ensure_discovered()?;
+            self.ensure_discovered().await?;
         }
         let interests = self
             .discovery_interests
@@ -1205,12 +1239,15 @@ impl GitRuntime {
         for options in interests {
             if let Some((_, authorization)) = self.dirs.iter().find(|(id, _)| id == &options.dir_id)
             {
-                roots.extend(discover_repository_roots(
-                    authorization,
-                    &options,
-                    &mut scans,
-                    &CancellationSource::new().token(),
-                )?);
+                roots.extend(
+                    discover_repository_roots(
+                        authorization,
+                        &options,
+                        &mut scans,
+                        &CancellationSource::new().token(),
+                    )
+                    .await?,
+                );
             }
         }
         let ids = self
@@ -1244,68 +1281,80 @@ impl GitRuntime {
         }
     }
 
-    pub(super) fn status_for(
+    pub(super) async fn status_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.status()
+        self.repository(repository_id).await?.status().await
     }
 
-    pub(super) fn staged_commit_preview_for(
+    pub(super) async fn staged_commit_preview_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitStagedCommitPreviewResult, GitRuntimeError> {
-        let runtime = self.repository(repository_id)?;
+        let runtime = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&runtime.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let (repository, snapshot) = runtime
             .service
             .snapshot()
+            .await
             .map_err(GitRuntimeError::Service)?;
         let version = runtime
             .service
             .staged_commit_version(&repository, &snapshot)
+            .await
             .map_err(GitRuntimeError::Service)?;
-        let status = runtime.accept(repository, snapshot)?;
+        let status = runtime.accept(repository, snapshot).await?;
         Ok(GitStagedCommitPreviewResult { status, version })
     }
 
-    pub(super) fn published_statuses_for(
+    pub(super) async fn published_statuses_for(
         &self,
         repositories: &[GitRepositoryDto],
     ) -> Result<Vec<GitStatusResult>, GitRuntimeError> {
-        repositories
-            .iter()
-            .filter_map(|descriptor| {
-                self.repository(Some(&descriptor.id))
-                    .and_then(|repository| repository.published_status())
-                    .transpose()
-            })
-            .collect()
+        let mut statuses = Vec::new();
+        for descriptor in repositories {
+            if let Some(status) = self
+                .repository(Some(&descriptor.id))
+                .await?
+                .published_status()?
+            {
+                statuses.push(status);
+            }
+        }
+        Ok(statuses)
     }
 
     /// Applies a caller's rename classification only to its returned view. Canonical status,
     /// event revisions and other windows retain their single shared runtime owner.
-    pub(super) fn status_view_for(
+    pub(super) async fn status_view_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        let runtime = self.repository(repository_id)?;
+        let runtime = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&runtime.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         for _ in 0..2 {
             let (repository, canonical) = runtime
                 .service
                 .snapshot()
+                .await
                 .map_err(GitRuntimeError::Service)?;
-            let status = runtime.accept(repository.clone(), canonical.clone())?;
+            let status = runtime
+                .accept(repository.clone(), canonical.clone())
+                .await?;
             let (view_repository, view) = runtime
                 .service
                 .view_snapshot()
+                .await
                 .map_err(GitRuntimeError::Service)?;
             let (latest_repository, latest) = runtime
                 .service
                 .snapshot()
+                .await
                 .map_err(GitRuntimeError::Service)?;
             if repository != latest_repository
                 || repository != view_repository
@@ -1329,31 +1378,35 @@ impl GitRuntime {
     }
 
     #[cfg(test)]
-    pub(super) fn status(&self) -> Result<GitStatusResult, GitRuntimeError> {
-        self.status_for(None)
+    pub(super) async fn status(&self) -> Result<GitStatusResult, GitRuntimeError> {
+        self.status_for(None).await
     }
 
-    pub(super) fn pull_upstream_was_rewritten_for(
+    pub(super) async fn pull_upstream_was_rewritten_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<bool, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .service
             .pull_upstream_was_rewritten()
+            .await
             .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn check_ignore_for(
+    pub(super) async fn check_ignore_for(
         &self,
         repository_id: Option<&str>,
         paths: &[PathBuf],
         cancellation: &CancellationToken,
     ) -> Result<Vec<PathBuf>, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .check_ignore(paths, cancellation)
+            .await
     }
 
-    pub(super) fn blame_for(
+    pub(super) async fn blame_for(
         &self,
         repository_id: Option<&str>,
         path: &Path,
@@ -1361,120 +1414,142 @@ impl GitRuntime {
         ignore_whitespace: bool,
         contents: Option<&[u8]>,
     ) -> Result<ash_git::GitBlameLine, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .service
             .blame(path, line, ignore_whitespace, contents)
+            .await
             .map_err(GitRuntimeError::Service)
     }
-    pub(super) fn file_history_for(
+    pub(super) async fn file_history_for(
         &self,
         repository_id: Option<&str>,
         path: &Path,
         limit: std::num::NonZeroUsize,
         cursor: Option<ash_git::GitFileHistoryCursor>,
     ) -> Result<ash_git::GitFileHistoryPage, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .service
             .file_history(path, limit, cursor)
+            .await
             .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn local_branches_for(
+    pub(super) async fn local_branches_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
-        self.repository(repository_id)?.local_branches()
+        self.repository(repository_id).await?.local_branches().await
     }
 
-    pub(super) fn catalog_for(
+    pub(super) async fn catalog_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<ash_git::GitCatalog, GitRuntimeError> {
-        let runtime = self.repository(repository_id)?;
+        let runtime = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&runtime.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        runtime.service.catalog().map_err(GitRuntimeError::Service)
+        runtime
+            .service
+            .catalog()
+            .await
+            .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn command_for(
+    pub(super) async fn command_for(
         &self,
         repository_id: Option<&str>,
         command: &ash_git::GitCommand,
         cancellation: &CancellationToken,
     ) -> Result<(GitStatusResult, ash_git::GitCommandOutcome), GitRuntimeError> {
-        let runtime = self.repository(repository_id)?;
+        let runtime = self.repository(repository_id).await?;
         let _operation = lock_operation_for_request(&runtime.operation, cancellation)
+            .await
             .map_err(GitRuntimeError::Service)?;
-        let outcome = runtime.service.command(command, cancellation);
+        let outcome = runtime.service.command(command, cancellation).await;
         // A failed or cancelled Git invocation may already have written index or refs. Publish
         // its actual state before returning the failure so every renderer can inspect it.
-        let (repository, snapshot) = match runtime.service.snapshot() {
+        let (repository, snapshot) = match runtime.service.snapshot().await {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 let _ = runtime.invalidate_graphs();
                 return Err(GitRuntimeError::Service(error));
             }
         };
-        let status = runtime.accept_status(repository, snapshot, StatusNotification::Always)?;
+        let status = runtime
+            .accept_status(repository, snapshot, StatusNotification::Always)
+            .await?;
         Ok((status, outcome.map_err(GitRuntimeError::Service)?))
     }
 
-    pub(super) fn index_diff_for(
+    pub(super) async fn index_diff_for(
         &self,
         repository_id: Option<&str>,
         path: &Path,
         comparison: ash_git::GitChangeFileComparison,
     ) -> Result<ash_git::GitIndexDiff, GitRuntimeError> {
-        let runtime = self.repository(repository_id)?;
+        let runtime = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&runtime.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         runtime
             .service
             .index_diff(path, comparison)
+            .await
             .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn index_edit_for(
+    pub(super) async fn index_edit_for(
         &self,
         repository_id: Option<&str>,
         request: &ash_git::GitIndexEdit,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?
-            .mutate_paths(|service| service.index_edit(request))
+        self.repository(repository_id)
+            .await?
+            .mutate_paths(async |service| service.index_edit(request).await)
+            .await
     }
 
-    pub(super) fn create_branch_for(
+    pub(super) async fn create_branch_for(
         &self,
         repository_id: Option<&str>,
         name: &str,
     ) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
-        self.repository(repository_id)?.create_branch(name)
+        self.repository(repository_id)
+            .await?
+            .create_branch(name)
+            .await
     }
 
-    pub(super) fn delete_branch_for(
+    pub(super) async fn delete_branch_for(
         &self,
         repository_id: Option<&str>,
         name: &str,
     ) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
-        self.repository(repository_id)?.delete_branch(name)
+        self.repository(repository_id)
+            .await?
+            .delete_branch(name)
+            .await
     }
 
-    pub(super) fn mutable_source_for(
+    pub(super) async fn mutable_source_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<PathBuf, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         repository
             .service
             .mutable_source()
             .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn readable_source_for(
+    pub(super) async fn readable_source_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<PathBuf, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         repository
             .service
             .readable_source()
@@ -1482,30 +1557,30 @@ impl GitRuntime {
     }
 
     #[cfg(test)]
-    pub(super) fn local_branches(&self) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
-        self.local_branches_for(None)
+    pub(super) async fn local_branches(&self) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
+        self.local_branches_for(None).await
     }
 
-    pub(super) fn recent_commits_for(
+    pub(super) async fn recent_commits_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<Vec<GitCommitSummaryDto>, GitRuntimeError> {
-        self.repository(repository_id)?.recent_commits()
+        self.repository(repository_id).await?.recent_commits().await
     }
 
     #[cfg(test)]
-    pub(super) fn recent_commits(&self) -> Result<Vec<GitCommitSummaryDto>, GitRuntimeError> {
-        self.recent_commits_for(None)
+    pub(super) async fn recent_commits(&self) -> Result<Vec<GitCommitSummaryDto>, GitRuntimeError> {
+        self.recent_commits_for(None).await
     }
 
-    pub(super) fn history_refs_for(
+    pub(super) async fn history_refs_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitHistoryRefsResult, GitRuntimeError> {
-        self.repository(repository_id)?.history_refs()
+        self.repository(repository_id).await?.history_refs().await
     }
 
-    pub(super) fn graph_for(
+    pub(super) async fn graph_for(
         &self,
         repository_id: Option<&str>,
         connection_id: u64,
@@ -1513,36 +1588,41 @@ impl GitRuntime {
         cursor: Option<&str>,
         revisions: Option<&[String]>,
     ) -> Result<GitGraphResult, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .graph(connection_id, limit, cursor, revisions)
+            .await
     }
 
     #[cfg(test)]
-    pub(super) fn graph(
+    pub(super) async fn graph(
         &self,
         connection_id: u64,
         limit: std::num::NonZeroUsize,
         cursor: Option<&str>,
     ) -> Result<GitGraphResult, GitRuntimeError> {
         self.graph_for(None, connection_id, limit, cursor, None)
+            .await
     }
 
     /// Observes fresh counts without replacing the status owner's published snapshot.
-    pub(super) fn changes_summary_for(
+    pub(super) async fn changes_summary_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitChangesSummaryResult, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         // Summary computation never publishes status/rename mappings. Like an ordinary
         // index/worktree read, it can overlap watcher observation but must exclude writes.
         let _operation = lock_repository_read(
             &repository.operation,
             crate::git_service::invocation_cancellation().as_ref(),
         )
+        .await
         .map_err(GitRuntimeError::Service)?;
         let (identity, snapshot, statistics) = repository
             .service
             .text_diff_summary()
+            .await
             .map_err(GitRuntimeError::Service)?;
         let prefix = strip_native_prefix(repository.service.dir_root(), identity.worktree_root())
             .map_err(|_| GitRuntimeError::Boundary)?;
@@ -1560,19 +1640,21 @@ impl GitRuntime {
         })
     }
 
-    pub(super) fn text_diff_summary_for(
+    pub(super) async fn text_diff_summary_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitTextDiffResult, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&repository.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let (identity, snapshot, statistics) = repository
             .service
             .text_diff_summary()
+            .await
             .map_err(GitRuntimeError::Service)?;
         Ok(GitTextDiffResult {
-            status: repository.accept(identity, snapshot)?,
+            status: repository.accept(identity, snapshot).await?,
             diffs: Vec::new(),
             statistics: GitDiffStatisticsDto {
                 files: statistics.files(),
@@ -1582,91 +1664,103 @@ impl GitRuntime {
         })
     }
 
-    pub(super) fn text_diff_for(
+    pub(super) async fn text_diff_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<GitTextDiffResult, GitRuntimeError> {
-        self.repository(repository_id)?.text_diff()
+        self.repository(repository_id).await?.text_diff().await
     }
 
     #[cfg(test)]
-    pub(super) fn text_diff(&self) -> Result<GitTextDiffResult, GitRuntimeError> {
-        self.text_diff_for(None)
+    pub(super) async fn text_diff(&self) -> Result<GitTextDiffResult, GitRuntimeError> {
+        self.text_diff_for(None).await
     }
 
-    pub(super) fn commit_changes_for(
+    pub(super) async fn commit_changes_for(
         &self,
         repository_id: Option<&str>,
         object_id: &str,
     ) -> Result<GitCommitChangesResult, GitRuntimeError> {
-        self.repository(repository_id)?.commit_changes(object_id)
+        self.repository(repository_id)
+            .await?
+            .commit_changes(object_id)
+            .await
     }
 
-    pub(super) fn compare_changes_for(
+    pub(super) async fn compare_changes_for(
         &self,
         repository_id: Option<&str>,
         object_id: &str,
         base_reference: &str,
         mode: ash_git::GitComparisonMode,
     ) -> Result<GitCompareChangesResult, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .compare_changes(object_id, base_reference, mode)
+            .await
     }
 
-    pub(super) fn commit_message_for(
+    pub(super) async fn commit_message_for(
         &self,
         repository_id: Option<&str>,
         object_id: &str,
     ) -> Result<String, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         repository
             .service
             .commit_message(object_id)
+            .await
             .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn commit_details_for(
+    pub(super) async fn commit_details_for(
         &self,
         repository_id: Option<&str>,
         object_id: &str,
     ) -> Result<ash_git::GitCommitDetails, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         repository
             .service
             .commit_details(object_id)
+            .await
             .map_err(GitRuntimeError::Service)
     }
 
-    pub(super) fn commit_file_for(
+    pub(super) async fn commit_file_for(
         &self,
         repository_id: Option<&str>,
         object_id: &str,
         path: &Path,
         comparison_base: Option<&str>,
     ) -> Result<GitCommitFileResult, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .commit_file(object_id, path, comparison_base)
+            .await
     }
 
-    pub(super) fn change_file_for(
+    pub(super) async fn change_file_for(
         &self,
         repository_id: Option<&str>,
         path: &Path,
         comparison: GitChangeFileComparisonDto,
     ) -> Result<GitChangeFileResult, GitRuntimeError> {
-        self.repository(repository_id)?
+        self.repository(repository_id)
+            .await?
             .change_file(path, comparison)
+            .await
     }
 
-    pub(super) fn change_files_for(
+    pub(super) async fn change_files_for(
         &self,
         repository_id: Option<&str>,
         paths: &[PathBuf],
         comparison: GitChangeFileComparisonDto,
     ) -> Result<Vec<GitChangeFileResult>, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         // One published mapping must serve the whole batch, including renames.
         let _operation = lock_current_operation(&repository.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let needs_status = paths.iter().try_fold(false, |missing, path| {
             repository
@@ -1679,8 +1773,9 @@ impl GitRuntime {
             let (identity, snapshot) = repository
                 .service
                 .snapshot()
+                .await
                 .map_err(GitRuntimeError::Service)?;
-            repository.accept(identity, snapshot)?;
+            repository.accept(identity, snapshot).await?;
         }
         let paths = paths
             .iter()
@@ -1700,6 +1795,7 @@ impl GitRuntime {
         let files = repository
             .service
             .change_files_at_paths(&repository.identity, &paths, comparison)
+            .await
             .map_err(GitRuntimeError::Service)?;
         Ok(files
             .iter()
@@ -1710,15 +1806,18 @@ impl GitRuntime {
             .collect())
     }
 
-    pub(super) fn conflict_file_for(
+    pub(super) async fn conflict_file_for(
         &self,
         repository_id: Option<&str>,
         path: &Path,
     ) -> Result<GitConflictFileResult, GitRuntimeError> {
-        self.repository(repository_id)?.conflict_file(path)
+        self.repository(repository_id)
+            .await?
+            .conflict_file(path)
+            .await
     }
 
-    pub(super) fn complete_conflict_for(
+    pub(super) async fn complete_conflict_for(
         &self,
         repository_id: Option<&str>,
         path: &Path,
@@ -1726,47 +1825,60 @@ impl GitRuntime {
         expected_result_object_id: Option<String>,
         resolution: GitConflictResolutionDto,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.complete_conflict(
-            path,
-            expected_stage_ids,
-            expected_result_object_id,
-            resolution,
-        )
+        self.repository(repository_id)
+            .await?
+            .complete_conflict(
+                path,
+                expected_stage_ids,
+                expected_result_object_id,
+                resolution,
+            )
+            .await
     }
 
-    pub(super) fn switch_branch_for(
+    pub(super) async fn switch_branch_for(
         &self,
         repository_id: Option<&str>,
         name: &str,
         policy: ash_git::GitCheckoutPolicy,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.switch_branch(name, policy)
+        self.repository(repository_id)
+            .await?
+            .switch_branch(name, policy)
+            .await
     }
 
     #[cfg(test)]
-    pub(super) fn switch_branch(&self, name: &str) -> Result<GitStatusResult, GitRuntimeError> {
+    pub(super) async fn switch_branch(
+        &self,
+        name: &str,
+    ) -> Result<GitStatusResult, GitRuntimeError> {
         self.switch_branch_for(None, name, ash_git::GitCheckoutPolicy::Keep)
+            .await
     }
 
-    pub(super) fn stage_for(
+    pub(super) async fn stage_for(
         &self,
         repository_id: Option<&str>,
         paths: Vec<PathBuf>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.stage(paths)
+        self.repository(repository_id).await?.stage(paths).await
     }
 
     #[cfg(test)]
-    pub(super) fn stage(&self, paths: Vec<PathBuf>) -> Result<GitStatusResult, GitRuntimeError> {
-        self.stage_for(None, paths)
+    pub(super) async fn stage(
+        &self,
+        paths: Vec<PathBuf>,
+    ) -> Result<GitStatusResult, GitRuntimeError> {
+        self.stage_for(None, paths).await
     }
 
-    pub(super) fn unstage_for(
+    pub(super) async fn unstage_for(
         &self,
         repository_id: Option<&str>,
         paths: Vec<PathBuf>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.unstage(paths)
+        self.repository(repository_id).await?.unstage(paths).await
     }
 
     pub(super) async fn ai_contribution_for(
@@ -1776,8 +1888,9 @@ impl GitRuntime {
         scope: crate::git_service::GitCommitScope,
         editor_evidence: &[(PathBuf, String)],
     ) -> Result<(PathBuf, bool), GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&repository.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let root = repository.identity.worktree_root().to_owned();
         let records = match store {
@@ -1790,103 +1903,138 @@ impl GitRuntime {
         let present = repository
             .service
             .has_ai_contribution(&records, scope, editor_evidence)
+            .await
             .map_err(GitRuntimeError::Service)?;
         Ok((root, present))
     }
-    pub(super) fn review_removal_for(
+    pub(super) async fn review_removal_for(
         &self,
         repository_id: Option<&str>,
         paths: Vec<PathBuf>,
     ) -> Result<crate::git_service::GitRemovalReview, GitRuntimeError> {
-        let repository = self.repository(repository_id)?;
+        let repository = self.repository(repository_id).await?;
         let _operation = lock_current_operation(&repository.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         repository
             .service
             .review_removal(paths)
+            .await
             .map_err(GitRuntimeError::Service)
     }
-    pub(super) fn remove_files_for(
+    pub(super) async fn remove_files_for(
         &self,
         repository_id: Option<&str>,
         entries: Vec<ash_file_system::FileRemoval>,
         mode: ash_file_system::FileRemovalMode,
         expected_head: &ash_git::GitHead,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?
-            .mutate_paths(|service| service.remove_files(entries, mode, expected_head))
+        self.repository(repository_id)
+            .await?
+            .mutate_paths(async |service| service.remove_files(entries, mode, expected_head).await)
+            .await
     }
-    pub(super) fn discard_worktree_for(
+    pub(super) async fn discard_worktree_for(
         &self,
         repository_id: Option<&str>,
         paths: Vec<PathBuf>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.discard_worktree(paths)
+        self.repository(repository_id)
+            .await?
+            .discard_worktree(paths)
+            .await
     }
 
-    pub(super) fn commit_for(
+    pub(super) async fn commit_for(
         &self,
         repository_id: Option<&str>,
         request: ash_git::GitCommitRequest,
     ) -> Result<GitRuntimeCommit, GitRuntimeError> {
-        self.repository(repository_id)?.commit(request)
+        self.repository(repository_id).await?.commit(request).await
     }
 
-    pub(super) fn fetch_for(
+    pub(super) async fn fetch_for(
         &self,
         repository_id: Option<&str>,
         mode: GitFetchModeDto,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         match mode {
-            GitFetchModeDto::Default => self.repository(repository_id)?.fetch_default(cancellation),
-            GitFetchModeDto::All => self.repository(repository_id)?.fetch(cancellation),
-            GitFetchModeDto::Remote(name) => self
-                .repository(repository_id)?
-                .fetch_remote(&name, cancellation),
+            GitFetchModeDto::Default => {
+                self.repository(repository_id)
+                    .await?
+                    .fetch_default(cancellation)
+                    .await
+            }
+            GitFetchModeDto::All => {
+                self.repository(repository_id)
+                    .await?
+                    .fetch(cancellation)
+                    .await
+            }
+            GitFetchModeDto::Remote(name) => {
+                self.repository(repository_id)
+                    .await?
+                    .fetch_remote(&name, cancellation)
+                    .await
+            }
         }
     }
 
     #[cfg(test)]
-    pub(super) fn fetch(
+    pub(super) async fn fetch(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         self.fetch_for(None, GitFetchModeDto::All, cancellation)
+            .await
     }
 
-    pub(super) fn pull_for(
+    pub(super) async fn pull_for(
         &self,
         repository_id: Option<&str>,
         mode: GitPullMode,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.pull(mode, cancellation)
+        self.repository(repository_id)
+            .await?
+            .pull(mode, cancellation)
+            .await
     }
 
-    pub(super) fn push_for(
+    pub(super) async fn push_for(
         &self,
         repository_id: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.push(cancellation)
+        self.repository(repository_id)
+            .await?
+            .push(cancellation)
+            .await
     }
 
-    pub(super) fn transport_for(
+    pub(super) async fn transport_for(
         &self,
         repository_id: Option<&str>,
         operation: crate::git_service::GitRemoteMutation<'_>,
         options: ash_git::GitTransportOptions,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.repository(repository_id)?.mutate_remote(
-            |service, cancellation| service.remote_with_options(operation, options, cancellation),
-            StatusNotification::Always,
-            cancellation,
-        )
+        self.repository(repository_id)
+            .await?
+            .mutate_remote(
+                async |service, cancellation| {
+                    service
+                        .remote_with_options(operation, options, cancellation)
+                        .await
+                },
+                StatusNotification::Always,
+                cancellation,
+            )
+            .await
     }
 
-    pub(super) fn close_connection(&self, connection_id: u64) {
+    pub(super) async fn close_connection(&self, connection_id: u64) {
         if self
             .discovery_interests
             .lock()
@@ -1894,7 +2042,7 @@ impl GitRuntime {
             .remove(&connection_id)
             .is_some()
         {
-            let _ = self.reconcile();
+            let _ = self.reconcile().await;
         }
         for repository in self.repository_runtimes() {
             repository.close_connection(connection_id);
@@ -1914,36 +2062,20 @@ impl GitRuntime {
         {
             return GitWatcher::default();
         }
-        let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
-        let runtime = Arc::downgrade(self);
-        let cancellation = CancellationSource::new();
-        let token = cancellation.token();
         let registration = Arc::new(DiscoveryRegistration::default());
-        let worker_registration = Arc::clone(&registration);
-        let thread = std::thread::Builder::new()
-            .name("ash-git-discovery".into())
-            .spawn(move || {
-                let Ok(executor) = super::request_dispatch::runtime() else {
-                    return;
-                };
-                executor.block_on(watch_repositories(
-                    runtime,
-                    config,
-                    token,
-                    shutdown_rx,
-                    watch_dirs,
-                    worker_registration,
-                ))
-            })
-            .inspect_err(|error| log::warn!("Git discovery worker could not start: {error}"))
-            .ok();
-        GitWatcher {
-            discovery_registration: Some(registration),
-            shutdown: Some(shutdown),
-            thread,
-            cancellation: Some(cancellation),
-            children: Vec::new(),
-        }
+        let mut watcher = GitWatcher::default();
+        watcher.discovery_registration = Some(Arc::clone(&registration));
+        watcher.tasks.spawn_on(
+            watch_repositories(
+                Arc::downgrade(self),
+                config,
+                watcher.cancellation.token(),
+                watch_dirs,
+                registration,
+            ),
+            &self.executor,
+        );
+        watcher
     }
 
     #[cfg(test)]
@@ -2031,18 +2163,18 @@ impl GitRuntime {
         })
     }
 
-    pub(super) fn common_dir_for(
+    pub(super) async fn common_dir_for(
         &self,
         repository_id: Option<&str>,
     ) -> Result<PathBuf, GitRuntimeError> {
-        Ok(self.repository(repository_id)?.common_dir.clone())
+        Ok(self.repository(repository_id).await?.common_dir.clone())
     }
 
-    fn repository(
+    async fn repository(
         &self,
         repository_id: Option<&str>,
     ) -> Result<Arc<GitRepositoryRuntime>, GitRuntimeError> {
-        self.ensure_discovered()?;
+        self.ensure_discovered().await?;
         let registry = self
             .registry
             .read()
@@ -2057,7 +2189,7 @@ impl GitRuntime {
 }
 
 impl GitRepositoryRuntime {
-    fn check_ignore(
+    async fn check_ignore(
         &self,
         paths: &[PathBuf],
         cancellation: &CancellationToken,
@@ -2090,6 +2222,7 @@ impl GitRepositoryRuntime {
             let ignored = self
                 .service
                 .check_ignore(&self.identity, &missing, cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?
                 .into_iter()
                 .collect::<HashSet<_>>();
@@ -2139,22 +2272,24 @@ impl GitRepositoryRuntime {
         Ok(())
     }
 
-    fn new(
+    async fn new(
+        executor: &Handle,
         authorization: Authorization,
         projection_root: PathBuf,
         descriptor: GitRepositoryDto,
         updates: Arc<UpdateBroker>,
         cancellation: &CancellationToken,
     ) -> Result<Option<Self>, GitRuntimeError> {
-        let service =
-            GitService::new(authorization, projection_root).map_err(GitRuntimeError::Service)?;
+        let service = GitService::new(executor, authorization, projection_root)
+            .map_err(GitRuntimeError::Service)?;
         // Discovery needs identity, not a status that would predate watcher coverage
         // and be discarded. The watcher's first scan publishes the reusable state.
-        let Ok(repository) = service.repository_for_request(cancellation) else {
+        let Ok(repository) = service.repository_for_request(cancellation).await else {
             return Ok(None);
         };
         let ignore_watch_paths = service
             .ignore_watch_paths_for_request(&repository, cancellation)
+            .await
             .map_err(GitRuntimeError::Service)?;
         Ok(Some(Self {
             operation: ash_git::repository_operation_lock(&repository),
@@ -2164,10 +2299,11 @@ impl GitRepositoryRuntime {
             ignore_cache: Mutex::new(IgnoreCache::default()),
             status_watchers: Mutex::new(Vec::new()),
             watcher_refresh: Mutex::new(WatcherRefresh::default()),
-            watcher_scan: Mutex::new(()),
+            watcher_scan: tokio::sync::Mutex::new(()),
             service,
             descriptor,
             stream_instance_id: new_stream_instance_id()?,
+            publication: tokio::sync::Mutex::new(()),
             state: Mutex::new(GitRuntimeState {
                 revision: 0,
                 history_revision: 0,
@@ -2183,11 +2319,16 @@ impl GitRepositoryRuntime {
         }))
     }
 
-    fn status(&self) -> Result<GitStatusResult, GitRuntimeError> {
+    async fn status(&self) -> Result<GitStatusResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        let (repository, snapshot) = self.service.snapshot().map_err(GitRuntimeError::Service)?;
-        self.accept(repository, snapshot)
+        let (repository, snapshot) = self
+            .service
+            .snapshot()
+            .await
+            .map_err(GitRuntimeError::Service)?;
+        self.accept(repository, snapshot).await
     }
 
     fn published_status(&self) -> Result<Option<GitStatusResult>, GitRuntimeError> {
@@ -2210,15 +2351,17 @@ impl GitRepositoryRuntime {
             .clone())
     }
 
-    pub(super) fn local_branches(&self) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
+    pub(super) async fn local_branches(&self) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        self.local_branches_locked()
+        self.local_branches_locked().await
     }
 
-    fn local_branches_locked(&self) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
+    async fn local_branches_locked(&self) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
         self.service
             .local_branches()
+            .await
             .map(|result| {
                 let occupied = result.checked_out_elsewhere;
                 let branches = result.branches;
@@ -2236,34 +2379,50 @@ impl GitRepositoryRuntime {
             .map_err(GitRuntimeError::Service)
     }
 
-    fn create_branch(&self, name: &str) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
+    async fn create_branch(&self, name: &str) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         self.service
             .create_branch(name)
+            .await
             .map_err(GitRuntimeError::Service)?;
         // Ref changes must refresh history in every connection even when HEAD and files are unchanged.
-        let (repository, snapshot) = self.service.snapshot().map_err(GitRuntimeError::Service)?;
-        self.accept_status(repository, snapshot, StatusNotification::Always)?;
-        self.local_branches_locked()
+        let (repository, snapshot) = self
+            .service
+            .snapshot()
+            .await
+            .map_err(GitRuntimeError::Service)?;
+        self.accept_status(repository, snapshot, StatusNotification::Always)
+            .await?;
+        self.local_branches_locked().await
     }
 
-    fn delete_branch(&self, name: &str) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
+    async fn delete_branch(&self, name: &str) -> Result<Vec<GitBranchDto>, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         self.service
             .delete_branch(name)
+            .await
             .map_err(GitRuntimeError::Service)?;
-        let (repository, snapshot) = self.service.snapshot().map_err(GitRuntimeError::Service)?;
-        self.accept_status(repository, snapshot, StatusNotification::Always)?;
-        self.local_branches_locked()
+        let (repository, snapshot) = self
+            .service
+            .snapshot()
+            .await
+            .map_err(GitRuntimeError::Service)?;
+        self.accept_status(repository, snapshot, StatusNotification::Always)
+            .await?;
+        self.local_branches_locked().await
     }
 
-    pub(super) fn recent_commits(&self) -> Result<Vec<GitCommitSummaryDto>, GitRuntimeError> {
+    pub(super) async fn recent_commits(&self) -> Result<Vec<GitCommitSummaryDto>, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         self.service
             .recent_commits()
+            .await
             .map(|commits| {
                 commits
                     .into_iter()
@@ -2278,11 +2437,12 @@ impl GitRepositoryRuntime {
             .map_err(GitRuntimeError::Service)
     }
 
-    fn history_refs(&self) -> Result<GitHistoryRefsResult, GitRuntimeError> {
+    async fn history_refs(&self) -> Result<GitHistoryRefsResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        let status = self.accept_history()?;
-        let branches = self.local_branches_locked()?;
+        let status = self.accept_history().await?;
+        let branches = self.local_branches_locked().await?;
         let state = self
             .state
             .lock()
@@ -2298,7 +2458,7 @@ impl GitRepositoryRuntime {
         })
     }
 
-    pub(super) fn graph(
+    pub(super) async fn graph(
         &self,
         connection_id: u64,
         limit: std::num::NonZeroUsize,
@@ -2306,64 +2466,72 @@ impl GitRepositoryRuntime {
         revisions: Option<&[String]>,
     ) -> Result<GitGraphResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         if cursor.is_none() {
             // A new traversal observes current refs and remotes. Accept that state
             // before saving its cursor so a delayed watcher cannot invalidate it
             // merely for reporting changes this traversal has already observed.
-            self.accept_history()?;
+            self.accept_history().await?;
         }
-        let mut sessions = self
-            .graph_sessions
-            .lock()
-            .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        let (graph, next_cursor) = match cursor {
-            None => {
-                sessions.remove(&connection_id);
-                let mut graph_cursor = self
-                    .service
-                    .open_graph(revisions)
-                    .map_err(GitRuntimeError::Service)?;
-                let graph = self
-                    .service
-                    .graph_page(&mut graph_cursor, limit)
-                    .map_err(GitRuntimeError::Service)?;
-                if graph.has_more() {
-                    let token = self.new_graph_token();
-                    sessions.insert(
-                        connection_id,
-                        GraphSession {
-                            token: token.clone(),
-                            cursor: graph_cursor,
-                            revisions: revisions.map(<[String]>::to_vec),
-                        },
-                    );
-                    (graph, Some(token))
-                } else {
-                    (graph, None)
-                }
-            }
-            Some(cursor) => {
-                let session = sessions
-                    .get_mut(&connection_id)
-                    .filter(|session| {
-                        session.token == cursor && session.revisions.as_deref() == revisions
-                    })
-                    .ok_or(GitRuntimeError::InvalidGraphCursor)?;
-                let graph = self
-                    .service
-                    .graph_page(&mut session.cursor, limit)
-                    .map_err(GitRuntimeError::Service)?;
-                let has_more = graph.has_more();
-                let next_cursor = session.token.clone();
-                if !has_more {
-                    sessions.remove(&connection_id);
-                    (graph, None)
-                } else {
-                    (graph, Some(next_cursor))
-                }
+        // Closing a connection or invalidating all graphs removes the slot. A late
+        // page can only update its detached slot and cannot restore a retired cursor.
+        let slot = {
+            let mut sessions = self
+                .graph_sessions
+                .lock()
+                .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+            if cursor.is_some() {
+                sessions
+                    .get(&connection_id)
+                    .cloned()
+                    .ok_or(GitRuntimeError::InvalidGraphCursor)?
+            } else {
+                let slot = Arc::new(tokio::sync::Mutex::new(None));
+                sessions.insert(connection_id, Arc::clone(&slot));
+                slot
             }
         };
+        let mut traversal = slot.lock().await;
+        if let Some(cursor) = cursor {
+            if !traversal.as_ref().is_some_and(|session| {
+                session.token == cursor && session.revisions.as_deref() == revisions
+            }) {
+                return Err(GitRuntimeError::InvalidGraphCursor);
+            }
+        } else {
+            *traversal = Some(GraphSession {
+                token: self.new_graph_token(),
+                cursor: self
+                    .service
+                    .open_graph(revisions)
+                    .await
+                    .map_err(GitRuntimeError::Service)?,
+                revisions: revisions.map(<[String]>::to_vec),
+            });
+        }
+        let session = traversal
+            .as_mut()
+            .ok_or(GitRuntimeError::InvalidGraphCursor)?;
+        let graph = self
+            .service
+            .graph_page(&mut session.cursor, limit)
+            .await
+            .map_err(GitRuntimeError::Service)?;
+        let next_cursor = graph.has_more().then(|| session.token.clone());
+        if next_cursor.is_none() {
+            traversal.take();
+            let mut sessions = self
+                .graph_sessions
+                .lock()
+                .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+            if sessions
+                .get(&connection_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &slot))
+            {
+                sessions.remove(&connection_id);
+            }
+        }
         let state = self
             .state
             .lock()
@@ -2383,12 +2551,14 @@ impl GitRepositoryRuntime {
         }
     }
 
-    pub(super) fn text_diff(&self) -> Result<GitTextDiffResult, GitRuntimeError> {
+    pub(super) async fn text_diff(&self) -> Result<GitTextDiffResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let (repository, snapshot) = self
             .service
             .text_diff_snapshot()
+            .await
             .map_err(GitRuntimeError::Service)?;
         let dir_prefix = strip_native_prefix(self.service.dir_root(), repository.worktree_root())
             .map_err(|_| GitRuntimeError::Boundary)?;
@@ -2412,7 +2582,7 @@ impl GitRepositoryRuntime {
             .collect::<Result<Vec<_>, GitRuntimeError>>()?;
         let statistics = snapshot.statistics();
         let repository_snapshot = snapshot.repository().clone();
-        let status = self.accept(repository, repository_snapshot)?;
+        let status = self.accept(repository, repository_snapshot).await?;
         Ok(GitTextDiffResult {
             status,
             diffs,
@@ -2427,18 +2597,19 @@ impl GitRepositoryRuntime {
     // These history reads use immutable object IDs, resolve any comparison ref
     // once, and never accept/publish a worktree snapshot. Repository mutation
     // leases would unnecessarily make them wait for fetch or status publication.
-    pub(super) fn commit_changes(
+    pub(super) async fn commit_changes(
         &self,
         object_id: &str,
     ) -> Result<GitCommitChangesResult, GitRuntimeError> {
         let projected = self
             .service
             .commit_changes(&self.identity, object_id)
+            .await
             .map_err(GitRuntimeError::Service)?;
         self.project_commit_changes(projected)
     }
 
-    fn compare_changes(
+    async fn compare_changes(
         &self,
         object_id: &str,
         base_reference: &str,
@@ -2447,6 +2618,7 @@ impl GitRepositoryRuntime {
         let projected = self
             .service
             .compare_changes(object_id, base_reference, mode)
+            .await
             .map_err(GitRuntimeError::Service)?;
         let result = self.project_commit_changes(projected)?;
         Ok(GitCompareChangesResult {
@@ -2477,7 +2649,7 @@ impl GitRepositoryRuntime {
         })
     }
 
-    pub(super) fn commit_file(
+    pub(super) async fn commit_file(
         &self,
         object_id: &str,
         path: &Path,
@@ -2486,6 +2658,7 @@ impl GitRepositoryRuntime {
         let file = self
             .service
             .commit_file(&self.identity, object_id, path, comparison_base)
+            .await
             .map_err(GitRuntimeError::Service)?;
         Ok(GitCommitFileResult {
             original: commit_file_content(file.original()),
@@ -2493,7 +2666,7 @@ impl GitRepositoryRuntime {
         })
     }
 
-    pub(super) fn change_file(
+    pub(super) async fn change_file(
         &self,
         path: &Path,
         comparison: GitChangeFileComparisonDto,
@@ -2502,13 +2675,17 @@ impl GitRepositoryRuntime {
         // about to replace. Wait for that publication before using HEAD paths.
         if comparison == GitChangeFileComparisonDto::Staged {
             let _operation = lock_current_operation(&self.operation)
+                .await
                 .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-            return self.change_file_using_published_status(path, comparison);
+            return self
+                .change_file_using_published_status(path, comparison)
+                .await;
         }
         let operation = lock_repository_read(
             &self.operation,
             crate::git_service::invocation_cancellation().as_ref(),
         )
+        .await
         .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let renamed = {
             let state = self
@@ -2531,10 +2708,14 @@ impl GitRepositoryRuntime {
             // paths. Ordinary index/worktree reads can overlap metadata refreshes.
             drop(operation);
             let _operation = lock_current_operation(&self.operation)
+                .await
                 .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-            return self.change_file_using_published_status(path, comparison);
+            return self
+                .change_file_using_published_status(path, comparison)
+                .await;
         }
         self.change_file_using_published_status(path, comparison)
+            .await
     }
 
     fn published_comparison_original_path(
@@ -2579,7 +2760,7 @@ impl GitRepositoryRuntime {
             .map(Option::flatten)
     }
 
-    fn change_file_using_published_status(
+    async fn change_file_using_published_status(
         &self,
         path: &Path,
         comparison: GitChangeFileComparisonDto,
@@ -2595,8 +2776,9 @@ impl GitRepositoryRuntime {
             Some(original_path) => {
                 self.service
                     .change_file_at_paths(&self.identity, &original_path, path, comparison)
+                    .await
             }
-            None => self.service.change_file(path, comparison),
+            None => self.service.change_file(path, comparison).await,
         }
         .map_err(GitRuntimeError::Service)?;
         Ok(GitChangeFileResult {
@@ -2605,15 +2787,17 @@ impl GitRepositoryRuntime {
         })
     }
 
-    pub(super) fn conflict_file(
+    pub(super) async fn conflict_file(
         &self,
         path: &Path,
     ) -> Result<GitConflictFileResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let file = self
             .service
             .conflict_file(path)
+            .await
             .map_err(GitRuntimeError::Service)?;
         Ok(GitConflictFileResult {
             stage_ids: file.stage_ids().clone(),
@@ -2625,7 +2809,7 @@ impl GitRepositoryRuntime {
         })
     }
 
-    pub(super) fn complete_conflict(
+    pub(super) async fn complete_conflict(
         &self,
         path: &Path,
         expected_stage_ids: [Option<String>; 3],
@@ -2633,6 +2817,7 @@ impl GitRepositoryRuntime {
         resolution: GitConflictResolutionDto,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
         let resolution = match resolution {
             GitConflictResolutionDto::Edited { text } => {
@@ -2651,40 +2836,52 @@ impl GitRepositoryRuntime {
                 expected_result_object_id,
                 resolution,
             )
+            .await
             .map_err(GitRuntimeError::Service)?;
-        self.accept(repository, snapshot)
+        self.accept(repository, snapshot).await
     }
 
-    pub(super) fn switch_branch(
+    pub(super) async fn switch_branch(
         &self,
         name: &str,
         policy: ash_git::GitCheckoutPolicy,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.mutate_paths(|service| service.switch_branch(name, policy))
+        self.mutate_paths(async |service| service.switch_branch(name, policy).await)
+            .await
     }
 
-    pub(super) fn stage(&self, paths: Vec<PathBuf>) -> Result<GitStatusResult, GitRuntimeError> {
-        self.mutate_paths(|service| service.stage(paths))
-    }
-
-    pub(super) fn unstage(&self, paths: Vec<PathBuf>) -> Result<GitStatusResult, GitRuntimeError> {
-        self.mutate_paths(|service| service.unstage(paths))
-    }
-
-    pub(super) fn discard_worktree(
+    pub(super) async fn stage(
         &self,
         paths: Vec<PathBuf>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
-        self.mutate_paths(|service| service.discard_worktree(paths))
+        self.mutate_paths(async |service| service.stage(paths).await)
+            .await
     }
 
-    pub(super) fn commit(
+    pub(super) async fn unstage(
+        &self,
+        paths: Vec<PathBuf>,
+    ) -> Result<GitStatusResult, GitRuntimeError> {
+        self.mutate_paths(async |service| service.unstage(paths).await)
+            .await
+    }
+
+    pub(super) async fn discard_worktree(
+        &self,
+        paths: Vec<PathBuf>,
+    ) -> Result<GitStatusResult, GitRuntimeError> {
+        self.mutate_paths(async |service| service.discard_worktree(paths).await)
+            .await
+    }
+
+    pub(super) async fn commit(
         &self,
         request: ash_git::GitCommitRequest,
     ) -> Result<GitRuntimeCommit, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        let committed = self.service.commit(request);
+        let committed = self.service.commit(request).await;
         let GitServiceCommit {
             object_id,
             repository,
@@ -2694,9 +2891,9 @@ impl GitRepositoryRuntime {
             Err(error) => {
                 // Staging can succeed before commit creation fails. Publish its state
                 // without discarding history unless refs changed or cannot be observed.
-                match self.service.snapshot() {
+                match self.service.snapshot().await {
                     Ok((repository, snapshot)) => {
-                        let _ = self.accept(repository, snapshot);
+                        let _ = self.accept(repository, snapshot).await;
                     }
                     Err(_) => {
                         let _ = self.invalidate_graphs();
@@ -2707,18 +2904,19 @@ impl GitRepositoryRuntime {
         };
         Ok(GitRuntimeCommit {
             object_id,
-            status: self.accept(repository, snapshot)?,
+            status: self.accept(repository, snapshot).await?,
         })
     }
 
-    pub(super) fn fetch(
+    pub(super) async fn fetch(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         self.mutate_remote(GitService::fetch, StatusNotification::Always, cancellation)
+            .await
     }
 
-    pub(super) fn fetch_default(
+    pub(super) async fn fetch_default(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
@@ -2727,112 +2925,105 @@ impl GitRepositoryRuntime {
             StatusNotification::Always,
             cancellation,
         )
+        .await
     }
 
-    pub(super) fn fetch_remote(
+    pub(super) async fn fetch_remote(
         &self,
         name: &str,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         self.mutate_remote(
-            |service, cancellation| service.fetch_remote(name, cancellation),
+            async |service, cancellation| service.fetch_remote(name, cancellation).await,
             StatusNotification::Always,
             cancellation,
         )
+        .await
     }
 
-    pub(super) fn pull(
+    pub(super) async fn pull(
         &self,
         mode: GitPullMode,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         self.mutate_remote(
-            |service, cancellation| service.pull(mode, cancellation),
+            async |service, cancellation| service.pull(mode, cancellation).await,
             StatusNotification::Always,
             cancellation,
         )
+        .await
     }
 
-    pub(super) fn push(
+    pub(super) async fn push(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         self.mutate_remote(GitService::push, StatusNotification::Always, cancellation)
+            .await
     }
 
-    pub(super) fn start_watching(
+    async fn start_watching(
         self: &Arc<Self>,
         parent: &CancellationToken,
         watch_authorization: Authorization,
+        config: Option<&ConfigStore>,
     ) -> GitWatcher {
-        let cancellation = parent.child_source();
-        let token = cancellation.token();
-        let (ready, started) = mpsc::channel();
-        let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
-        let runtime = Arc::downgrade(self);
-        let thread = std::thread::Builder::new()
-            .name("ash-git-watcher".into())
-            .spawn(move || watch_git(runtime, shutdown_rx, token, watch_authorization, ready))
-            .ok();
-        if thread.is_none() {
-            return GitWatcher::default();
-        }
-        if started.recv_timeout(Duration::from_secs(10)).is_err() {
-            log::warn!("Git repository subscription did not become ready");
-            cancellation.cancel();
-        }
-        GitWatcher {
+        let mut watcher = GitWatcher {
+            cancellation: parent.child_source(),
             discovery_registration: None,
-            shutdown: Some(shutdown),
-            cancellation: Some(cancellation),
-            thread,
-            children: Vec::new(),
+            tasks: JoinSet::new(),
+        };
+        let refresh = watcher.cancellation.token().child_source();
+        let (ready, started) = oneshot::channel();
+        watcher.tasks.spawn(watch_git(
+            Arc::downgrade(self),
+            refresh.token(),
+            watch_authorization,
+            ready,
+        ));
+        tokio::select! {
+            biased;
+            _ = parent.cancelled() => return watcher,
+            result = tokio::time::timeout(Duration::from_secs(10), started) => {
+                if !matches!(result, Ok(Ok(()))) {
+                    log::warn!("Git repository subscription did not become ready");
+                    // A failed native subscription must not disable scheduled fetches.
+                    refresh.cancel();
+                }
+            }
         }
+        if !parent.is_cancelled()
+            && self.service.can_mutate()
+            && let Some(config) = config
+        {
+            watcher.tasks.spawn(run_autofetch(
+                Arc::downgrade(self),
+                config.subscribe_committed(),
+                watcher.cancellation.token(),
+            ));
+        }
+        watcher
     }
 
-    fn start_autofetch(
-        self: &Arc<Self>,
-        config: &ConfigStore,
-        parent: &CancellationToken,
-    ) -> GitWatcher {
-        let changes = config.subscribe_committed();
-        let runtime = Arc::downgrade(self);
-        let cancellation = parent.child_source();
-        let token = cancellation.token();
-        let thread = std::thread::Builder::new()
-            .name("ash-git-autofetch".into())
-            .spawn(move || {
-                let Ok(executor) = super::request_dispatch::runtime() else {
-                    return;
-                };
-                executor.block_on(run_autofetch(runtime, changes, token))
-            })
-            .expect("Git automatic-fetch worker starts");
-        GitWatcher {
-            discovery_registration: None,
-            shutdown: None,
-            cancellation: Some(cancellation),
-            thread: Some(thread),
-            children: Vec::new(),
-        }
-    }
-
-    fn mutate_paths(
+    async fn mutate_paths(
         &self,
-        operation: impl FnOnce(
+        operation: impl AsyncFnOnce(
             &GitService,
         )
             -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError>,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         let _operation = lock_current_operation(&self.operation)
+            .await
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        let (repository, snapshot) = operation(&self.service).map_err(GitRuntimeError::Service)?;
-        self.accept(repository, snapshot)
+        let (repository, snapshot) = operation(&self.service)
+            .await
+            .map_err(GitRuntimeError::Service)?;
+        self.accept(repository, snapshot).await
     }
 
-    fn mutate_remote(
+    async fn mutate_remote(
         &self,
-        operation: impl FnOnce(
+        operation: impl AsyncFnOnce(
             &GitService,
             &CancellationToken,
         )
@@ -2841,21 +3032,24 @@ impl GitRepositoryRuntime {
         cancellation: &CancellationToken,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         let _operation = lock_operation_for_request(&self.operation, cancellation)
+            .await
             .map_err(GitRuntimeError::Service)?;
-        let outcome = operation(&self.service, cancellation);
+        let outcome = operation(&self.service, cancellation).await;
         let (repository, snapshot) = match outcome {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 // Failure can leave updated refs. Recovery shares the request's cancellation;
                 // a cancelled fetch must not begin fresh queries while its watcher is stopping.
-                match self.service.snapshot_for_request(cancellation) {
+                match self.service.snapshot_for_request(cancellation).await {
                     Ok((repository, snapshot)) => {
-                        let _ = self.accept_status_for_request(
-                            repository,
-                            snapshot,
-                            notification,
-                            cancellation,
-                        );
+                        let _ = self
+                            .accept_status_for_request(
+                                repository,
+                                snapshot,
+                                notification,
+                                cancellation,
+                            )
+                            .await;
                     }
                     Err(_) => {
                         let _ = self.invalidate_graphs();
@@ -2865,17 +3059,19 @@ impl GitRepositoryRuntime {
             }
         };
         self.accept_status_for_request(repository, snapshot, notification, cancellation)
+            .await
     }
 
-    fn accept(
+    async fn accept(
         &self,
         repository: GitRepository,
         snapshot: GitRepositorySnapshot,
     ) -> Result<GitStatusResult, GitRuntimeError> {
         self.accept_status(repository, snapshot, StatusNotification::OnChange)
+            .await
     }
 
-    fn accept_status(
+    async fn accept_status(
         &self,
         repository: GitRepository,
         snapshot: GitRepositorySnapshot,
@@ -2887,9 +3083,10 @@ impl GitRepositoryRuntime {
             notification,
             &CancellationSource::new().token(),
         )
+        .await
     }
 
-    fn accept_status_for_request(
+    async fn accept_status_for_request(
         &self,
         repository: GitRepository,
         snapshot: GitRepositorySnapshot,
@@ -2903,9 +3100,10 @@ impl GitRepositoryRuntime {
             &StatusRefresh::Repository,
             cancellation,
         )
+        .await
     }
 
-    fn accept_status_for_refresh(
+    async fn accept_status_for_refresh(
         &self,
         repository: GitRepository,
         snapshot: GitRepositorySnapshot,
@@ -2954,6 +3152,7 @@ impl GitRepositoryRuntime {
             None => self
                 .service
                 .reference_state_for_request(&repository, cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?,
         };
         self.accept_state(
@@ -2963,11 +3162,12 @@ impl GitRepositoryRuntime {
             notification,
             cancellation,
         )
+        .await
     }
 
     /// History reads advance metadata on the existing owner while retaining its
     /// last working-tree snapshot. File watchers and explicit status reads own paths.
-    fn accept_history(&self) -> Result<GitStatusResult, GitRuntimeError> {
+    async fn accept_history(&self) -> Result<GitStatusResult, GitRuntimeError> {
         let cancellation = CancellationSource::new().token();
         let previous = self
             .state
@@ -2977,23 +3177,29 @@ impl GitRepositoryRuntime {
             .clone();
         let Some(mut projected) = previous else {
             // Initialize the shared repository once; an unknown worktree is not clean.
-            let (repository, snapshot) =
-                self.service.snapshot().map_err(GitRuntimeError::Service)?;
-            return self.accept(repository, snapshot);
+            let (repository, snapshot) = self
+                .service
+                .snapshot()
+                .await
+                .map_err(GitRuntimeError::Service)?;
+            return self.accept(repository, snapshot).await;
         };
         let repository = self
             .service
             .repository_for_request(&cancellation)
+            .await
             .map_err(GitRuntimeError::Service)?;
         projected.head = head(
             &self
                 .service
                 .head_for_request(&repository, &cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?,
         );
         let references = self
             .service
             .reference_state_for_request(&repository, &cancellation)
+            .await
             .map_err(GitRuntimeError::Service)?;
         self.accept_state(
             repository,
@@ -3002,9 +3208,10 @@ impl GitRepositoryRuntime {
             StatusNotification::OnChange,
             &cancellation,
         )
+        .await
     }
 
-    fn accept_state(
+    async fn accept_state(
         &self,
         repository: GitRepository,
         mut projected: GitStatusResult,
@@ -3038,17 +3245,6 @@ impl GitRepositoryRuntime {
                 })
                 .map(|reference| reference.object_id().to_owned());
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-        let had_state = state.repository.is_some();
-        let history_changed = state.repository.as_ref() != Some(&repository)
-            || state.references.as_ref() != Some(&references)
-            || state
-                .status
-                .as_ref()
-                .is_none_or(|current| current.head != projected.head);
         let mut graph_roots = references
             .references
             .iter()
@@ -3062,20 +3258,43 @@ impl GitRepositoryRuntime {
         }
         graph_roots.sort();
         graph_roots.dedup();
-        // Pruned or non-commit objects cannot prove equivalence; invalidate conservatively.
-        let graph_changed = state.repository.as_ref() != Some(&repository)
-            || !self
+        // Serialize publishers while allowing status readers to use the last
+        // complete revision during the Git comparison.
+        let _publisher = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(GitRuntimeError::Service(GitServiceError::Cancelled)),
+            guard = self.publication.lock() => guard,
+        };
+        let previous = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+            (state.repository.as_ref() == Some(&repository)).then(|| state.graph_roots.clone())
+        };
+        // Pruned or non-commit objects cannot prove equivalence. Invalidate conservatively.
+        let graph_changed = match previous {
+            Some(previous) => !self
                 .service
-                .same_graph_roots_for_request(
-                    &repository,
-                    &state.graph_roots,
-                    &graph_roots,
-                    cancellation,
-                )
-                .unwrap_or(false);
+                .same_graph_roots_for_request(&repository, &previous, &graph_roots, cancellation)
+                .await
+                .unwrap_or(false),
+            None => true,
+        };
         cancellation
             .check()
             .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+        let had_state = state.repository.is_some();
+        let history_changed = state.repository.as_ref() != Some(&repository)
+            || state.references.as_ref() != Some(&references)
+            || state
+                .status
+                .as_ref()
+                .is_none_or(|current| current.head != projected.head);
         let unchanged = !history_changed
             && state
                 .status
@@ -3136,16 +3355,18 @@ impl GitRepositoryRuntime {
     }
 
     #[cfg(test)]
-    fn refresh_from_watcher(&self) {
-        let _ = self.refresh_from_watcher_for_request(
-            &FileWatcherEvent::RescanRequired {
-                watched_paths: Vec::new(),
-            },
-            &CancellationSource::new().token(),
-        );
+    async fn refresh_from_watcher(&self) {
+        let _ = self
+            .refresh_from_watcher_for_request(
+                &FileWatcherEvent::RescanRequired {
+                    watched_paths: Vec::new(),
+                },
+                &CancellationSource::new().token(),
+            )
+            .await;
     }
 
-    fn refresh_from_watcher_for_request(
+    async fn refresh_from_watcher_for_request(
         &self,
         event: &FileWatcherEvent,
         cancellation: &CancellationToken,
@@ -3164,17 +3385,10 @@ impl GitRepositoryRuntime {
         };
         // Multiple client watchers share this repository owner. Keep one running scan
         // and one union of pending paths, rather than queuing a scan per subscriber.
-        let _scan = loop {
-            cancellation
-                .check()
-                .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
-            match self.watcher_scan.try_lock() {
-                Ok(scan) => break scan,
-                Err(std::sync::TryLockError::WouldBlock) => {
-                    std::thread::sleep(Duration::from_millis(10))
-                }
-                Err(std::sync::TryLockError::Poisoned(_)) => return Err(GitRuntimeError::Boundary),
-            }
+        let _scan = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(GitRuntimeError::Service(GitServiceError::Cancelled)),
+            guard = self.watcher_scan.lock() => guard,
         };
         let (through, event) = {
             let mut refresh = self
@@ -3189,7 +3403,7 @@ impl GitRepositoryRuntime {
                 refresh.pending.take().ok_or(GitRuntimeError::Boundary)?,
             )
         };
-        let result = self.refresh_watcher_status(&event, cancellation);
+        let result = self.refresh_watcher_status(&event, cancellation).await;
         let mut refresh = self
             .watcher_refresh
             .lock()
@@ -3203,19 +3417,21 @@ impl GitRepositoryRuntime {
         result
     }
 
-    fn refresh_watcher_status(
+    async fn refresh_watcher_status(
         &self,
         event: &FileWatcherEvent,
         cancellation: &CancellationToken,
     ) -> Result<(), GitRuntimeError> {
         let _operation = lock_repository_read(&self.operation, Some(cancellation))
+            .await
             .map_err(GitRuntimeError::Service)?;
         let mut refresh = self.status_refresh_for_event(event);
         let result = match &refresh {
-            StatusRefresh::Repository => self.service.snapshot_for_request(cancellation),
+            StatusRefresh::Repository => self.service.snapshot_for_request(cancellation).await,
             StatusRefresh::Paths(paths) => {
                 self.service
                     .snapshot_paths_for_request(&self.identity, paths, cancellation)
+                    .await
             }
         };
         let (mut repository, mut snapshot) = result.map_err(GitRuntimeError::Service)?;
@@ -3225,6 +3441,7 @@ impl GitRepositoryRuntime {
             let full = self
                 .service
                 .snapshot_for_request(cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?;
             (repository, snapshot) = full;
             refresh = StatusRefresh::Repository;
@@ -3235,7 +3452,8 @@ impl GitRepositoryRuntime {
             StatusNotification::OnChange,
             &refresh,
             cancellation,
-        )?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -3421,14 +3639,15 @@ impl GitRepositoryRuntime {
     }
 
     #[cfg(test)]
-    fn ignore_change(
+    async fn ignore_change(
         &self,
         event: &FileWatcherEvent,
     ) -> Result<Option<GitIgnoreChanged>, GitRuntimeError> {
         self.ignore_change_for_request(event, &CancellationSource::new().token())
+            .await
     }
 
-    fn ignore_change_for_request(
+    async fn ignore_change_for_request(
         &self,
         event: &FileWatcherEvent,
         cancellation: &CancellationToken,
@@ -3483,6 +3702,7 @@ impl GitRepositoryRuntime {
             let updated = self
                 .service
                 .ignore_watch_paths_for_request(&self.identity, cancellation)
+                .await
                 .map_err(GitRuntimeError::Service)?;
             *self
                 .ignore_watch_paths
@@ -3588,72 +3808,29 @@ fn minimal_watch_paths(mut paths: Vec<WatchPath>) -> Vec<WatchPath> {
 
 impl GitWatcher {
     /// Watches just the repository metadata needed by the worktree picker.
-    pub(super) fn start_worktree_watch(
+    pub(super) async fn start_worktree_watch(
+        executor: &Handle,
         repository: GitRepository,
         authorization: Authorization,
         config: Option<Arc<ConfigStore>>,
         notify: impl Fn(bool) + Send + 'static,
     ) -> Option<Self> {
-        let (ready, started) = mpsc::channel();
-        let (shutdown, mut shutdown_rx) = tokio::sync::oneshot::channel();
-        let thread = std::thread::Builder::new()
-            .name("ash-worktree-watcher".into())
-            .spawn(move || {
-                let Ok(runtime) = super::request_dispatch::runtime() else { return; };
-                runtime.block_on(async move {
-                    let linked_worktrees = repository.common_dir().join("worktrees");
-                    let paths = [
-                        (repository.git_dir().join("HEAD"), false),
-                        (repository.common_dir().join("HEAD"), false),
-                        (repository.common_dir().join("packed-refs"), false),
-                        (repository.common_dir().join("refs/heads"), true),
-                        (repository.common_dir().join("reftable"), true),
-                        (linked_worktrees.clone(), true),
-                    ].into_iter().map(|(path, recursive)| WatchPath { path, recursive }).collect();
-                    let Ok(watcher) = FileWatcher::new() else { return; };
-                    let watcher = Arc::new(watcher);
-                    let (subscriber, receiver) = watcher.add_subscriber();
-                    let Ok(_registration) = subscriber.register_paths(paths) else { return; };
-                    let mut changes = config.as_ref().map(|config| config.subscribe_committed());
-                    let authorized = |changes: &Option<tokio::sync::watch::Receiver<ash_config::ResolvedConfigSnapshot>>| {
-                        authorization.is_active() && changes.as_ref().is_none_or(|changes| {
-                            changes.borrow().values.directory_grants.explicit_permissions_for(&authorization.dir().id())
-                                .is_some_and(|permissions| permissions.allows(ash_file_access::Permission::WatchFiles)
-                                    && permissions.allows(ash_file_access::Permission::InspectRepository))
-                        })
-                    };
-                    if !authorized(&changes) || ready.send(()).is_err() { return; }
-                    let mut receiver = DebouncedWatchReceiver::new(receiver, GIT_WATCH_INTERVAL);
-                    loop {
-                        tokio::select! {
-                            _ = &mut shutdown_rx => return,
-                            changed = async { changes.as_mut().expect("configured watcher").changed().await }, if changes.is_some() => {
-                                if changed.is_err() || !authorized(&changes) { break; }
-                            }
-                            event = receiver.recv() => {
-                                let Some(event) = event else { break; };
-                                if !authorized(&changes) { break; }
-                                // Git can update a linked checkout's index without changing its branch or membership.
-                                if !matches!(event, FileWatcherEvent::PathsChanged { paths } if paths.iter().all(|path| strip_native_prefix(path, &linked_worktrees).is_ok() && path.file_name().is_some_and(|name| name == "index" || name == "index.lock"))) {
-                                    notify(true);
-                                }
-                            }
-                        }
-                    }
-                    notify(false);
-                });
-            }).ok()?;
-        let watcher = Self {
-            discovery_registration: None,
-            shutdown: Some(shutdown),
-            cancellation: None,
-            thread: Some(thread),
-            children: Vec::new(),
-        };
-        started
-            .recv_timeout(Duration::from_secs(10))
-            .is_ok()
-            .then_some(watcher)
+        let (ready, started) = oneshot::channel();
+        let mut watcher = Self::default();
+        let token = watcher.cancellation.token();
+        watcher.tasks.spawn_on(
+            watch_worktree_metadata(repository, authorization, config, notify, token, ready),
+            executor,
+        );
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(10), started).await,
+            Ok(Ok(()))
+        ) {
+            Some(watcher)
+        } else {
+            watcher.shutdown().await;
+            None
+        }
     }
 
     /// A cancelled subscription cannot reach discovery, start workers or publish updates.
@@ -3670,29 +3847,116 @@ impl GitWatcher {
         false
     }
 
-    fn signal_shutdown(&mut self) {
-        if let Some(cancellation) = self.cancellation.take() {
-            cancellation.cancel();
+    fn signal_shutdown(&self) {
+        // Refresh and fetch share repository locks. Wake both before awaiting either.
+        self.cancellation.cancel();
+    }
+
+    async fn join(&mut self) {
+        while let Some(result) = self.tasks.join_next().await {
+            if let Err(error) = result
+                && !error.is_cancelled()
+            {
+                log::warn!("Git watcher failed: {error}");
+            }
         }
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        // Refresh and autofetch share repository locks. Signal every child before joining any
-        // of them, so a refresh cannot wait on an autofetch whose cancellation is still pending.
-        for child in &mut self.children {
-            child.signal_shutdown();
-        }
+    }
+
+    pub(super) async fn shutdown(mut self) {
+        self.signal_shutdown();
+        self.join().await;
     }
 }
 
 impl Drop for GitWatcher {
     fn drop(&mut self) {
         self.signal_shutdown();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-        self.children.clear();
+        self.tasks.abort_all();
     }
+}
+
+async fn watch_worktree_metadata(
+    repository: GitRepository,
+    authorization: Authorization,
+    config: Option<Arc<ConfigStore>>,
+    notify: impl Fn(bool),
+    token: CancellationToken,
+    ready: oneshot::Sender<()>,
+) {
+    let mut changes = config.as_ref().map(|config| config.subscribe_committed());
+    let authorized = |changes: &Option<
+        tokio::sync::watch::Receiver<ash_config::ResolvedConfigSnapshot>,
+    >| {
+        !token.is_cancelled()
+            && authorization.is_active()
+            && changes.as_ref().is_none_or(|changes| {
+                changes
+                    .borrow()
+                    .values
+                    .directory_grants
+                    .explicit_permissions_for(&authorization.dir().id())
+                    .is_some_and(|permissions| {
+                        permissions.allows(ash_file_access::Permission::WatchFiles)
+                            && permissions.allows(ash_file_access::Permission::InspectRepository)
+                    })
+            })
+    };
+    if !authorized(&changes) {
+        return;
+    }
+    let linked_worktrees = repository.common_dir().join("worktrees");
+    let paths = [
+        (repository.git_dir().join("HEAD"), false),
+        (repository.common_dir().join("HEAD"), false),
+        (repository.common_dir().join("packed-refs"), false),
+        (repository.common_dir().join("refs/heads"), true),
+        (repository.common_dir().join("reftable"), true),
+        (linked_worktrees.clone(), true),
+    ]
+    .into_iter()
+    .map(|(path, recursive)| WatchPath { path, recursive })
+    .collect();
+    let Some((watcher, subscriber, registration, receiver)) = tokio::task::block_in_place(|| {
+        let watcher = Arc::new(FileWatcher::new().ok()?);
+        let (subscriber, receiver) = watcher.add_subscriber();
+        let registration = subscriber.register_paths(paths).ok()?;
+        Some((watcher, subscriber, registration, receiver))
+    }) else {
+        return;
+    };
+    if authorized(&changes) && ready.send(()).is_ok() {
+        let mut receiver = DebouncedWatchReceiver::new(receiver, GIT_WATCH_INTERVAL);
+        loop {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => break,
+                changed = async { changes.as_mut().expect("configured watcher").changed().await }, if changes.is_some() => {
+                    if changed.is_err() || !authorized(&changes) {
+                        break;
+                    }
+                }
+                event = receiver.recv() => {
+                    let Some(event) = event else { break; };
+                    if !authorized(&changes) {
+                        break;
+                    }
+                    // Index writes alone do not change a linked checkout's branch or membership.
+                    let index_only = matches!(event, FileWatcherEvent::PathsChanged { paths }
+                        if paths.iter().all(|path| {
+                            strip_native_prefix(path, &linked_worktrees).is_ok()
+                                && path.file_name().is_some_and(|name| name == "index" || name == "index.lock")
+                        }));
+                    if !index_only {
+                        notify(true);
+                    }
+                }
+            }
+        }
+        if !token.is_cancelled() {
+            notify(false);
+        }
+    }
+    tokio::task::block_in_place(|| drop((registration, subscriber, watcher)));
 }
 
 async fn run_autofetch(
@@ -3715,19 +3979,26 @@ async fn run_autofetch(
             let Some(repository) = runtime.upgrade() else {
                 return;
             };
-            let result = match policy.autofetch {
-                GitAutoFetchMode::Default => repository.mutate_remote(
-                    GitService::fetch_default,
-                    StatusNotification::BackgroundFetch,
-                    &cancellation,
-                ),
-                GitAutoFetchMode::All => repository.mutate_remote(
-                    GitService::fetch,
-                    StatusNotification::BackgroundFetch,
-                    &cancellation,
-                ),
+            let operation = match policy.autofetch {
+                GitAutoFetchMode::Default => crate::git_service::GitRemoteMutation::FetchDefault,
+                GitAutoFetchMode::All => crate::git_service::GitRemoteMutation::Fetch,
                 GitAutoFetchMode::Off => unreachable!(),
             };
+            let result = repository
+                .mutate_remote(
+                    async |service, token| {
+                        service
+                            .remote_with_options(
+                                operation,
+                                ash_git::GitTransportOptions::default(),
+                                token,
+                            )
+                            .await
+                    },
+                    StatusNotification::BackgroundFetch,
+                    &cancellation,
+                )
+                .await;
             if cancellation.is_cancelled() {
                 return;
             }
@@ -3752,7 +4023,6 @@ async fn watch_repositories(
     runtime: std::sync::Weak<GitRuntime>,
     config: Option<Arc<ConfigStore>>,
     cancellation: CancellationToken,
-    mut shutdown: tokio::sync::oneshot::Receiver<()>,
     watch_dirs: Vec<Authorization>,
     startup: Arc<DiscoveryRegistration>,
 ) {
@@ -3772,7 +4042,7 @@ async fn watch_repositories(
         }
     };
     let watcher = {
-        match FileWatcher::new_with_backend(backend) {
+        match tokio::task::block_in_place(|| FileWatcher::new_with_backend(backend)) {
             Ok(watcher) => Arc::new(watcher),
             Err(error) => {
                 log::warn!("Git discovery watcher failed: {error}");
@@ -3782,7 +4052,9 @@ async fn watch_repositories(
     };
     let (subscriber, receiver) = watcher.add_subscriber();
     let mut paths = runtime.discovery_paths(&watch_dirs);
-    let Some(subscription) = startup.register(|| subscriber.register_paths(paths.clone())) else {
+    let Some(subscription) = startup
+        .register(|| tokio::task::block_in_place(|| subscriber.register_paths(paths.clone())))
+    else {
         return;
     };
     let mut registration = match subscription {
@@ -3806,52 +4078,52 @@ async fn watch_repositories(
         if cancellation.is_cancelled() {
             break;
         }
-        if let Err(error) = runtime.reconcile_discovery(Discovery::Refresh, &cancellation) {
-            if cancellation.is_cancelled() {
-                break;
-            }
+        let scan = runtime
+            .reconcile_discovery(Discovery::Refresh, &cancellation)
+            .await;
+        if cancellation.is_cancelled() {
+            break;
+        }
+        if let Err(error) = scan {
             log::warn!("Git repository discovery failed: {error:?}");
         }
         // A later replacement remains pending even if it occurs between reading
         // the current owners and entering the wait below.
         registry_changes.borrow_and_update();
         let repositories = runtime.watched_repositories(&watch_dirs);
-        children.retain(|id, (owner, _)| {
-            repositories
-                .iter()
-                .any(|repository| &repository.descriptor.id == id && Arc::ptr_eq(owner, repository))
-        });
+        let retired = children
+            .extract_if(|id, (owner, _)| {
+                !repositories.iter().any(|repository| {
+                    &repository.descriptor.id == id && Arc::ptr_eq(owner, repository)
+                })
+            })
+            .map(|(_, (_, watcher))| watcher.shutdown());
+        futures::future::join_all(retired).await;
         for repository in repositories {
-            children
-                .entry(repository.descriptor.id.clone())
-                .or_insert_with(|| {
-                    let watch_authorization = watch_dirs
-                        .iter()
-                        .find(|proof| proof.dir().id() == repository.service.dir().id())
-                        .expect("watched repository has a matching authorization")
-                        .clone();
-                    let mut watches =
-                        vec![repository.start_watching(&cancellation, watch_authorization)];
-                    if repository.service.can_mutate()
-                        && let Some(config) = &config
-                    {
-                        watches.push(repository.start_autofetch(config, &cancellation));
-                    }
-                    let watcher = GitWatcher {
-                        discovery_registration: None,
-                        children: watches,
-                        shutdown: None,
-                        thread: None,
-                        cancellation: None,
-                    };
-                    (repository, watcher)
-                });
+            if cancellation.is_cancelled() {
+                break;
+            }
+            if children.contains_key(&repository.descriptor.id) {
+                continue;
+            }
+            let watch_authorization = watch_dirs
+                .iter()
+                .find(|proof| proof.dir().id() == repository.service.dir().id())
+                .expect("watched repository has a matching authorization")
+                .clone();
+            let watcher = repository
+                .start_watching(&cancellation, watch_authorization, config.as_deref())
+                .await;
+            children.insert(repository.descriptor.id.clone(), (repository, watcher));
+        }
+        if cancellation.is_cancelled() {
+            break;
         }
         let next_paths = runtime.discovery_paths(&watch_dirs);
         if next_paths != paths {
-            match subscriber.register_paths(next_paths.clone()) {
+            match tokio::task::block_in_place(|| subscriber.register_paths(next_paths.clone())) {
                 Ok(next) => {
-                    registration = next;
+                    tokio::task::block_in_place(|| registration = next);
                     paths = next_paths;
                 }
                 Err(error) => {
@@ -3862,7 +4134,8 @@ async fn watch_repositories(
         }
         let changed = loop {
             let event = tokio::select! {
-                _ = &mut shutdown => DiscoveryWake::Stopped,
+                biased;
+                _ = cancellation.cancelled() => DiscoveryWake::Stopped,
                 _ = registry_changes.changed() => DiscoveryWake::RegistryChanged,
                 event = receiver.recv() => match event {
                     Some(event) => DiscoveryWake::Files(event),
@@ -3880,148 +4153,158 @@ async fn watch_repositories(
             break;
         }
     }
-    drop(registration);
-    drop(children);
+    tokio::task::block_in_place(|| drop((registration, subscriber, watcher)));
+    futures::future::join_all(
+        children
+            .into_values()
+            .map(|(_, watcher)| watcher.shutdown()),
+    )
+    .await;
 }
 
-fn watch_git(
+async fn watch_git(
     runtime: std::sync::Weak<GitRepositoryRuntime>,
-    mut shutdown: tokio::sync::oneshot::Receiver<()>,
     cancellation: CancellationToken,
     watch_authorization: Authorization,
-    ready: mpsc::Sender<()>,
+    ready: oneshot::Sender<()>,
 ) {
-    let Ok(tokio_runtime) = super::request_dispatch::runtime() else {
+    if cancellation.is_cancelled() || !watch_authorization.is_active() {
+        return;
+    }
+    let Some(git_runtime) = runtime.upgrade() else {
         return;
     };
-    tokio_runtime.block_on(async move {
-        let Some(git_runtime) = runtime.upgrade() else {
-            return;
-        };
-        let backend = if git_runtime.service.dir().requested_path()
-            == git_runtime.service.dir().canonical_path()
-        {
-            FileWatcherBackend::Recommended
-        } else {
-            FileWatcherBackend::Polling {
-                interval: ALIASED_PATH_POLL_INTERVAL,
-            }
-        };
-        let Ok(file_watcher) = FileWatcher::new_with_backend_ignoring_directory_metadata(
+    let backend = if git_runtime.service.dir().requested_path()
+        == git_runtime.service.dir().canonical_path()
+    {
+        FileWatcherBackend::Recommended
+    } else {
+        FileWatcherBackend::Polling {
+            interval: ALIASED_PATH_POLL_INTERVAL,
+        }
+    };
+    let Ok(file_watcher) = tokio::task::block_in_place(|| {
+        FileWatcher::new_with_backend_ignoring_directory_metadata(
             backend,
             vec![
                 git_runtime.identity.git_dir().to_path_buf(),
                 git_runtime.identity.common_dir().to_path_buf(),
             ],
-        ) else {
-            return;
-        };
-        let file_watcher = Arc::new(file_watcher);
-        let (subscriber, receiver) = file_watcher.add_subscriber();
-        let mut watched_paths = git_runtime.watched_paths();
-        let Ok(mut registration) = subscriber.register_paths(watched_paths.clone()) else {
-            return;
-        };
-        let _ = ready.send(());
-        // Re-read sources after registering so startup config changes cannot leave missing watches.
-        let mut initial = Some(FileWatcherEvent::RescanRequired {
-            watched_paths: watched_paths
-                .iter()
-                .map(|watch| watch.path.clone())
-                .collect(),
-        });
-        drop(git_runtime);
-        // Git replaces HEAD and the index separately during a checkout. Collect
-        // the burst into one refresh, with a fixed deadline for isolated edits.
-        let mut receiver = DebouncedWatchReceiver::new(receiver, GIT_WATCH_INTERVAL);
-        // This lease is admitted only after the first scan with registered watches.
-        // Cancellation, a failed refresh, or any worker exit retires cached reads.
-        let mut coverage = None;
-        loop {
-            if cancellation.is_cancelled() {
-                break;
-            }
-            let event = if let Some(event) = initial.take() {
-                event
-            } else {
-                tokio::select! {
+        )
+    }) else {
+        return;
+    };
+    let file_watcher = Arc::new(file_watcher);
+    let (subscriber, receiver) = file_watcher.add_subscriber();
+    let mut watched_paths = git_runtime.watched_paths();
+    let Ok(mut registration) =
+        tokio::task::block_in_place(|| subscriber.register_paths(watched_paths.clone()))
+    else {
+        return;
+    };
+    if cancellation.is_cancelled() || !watch_authorization.is_active() || ready.send(()).is_err() {
+        tokio::task::block_in_place(|| drop((registration, subscriber, file_watcher)));
+        return;
+    }
+    // Re-read sources after registering so startup config changes cannot leave missing watches.
+    let mut initial = Some(FileWatcherEvent::RescanRequired {
+        watched_paths: watched_paths
+            .iter()
+            .map(|watch| watch.path.clone())
+            .collect(),
+    });
+    drop(git_runtime);
+    // Git replaces HEAD and the index separately during a checkout. Collect
+    // the burst into one refresh, with a fixed deadline for isolated edits.
+    let mut receiver = DebouncedWatchReceiver::new(receiver, GIT_WATCH_INTERVAL);
+    // This lease is admitted only after the first scan with registered watches.
+    // Cancellation, a failed refresh, or any worker exit retires cached reads.
+    let mut coverage = None;
+    loop {
+        if cancellation.is_cancelled() {
+            break;
+        }
+        let event = if let Some(event) = initial.take() {
+            event
+        } else {
+            tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => break,
-                _ = &mut shutdown => break,
                 event = receiver.recv() => {
                     let Some(event) = event else {
                         break;
                     };
                     event
                 }
-                }
-            };
-            let Some(git_runtime) = runtime.upgrade() else {
-                break;
-            };
-            let Some(event) = git_runtime.relevant_status_hints(event) else {
-                continue;
-            };
-            let refresh_runtime = Arc::clone(&git_runtime);
-            let request_cancellation = cancellation.clone();
-            let (event, change) = match tokio::task::spawn_blocking(move || {
-                refresh_runtime
-                    .ignore_change_for_request(&event, &request_cancellation)
-                    .map(|change| (event, change))
-            })
+            }
+        };
+        let Some(git_runtime) = runtime.upgrade() else {
+            break;
+        };
+        let Some(event) = git_runtime.relevant_status_hints(event) else {
+            continue;
+        };
+        let change = match git_runtime
+            .ignore_change_for_request(&event, &cancellation)
             .await
-            {
-                Ok(Ok(change)) => change,
-                error => {
-                    log::warn!("Unable to refresh Git ignore rules: {error:?}");
-                    coverage = None;
-                    continue;
-                }
-            };
-            let next_paths = git_runtime.watched_paths();
-            if next_paths != watched_paths {
-                match subscriber.register_paths(next_paths.clone()) {
-                    Ok(next_registration) => {
-                        registration = next_registration;
-                        watched_paths = next_paths;
-                    }
-                    Err(error) => {
-                        log::warn!("Unable to register Git ignore watches: {error}");
-                        break;
-                    }
-                }
-            }
-            // Consumers can edit a newly selected excludesFile as soon as they receive this hint.
-            if let Some(change) = change {
-                git_runtime.updates.publish_git_ignore_changed(change);
-            }
-            let request_cancellation = cancellation.clone();
-            let refresh_runtime = Arc::clone(&git_runtime);
-            let refreshed = tokio::task::spawn_blocking(move || {
-                refresh_runtime.refresh_from_watcher_for_request(&event, &request_cancellation)
-            })
-            .await;
-            if matches!(refreshed, Ok(Ok(()))) {
-                if coverage.is_none() {
-                    let source = cancellation.child_source();
-                    coverage = Some(source.cancel_on_drop());
-                    let mut watchers = git_runtime
-                        .status_watchers
-                        .lock()
-                        .expect("Git status watchers");
-                    watchers.retain(|(token, watch)| {
-                        !token.is_cancelled() && watch.ensure_active().is_ok()
-                    });
-                    watchers.push((source.token(), watch_authorization.clone()));
-                }
-            } else {
+        {
+            Ok(change) => change,
+            error => {
+                log::warn!("Unable to refresh Git ignore rules: {error:?}");
                 coverage = None;
+                continue;
+            }
+        };
+        if cancellation.is_cancelled() || !watch_authorization.is_active() {
+            break;
+        }
+        let next_paths = git_runtime.watched_paths();
+        if next_paths != watched_paths {
+            match tokio::task::block_in_place(|| subscriber.register_paths(next_paths.clone())) {
+                Ok(next_registration) => {
+                    tokio::task::block_in_place(|| registration = next_registration);
+                    watched_paths = next_paths;
+                }
+                Err(error) => {
+                    log::warn!("Unable to register Git ignore watches: {error}");
+                    break;
+                }
             }
         }
-        drop(registration);
-    });
+        if cancellation.is_cancelled() || !watch_authorization.is_active() {
+            break;
+        }
+        // Consumers can edit a newly selected excludesFile as soon as they receive this hint.
+        if let Some(change) = change {
+            git_runtime.updates.publish_git_ignore_changed(change);
+        }
+        let refreshed = git_runtime
+            .refresh_from_watcher_for_request(&event, &cancellation)
+            .await;
+        if cancellation.is_cancelled() || !watch_authorization.is_active() {
+            break;
+        }
+        if refreshed.is_ok() {
+            if coverage.is_none() {
+                let source = cancellation.child_source();
+                coverage = Some(source.cancel_on_drop());
+                let mut watchers = git_runtime
+                    .status_watchers
+                    .lock()
+                    .expect("Git status watchers");
+                watchers.retain(|(token, watch)| {
+                    !token.is_cancelled() && watch.ensure_active().is_ok()
+                });
+                watchers.push((source.token(), watch_authorization.clone()));
+            }
+        } else {
+            coverage = None;
+        }
+    }
+    tokio::task::block_in_place(|| drop((registration, subscriber, file_watcher)));
 }
 
-fn discover_repository_roots(
+async fn discover_repository_roots(
     authorization: &Authorization,
     options: &GitDiscoveryOptions,
     scans: &mut GitDiscoveryScans,
@@ -4089,9 +4372,7 @@ fn discover_repository_roots(
             }
         }
     }
-    let runtime = super::request_dispatch::runtime()
-        .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
-    crate::git_service::run(runtime, async {
+    crate::git_service::cancellable(async {
         let client = crate::git_service::current_client();
         let mut candidates = std::collections::VecDeque::from(candidates);
         let mut roots = vec![];
@@ -4198,6 +4479,7 @@ fn discover_repository_roots(
         scans.roots_by_policy.insert(scan_key, roots.clone());
         Ok(roots)
     })
+    .await
 }
 
 impl crate::git_service::InvocationCancelled for GitRuntimeError {
@@ -4531,65 +4813,44 @@ mod tests;
 // Watcher publication and worktree file-content observations use this lease.
 // Both disable optional index writes; explicit refreshes and mutations retain the exclusive lease,
 // so two independently captured status snapshots cannot publish out of order.
-fn lock_repository_read<'a>(
+async fn lock_repository_read<'a>(
     lock: &'a ash_git::RepositoryOperationLock,
     cancellation: Option<&CancellationToken>,
 ) -> Result<ash_git::RepositoryReadGuard<'a>, GitServiceError> {
-    ash_otel::measure_current("git.repository_lock", || {
-        loop {
-            if let Some(token) = cancellation {
-                token.check().map_err(|_| GitServiceError::Cancelled)?;
-            }
-            match lock.try_read() {
-                Ok(guard) => return Ok(guard),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => return Err(GitServiceError::Runtime),
-            }
-        }
-    })
+    acquire_repository_lock(lock.read(), cancellation).await
 }
 
-fn lock_operation_for_request<'a>(
+async fn lock_operation_for_request<'a>(
     lock: &'a ash_git::RepositoryOperationLock,
     cancellation: &CancellationToken,
 ) -> Result<ash_git::RepositoryOperationGuard<'a>, GitServiceError> {
-    ash_otel::measure_current("git.repository_lock", || {
-        let waiter = lock.queue_write().map_err(|_| GitServiceError::Runtime)?;
-        loop {
-            cancellation
-                .check()
-                .map_err(|_| GitServiceError::Cancelled)?;
-            match waiter.try_lock() {
-                Ok(guard) => return Ok(guard),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => return Err(GitServiceError::Runtime),
-            }
-        }
-    })
+    acquire_repository_lock(lock.lock(), Some(cancellation)).await
 }
 
-fn lock_current_operation(
+async fn lock_current_operation(
     lock: &ash_git::RepositoryOperationLock,
 ) -> Result<ash_git::RepositoryOperationGuard<'_>, GitServiceError> {
-    ash_otel::measure_current("git.repository_lock", || {
-        if let Some(token) = crate::git_service::invocation_cancellation() {
-            let waiter = lock.queue_write().map_err(|_| GitServiceError::Runtime)?;
-            loop {
-                token.check().map_err(|_| GitServiceError::Cancelled)?;
-                let result = waiter.try_lock();
-                match result {
-                    Ok(guard) => return Ok(guard),
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(10))
-                    }
-                    Err(_) => return Err(GitServiceError::Runtime),
-                }
-            }
-        }
-        lock.lock().map_err(|_| GitServiceError::Runtime)
+    acquire_repository_lock(
+        lock.lock(),
+        crate::git_service::invocation_cancellation().as_ref(),
+    )
+    .await
+}
+
+async fn acquire_repository_lock<G>(
+    lock: impl Future<Output = std::io::Result<G>>,
+    cancellation: Option<&CancellationToken>,
+) -> Result<G, GitServiceError> {
+    ash_otel::measure_current_async("git.repository_lock", async {
+        let acquired = match cancellation {
+            Some(token) => tokio::select! {
+                biased;
+                _ = token.cancelled() => return Err(GitServiceError::Cancelled),
+                result = lock => result,
+            },
+            None => lock.await,
+        };
+        acquired.map_err(|_| GitServiceError::Runtime)
     })
+    .await
 }

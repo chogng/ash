@@ -285,11 +285,20 @@ fn panel_add_uses_server_paths_preserves_permissions_and_reports_missing_directo
     let _guard = crate::test_support::in_process_test_guard();
     struct NoModel;
     impl ash_client::OperationClient for NoModel {
-        fn execute(
-            &self,
-            _: &ash_client::ClientRequest,
-        ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-            panic!("directory operations must not invoke a model")
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                panic!("directory operations must not invoke a model")
+            })
         }
     }
     let root = tempfile::tempdir().unwrap();
@@ -493,11 +502,20 @@ fn move_session_adds_directory_and_selects_its_cwd() {
     use std::sync::Arc;
     struct NoModel;
     impl ash_client::OperationClient for NoModel {
-        fn execute(
-            &self,
-            _: &ash_client::ClientRequest,
-        ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-            panic!("Directory operations must not invoke a model")
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                panic!("Directory operations must not invoke a model")
+            })
         }
     }
     let _guard = crate::test_support::in_process_test_guard();

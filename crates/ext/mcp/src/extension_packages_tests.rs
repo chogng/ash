@@ -46,8 +46,8 @@ const MCP: &[u8] = br#"{
   "url": "https://example.com/mcp"
 }"#;
 
-#[test]
-fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_lease() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_lease() {
     let root = tempfile::tempdir().unwrap();
     let manager = Arc::new(
         ExtensionPackageManager::open(root.path().join("manager"), providers(Arc::new(Registry)))
@@ -120,7 +120,7 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
             .unwrap()
             .starts_with("ash_apps.marketplace.marketplace.github_test.")
     );
-    let lease = fence.acquire().unwrap();
+    let lease = fence.acquire().await.unwrap();
     manager
         .uninstall(UninstallPackageRequest {
             installation_id: installed.installation_id,
@@ -368,8 +368,8 @@ fn document_connectors_only_accept_their_own_live_server() {
     assert!(!super::is_document_binding("other", "other"));
 }
 
-#[test]
-fn document_provider_requires_a_same_package_stdio_binding() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_provider_requires_a_same_package_stdio_binding() {
     let root = tempfile::tempdir().unwrap();
     let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
     let sources = ash_core_plugins::ExtensionSources::new([(
@@ -432,7 +432,7 @@ fn document_provider_requires_a_same_package_stdio_binding() {
         )
         .unwrap();
     assert!(!fence.authorizes());
-    assert!(fence.acquire().is_none());
+    assert!(fence.acquire().await.is_none());
     let capability = manager
         .acquire_capability(AcquireCapabilityRequest {
             capability: package.capabilities[0].reference.clone(),
@@ -450,8 +450,8 @@ fn document_provider_requires_a_same_package_stdio_binding() {
         .unwrap();
 }
 
-#[test]
-fn marketplace_session_authority_is_bound_to_installed_connector_and_digest() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn marketplace_session_authority_is_bound_to_installed_connector_and_digest() {
     let root = tempfile::tempdir().unwrap();
     let manager = Arc::new(
         ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry))).unwrap(),
@@ -492,7 +492,7 @@ fn marketplace_session_authority_is_bound_to_installed_connector_and_digest() {
         })
         .unwrap();
     assert!(!fence.authorizes());
-    assert!(fence.acquire().is_none());
+    assert!(fence.acquire().await.is_none());
 }
 
 #[test]

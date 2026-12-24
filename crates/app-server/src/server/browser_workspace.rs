@@ -56,6 +56,7 @@ pub(super) struct ConfigurationFile {
 
 impl ConfigurationFile {
     pub(super) fn reconcile(
+        executor: &tokio::runtime::Handle,
         slot: &std::sync::RwLock<Option<Self>>,
         config: &ash_config::ResolvedConfig,
         updates: &Arc<super::update_broker::UpdateBroker>,
@@ -93,12 +94,19 @@ impl ConfigurationFile {
         let grant =
             Grant::for_environment(file.grant.dir().clone(), file.grant.source(), permissions)
                 .with_path_policy(file.grant.path_policy().clone());
-        let next = Self::open(file.path.clone(), grant, updates, file.authority.clone())?;
+        let next = Self::open(
+            executor,
+            file.path.clone(),
+            grant,
+            updates,
+            file.authority.clone(),
+        )?;
         *slot = Some(next);
         Ok(())
     }
 
     fn open(
+        executor: &tokio::runtime::Handle,
         path: PathBuf,
         grant: Grant,
         updates: &Arc<super::update_broker::UpdateBroker>,
@@ -115,6 +123,7 @@ impl ConfigurationFile {
         let watcher = if grant.permissions().allows(Permission::WatchFiles) {
             Some(
                 FileSystemWatcher::start_for_file(
+                    executor,
                     grant.clone(),
                     Arc::clone(updates),
                     CONFIGURATION_ROUTE.into(),
@@ -218,6 +227,7 @@ impl AppServer {
                     return Ok(None);
                 }
                 ConfigurationFile::open(
+                    self.executor(),
                     file.path.clone(),
                     grant,
                     &self.updates,
@@ -417,6 +427,7 @@ impl AppServer {
                             .authorize(Permission::ReadFiles)
                             .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
                         ConfigurationFile::open(
+                            self.executor(),
                             path.clone(),
                             grant,
                             &self.updates,
@@ -517,7 +528,7 @@ impl AppServer {
                     ash_app_server_protocol::protocol::error::AppServerErrorName::ConfigUnavailable,
                 )
             })?;
-            ConfigurationFile::reconcile(&self.web_configuration, &snapshot.values, &self.updates).map_err(|_| super::RpcError::new(-32043, ash_app_server_protocol::protocol::error::AppServerErrorName::PermissionRequired))?;
+            ConfigurationFile::reconcile(self.executor(), &self.web_configuration, &snapshot.values, &self.updates).map_err(|_| super::RpcError::new(-32043, ash_app_server_protocol::protocol::error::AppServerErrorName::PermissionRequired))?;
         }
         Ok(self
             .web_configuration

@@ -22,47 +22,50 @@ use std::time::Instant;
 
 struct LocalModel(AtomicUsize);
 impl core_api::ModelService for LocalModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, core_api::CoreError> {
-        let first = self.0.fetch_add(1, Ordering::Relaxed) == 0;
-        Ok(ash_protocol::ModelResponse {
-            output: if first {
-                let tool = request
-                    .tools
-                    .iter()
-                    .find(|tool| tool.name.as_str() == "environment")
-                    .unwrap();
-                let aliases = tool.parameters["properties"]["environment"]["enum"]
-                    .as_array()
-                    .unwrap();
-                assert_eq!(aliases.len(), 1);
-                let alias = aliases[0].as_str().unwrap();
-                vec![ash_protocol::ResponseItem::ToolCall(
-                    ash_protocol::ToolCall {
-                        id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
-                        name: ash_protocol::ToolName::new("environment").unwrap(),
-                        arguments: serde_json::json!({"environment":alias,"operation":{"type":"write","path":"agent-result","content":"approved SSH write","expected_revision":null}}),
-                    },
-                )]
-            } else {
-                vec![ash_protocol::ResponseItem::Text("done".into())]
-            },
-            usage: None,
-            billing: None,
-            stop_reason: if first {
-                ash_protocol::StopReason::ToolUse
-            } else {
-                ash_protocol::StopReason::Completed
-            },
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let first = self.0.fetch_add(1, Ordering::Relaxed) == 0;
+            Ok(ash_protocol::ModelResponse {
+                output: if first {
+                    let tool = request
+                        .tools
+                        .iter()
+                        .find(|tool| tool.name.as_str() == "environment")
+                        .unwrap();
+                    let aliases = tool.parameters["properties"]["environment"]["enum"]
+                        .as_array()
+                        .unwrap();
+                    assert_eq!(aliases.len(), 1);
+                    let alias = aliases[0].as_str().unwrap();
+                    vec![ash_protocol::ResponseItem::ToolCall(
+                        ash_protocol::ToolCall {
+                            id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
+                            name: ash_protocol::ToolName::new("environment").unwrap(),
+                            arguments: serde_json::json!({"environment":alias,"operation":{"type":"write","path":"agent-result","content":"approved SSH write","expected_revision":null}}),
+                        },
+                    )]
+                } else {
+                    vec![ash_protocol::ResponseItem::Text("done".into())]
+                },
+                usage: None,
+                billing: None,
+                stop_reason: if first {
+                    ash_protocol::StopReason::ToolUse
+                } else {
+                    ash_protocol::StopReason::Completed
+                },
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
     let host = Host::open();
     let local = tempfile::tempdir().unwrap();
@@ -77,41 +80,45 @@ async fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
         model.clone(),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_execution_environments(vec![exec_server::ExecutionEnvironment::Remote(
         host.client(),
     )])
     .unwrap();
     let mut connection = server.connection();
-    let rpc = |connection: &mut ash_app_server::ConnectionState, request: serde_json::Value| {
+    let rpc = async |connection: &mut ash_app_server::ConnectionState,
+                     request: serde_json::Value| {
         let value: serde_json::Value =
-            serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap();
+            serde_json::from_str(&server.handle_json(connection, &request.to_string()).await)
+                .unwrap();
         assert!(value.get("error").is_none(), "{value}");
         value
     };
     rpc(
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"local-agent-test","version":"1"},"capabilities":{"agentInteractions":{"version":1,"kinds":["approval"]}}}}),
-    );
+    ).await;
     let created = rpc(
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create-local-session","title":"SSH execution","access":"workspace","executionTarget":null}}),
-    );
+    ).await;
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let created = rpc(
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/request","params":{"commandId":"create-local-thread","sessionId":session,"request":{"type":"createThread","title":"root"}}}),
-    );
+    ).await;
     let thread = created["result"]["value"]["threadId"].as_str().unwrap();
     let thread_id = ash_protocol::ThreadId::new(thread).unwrap();
     rpc(
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"session/thread/subscribe","params":{"sessionId":session,"threadId":thread,"afterSequence":1}}),
-    );
+    ).await;
     let started = rpc(
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"start-local-turn","sessionId":session,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread,"input":[{"type":"text","text":"write the remote file"}]}}}),
-    );
+    ).await;
     let turn = started["result"]["value"]["turnId"].as_str().unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
     let (sequence, request_id) = loop {
@@ -123,7 +130,7 @@ async fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
             Instant::now() < deadline,
             "approval never appeared: {snapshot:?}"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     };
     // The persisted pending state precedes delivery to its interaction owner.
     // Respond only after this client receives the request, as the real UI does.
@@ -143,13 +150,13 @@ async fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
             Instant::now() < deadline,
             "approval was not delivered to its owner"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(!host.files.join("agent-result").exists());
     rpc(
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/request","params":{"commandId":"approve-ssh-write","sessionId":session,"request":{"type":"resolveInteraction","expectedSequence":sequence,"threadId":thread,"turnId":turn,"requestId":request_id,"response":{"type":"approval","response":{"decision":"approveOnce"}}}}}),
-    );
+    ).await;
     loop {
         let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         if snapshot.turns[0].status == ash_protocol::TurnStatus::Completed {
@@ -159,7 +166,7 @@ async fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
             Instant::now() < deadline,
             "local turn did not complete: {snapshot:?}"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(model.0.load(Ordering::Relaxed), 2);
     assert_eq!(

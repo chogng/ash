@@ -609,7 +609,7 @@ pub(crate) struct RequestScope<'a> {
     pub(crate) thread_id: &'a ThreadId,
 }
 
-pub(crate) fn load_panel<T>(
+pub(crate) async fn load_panel<T>(
     client: &mut AppServerClient<T>,
     scope: Option<RequestScope<'_>>,
     detail: ContextReadDetail,
@@ -624,9 +624,11 @@ where
         },
         None => ContextReadScope::Environment,
     };
-    let result = client.read_context(ContextReadParams { scope, detail })?;
+    let result = client
+        .read_context(ContextReadParams { scope, detail })
+        .await?;
     let catalog = if result.context.model.is_some() {
-        client.list_models()?
+        client.list_models().await?
     } else {
         ModelListResult {
             catalog_statuses: Vec::new(),

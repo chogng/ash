@@ -11,8 +11,12 @@ name = "ash_login"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 serde.workspace = true
 ash-async-utils = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -2,7 +2,7 @@ use super::*;
 use ash_client::AshClient;
 use ash_client::SseDecoder;
 use ash_client::SseFrame;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_protocol::ContentDigest;
 use std::time::Instant;
 
@@ -61,56 +61,60 @@ impl OperationStreamSink for Observe<'_> {
 }
 
 impl OperationClient for Probe {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        Err(ClientError::InvalidRequest(
-            "probe only sends Responses streams".into(),
-        ))
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &ash_async_utils::CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        let body: Value = serde_json::from_slice(request.body()).unwrap();
-        let scopes = request
-            .headers()
-            .iter()
-            .filter(|header| header.name().eq_ignore_ascii_case("session-id"))
-            .map(|header| header.value())
-            .collect::<Vec<_>>();
-        assert_eq!(scopes, vec![body["prompt_cache_key"].as_str().unwrap()]);
-        // The control removes only the production header. The body remains byte-for-byte equal.
-        let request = match self.scope {
-            Scope::Production => request.clone(),
-            Scope::WithoutSessionHeader => ClientRequest::new(
-                request.method(),
-                request.url(),
-                request
-                    .headers()
-                    .iter()
-                    .filter(|header| !header.name().eq_ignore_ascii_case("session-id"))
-                    .cloned()
-                    .collect(),
-                request.body().to_vec(),
-                request.retry_policy(),
-            )?,
-        };
-        *self.wire_usage.lock().unwrap() = None;
-        let mut observed = Observe {
-            inner: sink,
-            decoder: SseDecoder::new(1024 * 1024)?,
-            usage: &self.wire_usage,
-        };
-        self.client
-            .execute_streaming_with_cancellation(&request, cancellation, &mut observed)
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        cancellation: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    let body: Value = serde_json::from_slice(request.body()).unwrap();
+                    let scopes = request
+                        .headers()
+                        .iter()
+                        .filter(|header| header.name().eq_ignore_ascii_case("session-id"))
+                        .map(|header| header.value())
+                        .collect::<Vec<_>>();
+                    assert_eq!(scopes, vec![body["prompt_cache_key"].as_str().unwrap()]);
+                    // The control removes only the production header. The body remains byte-for-byte equal.
+                    let request = match self.scope {
+                        Scope::Production => request.clone(),
+                        Scope::WithoutSessionHeader => ClientRequest::new(
+                            request.method(),
+                            request.url(),
+                            request
+                                .headers()
+                                .iter()
+                                .filter(|header| !header.name().eq_ignore_ascii_case("session-id"))
+                                .cloned()
+                                .collect(),
+                            request.body().to_vec(),
+                            request.retry_policy(),
+                        )?,
+                    };
+                    *self.wire_usage.lock().unwrap() = None;
+                    let mut observed = Observe {
+                        inner: sink,
+                        decoder: SseDecoder::new(1024 * 1024)?,
+                        usage: &self.wire_usage,
+                    };
+                    self.client
+                        .execute_async(&request, cancellation, Some(&mut observed))
+                        .await
+                }
+                None => Err(ClientError::InvalidRequest(
+                    "probe only sends Responses streams".into(),
+                )),
+            }
+        })
     }
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "Live Luna / low only; six synthetic requests compare the Session routing header"]
-fn live_luna_cache_requires_session_routing_header() {
+async fn live_luna_cache_requires_session_routing_header() {
     let home = ash_chatgpt::codex_home().unwrap();
     let fingerprint = || {
         std::fs::read(home.join("auth.json"))
@@ -126,7 +130,9 @@ fn live_luna_cache_requires_session_routing_header() {
     for scope in [Scope::WithoutSessionHeader, Scope::Production] {
         let identity = format!("thread:luna-scope-{nonce}-{scope:?}");
         let client = Arc::new(Probe {
-            client: AshClient::new(Arc::new(UreqHttpClient::new().unwrap())),
+            client: AshClient::new(Arc::new(
+                ReqwestHttpClient::with_config(Default::default()).unwrap(),
+            )),
             scope,
             wire_usage: Mutex::new(None),
         });
@@ -148,6 +154,7 @@ fn live_luna_cache_requires_session_routing_header() {
                 &provider_config("openai"),
                 &model_ref("openai", "gpt-5.6-luna"),
             )
+            .await
             .unwrap();
         let mut request = ModelRequest::text(format!(
             "Fixture {identity}. Read this synthetic reference and reply ACK.\n{corpus}"
@@ -163,11 +170,13 @@ fn live_luna_cache_requires_session_routing_header() {
         let mut hits = Vec::new();
         for attempt in 1..=3 {
             let started = Instant::now();
-            let response = model.stream_with_cancellation(
-                &request,
-                &CancellationSource::new().token(),
-                &mut RecordedModelEvents::default(),
-            );
+            let response = model
+                .execute_async(
+                    &request,
+                    &CancellationSource::new().token(),
+                    Some(&mut RecordedModelEvents::default()),
+                )
+                .await;
             assert!(
                 before == fingerprint(),
                 "Codex authentication must remain unchanged"

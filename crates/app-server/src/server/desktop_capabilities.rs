@@ -27,7 +27,7 @@ pub(super) fn install_native_grammar_resolver(
 ) {
     ash_syntax::install_native_grammar_resolver(move |grammar| {
         let kind = format!("desktop-grammar-{grammar}");
-        let root = install(&home, network_policy.clone(), &kind)?;
+        let root = native_package(&home, network_policy.clone(), &kind)?;
         let lease =
             ash_package_store::PackageLease::acquire(&root).map_err(|error| error.to_string())?;
         ash_syntax::load_native_grammar(grammar, &root.join("ash-resources/grammar.dll"), lease)
@@ -73,12 +73,11 @@ impl ExtensionHostLauncher for DebugLauncher {
         if command.executable() != Some(self.binary.as_path()) {
             return Err(ExtensionHostError::SpawnFailed);
         }
-        let root = install(&self.access.home, self.access.network_policy.clone(), DEBUG).map_err(
-            |error| {
+        let root = native_package(&self.access.home, self.access.network_policy.clone(), DEBUG)
+            .map_err(|error| {
                 log::warn!("Desktop debugger capability: {error}");
                 ExtensionHostError::SpawnFailed
-            },
-        )?;
+            })?;
         let lease = ash_package_store::PackageLease::acquire(&root)
             .map_err(|_| ExtensionHostError::SpawnFailed)?;
         let executables = root.join("bin");
@@ -107,7 +106,7 @@ pub(super) fn is_declared(kind: &str) -> bool {
 }
 
 /// Resolve a capability bound by the selected Desktop generation, using the host's network policy.
-pub(super) fn install(
+pub(super) async fn install(
     home: &Path,
     policy: OutboundNetworkPolicy,
     kind: &str,
@@ -116,11 +115,12 @@ pub(super) fn install(
         .map_err(|error| error.to_string())?;
     let client = ReqwestHttpClient::with_network(network).map_err(|error| error.to_string())?;
     ash_package_store::install_capability(home, kind, CapabilitySource::ProductBound, &client)
+        .await
         .map_err(|error| error.to_string())
 }
 
 /// The product selects the media package and its development overrides after host authorization.
-pub(super) fn media_executable(
+pub(super) async fn media_executable(
     home: &Path,
     policy: OutboundNetworkPolicy,
     binary: MediaExecutable,
@@ -149,6 +149,7 @@ pub(super) fn media_executable(
         &ReqwestHttpClient::with_network(media_download_network(policy)?)
             .map_err(|error| error.to_string())?,
     )
+    .await
     .map_err(|error| error.to_string())
 }
 
@@ -170,4 +171,34 @@ pub(super) fn media_download_network(
         ),
     )
     .map_err(|error| error.to_string())
+}
+
+/// Tree-sitter and process launcher callbacks are synchronous native APIs. They perform
+/// their own file and socket I/O without polling a future or borrowing a Tokio executor.
+fn native_package(
+    home: &Path,
+    policy: OutboundNetworkPolicy,
+    kind: &str,
+) -> Result<PathBuf, String> {
+    use ash_http_client::BlockingHttpClient;
+    use ash_http_client::UreqHttpClient;
+    use ash_package_store::CapabilityAcquisition;
+    crate::host_runtime::blocking(|| {
+        match CapabilityAcquisition::product(home, kind).map_err(|error| error.to_string())? {
+            CapabilityAcquisition::Ready(path) => Ok(path),
+            CapabilityAcquisition::Download(download) => {
+                let network =
+                    ash_package_store::capability_download_network(policy, Default::default())
+                        .map_err(|error| error.to_string())?;
+                let client =
+                    UreqHttpClient::with_network(network).map_err(|error| error.to_string())?;
+                let response = client
+                    .execute(download.request())
+                    .map_err(|error| error.to_string())?;
+                download
+                    .publish(response)
+                    .map_err(|error| error.to_string())
+            }
+        }
+    })
 }

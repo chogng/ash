@@ -27,45 +27,52 @@ struct ExecutionRootBinding {
     source: ash_file_access::Dir,
 }
 
+#[async_trait::async_trait]
 impl HookExecutionObserver for GitRuntimeHandle {
-    fn will_execute(&self, event: &HookExecutionEvent) -> Result<(), CoreError> {
+    async fn will_execute(
+        &self,
+        event: &HookExecutionEvent,
+    ) -> Result<Option<Box<dyn core_api::HookExecutionGuard>>, CoreError> {
         let runtime = self.upgrade()?;
-        HookExecutionObserver::will_execute(runtime.as_ref(), event)
+        HookExecutionObserver::will_execute(runtime.as_ref(), event).await
     }
 
-    fn did_finish(&self, event: &HookExecutionEvent) {
+    async fn did_finish(&self, event: &HookExecutionEvent) {
         if let Some(runtime) = self.0.upgrade() {
-            HookExecutionObserver::did_finish(runtime.as_ref(), event);
+            HookExecutionObserver::did_finish(runtime.as_ref(), event).await;
         }
     }
 }
 
+#[async_trait::async_trait]
 impl TurnExecutionObserver for GitRuntimeHandle {
-    fn will_execute(&self, event: &TurnExecutionStarted) -> Result<(), CoreError> {
-        TurnExecutionObserver::will_execute(self.upgrade()?.as_ref(), event)
+    async fn will_execute(&self, event: &TurnExecutionStarted) -> Result<(), CoreError> {
+        TurnExecutionObserver::will_execute(self.upgrade()?.as_ref(), event).await
     }
 
-    fn did_finish(&self, event: &TurnExecutionFinished) {
+    async fn did_finish(&self, event: &TurnExecutionFinished) {
         if let Some(runtime) = self.0.upgrade() {
-            TurnExecutionObserver::did_finish(runtime.as_ref(), event);
+            TurnExecutionObserver::did_finish(runtime.as_ref(), event).await;
         }
     }
 
-    fn tool_will_execute(&self, event: &TurnToolExecutionStarted) -> Result<(), CoreError> {
-        self.upgrade()?.tool_will_execute(event)
+    async fn tool_will_execute(&self, event: &TurnToolExecutionStarted) -> Result<(), CoreError> {
+        self.upgrade()?.tool_will_execute(event).await
     }
 
-    fn tool_did_finish(&self, event: &TurnToolExecutionFinished) {
+    async fn tool_did_finish(&self, event: &TurnToolExecutionFinished) {
         if let Some(runtime) = self.0.upgrade() {
-            runtime.tool_did_finish(event);
+            runtime.tool_did_finish(event).await;
         }
     }
 }
 
+#[async_trait::async_trait]
 impl TurnExecutionObserver for GitTurnChangesRuntime {
-    fn will_execute(&self, event: &TurnExecutionStarted) -> Result<(), CoreError> {
+    async fn will_execute(&self, event: &TurnExecutionStarted) -> Result<(), CoreError> {
         let roots = self
             .execution_roots(&event.thread_id)
+            .await
             .map_err(CoreError::Journal)?;
         if roots.is_empty() {
             return Err(CoreError::Journal(format!(
@@ -100,19 +107,23 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 })
             })
             .collect::<Result<Vec<_>, CoreError>>()?;
-        let records = match self.ledger.begin_turn(TurnChangeBeginRequest {
-            session_id: event.session_id.clone(),
-            thread_id: event.thread_id.clone(),
-            turn_id: event.turn_id.clone(),
-            repositories,
-            commit_message_configured: ash_async_utils::block_on(
-                self.commit_message_configured(&event.thread_id, &event.turn_id),
-            ),
-            opaque_dependencies: matches!(
-                event.kind,
-                TurnExecutionKind::Shell | TurnExecutionKind::Tool
-            ),
-        }) {
+        let records = match self
+            .ledger
+            .begin_turn(TurnChangeBeginRequest {
+                session_id: event.session_id.clone(),
+                thread_id: event.thread_id.clone(),
+                turn_id: event.turn_id.clone(),
+                repositories,
+                commit_message_configured: self
+                    .commit_message_configured(&event.thread_id, &event.turn_id)
+                    .await,
+                opaque_dependencies: matches!(
+                    event.kind,
+                    TurnExecutionKind::Shell | TurnExecutionKind::Tool
+                ),
+            })
+            .await
+        {
             Ok(records) => records,
             Err(TurnChangeLedgerError::Baseline(error)) => {
                 return Err(CoreError::Journal(error.to_string()));
@@ -128,12 +139,16 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                     .write()
                     .map_err(|_| CoreError::Journal("capture failure lock poisoned".into()))?
                     .insert(event.turn_id.clone(), warning.into());
-                if let Ok(records) = self.ledger.mark_turn_incomplete(
-                    event.session_id.clone(),
-                    event.thread_id.clone(),
-                    event.turn_id.clone(),
-                    warning.into(),
-                ) {
+                if let Ok(records) = self
+                    .ledger
+                    .mark_turn_incomplete(
+                        event.session_id.clone(),
+                        event.thread_id.clone(),
+                        event.turn_id.clone(),
+                        warning.into(),
+                    )
+                    .await
+                {
                     self.publish(&records);
                 }
                 log::error!(
@@ -148,7 +163,11 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
         Ok(())
     }
 
-    fn did_finish(&self, event: &TurnExecutionFinished) {
+    async fn did_finish(&self, event: &TurnExecutionFinished) {
+        self.tool_lifecycles
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(turn, _), _| turn != &event.turn_id);
         self.tool_result_refreshes
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -157,7 +176,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             .binding(&event.thread_id)
             .is_some_and(|binding| binding.kind() != ManagedDirKind::Git)
         {
-            if let Err(error) = ash_async_utils::block_on(self.enforce_cleanup_policy()) {
+            if let Err(error) = self.enforce_cleanup_policy().await {
                 log::warn!("Thread worktree cleanup policy failed: {error}");
             }
             return;
@@ -176,17 +195,22 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             TurnExecutionTerminalState::Failed => TerminalTurnState::Failed,
             TurnExecutionTerminalState::Interrupted => TerminalTurnState::Interrupted,
         };
-        match self.ledger.seal_turn(TurnChangeSealRequest {
-            session_id: event.session_id.clone(),
-            thread_id: event.thread_id.clone(),
-            turn_id: event.turn_id.clone(),
-            terminal_state,
-        }) {
+        match self
+            .ledger
+            .seal_turn(TurnChangeSealRequest {
+                session_id: event.session_id.clone(),
+                thread_id: event.thread_id.clone(),
+                turn_id: event.turn_id.clone(),
+                terminal_state,
+            })
+            .await
+        {
             Ok(records) => {
                 self.publish(&records);
                 for record in records {
                     if record.message_state == MessageState::Queued && !record.files.is_empty() {
                         spawn_message_job(
+                            &self.background,
                             Arc::clone(&self.store),
                             Arc::clone(&self.threads),
                             Arc::clone(&self.model),
@@ -200,12 +224,16 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             }
             Err(error) => {
                 let warning = "dir checkpoint sealing failed; this ChangeSet cannot be committed";
-                match self.ledger.mark_turn_incomplete(
-                    event.session_id.clone(),
-                    event.thread_id.clone(),
-                    event.turn_id.clone(),
-                    warning.into(),
-                ) {
+                match self
+                    .ledger
+                    .mark_turn_incomplete(
+                        event.session_id.clone(),
+                        event.thread_id.clone(),
+                        event.turn_id.clone(),
+                        warning.into(),
+                    )
+                    .await
+                {
                     Ok(records) => self.publish(&records),
                     Err(mark_error) => log::error!(
                         "failed to retain Turn {} sealing failure: {mark_error}",
@@ -218,12 +246,12 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 );
             }
         }
-        if let Err(error) = ash_async_utils::block_on(self.enforce_cleanup_policy()) {
+        if let Err(error) = self.enforce_cleanup_policy().await {
             log::warn!("Thread worktree cleanup policy failed: {error}");
         }
     }
 
-    fn tool_will_execute(&self, event: &TurnToolExecutionStarted) -> Result<(), CoreError> {
+    async fn tool_will_execute(&self, event: &TurnToolExecutionStarted) -> Result<(), CoreError> {
         if self
             .binding(&event.thread_id)
             .is_some_and(|binding| binding.kind() != ManagedDirKind::Git)
@@ -243,35 +271,34 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 "dir baseline capture failed; this Turn cannot run a write-capable Tool: {error}"
             )));
         }
-        self.tool_write_capabilities
+        let lifecycle = if event.write_capable {
+            self.begin_write(&event.thread_id, &event.turn_id).await?
+        } else {
+            ToolLifecycle::ReadOnly
+        };
+        self.tool_lifecycles
             .write()
-            .map_err(|_| CoreError::Journal("Tool capability lock poisoned".into()))?
+            .map_err(|_| CoreError::Journal("Tool lifecycle lock poisoned".into()))?
             .insert(
                 (event.turn_id.clone(), event.tool_call_id.clone()),
-                event.write_capable,
+                lifecycle,
             );
-        if event.write_capable {
-            self.begin_write_lifecycle(&event.thread_id, &event.turn_id)?;
-        }
         Ok(())
     }
 
-    fn tool_did_finish(&self, event: &TurnToolExecutionFinished) {
-        let write_capable = self
-            .tool_write_capabilities
+    async fn tool_did_finish(&self, event: &TurnToolExecutionFinished) {
+        let lifecycle = self
+            .tool_lifecycles
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&(event.turn_id.clone(), event.tool_call_id.clone()));
-        let can_share_result_capture = write_capable == Some(false)
+        let can_share_result_capture = matches!(lifecycle, Some(ToolLifecycle::ReadOnly))
             && event.completed_without_review
             && matches!(event.name.as_str(), "grep" | "glob" | "read_file");
-        let write_capable = write_capable.unwrap_or(false);
-        let roots = match self.execution_roots(&event.thread_id) {
+        let write_capable = matches!(lifecycle, Some(ToolLifecycle::Write { .. }));
+        let roots = match self.execution_roots(&event.thread_id).await {
             Ok(roots) if !roots.is_empty() => roots,
             Ok(_) => {
-                if write_capable {
-                    self.end_write_lifecycle(&event.thread_id, &event.turn_id);
-                }
                 log::error!(
                     "Tool {} ran without a Thread execution root",
                     event.tool_call_id
@@ -279,9 +306,6 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 return;
             }
             Err(error) => {
-                if write_capable {
-                    self.end_write_lifecycle(&event.thread_id, &event.turn_id);
-                }
                 log::error!(
                     "Tool {} execution roots could not be recovered: {error}",
                     event.tool_call_id
@@ -304,44 +328,49 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 &event.thread_id,
                 &event.turn_id,
             )
+            .await
         } else {
             let share_result_capture = can_share_result_capture && write_paths.is_empty();
-            self.ledger
-                .record_tool_scope(ToolChangeScope {
-                    session_id: event.session_id.clone(),
-                    thread_id: event.thread_id.clone(),
-                    turn_id: event.turn_id.clone(),
-                    read_paths,
-                    write_paths,
-                    repository_paths: repository_paths(&roots),
-                    opaque_dependencies: false,
-                })
-                .map_err(|error| error.to_string())
-                .and_then(|records| {
-                    if share_result_capture {
-                        // Scope is durable now; defer only the filesystem scan to the
-                        // matching result's checkpoint, which still observes external writes.
-                        self.tool_result_refreshes
-                            .write()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .insert(
-                                (
-                                    event.thread_id.clone(),
-                                    event.turn_id.clone(),
-                                    event.tool_call_id.clone(),
-                                ),
-                                event.session_id.clone(),
-                            );
-                        return Ok(records);
-                    }
-                    self.ledger
-                        .refresh_turn(
+            async {
+                let records = self
+                    .ledger
+                    .record_tool_scope(ToolChangeScope {
+                        session_id: event.session_id.clone(),
+                        thread_id: event.thread_id.clone(),
+                        turn_id: event.turn_id.clone(),
+                        read_paths,
+                        write_paths,
+                        repository_paths: repository_paths(&roots),
+                        opaque_dependencies: false,
+                    })
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if share_result_capture {
+                    // Scope is durable now; defer only the filesystem scan to the
+                    // matching result's checkpoint, which still observes external writes.
+                    self.tool_result_refreshes
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(
+                            (
+                                event.thread_id.clone(),
+                                event.turn_id.clone(),
+                                event.tool_call_id.clone(),
+                            ),
                             event.session_id.clone(),
-                            event.thread_id.clone(),
-                            event.turn_id.clone(),
-                        )
-                        .map_err(|error| error.to_string())
-                })
+                        );
+                    return Ok(records);
+                }
+                self.ledger
+                    .refresh_turn(
+                        event.session_id.clone(),
+                        event.thread_id.clone(),
+                        event.turn_id.clone(),
+                    )
+                    .await
+                    .map_err(|error| error.to_string())
+            }
+            .await
         };
         match recorded {
             Ok(records) => self.publish(&records),
@@ -351,15 +380,19 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             ),
         }
         if event.outcome_unknown {
-            match self.ledger.record_ambiguous_write(
-                event.session_id.clone(),
-                event.thread_id.clone(),
-                event.turn_id.clone(),
-                format!(
-                    "Tool {} ended with an unknown write outcome",
-                    event.tool_call_id
-                ),
-            ) {
+            match self
+                .ledger
+                .record_ambiguous_write(
+                    event.session_id.clone(),
+                    event.thread_id.clone(),
+                    event.turn_id.clone(),
+                    format!(
+                        "Tool {} ended with an unknown write outcome",
+                        event.tool_call_id
+                    ),
+                )
+                .await
+            {
                 Ok(records) => self.publish(&records),
                 Err(error) => log::error!(
                     "failed to record Tool {} unknown outcome: {error}",
@@ -367,25 +400,71 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
                 ),
             }
         }
-        if write_capable {
-            self.end_write_lifecycle(&event.thread_id, &event.turn_id);
+    }
+}
+
+// The registry owns a write until the completion callback takes it. Cancellation,
+// failed registration and terminal cleanup must also release the checkpoint gate.
+pub(super) enum ToolLifecycle {
+    ReadOnly,
+    Write {
+        tracker: git_turn_changes::WriteLifecycleTracker,
+        thread: ash_protocol::ThreadId,
+        turn: ash_protocol::TurnId,
+    },
+}
+
+impl core_api::HookExecutionGuard for ToolLifecycle {}
+
+impl GitTurnChangesRuntime {
+    async fn begin_write(
+        &self,
+        thread: &ash_protocol::ThreadId,
+        turn: &ash_protocol::TurnId,
+    ) -> Result<ToolLifecycle, CoreError> {
+        self.write_lifecycles
+            .begin(thread, turn)
+            .await
+            .map_err(CoreError::Journal)?;
+        Ok(ToolLifecycle::Write {
+            tracker: self.write_lifecycles.clone(),
+            thread: thread.clone(),
+            turn: turn.clone(),
+        })
+    }
+}
+
+impl Drop for ToolLifecycle {
+    fn drop(&mut self) {
+        if let Self::Write {
+            tracker,
+            thread,
+            turn,
+        } = self
+        {
+            tracker.end(thread, turn);
         }
     }
 }
 
+#[async_trait::async_trait]
 impl HookExecutionObserver for GitTurnChangesRuntime {
-    fn will_execute(&self, event: &HookExecutionEvent) -> Result<(), CoreError> {
+    async fn will_execute(
+        &self,
+        event: &HookExecutionEvent,
+    ) -> Result<Option<Box<dyn core_api::HookExecutionGuard>>, CoreError> {
         let roots = self
             .execution_roots(&event.thread_id)
+            .await
             .map_err(CoreError::Journal)?;
         if roots
             .iter()
             .any(|root| root.binding.kind() != ManagedDirKind::Git)
         {
-            return Ok(());
+            return Ok(None);
         }
         if roots.iter().all(|root| event.dir != root.binding.dir()) {
-            return Ok(());
+            return Ok(None);
         }
         if self
             .capture_failures
@@ -397,19 +476,19 @@ impl HookExecutionObserver for GitTurnChangesRuntime {
                 "dir baseline capture failed; this Turn cannot run a write-capable Hook".into(),
             ));
         }
-        self.begin_write_lifecycle(&event.thread_id, &event.turn_id)?;
-        Ok(())
+        Ok(Some(Box::new(
+            self.begin_write(&event.thread_id, &event.turn_id).await?,
+        )))
     }
 
-    fn did_finish(&self, event: &HookExecutionEvent) {
-        let roots = match self.execution_roots(&event.thread_id) {
+    async fn did_finish(&self, event: &HookExecutionEvent) {
+        let roots = match self.execution_roots(&event.thread_id).await {
             Ok(roots) => roots,
             Err(error) => {
                 log::error!(
                     "Hook {} execution roots could not be recovered: {error}",
                     event.hook_id
                 );
-                self.end_write_lifecycle(&event.thread_id, &event.turn_id);
                 return;
             }
         };
@@ -420,22 +499,18 @@ impl HookExecutionObserver for GitTurnChangesRuntime {
             return;
         }
         if roots.iter().all(|root| event.dir != root.binding.dir()) {
-            self.end_write_lifecycle(&event.thread_id, &event.turn_id);
             return;
         }
-        match self.record_opaque_lifecycle(
-            &roots,
-            &event.session_id,
-            &event.thread_id,
-            &event.turn_id,
-        ) {
+        match self
+            .record_opaque_lifecycle(&roots, &event.session_id, &event.thread_id, &event.turn_id)
+            .await
+        {
             Ok(records) => self.publish(&records),
             Err(error) => log::error!(
                 "failed to record Hook {} change scope: {error}",
                 event.hook_id
             ),
         }
-        self.end_write_lifecycle(&event.thread_id, &event.turn_id);
     }
 }
 
@@ -486,19 +561,19 @@ fn tool_paths(
 }
 
 impl GitTurnChangesRuntime {
-    fn execution_roots(
+    async fn execution_roots(
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Vec<ExecutionRootBinding>, String> {
-        let binding = match self.binding(thread_id) {
-            Some(binding) => binding,
-            None => {
-                // Another Directory runtime can create a Thread after this runtime opened.
-                // Recover its exact durable owner; never provision a new checkout or baseline.
-                let owner = ManagedDirOwner::Thread {
-                    thread_id: thread_id.to_string(),
-                };
-                let binding = self.dirs.runtime.block_on(async {
+        let binding =
+            match self.binding(thread_id) {
+                Some(binding) => binding,
+                None => {
+                    // Another Directory runtime can create a Thread after this runtime opened.
+                    // Recover its exact durable owner; never provision a new checkout or baseline.
+                    let owner = ManagedDirOwner::Thread {
+                        thread_id: thread_id.to_string(),
+                    };
                     let binding =
                         match self.dirs.switched_worktrees.recover_owner(&owner).await {
                             Ok(binding) => binding,
@@ -514,32 +589,12 @@ impl GitTurnChangesRuntime {
                     self.bind_prepared_directory(thread_id, binding.clone())
                         .await
                         .map_err(|error| error.to_string())?;
-                    Ok::<_, String>(binding)
-                })?;
-                binding
-            }
-        };
+                    binding
+                }
+            };
         let source = ash_file_access::Dir::open_local(binding.source_directory())
             .map_err(|error| error.to_string())?;
         Ok(vec![ExecutionRootBinding { binding, source }])
-    }
-
-    fn begin_write_lifecycle(
-        &self,
-        thread_id: &ash_protocol::ThreadId,
-        turn_id: &ash_protocol::TurnId,
-    ) -> Result<(), CoreError> {
-        self.write_lifecycles
-            .begin(thread_id, turn_id)
-            .map_err(CoreError::Journal)
-    }
-
-    fn end_write_lifecycle(
-        &self,
-        thread_id: &ash_protocol::ThreadId,
-        turn_id: &ash_protocol::TurnId,
-    ) {
-        self.write_lifecycles.end(thread_id, turn_id);
     }
 
     fn relative_tool_path(&self, roots: &[ExecutionRootBinding], raw: &str) -> Option<PathBuf> {
@@ -569,7 +624,7 @@ impl GitTurnChangesRuntime {
             .and_then(|(_, relative, _)| normalize_relative_path(&relative))
     }
 
-    fn record_opaque_lifecycle(
+    async fn record_opaque_lifecycle(
         &self,
         roots: &[ExecutionRootBinding],
         session_id: &ash_protocol::SessionId,
@@ -579,6 +634,7 @@ impl GitTurnChangesRuntime {
         let refreshed = self
             .ledger
             .refresh_turn(session_id.clone(), thread_id.clone(), turn_id.clone())
+            .await
             .map_err(|error| error.to_string())?;
         let repository_prefixes = repository_paths(roots);
         let mut write_paths = BTreeSet::new();
@@ -611,6 +667,7 @@ impl GitTurnChangesRuntime {
                 repository_paths: repository_prefixes,
                 opaque_dependencies: true,
             })
+            .await
             .map_err(|error| error.to_string())
     }
 }

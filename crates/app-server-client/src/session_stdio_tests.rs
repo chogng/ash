@@ -89,7 +89,7 @@ mod lifecycle {
             Self { root, command }
         }
 
-        fn start(&self) -> Result<AppServerSession, ClientError> {
+        async fn start(&self) -> Result<AppServerSession, ClientError> {
             let result = AppServerSession::start_stdio(
                 self.command.clone(),
                 ClientInfo {
@@ -97,7 +97,8 @@ mod lifecycle {
                     version: "1".into(),
                 },
                 ClientCapabilities::default(),
-            );
+            )
+            .await;
             #[cfg(unix)]
             if result.is_ok() {
                 let held = std::process::Command::new("lsof")
@@ -202,48 +203,50 @@ printf 'closed' > "$ASH_STDIO_TEST_EOF""#,
         }
     }
 
-    #[test]
-    fn shutdown_waits_for_server_eof_cleanup_with_surviving_client() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_waits_for_server_eof_cleanup_with_surviving_client() {
         let fixture =
             Fixture::new(serde_json::json!({"jsonrpc":"2.0", "id":1, "result":initialization()}));
-        let session = fixture.start().unwrap();
+        let session = fixture.start().await.unwrap();
         let mut client = session.client();
-        session.shutdown().unwrap();
+        session.shutdown().await.unwrap();
         assert!(matches!(
-            client.list_sessions(),
+            client.list_sessions().await,
             Err(ClientError::Transport(_))
         ));
         fixture.assert_closed();
     }
 
-    #[test]
-    fn dropping_stdio_session_waits_for_server_eof_cleanup() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn dropping_stdio_session_signals_the_driver_to_reap_the_server() {
         let fixture =
             Fixture::new(serde_json::json!({"jsonrpc":"2.0", "id":1, "result":initialization()}));
-        let session = fixture.start().unwrap();
+        let mut session = fixture.start().await.unwrap();
         let _client = session.client();
+        let driver = session.driver.take().unwrap();
         drop(session);
+        driver.await.unwrap().unwrap();
         fixture.assert_closed();
     }
 
-    #[test]
-    fn incompatible_initialization_waits_for_server_eof_cleanup() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn incompatible_initialization_waits_for_server_eof_cleanup() {
         let mut result = initialization();
         result.protocol_version.major += 1;
         let fixture = Fixture::new(serde_json::json!({"jsonrpc":"2.0", "id":1, "result":result}));
         assert!(
-            matches!(fixture.start(), Err(ClientError::Protocol(message)) if message.contains("protocol major mismatch"))
+            matches!(fixture.start().await, Err(ClientError::Protocol(message)) if message.contains("protocol major mismatch"))
         );
         fixture.assert_closed();
     }
 
-    #[test]
-    fn rejected_initialization_preserves_error_and_waits_for_server_eof_cleanup() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rejected_initialization_preserves_error_and_waits_for_server_eof_cleanup() {
         let fixture = Fixture::new(
             serde_json::json!({"jsonrpc":"2.0", "id":1, "error":{"code":-32001, "message":"NotInitialized"}}),
         );
         assert!(
-            matches!(fixture.start(), Err(ClientError::Server { code: -32001, message }) if message == "NotInitialized")
+            matches!(fixture.start().await, Err(ClientError::Server { code: -32001, message }) if message == "NotInitialized")
         );
         fixture.assert_closed();
     }

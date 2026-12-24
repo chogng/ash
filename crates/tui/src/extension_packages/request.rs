@@ -10,21 +10,22 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsUninstallMo
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsUninstallParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsUpdateParams;
 
-pub(crate) fn execute<T: JsonRpcTransport>(
+pub(crate) async fn execute<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     command: Command,
 ) -> Result<Event, String> {
     run(client, command)
+        .await
         .map(Event)
         .map_err(|error| error.to_string())
 }
 
-fn run<T: JsonRpcTransport>(
+async fn run<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     command: Command,
 ) -> Result<Page, ClientError> {
     let selected = match command {
-        Command::Plugins => return client.list_plugins().map(Page::Plugins),
+        Command::Plugins => return client.list_plugins().await.map(Page::Plugins),
         Command::SetPluginEnablement { revision, package } => {
             let params = ash_app_server_protocol::protocol::plugins::PluginPackageCommandParams {
                 command_id: crate::client::new_command_id("plugin-enablement").to_string(),
@@ -34,14 +35,14 @@ fn run<T: JsonRpcTransport>(
                 digest: package.digest,
             };
             if package.enabled {
-                client.disable_plugin(params)?;
+                client.disable_plugin(params).await?;
             } else {
-                client.enable_plugin(params)?;
+                client.enable_plugin(params).await?;
             }
-            return client.list_plugins().map(Page::Plugins);
+            return client.list_plugins().await.map(Page::Plugins);
         }
         Command::Browse(params) => {
-            let installed = client.list_installed_extension_packages();
+            let installed = client.list_installed_extension_packages().await;
             let installed = match installed {
                 Ok(result) => result.packages,
                 Err(error) => {
@@ -53,7 +54,7 @@ fn run<T: JsonRpcTransport>(
                     });
                 }
             };
-            let result = (|| {
+            let result = (async || {
                 if (params.capability_kind.is_some() || params.language_id.is_some())
                     && !client
                         .initialization()
@@ -70,8 +71,10 @@ fn run<T: JsonRpcTransport>(
                 }
                 client
                     .search_extension_packages(params.clone())
+                    .await
                     .map_err(|error| error.to_string())
-            })();
+            })()
+            .await;
             return Ok(match result {
                 Ok(result) => Page::Catalog {
                     params,
@@ -98,6 +101,7 @@ fn run<T: JsonRpcTransport>(
                     package_id,
                     version,
                 })
+                .await
                 .map(|details| Page::Review {
                     details,
                     installation_id,
@@ -111,7 +115,8 @@ fn run<T: JsonRpcTransport>(
                 .install_extension_package(ExtensionsInstallParams {
                     package_id,
                     version: Some(version),
-                })?
+                })
+                .await?
                 .installation_id,
         ),
         Command::Update {
@@ -122,20 +127,24 @@ fn run<T: JsonRpcTransport>(
                 .update_extension_package(ExtensionsUpdateParams {
                     installation_id,
                     version: Some(version),
-                })?
+                })
+                .await?
                 .installation_id,
         ),
         Command::Uninstall { installation_id } => {
-            client.uninstall_extension_package(ExtensionsUninstallParams {
-                installation_id,
-                mode: ExtensionsUninstallModeDto::WhenUnused,
-            })?;
+            client
+                .uninstall_extension_package(ExtensionsUninstallParams {
+                    installation_id,
+                    mode: ExtensionsUninstallModeDto::WhenUnused,
+                })
+                .await?;
             None
         }
         Command::Installed => None,
     };
     client
         .list_installed_extension_packages()
+        .await
         .map(|result| Page::Installed {
             packages: result.packages,
             selected,

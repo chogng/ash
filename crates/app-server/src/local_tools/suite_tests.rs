@@ -18,19 +18,21 @@ use std::fs;
 struct PassThroughBackend;
 
 #[cfg(unix)]
-#[test]
-fn shell_review_binds_literal_redirects_and_denies_escaping_or_protected_targets() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shell_review_binds_literal_redirects_and_denies_escaping_or_protected_targets() {
     let directory = tempfile::tempdir().unwrap();
     let suite = text_edit_suite(directory.path());
     let tools = tools_with_shell(suite);
-    let prepare = |script: &str| {
+    let prepare = async |script: &str| {
         let call = tool_call(
             "shell-command",
             json!({"program":"sh","arguments":["-c",script],"working_directory":"."}),
         );
-        tools.prepare(&call)
+        tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
     };
-    let review = prepare("git status > result.txt").unwrap();
+    let review = prepare("git status > result.txt").await.unwrap();
     let shell = review.shell().unwrap();
     assert!(shell.requires_confirmation);
     assert!(shell.session_prefixes.is_empty());
@@ -52,9 +54,9 @@ fn shell_review_binds_literal_redirects_and_denies_escaping_or_protected_targets
         "git status > escape/marker",
         "git status > .env",
     ] {
-        assert!(prepare(script).is_err(), "{script}");
+        assert!(prepare(script).await.is_err(), "{script}");
     }
-    let pending = prepare("git status > \"$TARGET\"").unwrap();
+    let pending = prepare("git status > \"$TARGET\"").await.unwrap();
     assert!(pending.shell().unwrap().commands.is_empty());
     assert!(pending.requires_manual_confirmation());
 }
@@ -135,8 +137,8 @@ fn patch_review_protects_new_sensitive_targets_and_freezes_every_write_path() {
 }
 
 #[cfg(unix)]
-#[test]
-fn direct_write_review_follows_sensitive_aliases_and_rejects_retargeting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_write_review_follows_sensitive_aliases_and_rejects_retargeting() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     fs::create_dir(root.join(".vscode")).unwrap();
@@ -149,7 +151,10 @@ fn direct_write_review_follows_sensitive_aliases_and_rejects_retargeting() {
         "write_file",
         json!({"path": "alias.json", "content": "new content"}),
     );
-    let review = suite.prepare(&call).unwrap();
+    let review = suite
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let reviewed = review.file_write().unwrap();
     assert!(reviewed.protected);
     assert!(reviewed.targets[0].ends_with(".vscode/tasks.json"));
@@ -158,13 +163,18 @@ fn direct_write_review_follows_sensitive_aliases_and_rejects_retargeting() {
     std::os::unix::fs::symlink("other.json", &alias).unwrap();
     let cancellation = ash_async_utils::CancellationSource::new().token();
     assert!(matches!(
-        suite.execute_document_tool(&call, "direct", None, None, None, Some(reviewed), &cancellation),
+        suite.execute_document_tool(&call, "direct", None, None, None, Some(reviewed), &cancellation).await,
         Err(CoreError::Policy(message)) if message.contains("target changed")
     ));
     assert_eq!(fs::read_to_string(root.join("other.json")).unwrap(), "{}");
     fs::remove_file(&alias).unwrap();
     std::os::unix::fs::symlink("missing.json", &alias).unwrap();
-    assert!(suite.prepare(&call).is_err());
+    assert!(
+        suite
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .is_err()
+    );
 }
 
 fn text_edit_suite(path: &std::path::Path) -> LocalToolSuite<PassThroughBackend> {
@@ -207,7 +217,7 @@ fn local_tool_suite<B: SandboxBackend>(path: &std::path::Path, backend: B) -> Lo
     )
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
     use ash_protocol::LocalAttachmentKind;
     use ash_protocol::UserInput;
@@ -434,7 +444,7 @@ async fn local_attachments_only_authorize_visible_user_selections_in_this_thread
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
@@ -513,7 +523,7 @@ async fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn command_scope_keeps_cwd_read_only_and_includes_explicit_extra_write_roots() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
@@ -557,7 +567,7 @@ async fn command_scope_keeps_cwd_read_only_and_includes_explicit_extra_write_roo
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();
@@ -633,8 +643,8 @@ async fn command_scope_enforces_cwd_and_extra_root_permissions_in_a_real_process
     );
 }
 
-#[test]
-fn local_catalog_reports_file_grants_for_optional_tools() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_catalog_reports_file_grants_for_optional_tools() {
     use crate::tool_composition::ReloadableTools;
     use ash_app_server_protocol::protocol::agent::ToolAuthorityDto;
 
@@ -681,7 +691,13 @@ fn local_catalog_reports_file_grants_for_optional_tools() {
     ] {
         let entry = catalog.iter().find(|entry| entry.name == name).unwrap();
         assert_eq!(entry.authority, expected, "{name}");
-        let review = tools.prepare(&tool_call(name, arguments)).unwrap();
+        let review = tools
+            .prepare_with_facts(
+                &tool_call(name, arguments),
+                &ash_core::ToolExecutionFacts::test_turn(),
+            )
+            .await
+            .unwrap();
         let capabilities = review.action().required_capabilities();
         assert!(
             capabilities
@@ -788,8 +804,8 @@ fn bound_tool_activity_keeps_the_actual_file_search_and_command_inputs() {
     }
 }
 
-#[test]
-fn document_writes_reacquire_snapshots_when_the_write_grant_selects_a_different_root() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_writes_reacquire_snapshots_when_the_write_grant_selects_a_different_root() {
     for changed_on_disk in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let nested = temp.path().join("nested");
@@ -810,6 +826,7 @@ fn document_writes_reacquire_snapshots_when_the_write_grant_selects_a_different_
                     None,
                     &token,
                 )
+                .await
                 .unwrap(),
             ToolExecutionOutput::Success(_)
         ));
@@ -839,6 +856,7 @@ fn document_writes_reacquire_snapshots_when_the_write_grant_selects_a_different_
                 None,
                 &token,
             )
+            .await
             .unwrap();
         if changed_on_disk {
             assert!(
@@ -856,8 +874,8 @@ fn document_writes_reacquire_snapshots_when_the_write_grant_selects_a_different_
     }
 }
 
-#[test]
-fn agent_text_edits_preserve_file_format_and_allow_subsequent_writes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_text_edits_preserve_file_format_and_allow_subsequent_writes() {
     for file_eol in ["\n", "\r\n"] {
         for model_eol in ["\n", "\r\n"] {
             for eof in ["", file_eol] {
@@ -878,7 +896,10 @@ fn agent_text_edits_preserve_file_format_and_allow_subsequent_writes() {
                     ),
                 ] {
                     assert!(matches!(
-                        suite.execute(&call, &authority, &cancellation).unwrap(),
+                        suite
+                            .execute_scoped(&call, &authority, &cancellation, "direct", None, None)
+                            .await
+                            .unwrap(),
                         ToolExecutionOutput::Success(_)
                     ));
                 }
@@ -893,7 +914,10 @@ fn agent_text_edits_preserve_file_format_and_allow_subsequent_writes() {
                     json!({"path": path, "content": format!("rewritten{model_eol}last{model_eol}")}),
                 );
                 assert!(matches!(
-                    suite.execute(&rewrite, &authority, &cancellation).unwrap(),
+                    suite
+                        .execute_scoped(&rewrite, &authority, &cancellation, "direct", None, None)
+                        .await
+                        .unwrap(),
                     ToolExecutionOutput::Success(_)
                 ));
                 assert_eq!(
@@ -905,7 +929,10 @@ fn agent_text_edits_preserve_file_format_and_allow_subsequent_writes() {
                     json!({"path": path, "old_string": "rewritten", "new_string": "final", "replace_all": false}),
                 );
                 assert!(matches!(
-                    suite.execute(&edit, &authority, &cancellation).unwrap(),
+                    suite
+                        .execute_scoped(&edit, &authority, &cancellation, "direct", None, None)
+                        .await
+                        .unwrap(),
                     ToolExecutionOutput::Success(_)
                 ));
                 assert_eq!(
@@ -917,8 +944,8 @@ fn agent_text_edits_preserve_file_format_and_allow_subsequent_writes() {
     }
 }
 
-#[test]
-fn agent_replacements_match_mixed_endings_without_rewriting_untouched_bytes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_replacements_match_mixed_endings_without_rewriting_untouched_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file.txt");
     fs::write(&path, "头🙂\n旧🙂\r\nmore\n旧🙂\nmore\r\n尾🙂\r\n").unwrap();
@@ -930,7 +957,10 @@ fn agent_replacements_match_mixed_endings_without_rewriting_untouched_bytes() {
         json!({"path": path, "offset": null, "limit": null}),
     );
     assert!(matches!(
-        suite.execute(&read, &authority, &cancellation).unwrap(),
+        suite
+            .execute_scoped(&read, &authority, &cancellation, "direct", None, None)
+            .await
+            .unwrap(),
         ToolExecutionOutput::Success(_)
     ));
     let edit = tool_call(
@@ -938,7 +968,10 @@ fn agent_replacements_match_mixed_endings_without_rewriting_untouched_bytes() {
         json!({"path": path, "old_string": "旧🙂\nmore", "new_string": "changed\r\nnext", "replace_all": true}),
     );
     assert!(matches!(
-        suite.execute(&edit, &authority, &cancellation).unwrap(),
+        suite
+            .execute_scoped(&edit, &authority, &cancellation, "direct", None, None)
+            .await
+            .unwrap(),
         ToolExecutionOutput::Success(_)
     ));
     assert_eq!(
@@ -947,8 +980,8 @@ fn agent_replacements_match_mixed_endings_without_rewriting_untouched_bytes() {
     );
 }
 
-#[test]
-fn agent_new_file_writes_follow_editorconfig_and_existing_content_takes_precedence() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_new_file_writes_follow_editorconfig_and_existing_content_takes_precedence() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join(".editorconfig"), "root = true\n[*]\nend_of_line = lf\ninsert_final_newline = true\n[{*.bat,*.cmd}]\nend_of_line = crlf\n").unwrap();
     let suite = text_edit_suite(dir.path());
@@ -958,7 +991,10 @@ fn agent_new_file_writes_follow_editorconfig_and_existing_content_takes_preceden
         let path = dir.path().join("new").join(name);
         let write = tool_call("write_file", json!({"path": path, "content": "one\r\ntwo"}));
         assert!(matches!(
-            suite.execute(&write, &authority, &cancellation).unwrap(),
+            suite
+                .execute_scoped(&write, &authority, &cancellation, "direct", None, None)
+                .await
+                .unwrap(),
             ToolExecutionOutput::Success(_)
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), expected);
@@ -976,7 +1012,10 @@ fn agent_new_file_writes_follow_editorconfig_and_existing_content_takes_preceden
         ),
     ] {
         assert!(matches!(
-            suite.execute(&call, &authority, &cancellation).unwrap(),
+            suite
+                .execute_scoped(&call, &authority, &cancellation, "direct", None, None)
+                .await
+                .unwrap(),
             ToolExecutionOutput::Success(_)
         ));
     }
@@ -1007,7 +1046,7 @@ impl SandboxBackend for PassThroughBackend {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
     let cwd_dir = tempfile::tempdir().unwrap();
     let session_dir = tempfile::tempdir().unwrap();
@@ -1076,6 +1115,7 @@ async fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
             None,
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert!(matches!(read, ToolExecutionOutput::Success(text) if text.contains("extra")));
     let created = session_dir.path().join("created.txt");
@@ -1095,6 +1135,7 @@ async fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
             None,
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert!(matches!(write, ToolExecutionOutput::Success(_)));
     assert_eq!(std::fs::read_to_string(created).unwrap(), "created");
@@ -1163,8 +1204,8 @@ async fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
 }
 
 #[cfg(target_os = "macos")]
-#[test]
-fn file_tools_read_a_large_workspace_without_scanning_every_entry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_tools_read_a_large_workspace_without_scanning_every_entry() {
     let dir = tempfile::tempdir().unwrap();
     let build = dir.path().join("build");
     fs::create_dir(&build).unwrap();
@@ -1206,27 +1247,30 @@ fn file_tools_read_a_large_workspace_without_scanning_every_entry() {
             None,
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert!(matches!(read, ToolExecutionOutput::Success(text) if text.contains("public-value")));
-    let denied = suite.execute_document_tool(
-        &tool_call(
-            "read_file",
-            serde_json::json!({"path": private, "offset": null, "limit": null}),
-        ),
-        "thread",
-        None,
-        None,
-        None,
-        None,
-        &ash_async_utils::CancellationSource::new().token(),
-    );
+    let denied = suite
+        .execute_document_tool(
+            &tool_call(
+                "read_file",
+                serde_json::json!({"path": private, "offset": null, "limit": null}),
+            ),
+            "thread",
+            None,
+            None,
+            None,
+            None,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await;
     assert!(
         matches!(denied, Err(error) if error.to_string().contains("denied by the local filesystem policy"))
     );
 }
 
-#[test]
-fn shell_session_tool_returns_early_then_drives_the_same_process() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shell_session_tool_returns_early_then_drives_the_same_process() {
     let cwd_dir = tempfile::tempdir().unwrap();
     let grant = authorization(cwd_dir.path());
     let shell_authorization = grant.authorize(Permission::ExecuteCommands).unwrap();
@@ -1282,28 +1326,30 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
     );
     let cancellation = ash_async_utils::CancellationSource::new();
     let authority = ToolAuthorization::Sandboxed(super::super::shell_sandbox());
-    let start = ash_async_utils::block_on(suite.shell_session(
-        &tool_call(
-            "shell-session",
-            serde_json::json!({
-                "action": "start",
-                "session_id": null,
-                "program": program,
-                "arguments": arguments,
-                "working_directory": cwd_dir.path().display().to_string(),
-                "input": null,
-                "stdout_cursor": null,
-                "stderr_cursor": null,
-                "wait_ms": 0,
-            }),
-        ),
-        &authority,
-        &cancellation.token(),
-        &session_id,
-        &thread_id,
-        None,
-    ))
-    .unwrap();
+    let start = suite
+        .shell_session(
+            &tool_call(
+                "shell-session",
+                serde_json::json!({
+                    "action": "start",
+                    "session_id": null,
+                    "program": program,
+                    "arguments": arguments,
+                    "working_directory": cwd_dir.path().display().to_string(),
+                    "input": null,
+                    "stdout_cursor": null,
+                    "stderr_cursor": null,
+                    "wait_ms": 0,
+                }),
+            ),
+            &authority,
+            &cancellation.token(),
+            &session_id,
+            &thread_id,
+            None,
+        )
+        .await
+        .unwrap();
     let ToolExecutionOutput::Success(start) = start else {
         panic!("session start failed")
     };
@@ -1328,40 +1374,44 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
             .stop_background_shell(&session_id, &foreign_thread, &id)
             .unwrap()
     );
-    ash_async_utils::block_on(suite.shell_session(
-        &tool_call(
-            "shell-session",
-            serde_json::json!({"action":"write","session_id":command_id,"input":"hello\n"}),
-        ),
-        &authority,
-        &cancellation.token(),
-        &session_id,
-        &thread_id,
-        None,
-    ))
-    .unwrap();
-    let mut stdout = String::new();
-    let mut stdout_cursor = 0;
-    let mut stderr_cursor = 0;
-    loop {
-        let read = ash_async_utils::block_on(suite.shell_session(
+    suite
+        .shell_session(
             &tool_call(
                 "shell-session",
-                serde_json::json!({
-                    "action":"wait",
-                    "session_id":command_id,
-                    "stdout_cursor":stdout_cursor,
-                    "stderr_cursor":stderr_cursor,
-                    "wait_ms":1000,
-                }),
+                serde_json::json!({"action":"write","session_id":command_id,"input":"hello\n"}),
             ),
             &authority,
             &cancellation.token(),
             &session_id,
             &thread_id,
             None,
-        ))
+        )
+        .await
         .unwrap();
+    let mut stdout = String::new();
+    let mut stdout_cursor = 0;
+    let mut stderr_cursor = 0;
+    loop {
+        let read = suite
+            .shell_session(
+                &tool_call(
+                    "shell-session",
+                    serde_json::json!({
+                        "action":"wait",
+                        "session_id":command_id,
+                        "stdout_cursor":stdout_cursor,
+                        "stderr_cursor":stderr_cursor,
+                        "wait_ms":1000,
+                    }),
+                ),
+                &authority,
+                &cancellation.token(),
+                &session_id,
+                &thread_id,
+                None,
+            )
+            .await
+            .unwrap();
         let ToolExecutionOutput::Success(read) = read else {
             panic!("session read failed")
         };
@@ -1393,28 +1443,30 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
 // Keep the turn token alive throughout these tests: revocation must stop the
 // command independently of the normal end-of-turn cancellation path.
 #[cfg(unix)]
-fn start_input_session(
+async fn start_input_session(
     suite: &LocalToolSuite<PassThroughBackend>,
     session: &SessionId,
     cwd: &std::path::Path,
     cancellation: &CancellationToken,
 ) -> CommandSessionId {
-    let output = ash_async_utils::block_on(suite.shell_session(
-        &tool_call(
-            "shell-session",
-            json!({
-                "action": "start", "program": "/bin/sh",
-                "arguments": ["-c", "read line; printf '%s' \"$line\" > accepted.txt"],
-                "working_directory": cwd, "wait_ms": 0,
-            }),
-        ),
-        &ToolAuthorization::Sandboxed(super::super::shell_sandbox()),
-        cancellation,
-        session,
-        &ThreadId::new("revocation-thread").unwrap(),
-        None,
-    ))
-    .unwrap();
+    let output = suite
+        .shell_session(
+            &tool_call(
+                "shell-session",
+                json!({
+                    "action": "start", "program": "/bin/sh",
+                    "arguments": ["-c", "read line; printf '%s' \"$line\" > accepted.txt"],
+                    "working_directory": cwd, "wait_ms": 0,
+                }),
+            ),
+            &ToolAuthorization::Sandboxed(super::super::shell_sandbox()),
+            cancellation,
+            session,
+            &ThreadId::new("revocation-thread").unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
     let ToolExecutionOutput::Success(output) = output else {
         panic!("session start failed")
     };
@@ -1474,7 +1526,7 @@ async fn assert_session_revoked(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn shell_session_revocation_stops_process_without_ending_turn() {
     let cwd = tempfile::tempdir().unwrap();
@@ -1494,8 +1546,8 @@ async fn shell_session_revocation_stops_process_without_ending_turn() {
     );
     suite.dir_grants.add_dir(session.clone(), grant).unwrap();
     let turn = ash_async_utils::CancellationSource::new();
-    let affected = start_input_session(&suite, &session, extra.path(), &turn.token());
-    let unaffected = start_input_session(&suite, &other_session, cwd.path(), &turn.token());
+    let affected = start_input_session(&suite, &session, extra.path(), &turn.token()).await;
+    let unaffected = start_input_session(&suite, &other_session, cwd.path(), &turn.token()).await;
     suite.dir_grants.remove_dir(&session, extra.path());
     let snapshot = suite.background_shells(
         &session,
@@ -1548,7 +1600,7 @@ async fn shell_session_revocation_stops_process_without_ending_turn() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn shell_session_stopping_removes_only_the_selected_background_command() {
     let cwd = tempfile::tempdir().unwrap();
@@ -1556,8 +1608,8 @@ async fn shell_session_stopping_removes_only_the_selected_background_command() {
     let session = SessionId::new("background-shell-stop").unwrap();
     let thread = ThreadId::new("revocation-thread").unwrap();
     let turn = ash_async_utils::CancellationSource::new();
-    let stopped = start_input_session(&suite, &session, cwd.path(), &turn.token());
-    let remaining = start_input_session(&suite, &session, cwd.path(), &turn.token());
+    let stopped = start_input_session(&suite, &session, cwd.path(), &turn.token()).await;
+    let remaining = start_input_session(&suite, &session, cwd.path(), &turn.token()).await;
     assert!(
         suite
             .stop_background_shell(&session, &thread, &stopped)
@@ -1582,7 +1634,7 @@ async fn shell_session_stopping_removes_only_the_selected_background_command() {
     assert!(turn.token().check().is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn shell_session_revocation_covers_extra_file_roots_and_permission_changes() {
     for permission in [Permission::ReadFiles, Permission::WriteFiles] {
@@ -1604,7 +1656,7 @@ async fn shell_session_revocation_covers_extra_file_roots_and_permission_changes
                 )
                 .unwrap();
             let turn = ash_async_utils::CancellationSource::new();
-            let id = start_input_session(&suite, &session, cwd.path(), &turn.token());
+            let id = start_input_session(&suite, &session, cwd.path(), &turn.token()).await;
             if remove {
                 suite.dir_grants.remove_dir(&session, extra.path());
             } else {
@@ -1623,7 +1675,7 @@ async fn shell_session_revocation_covers_extra_file_roots_and_permission_changes
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(unix)]
 async fn shell_session_input_rechecks_its_original_leases() {
     let cwd = tempfile::tempdir().unwrap();
@@ -1641,7 +1693,7 @@ async fn shell_session_input_rechecks_its_original_leases() {
         .add_dir(session.clone(), grant.clone())
         .unwrap();
     let turn = ash_async_utils::CancellationSource::new();
-    let id = start_input_session(&suite, &session, cwd.path(), &turn.token());
+    let id = start_input_session(&suite, &session, cwd.path(), &turn.token()).await;
     // Bypass the owner's sweep: the input boundary must independently reject and
     // cancel stale sessions, even if a grant is revoked by another lifetime owner.
     grant.revoke();
@@ -1719,7 +1771,7 @@ fn command_terminal_output_drains_after_turn_cancellation_until_its_grant_is_rev
 }
 
 #[cfg(windows)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn command_terminal_input_is_owner_bound_and_released_on_connection_close() {
     let dir = tempfile::tempdir().unwrap();
     // A successful launch must use the unrestricted branch even on a host
@@ -1891,8 +1943,8 @@ async fn command_terminal_input_is_owner_bound_and_released_on_connection_close(
 }
 
 #[cfg(unix)]
-#[test]
-fn attached_command_terminals_drain_after_a_new_command_retires_the_tool_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attached_command_terminals_drain_after_a_new_command_retires_the_tool_session() {
     let dir = tempfile::tempdir().unwrap();
     let suite = local_tool_suite(
         dir.path(),
@@ -1915,16 +1967,18 @@ fn attached_command_terminals_drain_after_a_new_command_retires_the_tool_session
         .unwrap();
     let turn = ash_async_utils::CancellationSource::new();
     let authority = ToolAuthorization::Sandboxed(super::super::shell_sandbox());
-    let shell = |arguments| {
-        let result = ash_async_utils::block_on(suite.shell_session(
-            &tool_call("shell-session", arguments),
-            &authority,
-            &turn.token(),
-            &session,
-            &thread,
-            None,
-        ))
-        .unwrap();
+    let shell = async |arguments| {
+        let result = suite
+            .shell_session(
+                &tool_call("shell-session", arguments),
+                &authority,
+                &turn.token(),
+                &session,
+                &thread,
+                None,
+            )
+            .await
+            .unwrap();
         let ToolExecutionOutput::Success(result) = result else {
             panic!("expected shell-session success");
         };
@@ -1934,7 +1988,8 @@ fn attached_command_terminals_drain_after_a_new_command_retires_the_tool_session
         "action": "start", "program": "/bin/sh",
         "arguments": ["-c", "read line; printf 'tail:%s' \"$line\"; exit 23"],
         "working_directory": cwd, "wait_ms": 0, "terminal_rows": 24, "terminal_cols": 80,
-    }));
+    }))
+    .await;
     assert_eq!(start["status"], "running");
     let id = CommandSessionId::new(start["session_id"].as_str().unwrap()).unwrap();
     let terminal = |connection, action| {
@@ -1961,21 +2016,18 @@ fn attached_command_terminals_drain_after_a_new_command_retires_the_tool_session
     terminal(1, CommandTerminalAction::Write(b"finish\n".to_vec())).unwrap();
     let completed = shell(json!({
         "action": "wait", "session_id": id.as_str(), "wait_ms": 5000,
-    }));
+    }))
+    .await;
     assert_eq!(completed["status"], "exited");
 
     // Force the competing start to finish its cleanup before the next terminal poll.
-    std::thread::scope(|scope| {
-        scope
-            .spawn(|| {
-                shell(json!({
-                    "action": "start", "program": "/bin/sh", "arguments": ["-c", "exit 0"],
-                    "working_directory": cwd, "wait_ms": 1000,
-                }));
-            })
-            .join()
-            .unwrap();
-    });
+    {
+        shell(json!({
+            "action": "start", "program": "/bin/sh", "arguments": ["-c", "exit 0"],
+            "working_directory": cwd, "wait_ms": 1000,
+        }))
+        .await;
+    };
     assert!(terminal(4, CommandTerminalAction::Read(0)).is_err());
     terminal(2, CommandTerminalAction::Detach).unwrap();
     suite.release_connection(3);
@@ -2083,137 +2135,140 @@ struct DocumentWorkflowModel {
     path: PathBuf,
 }
 impl core_api::ModelService for DocumentWorkflowModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let turn_start = request.input.iter().rposition(|item| matches!(item, ash_protocol::InputItem::Message(message) if message.role == ash_protocol::MessageRole::User)).unwrap();
-        let results = request.input[turn_start + 1..]
-            .iter()
-            .filter_map(|item| match item {
-                ash_protocol::InputItem::ToolResult(result) => Some(result),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        if matches!(&request.input[turn_start], ash_protocol::InputItem::Message(message) if message.content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text == "find and rename symbol")))
-        {
-            let item = match results.as_slice() {
-                [] => ash_protocol::ResponseItem::ToolCall(tool_call(
-                    "find_symbol_references",
-                    json!({"path":self.path,"line":1,"column":1}),
-                )),
-                [lookup] => {
-                    assert!(!lookup.is_error, "{lookup:?}");
-                    let result = lookup
-                        .content
-                        .iter()
-                        .find_map(|part| match part {
-                            ash_protocol::ContentPart::Text(text) => {
-                                serde_json::from_str::<Value>(text).ok()
-                            }
-                            _ => None,
-                        })
-                        .expect("references result");
-                    assert_eq!(result["references"].as_array().unwrap().len(), 1);
-                    assert_eq!(result["references"][0]["line"], 1);
-                    ash_protocol::ResponseItem::ToolCall(tool_call(
-                        "rename_symbol",
-                        json!({"path":self.path,"line":1,"column":1,"symbol":"rewritten","new_name":"renamed"}),
-                    ))
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let turn_start = request.input.iter().rposition(|item| matches!(item, ash_protocol::InputItem::Message(message) if message.role == ash_protocol::MessageRole::User)).unwrap();
+            let results = request.input[turn_start + 1..]
+                .iter()
+                .filter_map(|item| match item {
+                    ash_protocol::InputItem::ToolResult(result) => Some(result),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if matches!(&request.input[turn_start], ash_protocol::InputItem::Message(message) if message.content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text == "find and rename symbol")))
+            {
+                let item = match results.as_slice() {
+                    [] => ash_protocol::ResponseItem::ToolCall(tool_call(
+                        "find_symbol_references",
+                        json!({"path":self.path,"line":1,"column":1}),
+                    )),
+                    [lookup] => {
+                        assert!(!lookup.is_error, "{lookup:?}");
+                        let result = lookup
+                            .content
+                            .iter()
+                            .find_map(|part| match part {
+                                ash_protocol::ContentPart::Text(text) => {
+                                    serde_json::from_str::<Value>(text).ok()
+                                }
+                                _ => None,
+                            })
+                            .expect("references result");
+                        assert_eq!(result["references"].as_array().unwrap().len(), 1);
+                        assert_eq!(result["references"][0]["line"], 1);
+                        ash_protocol::ResponseItem::ToolCall(tool_call(
+                            "rename_symbol",
+                            json!({"path":self.path,"line":1,"column":1,"symbol":"rewritten","new_name":"renamed"}),
+                        ))
+                    }
+                    [_, renamed] => {
+                        assert!(!renamed.is_error, "{renamed:?}");
+                        ash_protocol::ResponseItem::Text("renamed".into())
+                    }
+                    _ => panic!("unexpected symbol tool results: {results:?}"),
+                };
+                return Ok(ash_protocol::ModelResponse {
+                    output: vec![item],
+                    usage: None,
+                    billing: None,
+                    stop_reason: ash_protocol::StopReason::Completed,
+                });
+            }
+            if matches!(&request.input[turn_start], ash_protocol::InputItem::Message(message) if message.content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text == "write without reading again")))
+            {
+                if results.is_empty() {
+                    let mut write = tool_call(
+                        "write_file",
+                        json!({"path":self.path,"content":"must not overwrite\n"}),
+                    );
+                    write.id = ToolCallId::new("next-turn-write").unwrap();
+                    return Ok(ash_protocol::ModelResponse {
+                        output: vec![ash_protocol::ResponseItem::ToolCall(write)],
+                        usage: None,
+                        billing: None,
+                        stop_reason: ash_protocol::StopReason::Completed,
+                    });
                 }
-                [_, renamed] => {
-                    assert!(!renamed.is_error, "{renamed:?}");
-                    ash_protocol::ResponseItem::Text("renamed".into())
-                }
-                _ => panic!("unexpected symbol tool results: {results:?}"),
-            };
-            return Ok(ash_protocol::ModelResponse {
-                output: vec![item],
-                usage: None,
-                billing: None,
-                stop_reason: ash_protocol::StopReason::Completed,
-            });
-        }
-        if matches!(&request.input[turn_start], ash_protocol::InputItem::Message(message) if message.content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text == "write without reading again")))
-        {
-            if results.is_empty() {
-                let mut write = tool_call(
+                assert_eq!(results.len(), 1);
+                assert!(results[0].is_error);
+                assert!(results[0].content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text.contains("must be read again"))));
+                return Ok(ash_protocol::ModelResponse {
+                    output: vec![ash_protocol::ResponseItem::Text("read required".into())],
+                    usage: None,
+                    billing: None,
+                    stop_reason: ash_protocol::StopReason::Completed,
+                });
+            }
+            assert!(results.iter().all(|result| !result.is_error), "{results:?}");
+            if results.len() == 2 {
+                assert!(results[1].content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text.contains("unsaved"))));
+            }
+            if results.len() == 5 {
+                assert!(results[4].content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text.contains("rewritten"))), "{results:?}");
+            }
+            let (name, arguments) = match results.len() {
+                0 => (
+                    "read_file",
+                    json!({"path": self.path, "offset":null, "limit":null}),
+                ),
+                1 => (
+                    "grep",
+                    json!({"pattern":"unsaved", "path":self.path.parent().unwrap(), "glob":"*.txt", "case_insensitive":false}),
+                ),
+                2 => (
+                    "edit",
+                    json!({"path": self.path, "old_string":"unsaved", "new_string":"edited", "replace_all":false}),
+                ),
+                3 => (
                     "write_file",
-                    json!({"path":self.path,"content":"must not overwrite\n"}),
-                );
-                write.id = ToolCallId::new("next-turn-write").unwrap();
-                return Ok(ash_protocol::ModelResponse {
-                    output: vec![ash_protocol::ResponseItem::ToolCall(write)],
-                    usage: None,
-                    billing: None,
-                    stop_reason: ash_protocol::StopReason::Completed,
-                });
-            }
-            assert_eq!(results.len(), 1);
-            assert!(results[0].is_error);
-            assert!(results[0].content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text.contains("must be read again"))));
-            return Ok(ash_protocol::ModelResponse {
-                output: vec![ash_protocol::ResponseItem::Text("read required".into())],
+                    json!({"path": self.path, "content":"rewritten\n"}),
+                ),
+                4 => {
+                    #[cfg(windows)]
+                    let (program, arguments) = (
+                        std::env::var("COMSPEC").unwrap(),
+                        vec!["/d", "/c", "type", "file.txt"],
+                    );
+                    #[cfg(not(windows))]
+                    let (program, arguments) = ("/bin/cat".to_string(), vec!["file.txt"]);
+                    (
+                        "shell-command",
+                        json!({"program":program,"arguments":arguments,"working_directory":self.path.parent().unwrap()}),
+                    )
+                }
+                _ => {
+                    return Ok(ash_protocol::ModelResponse {
+                        output: vec![ash_protocol::ResponseItem::Text("done".into())],
+                        usage: None,
+                        billing: None,
+                        stop_reason: ash_protocol::StopReason::Completed,
+                    });
+                }
+            };
+            Ok(ash_protocol::ModelResponse {
+                output: vec![ash_protocol::ResponseItem::ToolCall(tool_call(
+                    name, arguments,
+                ))],
                 usage: None,
                 billing: None,
                 stop_reason: ash_protocol::StopReason::Completed,
-            });
-        }
-        assert!(results.iter().all(|result| !result.is_error), "{results:?}");
-        if results.len() == 2 {
-            assert!(results[1].content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text.contains("unsaved"))));
-        }
-        if results.len() == 5 {
-            assert!(results[4].content.iter().any(|part| matches!(part, ash_protocol::ContentPart::Text(text) if text.contains("rewritten"))), "{results:?}");
-        }
-        let (name, arguments) = match results.len() {
-            0 => (
-                "read_file",
-                json!({"path": self.path, "offset":null, "limit":null}),
-            ),
-            1 => (
-                "grep",
-                json!({"pattern":"unsaved", "path":self.path.parent().unwrap(), "glob":"*.txt", "case_insensitive":false}),
-            ),
-            2 => (
-                "edit",
-                json!({"path": self.path, "old_string":"unsaved", "new_string":"edited", "replace_all":false}),
-            ),
-            3 => (
-                "write_file",
-                json!({"path": self.path, "content":"rewritten\n"}),
-            ),
-            4 => {
-                #[cfg(windows)]
-                let (program, arguments) = (
-                    std::env::var("COMSPEC").unwrap(),
-                    vec!["/d", "/c", "type", "file.txt"],
-                );
-                #[cfg(not(windows))]
-                let (program, arguments) = ("/bin/cat".to_string(), vec!["file.txt"]);
-                (
-                    "shell-command",
-                    json!({"program":program,"arguments":arguments,"working_directory":self.path.parent().unwrap()}),
-                )
-            }
-            _ => {
-                return Ok(ash_protocol::ModelResponse {
-                    output: vec![ash_protocol::ResponseItem::Text("done".into())],
-                    usage: None,
-                    billing: None,
-                    stop_reason: ash_protocol::StopReason::Completed,
-                });
-            }
-        };
-        Ok(ash_protocol::ModelResponse {
-            output: vec![ash_protocol::ResponseItem::ToolCall(tool_call(
-                name, arguments,
-            ))],
-            usage: None,
-            billing: None,
-            stop_reason: ash_protocol::StopReason::Completed,
+            })
         })
     }
 }
@@ -2222,36 +2277,40 @@ impl core_api::ActionPolicyService for ApproveDocuments {
     fn revision(&self) -> String {
         super::super::local_policy_revision().as_str().into()
     }
-    fn decide(
-        &self,
-        _: &ash_action_policy::ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-        Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
-            grant_id: ash_action_policy::GrantId::new("document-test"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ash_action_policy::ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
+                grant_id: ash_action_policy::GrantId::new("document-test"),
+            })
         })
     }
 }
 struct SelectedDocumentModel;
+#[async_trait::async_trait]
 impl crate::model_catalog::ModelCatalog for SelectedDocumentModel {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("fixture does not change preferences")
     }
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
         Ok(Vec::new())
     }
-    fn current_access(
+    async fn current_access(
         &self,
         _: &ash_protocol::ModelRef,
     ) -> Result<ash_protocol::ModelAccess, CoreError> {
         Ok(ash_protocol::ModelAccess::Unknown)
     }
-    fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
         Ok(Some(ash_protocol::ModelRef::new(
             ash_protocol::ProviderId::new("openai").unwrap(),
             ash_protocol::ModelId::new("gpt-6-astra").unwrap(),
@@ -2259,7 +2318,7 @@ impl crate::model_catalog::ModelCatalog for SelectedDocumentModel {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document() {
     use crate::server::AppServer;
     let directory = tempfile::tempdir().unwrap();
@@ -2272,7 +2331,9 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
         Arc::clone(&threads),
         Arc::new(DocumentWorkflowModel { path: path.clone() }),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let suite = text_edit_suite(directory.path())
         .with_text_document_editor(server.text_document_host.clone());
     let server = server
@@ -2282,14 +2343,17 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
     let mut other = server.connection();
     let next_id = std::cell::Cell::new(0);
     let call =
-        |connection: &mut crate::server::ConnectionState, method: &str, params: Value| -> Value {
+        async |connection: &mut crate::server::ConnectionState,
+               method: &str,
+               params: Value|
+               -> Value {
             next_id.set(next_id.get() + 1);
             let response: Value = serde_json::from_str(
                 &server.handle_json(
                     connection,
                     &json!({"jsonrpc":"2.0","id":next_id.get(),"method":method,"params":params})
                         .to_string(),
-                ),
+                ).await,
             )
             .unwrap();
             assert!(response.get("error").is_none(), "{response}");
@@ -2303,24 +2367,26 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
                 "textDocuments":{"version":2},
                 "agentInteractions":{"version":1,"kinds":["approval"]}
             }}),
-        );
+        )
+        .await;
     }
     let created = call(
         &mut origin,
         "session/create",
         json!({"commandId":"documents-session","title":"Edit document","access":"workspace", "executionTarget":null,"agent":{"type":"default"}}),
-    );
+    ).await;
     let session = created["session"]["sessionId"].as_str().unwrap();
     call(
         &mut origin,
         "session/thread/subscribe",
         json!({"sessionId":session,"threadId":session,"afterSequence":0}),
-    );
+    )
+    .await;
     call(
         &mut origin,
         "session/request",
         json!({"commandId":"documents-turn","sessionId":session,"request":{"type":"startTurn","threadId":session,"expectedSequence":1,"input":[{"type":"text","text":"edit this file"}]}}),
-    );
+    ).await;
     let mut live_text = "unsaved\r\n".to_string();
     let mut edits = 0;
     let mut renames = 0;
@@ -2342,7 +2408,7 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
                 &mut origin,
                 "session/request",
                 json!({"commandId":format!("documents-turn-{turn_index}"),"sessionId":session,"request":{"type":"startTurn","threadId":session,"expectedSequence":snapshot.sequence,"input":[{"type":"text","text":followup}]}}),
-            );
+            ).await;
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
@@ -2376,7 +2442,8 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
                             &mut origin,
                             "textDocument/confirmRename",
                             json!({"access":request["params"]["access"]}),
-                        );
+                        )
+                        .await;
                         live_text = "renamed\r\n".into();
                         fs::write(&path, &live_text).unwrap();
                         renames += 1;
@@ -2429,7 +2496,7 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
                         "expectedSequence":snapshot.sequence,"requestId":interaction.request_id,
                         "response":{"type":"approval","response":{"decision":"approveOnce"}}
                     }}),
-                );
+                ).await;
             }
             if snapshot.turns[turn_index].status == ash_protocol::TurnStatus::Completed {
                 break;
@@ -2444,6 +2511,6 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
     }
     assert_eq!((edits, renames, live_text.as_str()), (2, 1, "renamed\r\n"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "renamed\r\n");
-    server.close_connection(origin);
-    server.close_connection(other);
+    server.close_connection(origin).await;
+    server.close_connection(other).await;
 }

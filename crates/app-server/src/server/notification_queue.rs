@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::Weak;
+use tokio::sync::Notify;
 
 const MAX_NOTIFICATION_QUEUE_LEN: usize = 4_096;
 
@@ -44,7 +44,7 @@ pub(crate) struct NotificationQueue {
 #[derive(Debug, Default)]
 struct NotificationQueueInner {
     state: Mutex<NotificationQueueState>,
-    changed: Condvar,
+    changed: Notify,
 }
 
 #[derive(Debug)]
@@ -233,14 +233,14 @@ impl NotificationQueue {
                     initialized: false,
                     ..NotificationQueueState::default()
                 }),
-                changed: Condvar::new(),
+                changed: Notify::new(),
             }),
         }
     }
 
     pub(super) fn initialized(&self) {
         self.inner.state.lock().unwrap().initialized = true;
-        self.inner.changed.notify_all();
+        self.inner.changed.notify_waiters();
     }
 
     pub(super) async fn defer_causal_notifications<F: Future>(
@@ -292,7 +292,7 @@ impl NotificationQueue {
                 .pending;
             state.extend(pending.values);
             state.closed |= pending.closed;
-            self.inner.changed.notify_all();
+            self.inner.changed.notify_waiters();
         }
     }
 
@@ -307,7 +307,7 @@ impl NotificationQueue {
         Self {
             inner: Arc::new(NotificationQueueInner {
                 state: Mutex::new(NotificationQueueState::new(budget)),
-                changed: Condvar::new(),
+                changed: Notify::new(),
             }),
         }
     }
@@ -378,7 +378,7 @@ impl NotificationQueue {
                 state.push_value(value);
             }
             if (was_empty && !state.values.is_empty()) || state.closed {
-                self.inner.changed.notify_all();
+                self.inner.changed.notify_waiters();
             }
         }
     }
@@ -407,7 +407,7 @@ impl NotificationQueue {
         let mut state = self.inner.state.lock().unwrap();
         state.extend(immediate);
         if !state.values.is_empty() || state.closed {
-            self.inner.changed.notify_all();
+            self.inner.changed.notify_waiters();
         }
     }
 
@@ -430,7 +430,7 @@ impl NotificationQueue {
     pub(crate) fn close(&self) {
         if let Ok(mut state) = self.inner.state.lock() {
             state.closed = true;
-            self.inner.changed.notify_all();
+            self.inner.changed.notify_waiters();
         }
     }
 
@@ -453,17 +453,22 @@ impl NotificationQueueHandle {
 }
 
 impl NotificationListener {
-    pub(crate) fn wait(&self) -> bool {
-        let Ok(mut state) = self.queue.inner.state.lock() else {
-            return false;
-        };
-        while (!state.initialized || state.values.is_empty()) && !state.closed {
-            let Ok(next) = self.queue.inner.changed.wait(state) else {
-                return false;
-            };
-            state = next;
+    pub(crate) async fn wait(&self) -> bool {
+        loop {
+            let changed = self.queue.inner.changed.notified();
+            {
+                let Ok(state) = self.queue.inner.state.lock() else {
+                    return false;
+                };
+                if state.initialized && !state.values.is_empty() {
+                    return true;
+                }
+                if state.closed {
+                    return false;
+                }
+            }
+            changed.await;
         }
-        state.initialized && !state.values.is_empty()
     }
 
     #[cfg(test)]

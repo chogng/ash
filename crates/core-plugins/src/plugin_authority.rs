@@ -5,8 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
-use std::sync::mpsc;
-use std::time::Duration;
 
 use serde::Serialize;
 use sha2::Digest;
@@ -421,16 +419,14 @@ impl PluginActivationAuthority {
     }
 
     pub fn subscribe(&self) -> PluginAuthoritySubscription {
-        PluginAuthoritySubscription {
-            receiver: self.inner.subscribers.subscribe().0,
-        }
+        self.inner.subscribers.subscribe().0
     }
 
-    /// Explicit unsubscription wakes a blocking notification worker during shutdown.
+    /// Explicit unsubscription closes the notification stream during shutdown.
     pub fn subscribe_cancellable(
         &self,
     ) -> (
-        mpsc::Receiver<PluginAuthorityChange>,
+        tokio::sync::mpsc::UnboundedReceiver<PluginAuthorityChange>,
         impl FnOnce() + Send + Sync + use<>,
     ) {
         self.inner.subscribers.subscribe()
@@ -840,29 +836,14 @@ impl Drop for PluginInvocationLease {
     }
 }
 
-/// Blocking subscription to consumer-visible Plugin activation generations.
-pub struct PluginAuthoritySubscription {
-    receiver: mpsc::Receiver<PluginAuthorityChange>,
-}
+/// Ordered stream of committed changes.
+pub type PluginAuthoritySubscription = tokio::sync::mpsc::UnboundedReceiver<PluginAuthorityChange>;
 
 /// Committed authority revision and the effective runtime generation it resolved to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PluginAuthorityChange {
     pub revision: u64,
     pub activation_generation: u64,
-}
-
-impl PluginAuthoritySubscription {
-    pub fn try_recv(&self) -> Result<PluginAuthorityChange, mpsc::TryRecvError> {
-        self.receiver.try_recv()
-    }
-
-    pub fn recv_timeout(
-        &self,
-        timeout: Duration,
-    ) -> Result<PluginAuthorityChange, mpsc::RecvTimeoutError> {
-        self.receiver.recv_timeout(timeout)
-    }
 }
 
 /// Admission checks do not apply when reading or removing historical immutable records.

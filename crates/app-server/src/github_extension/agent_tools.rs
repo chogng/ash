@@ -375,26 +375,22 @@ impl GitHubTool {
         self.provider.check_available()?;
         let credentials = self.credentials.clone();
         let required = self.operation.requires_account();
-        let grant = blocking::unblock(move || -> github::Result<_> {
-            let grant = match arguments.account_id {
-                Some(id) if !id.is_empty() && id.len() <= 512 => {
-                    credentials.authorization_for(&id)?
-                }
-                Some(_) => {
-                    return Err(github::Error::InvalidInput(
-                        "Invalid GitHub account ID".into(),
-                    ));
-                }
-                None if !required => credentials.authorization()?,
-                None => {
-                    return Err(github::Error::InvalidInput(
-                        "Use the account_id returned by the preceding GitHub read".into(),
-                    ));
-                }
-            };
-            Ok(grant)
-        })
-        .await?;
+        let grant = match arguments.account_id {
+            Some(id) if !id.is_empty() && id.len() <= 512 => {
+                credentials.authorization_for(&id).await?
+            }
+            Some(_) => {
+                return Err(github::Error::InvalidInput(
+                    "Invalid GitHub account ID".into(),
+                ));
+            }
+            None if !required => credentials.authorization().await?,
+            None => {
+                return Err(github::Error::InvalidInput(
+                    "Use the account_id returned by the preceding GitHub read".into(),
+                ));
+            }
+        };
         if grant.host != HOST {
             return Err(github::Error::InvalidInput(
                 "Select a github.com account".into(),

@@ -13,7 +13,7 @@ use sha2::Sha256;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
+use tokio::sync::Mutex;
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
 
@@ -54,11 +54,8 @@ impl KimiDesktop {
         self.desktop_credential().is_ok() && self.disconnected().is_ok_and(|value| value)
     }
 
-    pub fn set_reuse_enabled(&self, enabled: bool) -> Result<(), KimiError> {
-        let _guard = self
-            .renewal
-            .lock()
-            .map_err(|_| KimiError::new("Kimi connection is unavailable"))?;
+    pub async fn set_reuse_enabled(&self, enabled: bool) -> Result<(), KimiError> {
+        let _guard = self.renewal.lock().await;
         let key = Self::disconnected_key();
         if enabled {
             self.desktop_credential()?;

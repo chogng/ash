@@ -185,16 +185,10 @@ fn authority_publishes_generation_and_fences_disconnected_bindings() {
     let definition_digest = connector.digest();
     let connector_id = connector.id().clone();
     let authority = ConnectorAuthority::in_memory([connector]).unwrap();
-    let subscription = authority.subscribe();
+    let mut subscription = authority.subscribe();
     let connection_generation = connect(&authority);
 
-    assert_eq!(
-        subscription
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap()
-            .get(),
-        2
-    );
+    assert_eq!(subscription.blocking_recv().unwrap().get(), 2);
     assert!(authority.authorizes(&connector_id, connection_generation, &definition_digest));
 
     authority

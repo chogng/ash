@@ -140,120 +140,123 @@ impl ExtensionPackagePayload for Release {
 
 struct Workflow(PathBuf, bool);
 impl core_api::ModelService for Workflow {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        let results = request
-            .input
-            .iter()
-            .filter_map(|item| match item {
-                ash_protocol::InputItem::ToolResult(result) => Some(result),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let step = results.len();
-        let (name, args) = match step {
-            0 => (
-                READ,
-                json!({"path": self.0, "page": 1, "render": true, "expected_sha256": null}),
-            ),
-            1 | 2 => {
-                assert!(!results[0].is_error, "{:?}", results[0]);
-                let [ContentPart::Text(text), ContentPart::ImageUrl { url, .. }] =
-                    results[0].content.as_slice()
-                else {
-                    panic!("missing PDF render")
-                };
-                assert!(url.starts_with("data:image/png;base64,"));
-                let page: serde_json::Value = serde_json::from_str(text).unwrap();
-                assert!(
-                    page["text"]
-                        .as_str()
-                        .unwrap()
-                        .contains("aspdf native review")
-                );
-                (
-                    WRITE,
-                    json!({"path": self.0, "page": 1, "expected_sha256": page["sha256"],
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let results = request
+                .input
+                .iter()
+                .filter_map(|item| match item {
+                    ash_protocol::InputItem::ToolResult(result) => Some(result),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let step = results.len();
+            let (name, args) = match step {
+                0 => (
+                    READ,
+                    json!({"path": self.0, "page": 1, "render": true, "expected_sha256": null}),
+                ),
+                1 | 2 => {
+                    assert!(!results[0].is_error, "{:?}", results[0]);
+                    let [ContentPart::Text(text), ContentPart::ImageUrl { url, .. }] =
+                        results[0].content.as_slice()
+                    else {
+                        panic!("missing PDF render")
+                    };
+                    assert!(url.starts_with("data:image/png;base64,"));
+                    let page: serde_json::Value = serde_json::from_str(text).unwrap();
+                    assert!(
+                        page["text"]
+                            .as_str()
+                            .unwrap()
+                            .contains("aspdf native review")
+                    );
+                    (
+                        WRITE,
+                        json!({"path": self.0, "page": 1, "expected_sha256": page["sha256"],
                     "edit": {"kind":"note", "contents":"verified", "bounds":{"x":0.1,"y":0.2,"width":0.1,"height":0.1}}}),
-                )
-            }
-            3 => {
-                assert!(!results[1].is_error, "{:?}", results[1]);
-                assert!(results[2].is_error, "stale write succeeded");
-                assert!(
-                    matches!(&results[2].content[0], ContentPart::Text(message) if message.contains("version changed")),
-                    "{:?}",
-                    results[2]
-                );
-                if !self.1 {
+                    )
+                }
+                3 => {
+                    assert!(!results[1].is_error, "{:?}", results[1]);
+                    assert!(results[2].is_error, "stale write succeeded");
+                    assert!(
+                        matches!(&results[2].content[0], ContentPart::Text(message) if message.contains("version changed")),
+                        "{:?}",
+                        results[2]
+                    );
+                    if !self.1 {
+                        return Ok(command_workflow_response(ResponseItem::Text(
+                            "checked".into(),
+                        )));
+                    }
+                    (
+                        "mcp_ash_pdf_create",
+                        json!({"path":self.0.with_file_name("new.pdf"),"source_files":[],
+                    "paper":"A4","title":"Report","blocks":[{"kind":"table","rows":[["Name","Value"],["Ash","42"]]}]}),
+                    )
+                }
+                4 => {
+                    assert!(!results[3].is_error, "{:?}", results[3]);
+                    let sources = [self.0.with_file_name("new.pdf"), self.0.clone()].map(|path| {
+                        let digest = format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
+                        json!({"path":path,"expected_sha256":digest})
+                    });
+                    (
+                        "mcp_ash_pdf_merge",
+                        json!({"path":self.0.with_file_name("merged.pdf"),"source_files":sources}),
+                    )
+                }
+                5 => {
+                    assert!(!results[4].is_error, "{:?}", results[4]);
+                    (
+                        "mcp_ash_pdf_extract_tables",
+                        json!({"path":self.0.with_file_name("merged.pdf"),"expected_sha256":null,"page":1}),
+                    )
+                }
+                6 => {
+                    assert!(!results[5].is_error, "{:?}", results[5]);
+                    let ContentPart::Text(text) = &results[5].content[0] else {
+                        panic!("expected table")
+                    };
+                    let value: serde_json::Value = serde_json::from_str(text).unwrap();
+                    assert_eq!(value["page_count"], 2);
+                    assert_eq!(value["tables"][0]["rows"][1], json!(["Ash", "42"]));
+                    (
+                        "mcp_ash_pdf_ocr",
+                        json!({"path":self.0.with_file_name("merged.pdf"),"expected_sha256":value["sha256"],"page":1,"language":"eng"}),
+                    )
+                }
+                7 => {
+                    assert!(!results[6].is_error, "{:?}", results[6]);
+                    let ContentPart::Text(text) = &results[6].content[0] else {
+                        panic!("expected OCR text")
+                    };
+                    let value: serde_json::Value = serde_json::from_str(text).unwrap();
+                    assert!(
+                        value["text"].as_str().unwrap().contains("Report"),
+                        "{value}"
+                    );
                     return Ok(command_workflow_response(ResponseItem::Text(
                         "checked".into(),
                     )));
                 }
-                (
-                    "mcp_ash_pdf_create",
-                    json!({"path":self.0.with_file_name("new.pdf"),"source_files":[],
-                    "paper":"A4","title":"Report","blocks":[{"kind":"table","rows":[["Name","Value"],["Ash","42"]]}]}),
-                )
-            }
-            4 => {
-                assert!(!results[3].is_error, "{:?}", results[3]);
-                let sources = [self.0.with_file_name("new.pdf"), self.0.clone()].map(|path| {
-                    let digest = format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
-                    json!({"path":path,"expected_sha256":digest})
-                });
-                (
-                    "mcp_ash_pdf_merge",
-                    json!({"path":self.0.with_file_name("merged.pdf"),"source_files":sources}),
-                )
-            }
-            5 => {
-                assert!(!results[4].is_error, "{:?}", results[4]);
-                (
-                    "mcp_ash_pdf_extract_tables",
-                    json!({"path":self.0.with_file_name("merged.pdf"),"expected_sha256":null,"page":1}),
-                )
-            }
-            6 => {
-                assert!(!results[5].is_error, "{:?}", results[5]);
-                let ContentPart::Text(text) = &results[5].content[0] else {
-                    panic!("expected table")
-                };
-                let value: serde_json::Value = serde_json::from_str(text).unwrap();
-                assert_eq!(value["page_count"], 2);
-                assert_eq!(value["tables"][0]["rows"][1], json!(["Ash", "42"]));
-                (
-                    "mcp_ash_pdf_ocr",
-                    json!({"path":self.0.with_file_name("merged.pdf"),"expected_sha256":value["sha256"],"page":1,"language":"eng"}),
-                )
-            }
-            7 => {
-                assert!(!results[6].is_error, "{:?}", results[6]);
-                let ContentPart::Text(text) = &results[6].content[0] else {
-                    panic!("expected OCR text")
-                };
-                let value: serde_json::Value = serde_json::from_str(text).unwrap();
-                assert!(
-                    value["text"].as_str().unwrap().contains("Report"),
-                    "{value}"
-                );
-                return Ok(command_workflow_response(ResponseItem::Text(
-                    "checked".into(),
-                )));
-            }
-            _ => unreachable!(),
-        };
-        Ok(command_workflow_response(ResponseItem::ToolCall(
-            ToolCall {
-                id: ToolCallId::new(format!("pdf-step-{step}")).unwrap(),
-                name: ToolName::new(name).unwrap(),
-                arguments: args,
-            },
-        )))
+                _ => unreachable!(),
+            };
+            Ok(command_workflow_response(ResponseItem::ToolCall(
+                ToolCall {
+                    id: ToolCallId::new(format!("pdf-step-{step}")).unwrap(),
+                    name: ToolName::new(name).unwrap(),
+                    arguments: args,
+                },
+            )))
+        })
     }
 }
 
@@ -326,7 +329,7 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
         .into_tool_source()
         .unwrap();
     let write_key = std::cell::RefCell::new(BTreeMap::new());
-    let compose = || {
+    let compose = async || {
         let catalog = ExtensionsConnectorCatalog::from_manager_with_runtimes(
             manager.clone(),
             Some(policy.clone()),
@@ -345,6 +348,7 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
             Arc::new(ash_secrets::MemorySecretStore::default()),
             catalog.provider(),
         )
+        .await
         .unwrap();
         let mut sources = vec![local.clone()];
         if let Some(mcp) = mcp {
@@ -379,7 +383,7 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
         names.sort();
         names
     };
-    assert!(names(&compose()).is_empty());
+    assert!(names(&compose().await).is_empty());
     let installed = manager
         .install(InstallPackageRequest {
             package_id: PACKAGE.into(),
@@ -414,7 +418,7 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
             )
             .unwrap()
     };
-    let active = compose();
+    let active = compose().await;
     let mut expected = vec![WRITE, READ];
     if extended {
         expected.extend([
@@ -432,15 +436,31 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
             name: ToolName::new("mcp_ash_pdf_merge").unwrap(),
             arguments: json!({"path":target,"source_files":[{"path":file,"expected_sha256":"1".repeat(64)},{"path":path,"expected_sha256":"2".repeat(64)}]}),
         };
-        assert!(active.tools.prepare(&merge(&path)).is_ok());
         assert!(
             active
                 .tools
-                .prepare(&merge(&root.path().join("policy.json")))
+                .prepare_with_facts(&merge(&path), &ash_core::ToolExecutionFacts::test_turn())
+                .await
+                .is_ok()
+        );
+        assert!(
+            active
+                .tools
+                .prepare_with_facts(
+                    &merge(&root.path().join("policy.json")),
+                    &ash_core::ToolExecutionFacts::test_turn()
+                )
+                .await
                 .is_err()
         );
         fs::write(&target, []).unwrap();
-        assert!(active.tools.prepare(&merge(&path)).is_err());
+        assert!(
+            active
+                .tools
+                .prepare_with_facts(&merge(&path), &ash_core::ToolExecutionFacts::test_turn())
+                .await
+                .is_err()
+        );
     }
     assert_eq!(names(&active), expected);
     let read = ToolCall {
@@ -448,10 +468,22 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
         name: ToolName::new(READ).unwrap(),
         arguments: json!({"path":path, "page":1, "render":false, "expected_sha256":null}),
     };
-    assert!(active.tools.prepare(&read).is_ok());
+    assert!(
+        active
+            .tools
+            .prepare_with_facts(&read, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .is_ok()
+    );
     let mut outside = read.clone();
     outside.arguments["path"] = json!(root.path().join("policy.json"));
-    assert!(active.tools.prepare(&outside).is_err());
+    assert!(
+        active
+            .tools
+            .prepare_with_facts(&outside, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .is_err()
+    );
     let permission = |value| {
         policy
             .set_tool_permission(PACKAGE, &write_key.borrow(), value, policy.generation())
@@ -459,15 +491,21 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
     };
     permission(ash_core_plugins::BuiltInToolPermission::Deny);
     expected.retain(|&name| name != WRITE);
-    assert_eq!(names(&compose()), expected);
+    assert_eq!(names(&compose().await), expected);
     // Trusting the tool never approves rewriting a specific file.
     permission(ash_core_plugins::BuiltInToolPermission::Allow);
     set(EditorExtensionPolicyAction::Disable);
-    assert!(active.tools.prepare(&read).is_err());
-    assert!(names(&compose()).is_empty());
+    assert!(
+        active
+            .tools
+            .prepare_with_facts(&read, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .is_err()
+    );
+    assert!(names(&compose().await).is_empty());
     drop(active);
     set(EditorExtensionPolicyAction::Enable);
-    let combined = compose();
+    let combined = compose().await;
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
         ash_core::InMemoryThreadStore::default(),
     )));
@@ -561,8 +599,14 @@ async fn pdf_marketplace_lifecycle_and_approved_writes() {
             mode: UninstallMode::WhenUnused,
         })
         .unwrap();
-    assert!(combined.tools.prepare(&read).is_err());
-    assert!(names(&compose()).is_empty());
+    assert!(
+        combined
+            .tools
+            .prepare_with_facts(&read, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .is_err()
+    );
+    assert!(names(&compose().await).is_empty());
     let (page, _, _) = ash_pdf::PdfService::installed()
         .process(
             &fs::read(path).unwrap(),

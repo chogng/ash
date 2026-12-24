@@ -5,8 +5,8 @@ use crate::test_support::Transport;
 use async_utils::CancellationSource;
 use serde_json::json;
 
-#[test]
-fn completed_task_fixture_extracts_only_user_and_assistant_text_and_the_pr_diff() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn completed_task_fixture_extracts_only_user_and_assistant_text_and_the_pr_diff() {
     let client = Transport::response(
         200,
         include_str!("../../tests/fixtures/task_completed.json"),
@@ -15,6 +15,7 @@ fn completed_task_fixture_extracts_only_user_and_assistant_text_and_the_pr_diff(
     let details = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_task("completed", &CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(
         details.user_text_prompt().as_deref(),
@@ -33,13 +34,14 @@ fn completed_task_fixture_extracts_only_user_and_assistant_text_and_the_pr_diff(
     assert_eq!(details.assistant_error_message(), None);
 }
 
-#[test]
-fn failed_task_fixture_preserves_error_without_inventing_content() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_task_fixture_preserves_error_without_inventing_content() {
     let client = Transport::response(200, include_str!("../../tests/fixtures/task_failed.json"));
     let target = target(BASE_URL);
     let details = Client::new(&client, &target, RouteStyle::ChatGpt)
         .unwrap()
         .read_task("failed", &CancellationSource::new().token())
+        .await
         .unwrap();
     assert!(details.data.task.archived);
     assert_eq!(details.user_text_prompt(), None);
@@ -51,8 +53,8 @@ fn failed_task_fixture_preserves_error_without_inventing_content() {
     );
 }
 
-#[test]
-fn task_queries_encode_components_and_preserve_turn_content() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_queries_encode_components_and_preserve_turn_content() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let client = Transport::response(
@@ -70,6 +72,7 @@ fn task_queries_encode_components_and_preserve_turn_content() {
             },
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(list.cursor.as_deref(), Some("next"));
     assert!(list.items[0].has_unread_turn);
@@ -85,7 +88,7 @@ fn task_queries_encode_components_and_preserve_turn_content() {
     });
     let client = Transport::response(200, &body.to_string());
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
-    let details = backend.read_task("task /?#%", &token).unwrap();
+    let details = backend.read_task("task /?#%", &token).await.unwrap();
     assert_eq!(details.user_text_prompt().as_deref(), Some("One\n\nTwo"));
     assert_eq!(details.assistant_text_messages(), ["Done", "Log"]);
     assert_eq!(details.unified_diff(), Some("selected diff"));
@@ -99,7 +102,7 @@ fn task_queries_encode_components_and_preserve_turn_content() {
     );
     for id in ["", " ", ".", ".."] {
         assert_eq!(
-            backend.read_task(id, &token),
+            backend.read_task(id, &token).await,
             Err(RequestError::InvalidRequest)
         );
     }
@@ -112,6 +115,7 @@ fn task_queries_encode_components_and_preserve_turn_content() {
     assert_eq!(
         backend
             .list_sibling_turns("task/1", "turn?1", &token)
+            .await
             .unwrap()
             .sibling_turns[0]
             .turn_status
@@ -125,8 +129,8 @@ fn task_queries_encode_components_and_preserve_turn_content() {
     );
 }
 
-#[test]
-fn task_details_and_attempts_preserve_metadata_used_for_display_and_ordering() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_details_and_attempts_preserve_metadata_used_for_display_and_ordering() {
     let token = CancellationSource::new().token();
     for route in [RouteStyle::Codex, RouteStyle::ChatGpt] {
         let target = target(BASE_URL);
@@ -145,7 +149,7 @@ fn task_details_and_attempts_preserve_metadata_used_for_display_and_ordering() {
         });
         let client = Transport::response(200, &body.to_string());
         let backend = Client::new(&client, &target, route).unwrap();
-        let details = backend.read_task("task-1", &token).unwrap();
+        let details = backend.read_task("task-1", &token).await.unwrap();
         assert_eq!(details.data.task.title, "Review parser");
         assert_eq!(details.data.task.created_at, Some(1750000000.125));
         assert_eq!(details.data.task.updated_at, Some(1750000020.5));
@@ -186,14 +190,15 @@ fn task_details_and_attempts_preserve_metadata_used_for_display_and_ordering() {
         let backend = Client::new(&client, &target, route).unwrap();
         let attempts = backend
             .list_sibling_turns("task-1", "turn-1", &token)
+            .await
             .unwrap();
         assert_eq!(attempts.sibling_turns[0].created_at, Some(1750000010.25));
         assert_eq!(attempts.sibling_turns[1].created_at, None);
     }
 }
 
-#[test]
-fn task_details_reject_missing_metadata_and_other_task_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_details_reject_missing_metadata_and_other_task_identity() {
     let token = CancellationSource::new().token();
     let target = target(BASE_URL);
     for body in [
@@ -205,14 +210,14 @@ fn task_details_reject_missing_metadata_and_other_task_identity() {
         let client = Transport::response(200, body);
         let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
         assert_eq!(
-            backend.read_task("task-1", &token),
+            backend.read_task("task-1", &token).await,
             Err(RequestError::InvalidResponse)
         );
     }
 }
 
-#[test]
-fn task_creation_preserves_payload_and_requires_an_unambiguous_task_id() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_creation_preserves_payload_and_requires_an_unambiguous_task_id() {
     let target = target(BASE_URL);
     let token = CancellationSource::new().token();
     let payload = json!({"environment_id":"env-1","input_items":[{"type":"message","content":["Implement"]}],"metadata":{"best_of_n":2}});
@@ -222,6 +227,7 @@ fn task_creation_preserves_payload_and_requires_an_unambiguous_task_id() {
         assert_eq!(
             backend
                 .create_task(payload.as_object().unwrap(), &token)
+                .await
                 .unwrap(),
             "new"
         );
@@ -241,7 +247,8 @@ fn task_creation_preserves_payload_and_requires_an_unambiguous_task_id() {
         assert_eq!(
             Client::new(&client, &target, RouteStyle::ChatGpt)
                 .unwrap()
-                .create_task(payload.as_object().unwrap(), &token),
+                .create_task(payload.as_object().unwrap(), &token)
+                .await,
             Err(RequestError::InvalidResponse)
         );
     }

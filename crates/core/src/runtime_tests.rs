@@ -11,7 +11,6 @@ use ash_protocol::AgentResponse;
 use ash_protocol::ApprovalMode;
 use ash_protocol::CommandId;
 use ash_protocol::ModelRequest;
-use ash_protocol::ModelResponse;
 use ash_protocol::RequestId;
 use ash_protocol::RequestUserInput;
 use ash_protocol::RequestUserInputResponse;
@@ -43,17 +42,21 @@ use std::sync::atomic::Ordering;
 #[tokio::test]
 async fn client_goal_creation_uses_the_configured_default_before_the_first_turn() {
     struct GoalModel;
+    #[async_trait::async_trait]
     impl ModelService for GoalModel {
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            panic!("recording a Goal must not invoke a model");
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                panic!("recording a Goal must not invoke a model");
+            })
         }
 
-        fn reasoning_config(
+        async fn reasoning_config(
             &self,
             selection: ModelSelection<'_>,
             requested: Option<ash_protocol::ReasoningEffort>,
@@ -101,13 +104,14 @@ async fn client_goal_creation_uses_the_configured_default_before_the_first_turn(
 
 struct UnusedModel;
 impl ModelService for UnusedModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        panic!("the recording execution backend must own dispatch")
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move { panic!("the recording execution backend must own dispatch") })
     }
 }
 #[derive(Clone, Copy, PartialEq)]

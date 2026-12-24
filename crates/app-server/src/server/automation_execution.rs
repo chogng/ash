@@ -22,7 +22,6 @@ use core_api::AgentRuntime;
 use core_api::CoreError;
 use core_api::StartThreadRequest;
 use thread_store::ThreadEventPrecondition;
-use tokio_util::context::RuntimeExt as _;
 
 impl AppServer {
     /// Called after archiving has committed the Session's terminal events and before deleting
@@ -36,7 +35,7 @@ impl AppServer {
         };
         let now = ash_automation::now().map_err(automation_error)?;
         let mut changed = false;
-        for plan in store.list().map_err(automation_error)? {
+        for plan in store.list().await.map_err(automation_error)? {
             if plan.status == ash_protocol::AutomationStatus::Enabled
                 && plan.definition.condition.is_some()
                 && matches!(&plan.definition.session, AutomationSession::Continue { session_id: target, .. } if target == session_id)
@@ -57,11 +56,12 @@ impl AppServer {
                         },
                         now,
                     )
+                    .await
                     .map_err(automation_error)?;
                 changed = true;
             }
         }
-        for mut run in store.active_runs().map_err(automation_error)? {
+        for mut run in store.active_runs().await.map_err(automation_error)? {
             let target_session = match &run.session_id {
                 Some(id) => Some(id.clone()),
                 None => match &run.definition.session {
@@ -85,7 +85,7 @@ impl AppServer {
             run.status = AutomationRunStatus::Stopped;
             run.finished_at = Some(now);
             run.message = None;
-            store.observe(&run).map_err(automation_error)?;
+            store.observe(&run).await.map_err(automation_error)?;
             changed = true;
         }
         if changed {
@@ -102,7 +102,7 @@ impl AppServer {
         };
         let now = ash_automation::now().map_err(automation_error)?;
         let mut changed = false;
-        for run in store.active_runs().map_err(automation_error)? {
+        for run in store.active_runs().await.map_err(automation_error)? {
             if run.status != AutomationRunStatus::Stopping {
                 continue;
             }
@@ -114,7 +114,7 @@ impl AppServer {
                     observed.message = Some(error);
                     observed
                 });
-            store.observe(&observed).map_err(automation_error)?;
+            store.observe(&observed).await.map_err(automation_error)?;
             changed = true;
         }
         if changed {
@@ -171,7 +171,10 @@ impl AppServer {
         // Always reload the durable stop/event state; the scheduler's snapshot may predate a write.
         let current;
         let run = if let Some(store) = self.automation_processor.store() {
-            current = store.get_run(&run.id).map_err(|error| error.to_string())?;
+            current = store
+                .get_run(&run.id)
+                .await
+                .map_err(|error| error.to_string())?;
             &current
         } else {
             run
@@ -182,12 +185,15 @@ impl AppServer {
         if run.status != AutomationRunStatus::Stopping
             && !self.artifact_binding_is_current(&run.definition).await?
         {
-            self.pause_follow_up(run, now)?;
+            self.pause_follow_up(run, now).await?;
             let store = self
                 .automation_processor
                 .store()
                 .ok_or("Automation store unavailable")?;
-            let stopping = store.stop_run(&run.id).map_err(|error| error.to_string())?;
+            let stopping = store
+                .stop_run(&run.id)
+                .await
+                .map_err(|error| error.to_string())?;
             return Box::pin(self.advance_automation_run(&stopping, now)).await;
         }
         let mut observed = run.clone();
@@ -310,6 +316,7 @@ impl AppServer {
                         .store()
                         .ok_or("Automation store unavailable")?
                         .get_run(&run.id)
+                        .await
                         .map_err(|error| error.to_string())?;
                     observed.status = if latest.status == AutomationRunStatus::Stopping {
                         AutomationRunStatus::Stopped
@@ -335,7 +342,7 @@ impl AppServer {
                     )));
                 }
                 if let Some(condition) = &run.definition.condition {
-                    self.validate_follow_up_account(condition).map_err(|message| RpcError::with_details(
+                    self.validate_follow_up_account(condition).await.map_err(|message| RpcError::with_details(
                         -32030, ash_app_server_protocol::protocol::error::AppServerErrorName::AccountAuthenticationRequired, message,
                     ))?;
                 }
@@ -412,7 +419,7 @@ impl AppServer {
                     ) {
                         // Admission rejected before any receipt was written. Retire the plan
                         // only after releasing AutomationStore's dispatch mutex.
-                        self.pause_follow_up(run, now)?;
+                        self.pause_follow_up(run, now).await?;
                         observed.status = AutomationRunStatus::Stopped;
                         observed.finished_at = Some(now);
                         return Ok(observed);
@@ -498,7 +505,7 @@ impl AppServer {
                     })
                 });
                 if changed {
-                    self.demote_agent_merge(run, now)?;
+                    self.demote_agent_merge(run, now).await?;
                 }
             }
             observed.message = turn.failure.as_ref().map(|error| error.message.clone());
@@ -529,7 +536,7 @@ impl AppServer {
 
     /// Keeps recovery admission under the automation store's dispatch guard while the server
     /// assembly owns the concrete turn submission. Accepted commands remain replayable.
-    pub(super) async fn with_workflow_recovery_admission<T, F>(
+    pub(super) async fn with_workflow_recovery_admission<T, F, Fut>(
         &self,
         thread: &ThreadId,
         command: &CommandId,
@@ -537,10 +544,11 @@ impl AppServer {
         submit: F,
     ) -> Result<T, CoreError>
     where
-        F: AsyncFnOnce(Option<&ThreadEventPrecondition>) -> Result<T, CoreError>,
+        F: FnOnce(Option<ThreadEventPrecondition>) -> Fut,
+        Fut: Future<Output = Result<T, CoreError>> + Send,
     {
         if !is_automation_start(command) {
-            return submit(precondition).await;
+            return submit(precondition.cloned()).await;
         }
 
         let revoked =
@@ -552,7 +560,7 @@ impl AppServer {
                 .await?
                 .is_some()
             {
-                submit(precondition).await
+                submit(precondition.cloned()).await
             } else {
                 Err(revoked())
             }
@@ -564,11 +572,12 @@ impl AppServer {
             .await?
             .is_some()
         {
-            return submit(precondition).await;
+            return submit(precondition.cloned()).await;
         }
         let store = self.automation_processor.store().ok_or_else(revoked)?;
         let run = store
             .active_runs()
+            .await
             .map_err(|error| CoreError::Journal(error.to_string()))?
             .into_iter()
             .find(|run| command_id(AUTOMATION_START_ACTION, &run.id).as_ref() == Ok(command));
@@ -584,7 +593,7 @@ impl AppServer {
         let mut submit = Some(submit);
         match store
             .dispatch_if_current(&run.id, async || {
-                submit.take().expect("one admission")(original.as_ref()).await
+                submit.take().expect("one admission")(original).await
             })
             .await
             .map_err(|error| CoreError::Journal(error.to_string()))?
@@ -657,13 +666,14 @@ impl AppServer {
             == Some(expected))
     }
 
-    fn pause_follow_up(&self, run: &AutomationRun, now: UnixMillis) -> Result<(), String> {
+    async fn pause_follow_up(&self, run: &AutomationRun, now: UnixMillis) -> Result<(), String> {
         let store = self
             .automation_processor
             .store()
             .ok_or("Automation store unavailable")?;
         let Some(plan) = store
             .list()
+            .await
             .map_err(|error| error.to_string())?
             .into_iter()
             .find(|plan| {
@@ -674,16 +684,19 @@ impl AppServer {
         else {
             return Ok(());
         };
-        match store.write(
-            &ash_automation::AutomationWrite {
-                command_id: command_id("retire-binding", &run.id)?.to_string(),
-                id: plan.id,
-                expected_revision: plan.revision,
-                definition: plan.definition,
-                status: ash_protocol::AutomationStatus::Paused,
-            },
-            now,
-        ) {
+        match store
+            .write(
+                &ash_automation::AutomationWrite {
+                    command_id: command_id("retire-binding", &run.id)?.to_string(),
+                    id: plan.id,
+                    expected_revision: plan.revision,
+                    definition: plan.definition,
+                    status: ash_protocol::AutomationStatus::Paused,
+                },
+                now,
+            )
+            .await
+        {
             Ok(_) => self.updates.publish_automation_changed(),
             // A concurrent explicit edit or stop won the revision.
             Err(
@@ -695,7 +708,7 @@ impl AppServer {
         Ok(())
     }
 
-    fn validate_follow_up_account(
+    async fn validate_follow_up_account(
         &self,
         condition: &ash_protocol::AutomationCondition,
     ) -> Result<(), String> {
@@ -717,6 +730,7 @@ impl AppServer {
             .as_ref()
             .ok_or("GitHub accounts unavailable")?
             .accounts()
+            .await
             .map_err(|error| error.to_string())?;
         if !accounts.iter().any(|account| {
             account.id == *account_id
@@ -759,7 +773,7 @@ impl AppServer {
         else {
             return Err("Missing Agent Merge source session".into());
         };
-        self.validate_follow_up_account(condition)?;
+        self.validate_follow_up_account(condition).await?;
         let Some(turn) = self
             .agent_runtime()
             .accepted_turn(thread_id, submitted)
@@ -790,7 +804,7 @@ impl AppServer {
                     })
                 });
                 if !queued {
-                    self.pause_follow_up(run, now)?;
+                    self.pause_follow_up(run, now).await?;
                 }
             }
             return Ok(());
@@ -817,11 +831,11 @@ impl AppServer {
                     .then_some((number, artifact?))
                 });
         let Some((number, artifact_id)) = created.next() else {
-            self.pause_follow_up(run, now)?;
+            self.pause_follow_up(run, now).await?;
             return Ok(());
         };
         if created.next().is_some() {
-            self.pause_follow_up(run, now)?;
+            self.pause_follow_up(run, now).await?;
             return Ok(());
         }
         let mut definition = run.definition.clone();
@@ -839,16 +853,19 @@ impl AppServer {
             .automation_processor
             .store()
             .ok_or("Automation store unavailable")?;
-        match store.write(
-            &ash_automation::AutomationWrite {
-                id: run.automation_id.clone(),
-                expected_revision: run.revision,
-                command_id: command_id("bind-created-pr", &run.id)?.to_string(),
-                definition,
-                status: ash_protocol::AutomationStatus::Enabled,
-            },
-            now,
-        ) {
+        match store
+            .write(
+                &ash_automation::AutomationWrite {
+                    id: run.automation_id.clone(),
+                    expected_revision: run.revision,
+                    command_id: command_id("bind-created-pr", &run.id)?.to_string(),
+                    definition,
+                    status: ash_protocol::AutomationStatus::Enabled,
+                },
+                now,
+            )
+            .await
+        {
             Ok(_) => self.updates.publish_automation_changed(),
             Err(
                 ash_automation::AutomationError::Conflict
@@ -860,7 +877,7 @@ impl AppServer {
     }
 
     /// Keep the displayed policy in sync with the authority that remains after a repair.
-    fn demote_agent_merge(&self, run: &AutomationRun, now: UnixMillis) -> Result<(), String> {
+    async fn demote_agent_merge(&self, run: &AutomationRun, now: UnixMillis) -> Result<(), String> {
         let store = self
             .automation_processor
             .store()
@@ -873,16 +890,19 @@ impl AppServer {
         {
             policy.merge_pull_request = ash_protocol::AgentMergeBehavior::Never;
         }
-        match store.write(
-            &ash_automation::AutomationWrite {
-                id: run.automation_id.clone(),
-                expected_revision: run.revision,
-                command_id: command_id("merge-demote", &run.id)?.to_string(),
-                definition,
-                status: ash_protocol::AutomationStatus::Enabled,
-            },
-            now,
-        ) {
+        match store
+            .write(
+                &ash_automation::AutomationWrite {
+                    id: run.automation_id.clone(),
+                    expected_revision: run.revision,
+                    command_id: command_id("merge-demote", &run.id)?.to_string(),
+                    definition,
+                    status: ash_protocol::AutomationStatus::Enabled,
+                },
+                now,
+            )
+            .await
+        {
             Ok(_) => self.updates.publish_automation_changed(),
             Err(
                 ash_automation::AutomationError::Conflict
@@ -969,49 +989,47 @@ impl AppServer {
         outcome.message = Some(match admission {
             Err(error) => format!("Agent Merge could not admit this commit: {error}"),
             Ok(()) => {
-                super::request_dispatch::runtime()
-                    .map_err(|e| e.to_string())?
-                    .wrap(async {
-                        let result = tokio::time::timeout(
-                            std::time::Duration::from_secs(30),
-                            client.merge_pull_request(repository, *number, head, method),
-                        )
-                        .await;
-                        Ok::<_, String>(match result {
-                            Ok(Ok(result)) => {
+                async {
+                    let result = tokio::time::timeout(
+                        std::time::Duration::from_secs(30),
+                        client.merge_pull_request(repository, *number, head, method),
+                    )
+                    .await;
+                    Ok::<_, String>(match result {
+                        Ok(Ok(result)) => {
+                            actions
+                                .finish_artifact_action(&operation, result.merged)
+                                .await
+                                .map_err(|error| error.to_string())?;
+                            if result.merged {
+                                outcome.status = AutomationRunStatus::Completed;
+                            }
+                            result.message
+                        }
+                        Ok(Err(error)) => {
+                            if matches!(
+                                error,
+                                github::Error::InvalidInput(_)
+                                    | github::Error::AuthenticationRequired
+                                    | github::Error::PermissionDenied
+                                    | github::Error::RateLimited
+                                    | github::Error::NotFound
+                                    | github::Error::Conflict(_)
+                            ) {
                                 actions
-                                    .finish_artifact_action(&operation, result.merged)
+                                    .finish_artifact_action(&operation, false)
                                     .await
-                                    .map_err(|error| error.to_string())?;
-                                if result.merged {
-                                    outcome.status = AutomationRunStatus::Completed;
-                                }
-                                result.message
+                                    .map_err(|e| e.to_string())?;
                             }
-                            Ok(Err(error)) => {
-                                if matches!(
-                                    error,
-                                    github::Error::InvalidInput(_)
-                                        | github::Error::AuthenticationRequired
-                                        | github::Error::PermissionDenied
-                                        | github::Error::RateLimited
-                                        | github::Error::NotFound
-                                        | github::Error::Conflict(_)
-                                ) {
-                                    actions
-                                        .finish_artifact_action(&operation, false)
-                                        .await
-                                        .map_err(|e| e.to_string())?;
-                                }
-                                format!("GitHub merge response: {error}")
-                            }
-                            Err(_) => "GitHub merge response was not confirmed".into(),
-                        })
+                            format!("GitHub merge response: {error}")
+                        }
+                        Err(_) => "GitHub merge response was not confirmed".into(),
                     })
-                    .await?
+                }
+                .await?
             }
         });
-        self.pause_follow_up(run, now)?;
+        self.pause_follow_up(run, now).await?;
         Ok(Some(outcome))
     }
 
@@ -1046,46 +1064,47 @@ impl AppServer {
                 .condition
                 .as_ref()
                 .ok_or("Missing provider condition")?,
-        )?;
+        )
+        .await?;
         let source = ash_async_utils::CancellationSource::new();
         let _guard = source.cancel_on_drop();
         let client = self
             .github_processor()
             .map_err(|error| format!("{:?}", error.message))?
             .selected_client(&source.token(), account_id)
+            .await
             .map_err(|error| format!("{:?}", error.message))?;
         let repository = github::Repository::new(host.clone(), owner.clone(), repository.clone())
             .map_err(|error| error.to_string())?;
-        let observation = super::request_dispatch::runtime()
-            .map_err(|error| error.to_string())?
-            .wrap(async {
-                tokio::time::timeout(std::time::Duration::from_secs(30), async {
-                    match agent_merge {
-                        Some(policy) => {
-                            client
-                                .agent_merge_follow_up(
-                                    &repository,
-                                    *number,
-                                    &policy.head_repository,
-                                    &policy.head_branch,
-                                    &policy.base_branch,
-                                )
-                                .await
-                        }
-                        None => client.pull_request_follow_up(&repository, *number).await,
+        let observation = async {
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                match agent_merge {
+                    Some(policy) => {
+                        client
+                            .agent_merge_follow_up(
+                                &repository,
+                                *number,
+                                &policy.head_repository,
+                                &policy.head_branch,
+                                &policy.base_branch,
+                            )
+                            .await
                     }
-                })
-                .await
+                    None => client.pull_request_follow_up(&repository, *number).await,
+                }
             })
             .await
-            .map_err(|_| "PR follow-up observation timed out".to_owned())?
-            .map_err(|error| error.to_string())?;
+        }
+        .await
+        .map_err(|_| "PR follow-up observation timed out".to_owned())?
+        .map_err(|error| error.to_string())?;
         self.validate_follow_up_account(
             run.definition
                 .condition
                 .as_ref()
                 .ok_or("Missing provider condition")?,
-        )?;
+        )
+        .await?;
         let store = self
             .automation_processor
             .store()
@@ -1102,12 +1121,12 @@ impl AppServer {
             && policy.merge_pull_request == ash_protocol::AgentMergeBehavior::IfUnchanged
             && head.is_some_and(|head| head != &policy.approved_head)
         {
-            self.demote_agent_merge(run, now)?;
+            self.demote_agent_merge(run, now).await?;
             return Ok(None);
         }
         match observation {
             github::PullRequestFollowUp::Closed => {
-                self.pause_follow_up(run, now)?;
+                self.pause_follow_up(run, now).await?;
                 Ok(None)
             }
             github::PullRequestFollowUp::MergeReady { head, method } => {
@@ -1136,9 +1155,10 @@ impl AppServer {
                                 run.revision,
                                 &head,
                             )
+                            .await
                             .map_err(|error| error.to_string())?
                     {
-                        self.pause_follow_up(run, now)?;
+                        self.pause_follow_up(run, now).await?;
                         return Ok(None);
                     }
                     let evidence = ContentDigest::sha256(context.as_bytes());
@@ -1156,12 +1176,14 @@ impl AppServer {
                     .unwrap_or(ash_protocol::AutomationEvent { key, context });
                 if !store
                     .claim_event(&run.id, event)
+                    .await
                     .map_err(|error| error.to_string())?
                 {
                     return Ok(None);
                 }
                 store
                     .get_run(&run.id)
+                    .await
                     .map(Some)
                     .map_err(|error| error.to_string())
             }

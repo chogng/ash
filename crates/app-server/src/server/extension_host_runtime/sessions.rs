@@ -53,14 +53,20 @@ struct InvocationSession {
 pub(super) struct ProfileResultCleanup {
     supervisor: ExtensionHostSupervisor,
     target: ExtensionInvocationTarget,
+    invocations: super::BackgroundHandle,
 }
 
 impl ProfileResultCleanup {
     pub(super) fn new(
         supervisor: ExtensionHostSupervisor,
         target: ExtensionInvocationTarget,
+        invocations: super::BackgroundHandle,
     ) -> Self {
-        Self { supervisor, target }
+        Self {
+            supervisor,
+            target,
+            invocations,
+        }
     }
 
     fn discard(&self, payload: &Value) {
@@ -78,42 +84,37 @@ impl ProfileResultCleanup {
         let target = self.target;
         // A session is often dropped under its store lock. Dispatch and wait outside
         // that lock because a registration event can re-enter the runtime session owner.
-        if std::thread::Builder::new()
-            .name("ash-terminal-profile-cleanup".into())
-            .spawn(move || {
-                let snapshot = supervisor.snapshot();
-                if snapshot.status != ExtensionHostStatus::Ready
-                    || snapshot.incarnation != target.incarnation.get()
-                    || snapshot.activation_generation != target.activation_generation.get()
-                    || !snapshot.registrations.iter().any(|entry| {
-                        entry.registration_id == registration_id
-                            && matches!(entry.kind, RegistrationKind::TerminalPty {})
-                    })
-                {
-                    return;
-                }
-                let deadline = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as u64
-                    + 5_000;
-                // The existing fenced entry may recover a crashed host, but this close
-                // can never be replayed into that replacement incarnation.
-                let invocation = ExtensionInvocation {
-                    registration_id,
-                    operation: "closeTaskTerminal".into(),
-                    payload: serde_json::json!({"ptyId": pty_id}),
-                    deadline_unix_millis: NonZeroU64::new(deadline)
-                        .expect("cleanup deadline is positive"),
-                };
-                if let Ok(handle) = supervisor.begin_fenced_invoke(target, invocation) {
-                    let _ = handle.wait();
-                }
-            })
-            .is_err()
-        {
-            log::warn!("failed to start discarded terminal profile cleanup");
-        }
+        self.invocations.spawn(move |stop| async move {
+            let snapshot = supervisor.snapshot();
+            if snapshot.status != ExtensionHostStatus::Ready
+                || snapshot.incarnation != target.incarnation.get()
+                || snapshot.activation_generation != target.activation_generation.get()
+                || !snapshot.registrations.iter().any(|entry| {
+                    entry.registration_id == registration_id
+                        && matches!(entry.kind, RegistrationKind::TerminalPty {})
+                })
+            {
+                return;
+            }
+            let deadline = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64
+                + 5_000;
+            // The existing fenced entry may recover a crashed host, but this close
+            // can never be replayed into that replacement incarnation.
+            let invocation = ExtensionInvocation {
+                registration_id,
+                operation: "closeTaskTerminal".into(),
+                payload: serde_json::json!({"ptyId": pty_id}),
+                deadline_unix_millis: NonZeroU64::new(deadline)
+                    .expect("cleanup deadline is positive"),
+            };
+            if let Ok(handle) = supervisor.begin_fenced_invoke(target, invocation).await {
+                let token = stop.token();
+                let _ = handle.wait_while(|| !token.is_cancelled()).await;
+            }
+        });
     }
 }
 

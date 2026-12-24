@@ -66,7 +66,7 @@ impl Request {
         }
     }
 
-    pub(super) fn execute(self) -> Completion {
+    pub(super) async fn execute(self) -> Completion {
         match self {
             Self::Start {
                 client,
@@ -80,9 +80,10 @@ impl Request {
                         unavailable: None,
                     }]
                 })
+                .await
                 .map(Box::new),
             ),
-            Self::Stop { mut recording } => Completion::Stopped(recording.stop().map(|_| ())),
+            Self::Stop { mut recording } => Completion::Stopped(recording.stop().await.map(|_| ())),
         }
     }
 }

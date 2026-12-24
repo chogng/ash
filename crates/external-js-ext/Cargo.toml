@@ -21,6 +21,7 @@ v8 = { workspace = true, features = ["v8_enable_sandbox"] }
 ash-sandboxing.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 host = { package = "ash-external-ext", path = "../external-ext" }
 ash-file-system.workspace = true
 ash-file-access.workspace = true

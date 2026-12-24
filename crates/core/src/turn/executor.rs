@@ -91,6 +91,7 @@ use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
+use tokio::runtime::Handle;
 
 /// Executes provider-independent model and tool steps for one already-started Turn.
 ///
@@ -100,6 +101,7 @@ use std::time::UNIX_EPOCH;
 /// impose a process-local model-invocation count that would reset after approval or recovery.
 #[derive(Clone)]
 pub struct TurnExecutor {
+    tool_executor: Handle,
     pub(super) threads: Arc<ThreadController>,
     model: Arc<dyn ModelService>,
     // A continuation starts a new Turn and must read the profile again, even when launched by a frozen executor.
@@ -126,8 +128,9 @@ struct FixedHarnessContext {
     snapshot: Arc<HarnessContext>,
 }
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for FixedHarnessContext {
-    fn snapshot(
+    async fn snapshot(
         &self,
         _: &crate::HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
@@ -147,7 +150,7 @@ pub enum TurnExecutionOutcome {
 }
 
 impl TurnExecutor {
-    pub(crate) fn goal_creation_effort(
+    pub(crate) async fn goal_creation_effort(
         &self,
         last_turn: Option<&crate::thread_reducer::TurnSnapshot>,
     ) -> Option<ash_protocol::ReasoningEffort> {
@@ -157,6 +160,7 @@ impl TurnExecutor {
         let requested = last_turn.and_then(|turn| turn.reasoning_effort);
         self.model_source
             .reasoning_config(selection, requested)
+            .await
             .ok()
             .flatten()
             .map(|reasoning| reasoning.effort)
@@ -290,7 +294,7 @@ impl TurnExecutor {
     }
 
     /// Opens a resource without executing the tool again or altering its committed result.
-    pub fn read_tool_resource(
+    pub async fn read_tool_resource(
         &self,
         call: &ash_protocol::ToolCall,
         binding: &ash_protocol::ToolCallBinding,
@@ -301,7 +305,7 @@ impl TurnExecutor {
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         self.tools.validate_call_binding(call, Some(binding))?;
-        self.tools.read_resource(call, uri, cancellation)
+        self.tools.read_resource(call, uri, cancellation).await
     }
 
     /// Freezes the exact durable binding for a host-created Tool Call.
@@ -367,6 +371,23 @@ impl TurnExecutor {
         tools: Arc<dyn ToolService>,
         policy: Arc<dyn ActionPolicyService>,
     ) -> Self {
+        Self::new_with_executor(
+            threads,
+            model,
+            tools,
+            policy,
+            tokio::runtime::Handle::current(),
+        )
+    }
+
+    /// Shares one executor across ordinary batches, nested Code Mode calls and clones.
+    pub fn new_with_executor(
+        threads: Arc<ThreadController>,
+        model: Arc<dyn ModelService>,
+        tools: Arc<dyn ToolService>,
+        policy: Arc<dyn ActionPolicyService>,
+        tool_executor: Handle,
+    ) -> Self {
         let model: Arc<dyn ModelService> = Arc::new(
             crate::attachment_model_service::AttachmentModelService::new(
                 model,
@@ -378,11 +399,13 @@ impl TurnExecutor {
             threads.diagnostics.clone(),
         ));
         let code_mode = CodeModeBroker::new(
+            tool_executor.clone(),
             Arc::clone(&threads),
             Arc::clone(&tools),
             Arc::clone(&policy),
         );
         Self {
+            tool_executor,
             threads,
             model_source: Arc::clone(&model),
             model,
@@ -531,7 +554,7 @@ impl TurnExecutor {
         self.enqueue_turn(thread_id, turn_id, TurnStart::New).await
     }
 
-    fn freeze_turn_models(
+    async fn freeze_turn_models(
         &self,
         turn: &crate::TurnSnapshot,
     ) -> Result<TurnModelServices, CoreError> {
@@ -551,15 +574,18 @@ impl TurnExecutor {
             .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
         let model = self
             .model_source
-            .snapshot_for_turn(selection, turn.directory.as_ref())?
+            .snapshot_for_turn(selection, turn.directory.as_ref())
+            .await?
             .unwrap_or_else(|| Arc::clone(&self.model_source));
         let policy = self
             .policy_source
-            .snapshot(Arc::clone(&model))?
+            .snapshot(Arc::clone(&model))
+            .await?
             .unwrap_or_else(|| Arc::clone(&self.policy_source));
         let advisor = if let Some(advisor_model) = advisor_model {
             let auxiliary = model
-                .snapshot(ModelSelection::Session(advisor_model))?
+                .snapshot(ModelSelection::Session(advisor_model))
+                .await?
                 .unwrap_or_else(|| Arc::clone(&model));
             Some((advisor_model.clone(), auxiliary))
         } else {
@@ -586,10 +612,10 @@ impl TurnExecutor {
                 thread_id,
                 turn_id,
                 start,
-                |turn| self.freeze_turn_models(turn),
+                async |turn| self.freeze_turn_models(turn).await,
                 |session_id| Box::new(self.code_mode.turn_cleanup(session_id, thread_id, turn_id)),
                 move |execution| {
-                    executor.run_queued_turn(&queued_thread_id, &queued_turn_id, &execution);
+                    executor.run_queued_turn(queued_thread_id, queued_turn_id, execution)
                 },
             )
             .await
@@ -597,39 +623,42 @@ impl TurnExecutor {
 
     fn run_queued_turn(
         mut self,
-        thread_id: &ThreadId,
-        turn_id: &TurnId,
-        execution: &ThreadExecutionContext,
-    ) {
-        let Some((runtime, tools)) =
-            self.threads
-                .scope_turn_execution(thread_id, turn_id, &self.tools, execution)
-        else {
-            return;
-        };
-        self.tool_gate = runtime.tool_gate.clone();
-        self.milestones = runtime.milestones.clone();
-        if let Some(services) = &runtime.models {
-            self.model = Arc::clone(&services.model);
-            self.policy = Arc::clone(&services.policy);
-            if self.model_compaction {
-                self.compaction = Arc::new(ModelContextCompactionService::new(
-                    Arc::clone(&self.model),
-                    self.threads.diagnostics.clone(),
-                ));
+        thread_id: ThreadId,
+        turn_id: TurnId,
+        execution: ThreadExecutionContext,
+    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(async move {
+            let (thread_id, turn_id, execution) = (&thread_id, &turn_id, &execution);
+            let Some((runtime, tools)) =
+                self.threads
+                    .scope_turn_execution(thread_id, turn_id, &self.tools, execution)
+            else {
+                return;
+            };
+            self.tool_gate = runtime.tool_gate.clone();
+            self.milestones = runtime.milestones.clone();
+            if let Some(services) = &runtime.models {
+                self.model = Arc::clone(&services.model);
+                self.policy = Arc::clone(&services.policy);
+                if self.model_compaction {
+                    self.compaction = Arc::new(ModelContextCompactionService::new(
+                        Arc::clone(&self.model),
+                        self.threads.diagnostics.clone(),
+                    ));
+                }
             }
-        }
-        let cancellation = execution.cancellation();
-        self.tools = tools;
-        self.code_mode = self
-            .code_mode
-            .with_tool_service(Arc::clone(&self.tools), Arc::clone(&self.policy));
-        let result = ash_async_utils::block_on(self.execute(thread_id, turn_id, cancellation));
-        // Errors before terminal notification still release the admitted resources.
-        if result.is_err() {
-            self.threads
-                .release_failed_execution(thread_id, turn_id, execution);
-        }
+            let cancellation = execution.cancellation();
+            self.tools = tools;
+            self.code_mode = self
+                .code_mode
+                .with_tool_service(Arc::clone(&self.tools), Arc::clone(&self.policy));
+            let result = self.execute(thread_id, turn_id, cancellation).await;
+            // Errors before terminal notification still release the admitted resources.
+            if result.is_err() {
+                self.threads
+                    .release_failed_execution(thread_id, turn_id, execution);
+            }
+        })
     }
 
     /// In-process wakeups reuse the admitted resources. Only recovery lacks a monotonic start.
@@ -737,25 +766,28 @@ impl TurnExecutor {
         .await
     }
 
-    fn notify_failed_turn(
+    async fn notify_failed_turn(
         &self,
         execution: &TurnExecutionStarted,
         cancellation: &CancellationToken,
     ) {
         // A failed Turn is already durable; a Hook failure cannot rewrite its terminal fact.
-        let _ = self.hooks.event(
-            &HookEventRequest {
-                event: HookEvent::StopFailure,
-                scope: HookEventScope::Turn {
-                    session_id: execution.session_id.clone(),
-                    thread_id: execution.thread_id.clone(),
-                    turn_id: execution.turn_id.clone(),
+        let _ = self
+            .hooks
+            .event(
+                &HookEventRequest {
+                    event: HookEvent::StopFailure,
+                    scope: HookEventScope::Turn {
+                        session_id: execution.session_id.clone(),
+                        thread_id: execution.thread_id.clone(),
+                        turn_id: execution.turn_id.clone(),
+                    },
+                    subject: None,
+                    tool_name: None,
                 },
-                subject: None,
-                tool_name: None,
-            },
-            cancellation,
-        );
+                cancellation,
+            )
+            .await;
     }
 
     async fn execute(
@@ -786,6 +818,7 @@ impl TurnExecutor {
         let steps = match self
             .execution_observer
             .will_execute(&execution)
+            .await
             .map_err(|error| ExecutionFailure::Failed {
                 error,
                 stable: StableTurnError::change_capture_failed(),
@@ -806,14 +839,17 @@ impl TurnExecutor {
                         | TurnExecutionOutcome::ShellCompleted { .. }
                         | TurnExecutionOutcome::ToolCompleted { .. }
                 ) {
-                    let _ = self.hooks.turn_completed(
-                        &TurnCompletedHookRequest {
-                            session_id: execution.session_id.clone(),
-                            thread_id: thread_id.clone(),
-                            turn_id: turn_id.clone(),
-                        },
-                        cancellation,
-                    );
+                    let _ = self
+                        .hooks
+                        .turn_completed(
+                            &TurnCompletedHookRequest {
+                                session_id: execution.session_id.clone(),
+                                thread_id: thread_id.clone(),
+                                turn_id: turn_id.clone(),
+                            },
+                            cancellation,
+                        )
+                        .await;
                 }
                 (Ok(completion), Some(TurnExecutionTerminalState::Completed))
             }
@@ -842,7 +878,7 @@ impl TurnExecutor {
                 }) {
                     self.threads.fail_turn(thread_id, turn_id, stable).await?;
                 }
-                self.notify_failed_turn(&execution, cancellation);
+                self.notify_failed_turn(&execution, cancellation).await;
                 (Err(error), Some(TurnExecutionTerminalState::Failed))
             }
         };
@@ -851,12 +887,14 @@ impl TurnExecutor {
         if let Some(terminal_state) = terminal_state {
             self.threads
                 .finish_turn_execution(thread_id, turn_id, terminal_state);
-            self.execution_observer.did_finish(&TurnExecutionFinished {
-                session_id: execution.session_id,
-                thread_id: execution.thread_id,
-                turn_id: execution.turn_id,
-                terminal_state,
-            });
+            self.execution_observer
+                .did_finish(&TurnExecutionFinished {
+                    session_id: execution.session_id,
+                    thread_id: execution.thread_id,
+                    turn_id: execution.turn_id,
+                    terminal_state,
+                })
+                .await;
         }
         if matches!(&result, Ok(TurnExecutionOutcome::Completed(_))) {
             let _ = self.start_extension_continuation(thread_id, turn_id).await;
@@ -941,7 +979,9 @@ impl TurnExecutor {
                     turn.tool_mode,
                     turn.instructions.as_ref(),
                 )
-                .and_then(|catalog| catalog.for_session(&step.session_id))
+                .map_err(ExecutionFailure::model)?
+                .for_session(&step.session_id)
+                .await
                 .map_err(ExecutionFailure::model)?;
             let tools = tool_catalog.shared_definitions();
             let frozen_model = turn.model.clone();
@@ -952,6 +992,7 @@ impl TurnExecutor {
             let configured_budget = self
                 .model
                 .context_budget(model)
+                .await
                 .map_err(ExecutionFailure::service)?;
             let budget = measurement_policy.adjusted_budget(configured_budget);
             let harness_context = self
@@ -964,6 +1005,7 @@ impl TurnExecutor {
                     },
                     read_paths: &step.read_paths,
                 })
+                .await
                 .map_err(ExecutionFailure::model)?;
             let mut evidence = Vec::new();
             if let Some(query) = &step.first_query {
@@ -1023,6 +1065,7 @@ impl TurnExecutor {
             for fact in self
                 .policy
                 .permission_context(&step.session_id, thread_id)
+                .await
                 .map_err(ExecutionFailure::model)?
             {
                 additional_instructions.push(InstructionFragment::new(
@@ -1090,10 +1133,12 @@ impl TurnExecutor {
             request.reasoning = self
                 .model
                 .reasoning_config(model, turn.reasoning_effort)
+                .await
                 .map_err(ExecutionFailure::service)?;
             let billing_scope = self
                 .model
                 .billing_scope(model)
+                .await
                 .map_err(ExecutionFailure::service)?;
             let limits = invocation.context().budget().resolved_budget();
             let estimated_input = invocation.context().budget().total_input();
@@ -1105,6 +1150,7 @@ impl TurnExecutor {
             let measurement_capability = self
                 .model
                 .input_token_measurement_capability(model)
+                .await
                 .map_err(ExecutionFailure::service)?;
             if measurement_policy.should_measure(limits, estimated_input, measurement_capability) {
                 let measure = || {
@@ -1244,7 +1290,7 @@ impl TurnExecutor {
                         break (response, stream);
                     }
                     Err(CoreError::ModelTransient { retry_at, .. }) if transient_attempt < 3 => {
-                        wait_for_model_retry(cancellation, transient_attempt, retry_at)?;
+                        wait_for_model_retry(cancellation, transient_attempt, retry_at).await?;
                         transient_attempt += 1;
                     }
                     Err(CoreError::ModelInvalidResponse) if !invalid_response_attempt => {
@@ -1445,6 +1491,7 @@ impl TurnExecutor {
             let configured_budget = self
                 .model
                 .context_budget(selection)
+                .await
                 .map_err(ExecutionFailure::service)?;
             let calibration = frozen_model
                 .as_ref()
@@ -1572,6 +1619,7 @@ impl TurnExecutor {
                 },
                 cancellation,
             )
+            .await
             .map_err(ExecutionFailure::service)
     }
 
@@ -1607,8 +1655,6 @@ impl TurnExecutor {
         {
             return Err(ExecutionFailure::service(CoreError::Policy(reason)));
         }
-        let mut usage_sequence = None;
-        let mut usage_recording_error = None;
         let input_estimate = request
             .generator_model()
             .map(|_| {
@@ -1628,46 +1674,36 @@ impl TurnExecutor {
         let billing_scope = self
             .model
             .billing_scope(model_selection)
+            .await
             .map_err(ExecutionFailure::service)?;
         let started_at_unix_ms = current_unix_ms().map_err(ExecutionFailure::model)?;
-        let result = {
-            let mut record_model_usage = |usage, timing| {
-                let recorded = ash_async_utils::block_on(self.threads.record_model_invocation(
-                    thread_id,
-                    turn_id,
-                    request.generator_model(),
-                    None,
-                    billing_scope,
-                    usage,
-                    input_estimate.clone(),
-                    None,
-                    started_at_unix_ms,
-                    current_unix_ms()?,
-                    timing,
-                ));
-                match recorded {
-                    Ok(receipt) => {
-                        usage_sequence = Some(receipt.sequence);
-                        Ok(receipt)
-                    }
-                    Err(error) => {
-                        usage_recording_error = Some(error.clone());
-                        Err(error)
-                    }
-                }
-            };
-            retry_invalid_model_response(|| {
-                self.compaction
-                    .compact(&request, cancellation, &mut record_model_usage)
-            })
+        let mut recorder = CompactionUsage {
+            threads: &self.threads,
+            thread_id,
+            turn_id,
+            model: request.generator_model(),
+            billing_scope,
+            input_estimate,
+            started_at_unix_ms,
+            sequence: request.source_thread_sequence(),
+            failure: None,
         };
-        if let Some(error) = usage_recording_error {
+        let mut result = self
+            .compaction
+            .compact(&request, cancellation, &mut recorder)
+            .await;
+        if matches!(result, Err(CoreError::ModelInvalidResponse)) {
+            result = self
+                .compaction
+                .compact(&request, cancellation, &mut recorder)
+                .await;
+        }
+        if let Some(error) = recorder.failure {
             return Err(ExecutionFailure::persistence(error));
         }
-        let result = result.map_err(ExecutionFailure::service)?;
         Ok((
-            result,
-            usage_sequence.unwrap_or(request.source_thread_sequence()),
+            result.map_err(ExecutionFailure::service)?,
+            recorder.sequence,
         ))
     }
 
@@ -1740,7 +1776,7 @@ impl TurnExecutor {
     async fn publish_committed_after(&self, thread_id: &ThreadId, sequence: u64) {
         if let Ok(updates) = self.threads.thread_updates_after(thread_id, sequence).await {
             for update in updates {
-                self.updates.publish(update);
+                self.updates.publish_committed(update).await;
             }
         }
     }
@@ -1811,6 +1847,7 @@ impl TurnExecutor {
 
     fn tool_scheduler(&self) -> ToolScheduler {
         ToolScheduler::new(
+            self.tool_executor.clone(),
             self.threads.clone(),
             self.tools.clone(),
             self.policy.clone(),
@@ -2368,6 +2405,49 @@ impl ExecutionFailure {
     }
 }
 
+struct CompactionUsage<'a> {
+    threads: &'a ThreadController,
+    thread_id: &'a ThreadId,
+    turn_id: &'a TurnId,
+    model: Option<&'a ash_protocol::ModelRef>,
+    billing_scope: ash_protocol::ModelBillingScope,
+    input_estimate: Option<ModelInputEstimate>,
+    started_at_unix_ms: u64,
+    sequence: u64,
+    failure: Option<CoreError>,
+}
+
+#[async_trait::async_trait]
+impl crate::CompactionUsageRecorder for CompactionUsage<'_> {
+    async fn record(
+        &mut self,
+        usage: Option<ash_protocol::ModelUsage>,
+        timing: Option<ash_protocol::ModelInvocationTiming>,
+    ) -> Result<core_api::ModelInvocationReceipt, CoreError> {
+        let result = self
+            .threads
+            .record_model_invocation(
+                self.thread_id,
+                self.turn_id,
+                self.model,
+                None,
+                self.billing_scope,
+                usage,
+                self.input_estimate.clone(),
+                None,
+                self.started_at_unix_ms,
+                current_unix_ms()?,
+                timing,
+            )
+            .await;
+        match &result {
+            Ok(receipt) => self.sequence = receipt.sequence,
+            Err(error) => self.failure = Some(error.clone()),
+        }
+        result
+    }
+}
+
 fn check_cancellation(cancellation: &CancellationToken) -> Result<(), ExecutionFailure> {
     cancellation
         .check()
@@ -2395,7 +2475,7 @@ fn current_unix_ms() -> Result<u64, CoreError> {
         .map_err(|_| CoreError::Execution("current Unix timestamp overflowed u64".into()))
 }
 
-fn wait_for_model_retry(
+async fn wait_for_model_retry(
     cancellation: &CancellationToken,
     attempt: u32,
     retry_at: Option<Instant>,
@@ -2413,25 +2493,14 @@ fn wait_for_model_retry(
             Duration::from_millis((base.saturating_mul(75 + jitter) / 100).min(30_000))
         }
     };
-    let deadline = Instant::now() + delay;
-    loop {
-        check_cancellation(cancellation)?;
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            break;
-        }
-        std::thread::sleep(remaining.min(Duration::from_millis(100)));
-    }
+    ash_async_utils::wait_until(
+        std::future::pending::<()>(),
+        Instant::now() + delay,
+        cancellation,
+    )
+    .await
+    .map_err(|signal| ExecutionFailure::Cancelled(cancelled_error(&signal)))?;
     Ok(())
-}
-
-fn retry_invalid_model_response<T>(
-    mut operation: impl FnMut() -> Result<T, CoreError>,
-) -> Result<T, CoreError> {
-    match operation() {
-        Err(CoreError::ModelInvalidResponse) => operation(),
-        result => result,
-    }
 }
 
 #[cfg(test)]

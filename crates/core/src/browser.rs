@@ -10,32 +10,40 @@ use core_api::CreateBrowserTargetRequest;
 use core_api::CreateBrowserTargetResult;
 
 pub struct UnsupportedBrowserCapability;
+#[async_trait::async_trait]
 impl BrowserCapability for UnsupportedBrowserCapability {
-    fn create_target(
+    async fn create_target(
         &self,
         _: CreateBrowserTargetRequest,
         _: &CancellationToken,
     ) -> Result<CreateBrowserTargetResult, BrowserError> {
         Err(BrowserError::CapabilityUnavailable)
     }
-    fn observe(
+    async fn observe(
         &self,
         _: BrowserObserveRequest,
         _: &CancellationToken,
     ) -> Result<BrowserObservation, BrowserError> {
         Err(BrowserError::CapabilityUnavailable)
     }
-    fn perform(
+    async fn perform(
         &self,
         _: BrowserAction,
         _: &CancellationToken,
     ) -> Result<BrowserActionResult, BrowserError> {
         Err(BrowserError::CapabilityUnavailable)
     }
-    fn list_targets(&self, _: &CancellationToken) -> Result<Vec<BrowserObservation>, BrowserError> {
+    async fn list_targets(
+        &self,
+        _: &CancellationToken,
+    ) -> Result<Vec<BrowserObservation>, BrowserError> {
         Err(BrowserError::CapabilityUnavailable)
     }
-    fn close_target(&self, _: BrowserTargetId, _: &CancellationToken) -> Result<(), BrowserError> {
+    async fn close_target(
+        &self,
+        _: BrowserTargetId,
+        _: &CancellationToken,
+    ) -> Result<(), BrowserError> {
         Err(BrowserError::CapabilityUnavailable)
     }
 }

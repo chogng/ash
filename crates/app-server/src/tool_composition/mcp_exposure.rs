@@ -325,6 +325,7 @@ impl McpMetaToolService {
     }
 }
 
+#[async_trait::async_trait]
 impl ToolService for McpMetaToolService {
     fn list_app_tools(
         &self,
@@ -347,7 +348,7 @@ impl ToolService for McpMetaToolService {
             .resolve_app_tool_call(&self.nested_call(origin)?, binding, name, arguments, id)
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         call: &ToolCall,
         uri: &str,
@@ -355,6 +356,7 @@ impl ToolService for McpMetaToolService {
     ) -> Result<ash_protocol::ToolOutputArtifact, CoreError> {
         self.tools
             .read_resource(&self.nested_call(call)?, uri, cancellation)
+            .await
     }
 
     fn definitions(&self) -> Vec<ToolDefinition> {
@@ -392,22 +394,17 @@ impl ToolService for McpMetaToolService {
             .resolve_execution_interaction(&self.nested_call(call)?, request, response)
     }
 
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        match self.parse_selected(call, facts)? {
-            MetaCall::Search(query) => self.prepare_search(&query),
-            MetaCall::Invoke(call) => self.tools.prepare_with_facts(&call, facts),
-        }
-    }
-
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        match self.parse(call)? {
-            MetaCall::Search(query) => self.prepare_search(&query),
-            MetaCall::Invoke(call) => self.tools.prepare(&call),
-        }
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            match self.parse_selected(call, facts)? {
+                MetaCall::Search(query) => self.prepare_search(&query),
+                MetaCall::Invoke(call) => self.tools.prepare_with_facts(&call, facts).await,
+            }
+        })
     }
 
     fn review_evidence(&self, call: &ToolCall) -> Result<Vec<ReviewEvidence>, CoreError> {
@@ -415,59 +412,6 @@ impl ToolService for McpMetaToolService {
             MetaCall::Search(_) => Ok(Vec::new()),
             MetaCall::Invoke(call) => self.tools.review_evidence(&call),
         }
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.tools
-            .execute(&self.nested_call(call)?, authorization, cancellation)
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.tools.execute_with_facts(
-            &self.selected_nested_call(call, facts)?,
-            authorization,
-            cancellation,
-            facts,
-        )
-    }
-
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.tools
-            .execute_streaming(&self.nested_call(call)?, authorization, cancellation, sink)
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.tools.execute_streaming_with_facts(
-            &self.selected_nested_call(call, facts)?,
-            authorization,
-            cancellation,
-            facts,
-            sink,
-        )
     }
 
     fn execute_async<'a>(
@@ -491,25 +435,6 @@ impl ToolService for McpMetaToolService {
                 )
                 .await
         })
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        interactions: Arc<dyn ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_async(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            interactions,
-            sink,
-        ))
     }
 }
 

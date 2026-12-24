@@ -24,26 +24,29 @@ impl GitHubIssueReporter {
     pub fn target(&self) -> String {
         self.target.clone()
     }
-    pub fn search(
+    pub async fn search(
         &self,
         title: &str,
         cancellation: &CancellationToken,
     ) -> std::result::Result<Vec<ReporterIssue>, ReporterError> {
-        match ash_async_utils::block_on(self.provider.call(
-            None,
-            GitHubRequest::ReporterSearch {
-                target: self.target.clone(),
-                title: title.into(),
-            },
-            cancellation,
-        ))
-        .map_err(reporter_error)?
+        match self
+            .provider
+            .call(
+                None,
+                GitHubRequest::ReporterSearch {
+                    target: self.target.clone(),
+                    title: title.into(),
+                },
+                cancellation,
+            )
+            .await
+            .map_err(reporter_error)?
         {
             GitHubResponse::ReporterSearch(result) => result,
             _ => Err(ReporterError::OperationFailed),
         }
     }
-    pub fn submit(
+    pub async fn submit(
         &self,
         credentials: &dyn GitHubCredentialProvider,
         title: &str,
@@ -51,17 +54,21 @@ impl GitHubIssueReporter {
     ) -> std::result::Result<ReporterIssue, ReporterError> {
         let authorization = credentials
             .authorization()
+            .await
             .map_err(|error| reporter_error(Error::from(error)))?;
-        match ash_async_utils::block_on(self.provider.call(
-            Some(authorization),
-            GitHubRequest::ReporterSubmit {
-                target: self.target.clone(),
-                title: title.into(),
-                body: body.into(),
-            },
-            &CancellationSource::new().token(),
-        ))
-        .map_err(reporter_error)?
+        match self
+            .provider
+            .call(
+                Some(authorization),
+                GitHubRequest::ReporterSubmit {
+                    target: self.target.clone(),
+                    title: title.into(),
+                    body: body.into(),
+                },
+                &CancellationSource::new().token(),
+            )
+            .await
+            .map_err(reporter_error)?
         {
             GitHubResponse::ReporterSubmit(result) => result,
             _ => Err(ReporterError::SubmissionUncertain),

@@ -13,7 +13,7 @@ pub(crate) struct StatusRequestScope<'a> {
     pub(crate) thread_id: &'a ThreadId,
 }
 
-pub(crate) fn load_status_panel<T>(
+pub(crate) async fn load_status_panel<T>(
     client: &mut AppServerClient<T>,
     scope: Option<StatusRequestScope<'_>>,
 ) -> Result<StatusPanel, ClientError>
@@ -21,17 +21,19 @@ where
     T: JsonRpcTransport,
 {
     let Some(scope) = scope else {
-        return initial_status_panel(client, "Not started", "Not started");
+        return initial_status_panel(client, "Not started", "Not started").await;
     };
     let thread = client
         .read_session_thread(SessionThreadReadParams {
             session_id: scope.session_id.clone(),
             thread_id: scope.thread_id.clone(),
             history: None,
-        })?
+        })
+        .await?
         .thread;
     if thread.turns.is_empty() {
-        return initial_status_panel(client, scope.session_id.as_str(), scope.thread_id.as_str());
+        return initial_status_panel(client, scope.session_id.as_str(), scope.thread_id.as_str())
+            .await;
     }
     let model = thread.turns.last().and_then(|turn| turn.model.as_ref());
     let model = model
@@ -47,13 +49,13 @@ where
     }))
 }
 
-fn initial_status_panel<T: JsonRpcTransport>(
+async fn initial_status_panel<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: &str,
     thread_id: &str,
 ) -> Result<StatusPanel, ClientError> {
-    let config = client.read_config()?;
-    let catalog = client.list_models()?;
+    let config = client.read_config().await?;
+    let catalog = client.list_models().await?;
     let summary = crate::models::ModelSummary::from_catalog(
         config.model.clone(),
         config.model_reasoning_effort,

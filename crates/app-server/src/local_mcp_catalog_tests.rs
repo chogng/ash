@@ -41,10 +41,10 @@ use std::time::Instant;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-#[test]
-fn mcp_session_enablement_isolated_and_restored_from_profile() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_session_enablement_isolated_and_restored_from_profile() {
     let profile = tempfile::tempdir().unwrap();
-    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     let server_id = "user:mcp:catalog";
     runtime
         .config
@@ -65,61 +65,68 @@ fn mcp_session_enablement_isolated_and_restored_from_profile() {
         })
         .unwrap();
     drop(runtime);
-    let open = || {
+    let open = async || {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_codex_home(profile.path().join("codex"))
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
     let request_id = std::cell::Cell::new(0);
-    let rpc =
-        |server: &AppServer, connection: &mut ConnectionState, method: &str, params: Value| {
-            let id = request_id.get() + 1;
-            request_id.set(id);
-            let response = local_call(
-                server,
-                connection,
-                json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-            );
-            assert!(response.get("error").is_none(), "{method}: {response}");
-            response["result"].clone()
-        };
-    let initialize = |server: &AppServer| {
+    let rpc = async |server: &AppServer,
+                     connection: &mut ConnectionState,
+                     method: &str,
+                     params: Value| {
+        let id = request_id.get() + 1;
+        request_id.set(id);
+        let response = local_call(
+            server,
+            connection,
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        )
+        .await;
+        assert!(response.get("error").is_none(), "{method}: {response}");
+        response["result"].clone()
+    };
+    let initialize = async |server: &AppServer| {
         let mut connection = server.connection();
         let response = rpc(
             server,
             &mut connection,
             "initialize",
             json!({"clientInfo":{"name":"mcp-test","version":"1"},"capabilities":{}}),
-        );
+        )
+        .await;
         assert_eq!(
             response["capabilities"]["contracts"]["sessionMcpServers"]["version"],
             1
         );
         connection
     };
-    let server = open();
-    let mut connection = initialize(&server);
-    let mut create = |id: &str| {
+    let server = open().await;
+    let mut connection = initialize(&server).await;
+    let mut create = async |id: &str| {
         rpc(
             &server,
             &mut connection,
             "session/create",
             json!({"commandId":id,"title":id,"access":"workspace","executionTarget":null}),
-        )["session"]["sessionId"]
+        )
+        .await["session"]["sessionId"]
             .clone()
     };
-    let one = create("mcp-session-one");
-    let two = create("mcp-session-two");
+    let one = create("mcp-session-one").await;
+    let two = create("mcp-session-two").await;
     let result = rpc(
         &server,
         &mut connection,
         "mcp/session/server/enablement/set",
         json!({"sessionId":one,"serverId":server_id,"enabled":false}),
-    );
+    )
+    .await;
     assert_eq!(result["disabledServerIds"], json!([server_id]));
     assert_eq!(
         rpc(
@@ -127,21 +134,23 @@ fn mcp_session_enablement_isolated_and_restored_from_profile() {
             &mut connection,
             "mcp/session/servers/read",
             json!({"sessionId":two})
-        )["disabledServerIds"],
+        )
+        .await["disabledServerIds"],
         json!([])
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
 
-    let server = open();
-    let mut connection = initialize(&server);
+    let server = open().await;
+    let mut connection = initialize(&server).await;
     assert_eq!(
         rpc(
             &server,
             &mut connection,
             "mcp/session/servers/read",
             json!({"sessionId":one})
-        )["disabledServerIds"],
+        )
+        .await["disabledServerIds"],
         json!([server_id])
     );
     let result = rpc(
@@ -149,10 +158,11 @@ fn mcp_session_enablement_isolated_and_restored_from_profile() {
         &mut connection,
         "mcp/session/server/enablement/set",
         json!({"sessionId":one,"serverId":server_id,"enabled":true}),
-    );
+    )
+    .await;
     assert_eq!(result["disabledServerIds"], json!([]));
     assert_eq!(result["servers"][0]["state"]["status"], "disabled");
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
 fn schema(name: &str, version: &str) -> Value {
@@ -331,21 +341,23 @@ impl Drop for McpServer {
 struct CatalogModel(Mutex<Vec<ModelRequest>>);
 
 impl ModelService for CatalogModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let mut requests = self.0.lock().unwrap();
-        let index = requests.len();
-        requests.push(request.clone());
-        let (output, stop_reason) = if index % 2 == 0 {
-            (
-                vec![ResponseItem::ToolCall(ToolCall {
-                    id: ToolCallId::new(format!("catalog-cell-{index}")).unwrap(),
-                    name: ToolName::new("exec").unwrap(),
-                    arguments: json!({"source": r#"
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut requests = self.0.lock().unwrap();
+            let index = requests.len();
+            requests.push(request.clone());
+            let (output, stop_reason) = if index % 2 == 0 {
+                (
+                    vec![ResponseItem::ToolCall(ToolCall {
+                        id: ToolCallId::new(format!("catalog-cell-{index}")).unwrap(),
+                        name: ToolName::new("exec").unwrap(),
+                        arguments: json!({"source": r#"
                     const entries = ALL_TOOLS.filter(entry => entry.toolName.startsWith('mcp_user_catalog_'));
                     const results = [];
                     for (const entry of entries) {
@@ -355,25 +367,26 @@ impl ModelService for CatalogModel {
                     results.sort((left, right) => left.name.localeCompare(right.name));
                     text(results);
                 "#}),
-                })],
-                StopReason::ToolUse,
-            )
-        } else {
-            (
-                vec![ResponseItem::Text("done".into())],
-                StopReason::Completed,
-            )
-        };
-        Ok(ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason,
+                    })],
+                    StopReason::ToolUse,
+                )
+            } else {
+                (
+                    vec![ResponseItem::Text("done".into())],
+                    StopReason::Completed,
+                )
+            };
+            Ok(ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     let fixture = McpServer::start();
     let profile = tempfile::tempdir().unwrap();
@@ -403,6 +416,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
         1,
         updates.clone(),
     )
+    .await
     .unwrap()
     .unwrap();
     fixture.wait_for_stream();
@@ -414,6 +428,8 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
     let threads = Arc::new(ThreadController::with_store(history.clone()));
     let model = Arc::new(CatalogModel::default());
     let server = AppServer::new(threads.clone(), model.clone(), ash_app_server_diff::compute)
+        .await
+        .unwrap()
         .with_history_store(history)
         .with_ephemeral_environment_state()
         .with_config_store(config.clone())
@@ -423,6 +439,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
             Some(ToolSource::mcp(initial.tools, initial.policy).unwrap()),
             crate::server::DirGrantPolicy::UserConfig(config.clone()),
         )
+        .await
         .unwrap();
     let network_policy = OutboundNetworkPolicy::new(NetworkAccess::Any);
     let network = ash_http_client::OutboundNetworkSnapshot::with_policy(
@@ -454,7 +471,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"catalog-test","version":"1"},"capabilities":{}}}),
-    );
+    ).await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let thread_id = ThreadId::new("catalog-thread").unwrap();
     let session_id = SessionId::new("catalog-session").unwrap();
@@ -483,7 +500,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
                 &server,
                 &mut connection,
                 json!({"jsonrpc":"2.0", "id":request_id, "method":"mcp/server/status", "params":{}}),
-            );
+            ).await;
             assert!(status.get("result").is_some(), "{status}");
             if status["result"]["catalogGeneration"].as_u64() == Some(stage as u64 + 2) {
                 break;
@@ -509,7 +526,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
                 &server,
                 &mut connection,
                 json!({"jsonrpc":"2.0", "id":request_id, "method":"agent/tools/read", "params":{"sessionId":session_id}}),
-            );
+            ).await;
             let current_names = capabilities["result"]["tools"]
                 .as_array()
                 .unwrap()
@@ -558,7 +575,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
                 &server,
                 &mut connection,
                 json!({"jsonrpc":"2.0", "id":request_id, "method":"mcp/session/server/enablement/set", "params":{"sessionId":session_id,"serverId":"user:mcp:catalog","enabled":false}}),
-            );
+            ).await;
             assert_eq!(
                 disabled["result"]["disabledServerIds"],
                 json!(["user:mcp:catalog"])
@@ -578,7 +595,7 @@ async fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tool
                 &server,
                 &mut connection,
                 json!({"jsonrpc":"2.0", "id":request_id, "method":"agent/tools/read", "params":{"sessionId":session_id}}),
-            );
+            ).await;
             assert!(
                 scoped["result"]["tools"]
                     .as_array()

@@ -87,50 +87,58 @@ impl CallClient {
         &self.url
     }
 
-    pub fn create(&self, administrator: &str, operation: &str) -> Result<CallSnapshot, CallError> {
+    pub async fn create(
+        &self,
+        administrator: &str,
+        operation: &str,
+    ) -> Result<CallSnapshot, CallError> {
         self.request(
             HttpMethod::Post,
             "/v1/calls/create",
             administrator,
             json!({"operationId": operation, "ownerCredential": self.credential.expose()}),
         )
+        .await
     }
 
-    pub fn read(&self) -> Result<CallSnapshot, CallError> {
+    pub async fn read(&self) -> Result<CallSnapshot, CallError> {
         self.request(
             HttpMethod::Get,
             "/v1/calls/read",
             self.credential.expose(),
             Value::Null,
         )
+        .await
     }
 
-    pub fn watch(&self, revision: u64) -> Result<CallSnapshot, CallError> {
+    pub async fn watch(&self, revision: u64) -> Result<CallSnapshot, CallError> {
         self.request(
             HttpMethod::Get,
             &format!("/v1/calls/watch?afterRevision={revision}"),
             self.credential.expose(),
             Value::Null,
         )
+        .await
     }
 
-    pub fn join(&self, device: &str) -> Result<MediaJoin, CallError> {
+    pub async fn join(&self, device: &str) -> Result<MediaJoin, CallError> {
         self.member_request("join", json!({"deviceId": device}))
+            .await
     }
 
-    pub fn invite(
+    pub async fn invite(
         &self,
         operation: &str,
         revision: u64,
         credential: &MemberCredential,
         role: CallRole,
     ) -> Result<CallSnapshot, CallError> {
-        self.member_request("invite", json!({"operationId":operation, "revision":revision, "memberCredential":credential.expose(), "role":role}))
+        self.member_request("invite", json!({"operationId":operation, "revision":revision, "memberCredential":credential.expose(), "role":role})).await
     }
 
     /// Reserves the credential before contacting the authority. A retry after a lost
     /// response must submit the same credential, including through a cloned client.
-    pub fn invite_member(
+    pub async fn invite_member(
         &self,
         operation: &str,
         revision: u64,
@@ -154,11 +162,11 @@ impl CallClient {
             }
             Arc::clone(&invitation.credential)
         };
-        self.invite(operation, revision, &credential, role)?;
+        self.invite(operation, revision, &credential, role).await?;
         Ok(credential)
     }
 
-    pub fn update_document(
+    pub async fn update_document(
         &self,
         operation: &str,
         revision: u64,
@@ -168,9 +176,10 @@ impl CallClient {
             "documents",
             json!({"operationId":operation, "revision":revision, "change":change}),
         )
+        .await
     }
 
-    pub fn remove(
+    pub async fn remove(
         &self,
         operation: &str,
         revision: u64,
@@ -180,9 +189,10 @@ impl CallClient {
             "remove",
             json!({"operationId":operation, "revision":revision, "memberId":member}),
         )
+        .await
     }
 
-    pub fn set_role(
+    pub async fn set_role(
         &self,
         operation: &str,
         revision: u64,
@@ -193,9 +203,10 @@ impl CallClient {
             "role",
             json!({"operationId":operation, "revision":revision, "memberId":member,"role":role}),
         )
+        .await
     }
 
-    pub fn select_device(
+    pub async fn select_device(
         &self,
         operation: &str,
         revision: u64,
@@ -205,13 +216,15 @@ impl CallClient {
             "device",
             json!({"operationId":operation, "revision":revision, "deviceId":device}),
         )
+        .await
     }
 
-    pub fn end(&self, operation: &str, revision: u64) -> Result<CallSnapshot, CallError> {
+    pub async fn end(&self, operation: &str, revision: u64) -> Result<CallSnapshot, CallError> {
         self.member_request("end", json!({"operationId":operation, "revision":revision}))
+            .await
     }
 
-    fn member_request<T: DeserializeOwned>(
+    async fn member_request<T: DeserializeOwned>(
         &self,
         operation: &str,
         body: Value,
@@ -222,9 +235,10 @@ impl CallClient {
             self.credential.expose(),
             body,
         )
+        .await
     }
 
-    fn request<T: DeserializeOwned>(
+    async fn request<T: DeserializeOwned>(
         &self,
         method: HttpMethod,
         path: &str,
@@ -248,6 +262,7 @@ impl CallClient {
         let response = self
             .transport
             .execute(&request)
+            .await
             .map_err(|_| CallError::Transport)?;
         match response.status() {
             200 => serde_json::from_slice(response.body()).map_err(|_| CallError::Transport),

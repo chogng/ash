@@ -50,7 +50,7 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut ash_app_server_client::AppServerClient<T>,
     command: Command,
 ) -> Result<Event, String>
@@ -58,8 +58,8 @@ where
     T: ash_app_server_client::JsonRpcTransport,
 {
     match command {
-        Command::OpenEditor => read_keymap(client),
-        Command::Edit(edit) => set_keymap(client, edit),
+        Command::OpenEditor => read_keymap(client).await,
+        Command::Edit(edit) => set_keymap(client, edit).await,
     }
     .map(Event::EditorOpened)
 }

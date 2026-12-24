@@ -22,7 +22,7 @@ use super::configure_definition;
 use super::configured_provider_definitions;
 use super::preference;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connection_guard_can_be_used_by_synchronous_adapters_inside_an_async_host() {
     let shared = std::sync::Mutex::new(AppServerLanguageRuntime::new(Arc::new(
         UpdateBroker::default(),
@@ -253,8 +253,8 @@ fn configured_provider_definitions_preserve_explicit_executable_override_semanti
     assert!(command.arguments().is_empty());
 }
 
-#[test]
-fn profile_enablement_fences_stale_launches_and_preserves_server_preferences() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_enablement_fences_stale_launches_and_preserves_server_preferences() {
     let fixture = ProviderFixture::new();
     let enabled = configuration(LanguageServerModeConfig::Enabled, None);
     let mut disabled = enabled.clone();
@@ -268,7 +268,7 @@ fn profile_enablement_fences_stale_launches_and_preserves_server_preferences() {
 
     runtime.reconcile_configuration(&disabled);
     assert!(connection.definitions(root, &disabled).unwrap().is_empty());
-    assert!(connection.restart(root, 1, &enabled, "css").is_err());
+    assert!(connection.restart(root, 1, &enabled, "css").await.is_err());
     assert!(connection.manager().is_none());
 
     runtime.reconcile_configuration(&enabled);
@@ -277,8 +277,8 @@ fn profile_enablement_fences_stale_launches_and_preserves_server_preferences() {
     assert_eq!(definitions[0].name().as_str(), TEST_SERVER_ID);
 }
 
-#[test]
-fn worktree_enablement_controls_only_managed_roots_and_fences_stale_launches() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worktree_enablement_controls_only_managed_roots_and_fences_stale_launches() {
     let fixture = ProviderFixture::new();
     let primary = fixture.dir.path().to_path_buf();
     let worktree = tempfile::tempdir().unwrap();
@@ -315,6 +315,7 @@ fn worktree_enablement_controls_only_managed_roots_and_fences_stale_launches() {
     assert!(
         connection
             .restart(worktree.path(), 1, &enabled, "css")
+            .await
             .is_err()
     );
     assert!(connection.manager().is_none());
@@ -464,8 +465,8 @@ fn invalid_provider_and_custom_overrides_do_not_poison_other_definitions() {
 }
 
 #[cfg(unix)]
-#[test]
-fn acquisition_uses_configured_environment_and_failure_does_not_block_other_servers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acquisition_uses_configured_environment_and_failure_does_not_block_other_servers() {
     let root = tempfile::tempdir().unwrap();
     let executable = root.path().join("rust-analyzer");
     fs::write(
@@ -497,6 +498,7 @@ fn acquisition_uses_configured_environment_and_failure_does_not_block_other_serv
     );
     let server = runtime
         .resolve_server(&acquisition, root.path(), &configuration)
+        .await
         .unwrap();
     let (_, command, _) = server.definition().clone().into_launch_parts();
     assert_eq!(
@@ -536,6 +538,7 @@ fn acquisition_uses_configured_environment_and_failure_does_not_block_other_serv
     runtime.reconcile_configuration(&configuration);
     runtime
         .restart(root.path(), 1, &configuration, "demo")
+        .await
         .unwrap();
     assert_eq!(
         runtime
@@ -549,8 +552,8 @@ fn acquisition_uses_configured_environment_and_failure_does_not_block_other_serv
 }
 
 #[cfg(unix)]
-#[test]
-fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
     use ash_external_ext::packages::ExtensionPackages;
     use ash_external_ext::packages::ExtensionPackagesReload;
     use ash_external_ext::packages::ExtensionRoot;
@@ -578,6 +581,7 @@ fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
     assert!(
         runtime
             .restart(root.path(), 1, &configuration, "json")
+            .await
             .is_err()
     );
     assert!(runtime.dir_state.acquisition_retries.is_empty());
@@ -594,6 +598,7 @@ fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
     runtime.reconcile_configuration(&configuration);
     runtime
         .restart(root.path(), 2, &configuration, "demo")
+        .await
         .unwrap();
 
     // With no installation home, the first request fails without needing network access.
@@ -606,18 +611,21 @@ fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
             Some(("ty", "python")),
             ash_lsp_manager::LanguageServerControl::Restart,
         )
+        .await
         .unwrap_err();
     assert!(failure.contains("Ash home is unavailable"), "{failure}");
     assert_eq!(runtime.dir_state.language_servers["demo"], "other-server");
     assert!(runtime.dir_state.acquisition_retries["ty"] > std::time::Instant::now());
-    let result = runtime.ensure(
-        root.path(),
-        None,
-        1,
-        &configuration,
-        "python",
-        super::LanguageDocumentPurpose::SemanticRequest,
-    );
+    let result = runtime
+        .ensure(
+            root.path(),
+            None,
+            1,
+            &configuration,
+            "python",
+            super::LanguageDocumentPurpose::SemanticRequest,
+        )
+        .await;
     assert!(matches!(result, Err(message) if message.contains("waiting to retry")));
 
     configuration.servers.insert(
@@ -650,9 +658,10 @@ fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
     configuration.servers.insert(id.clone(), config);
     for args in [Vec::new(), vec!["server".into()]] {
         configuration.servers.get_mut(&id).unwrap().args = args;
-        let acquisition = runtime.acquisitions(&configuration).next().unwrap();
+        let acquisition = runtime.acquisitions(&configuration).next().unwrap().clone();
         let server = runtime
-            .resolve_server(acquisition, root.path(), &configuration)
+            .resolve_server(&acquisition, root.path(), &configuration)
+            .await
             .unwrap();
         let (_, command, initialization) = configure_definition(
             server.definition().clone(),
@@ -667,8 +676,8 @@ fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
 }
 
 #[cfg(unix)]
-#[test]
-fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetimes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetimes() {
     let root = tempfile::tempdir().unwrap();
     let script = root.path().join("server.sh");
     fs::write(&script, super::regression_tests::SERVER).unwrap();
@@ -709,6 +718,7 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
         ]),
     );
     let mut server = crate::tests::server()
+        .await
         .with_config_store(store)
         .with_file_system(Arc::new(ash_file_system::LocalFileSystem::new(
             grant.clone(),
@@ -716,17 +726,18 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
     server.environment_runtime_mut().selected_grant = Some(grant);
     let mut first = server.connection();
     let mut second = server.connection();
-    crate::tests::initialize(&server, &mut first);
-    crate::tests::initialize(&server, &mut second);
+    crate::tests::initialize(&server, &mut first).await;
+    crate::tests::initialize(&server, &mut second).await;
     let sequence = std::sync::atomic::AtomicU64::new(2);
     let request =
-        |connection: &mut crate::ConnectionState, method: &str, params: serde_json::Value| {
+        async |connection: &mut crate::ConnectionState, method: &str, params: serde_json::Value| {
             let id = sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let response = crate::tests::call(
                 &server,
                 connection,
                 serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-            );
+            )
+            .await;
             assert!(response.get("result").is_some(), "{response}");
             response["result"].clone()
         };
@@ -738,7 +749,7 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
             "commandId":"configure-fixture","expectedRevision":0,"serverId":"fixture",
             "config":{"mode":"enabled","executable":config.executable,"languageIds":config.language_ids,"args":config.args,"environment":config.environment,"initializationOptions":config.initialization_options,"settings":{"demo":{"strict":true}}}
         }),
-    );
+    ).await;
     let missing = root.path().join("missing-custom");
     request(
         &mut first,
@@ -747,8 +758,9 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
             "commandId":"configure-broken","expectedRevision":1,"serverId":"broken",
             "config":{"mode":"enabled","executable":missing,"languageIds":["broken"]}
         }),
-    );
-    let catalog = request(&mut first, "language/servers", serde_json::json!({}));
+    )
+    .await;
+    let catalog = request(&mut first, "language/servers", serde_json::json!({})).await;
     assert!(
         catalog["servers"]
             .as_array()
@@ -756,12 +768,12 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
             .iter()
             .any(|server| server["id"] == "fixture")
     );
-    let read = request(&mut first, "config/read", serde_json::json!({}));
+    let read = request(&mut first, "config/read", serde_json::json!({})).await;
     assert_eq!(
         read["languageServers"]["broken"]["executable"],
         serde_json::json!(missing)
     );
-    let hover = |connection: &mut crate::ConnectionState, revision, text: &str| {
+    let hover = async |connection: &mut crate::ConnectionState, revision, text: &str| {
         let operation = sequence.load(std::sync::atomic::Ordering::Relaxed);
         let result = request(
             connection,
@@ -770,33 +782,40 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
                 "document":{"path":"same.demo","languageId":"demo","revision":revision,"text":text},
                 "position":{"lineIndex":0,"columnIndex":0}
             }}),
-        );
+        )
+        .await;
         result["contents"].as_str().unwrap().to_owned()
     };
-    assert!(hover(&mut first, 9, "alpha").starts_with("alpha||"));
+    assert!(hover(&mut first, 9, "alpha").await.starts_with("alpha||"));
     request(
         &mut first,
         "languageServer/configure",
         serde_json::json!({
             "commandId":"correct-broken","expectedRevision":2,"serverId":"broken", "config":{"mode":"disabled"}
         }),
-    );
+    ).await;
     request(
         &mut first,
         "languageServer/remove",
         serde_json::json!({
             "commandId":"reset-broken","expectedRevision":3,"serverId":"broken"
         }),
-    );
-    let second_result = hover(&mut second, 1, "beta");
+    )
+    .await;
+    let second_result = hover(&mut second, 1, "beta").await;
     assert!(second_result.starts_with("beta||"), "{second_result}");
-    assert!(hover(&mut first, 10, "dirty").starts_with("dirty||"));
+    assert!(hover(&mut first, 10, "dirty").await.starts_with("dirty||"));
     request(
         &mut first,
         "language/save",
         serde_json::json!({"path":"same.demo","text":"alpha"}),
+    )
+    .await;
+    assert!(
+        hover(&mut first, 10, "dirty")
+            .await
+            .starts_with("dirty|alpha|")
     );
-    assert!(hover(&mut first, 10, "dirty").starts_with("dirty|alpha|"));
     let notifications = server.drain_notifications(&mut first);
     let capabilities: serde_json::Value = notifications
         .iter()
@@ -815,20 +834,21 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
         &mut first,
         "language/close",
         serde_json::json!({"path":"same.demo"}),
-    );
-    assert_eq!(hover(&mut second, 1, "beta"), second_result);
-    server.close_connection(first);
-    assert_eq!(hover(&mut second, 1, "beta"), second_result);
+    )
+    .await;
+    assert_eq!(hover(&mut second, 1, "beta").await, second_result);
+    server.close_connection(first).await;
+    assert_eq!(hover(&mut second, 1, "beta").await, second_result);
     request(
         &mut second,
         "languageServer/configure",
         serde_json::json!({"commandId":"disable-fixture","expectedRevision":4,"serverId":"fixture","config":{"mode":"disabled"}}),
-    );
+    ).await;
     assert!(
         !server.language.lock().unwrap().server_running("fixture"),
         "configuration must retire the affected route before returning"
     );
-    server.close_connection(second);
+    server.close_connection(second).await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
         if fs::read_dir(&logs).unwrap().all(|entry| {
@@ -936,43 +956,43 @@ fn rust_workspace_settings_merge_profile_options_before_initialization_and_stay_
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn replaced_configuration_snapshot_cannot_adopt_the_new_source_version() {
     assert_pending_configuration_change(PendingConfigurationChange::Replace).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_configuration_snapshot_cannot_adopt_the_new_source_version() {
     assert_pending_configuration_change(PendingConfigurationChange::Disable).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repeated_configuration_updates_do_not_reauthorize_a_waiting_request() {
     assert_pending_configuration_change(PendingConfigurationChange::ReplaceTwice).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connection_cancellation_fences_a_waiting_configuration_snapshot() {
     assert_pending_configuration_change(PendingConfigurationChange::CloseConnection).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_disablement_fences_a_waiting_configuration_snapshot() {
     assert_pending_configuration_change(PendingConfigurationChange::DisableProfile).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn directory_revocation_fences_a_waiting_configuration_snapshot() {
     assert_pending_configuration_change(PendingConfigurationChange::RevokeDirectory).await;
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unrelated_source_update_preserves_a_waiting_configuration_snapshot() {
     assert_pending_configuration_change(PendingConfigurationChange::Unrelated).await;
 }
@@ -1084,16 +1104,18 @@ async fn assert_pending_configuration_change(change: PendingConfigurationChange)
     drop(occupied);
     let (mut guard, configuration) = request.await.unwrap();
     let revision = ash_lsp_manager::LanguageDocumentRevision::new(1);
-    let synchronized = guard.synchronize_document(
-        root.path(),
-        None,
-        1,
-        &configuration,
-        Path::new("same.demo"),
-        ash_lsp_manager::LspDocumentSnapshot::new(&path, "demo", revision, "private-fixture")
-            .unwrap(),
-        super::LanguageDocumentPurpose::SemanticRequest,
-    );
+    let synchronized = guard
+        .synchronize_document(
+            root.path(),
+            None,
+            1,
+            &configuration,
+            Path::new("same.demo"),
+            ash_lsp_manager::LspDocumentSnapshot::new(&path, "demo", revision, "private-fixture")
+                .unwrap(),
+            super::LanguageDocumentPurpose::SemanticRequest,
+        )
+        .await;
     let observed = if synchronized.is_ok() {
         let request = guard
             .manager()

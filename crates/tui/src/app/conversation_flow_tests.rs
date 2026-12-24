@@ -446,35 +446,41 @@ impl ScriptedModel {
 }
 
 impl OperationClient for ScriptedModel {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("the configured OpenAI model must use streaming execution")
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.requests
-            .lock()
-            .unwrap()
-            .push(String::from_utf8_lossy(request.body()).into_owned());
-        let call = self.calls.fetch_add(1, Ordering::SeqCst);
-        if call == 0 {
-            emit_delta(sink, FIRST_PARTIAL)?;
-            self.first_response.enter_and_wait();
-            emit_delta(sink, BACKGROUND_DELTA)?;
-            self.background_response.enter_and_wait();
-            emit_delta(
-                sink,
-                &FIRST_RESPONSE[FIRST_PARTIAL.len() + BACKGROUND_DELTA.len()..],
-            )?;
-            emit_completed(sink, FIRST_RESPONSE)?;
-        } else {
-            emit_delta(sink, SECOND_RESPONSE)?;
-            emit_completed(sink, SECOND_RESPONSE)?;
-        }
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.requests
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(request.body()).into_owned());
+                    let call = self.calls.fetch_add(1, Ordering::SeqCst);
+                    if call == 0 {
+                        emit_delta(sink, FIRST_PARTIAL)?;
+                        self.first_response.enter_and_wait();
+                        emit_delta(sink, BACKGROUND_DELTA)?;
+                        self.background_response.enter_and_wait();
+                        emit_delta(
+                            sink,
+                            &FIRST_RESPONSE[FIRST_PARTIAL.len() + BACKGROUND_DELTA.len()..],
+                        )?;
+                        emit_completed(sink, FIRST_RESPONSE)?;
+                    } else {
+                        emit_delta(sink, SECOND_RESPONSE)?;
+                        emit_completed(sink, SECOND_RESPONSE)?;
+                    }
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("the configured OpenAI model must use streaming execution")
+                }
+            }
+        })
     }
 }
 

@@ -151,9 +151,9 @@ impl Catalog {
         atomic_json(&self.home.join("models_cache.json"), &self.cache);
     }
 
-    pub fn wait_for(
+    pub async fn wait_for(
         &mut self,
-        events: &AppServerEvents,
+        events: &mut AppServerEvents,
         timeout: Duration,
         accept: impl Fn(&ProviderModelsUpdated) -> bool,
     ) -> ProviderModelsUpdated {
@@ -165,7 +165,7 @@ impl Catalog {
             );
             // Freshness is renewed without changing account or metadata; observer timers stay real.
             self.renew();
-            match events.recv_timeout(Duration::from_secs(1)) {
+            match events.recv_timeout(Duration::from_secs(1)).await {
                 Ok(AppServerEvent::Notification(ServerNotification::ProviderModelsUpdated(
                     update,
                 ))) => {

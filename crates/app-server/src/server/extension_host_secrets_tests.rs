@@ -69,8 +69,8 @@ fn binding(runtime: &ExtensionHostRuntime, owner: u64) -> (EditorClientBinding, 
     )
 }
 
-#[test]
-fn private_secrets_share_real_hosts_restore_encrypted_data_and_fence_old_bindings() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn private_secrets_share_real_hosts_restore_encrypted_data_and_fence_old_bindings() {
     let directory = tempfile::tempdir().unwrap();
     let (launcher, mut deployment) = install_node_fixture(directory.path());
     std::fs::write(
@@ -127,9 +127,9 @@ exports.activate = async context => {
     let client = Arc::new(crate::client_host::ClientHost::default());
     let _first = EditorPeer::start(client.clone(), 11, "first");
     let _second = EditorPeer::start(client.clone(), 22, "second");
-    let runtime = runtime_with_recipe(launcher, deployment.clone(), &grant, client.clone());
+    let runtime = runtime_with_recipe(launcher, deployment.clone(), &grant, client.clone()).await;
     runtime.bind_secrets(gate.clone());
-    let activate = |runtime: &ExtensionHostRuntime, owner| {
+    let activate = async |runtime: &ExtensionHostRuntime, owner| {
         runtime
             .activate_by_event(
                 owner,
@@ -139,9 +139,10 @@ exports.activate = async context => {
                 None,
                 Err(test_files_unavailable()),
             )
+            .await
             .unwrap()
     };
-    let invoke = |runtime: &ExtensionHostRuntime, owner, action: &str| {
+    let invoke = async |runtime: &ExtensionHostRuntime, owner, action: &str| {
         invoke_registration(
             runtime,
             owner,
@@ -149,10 +150,11 @@ exports.activate = async context => {
             "execute",
             json!({"arguments":[action]}),
         )
+        .await
     };
-    activate(&runtime, 11);
-    activate(&runtime, 22);
-    assert_eq!(invoke(&runtime, 11, "activated"), false);
+    activate(&runtime, 11).await;
+    activate(&runtime, 22).await;
+    assert_eq!(invoke(&runtime, 11, "activated").await, false);
     let (old, context) = binding(&runtime, 11);
     let cancel = CancellationSource::new();
     let call = |request: &CoreServiceRequest| {
@@ -167,8 +169,8 @@ exports.activate = async context => {
             response: CoreServiceResponse::SecretLoaded { value: None }
         }
     ));
-    assert_eq!(invoke(&runtime, 11, "store"), true);
-    assert_eq!(invoke(&runtime, 22, "get"), true);
+    assert_eq!(invoke(&runtime, 11, "store").await, true);
+    assert_eq!(invoke(&runtime, 22, "get").await, true);
     {
         let other_root = tempfile::tempdir().unwrap();
         let (launcher, other_fixture) = install_node_fixture(other_root.path());
@@ -196,7 +198,7 @@ exports.activate = async context => {
             .collect();
         other.command =
             ExtensionLaunchCommand::ash(args, &other_root.path().join("extension")).unwrap();
-        let isolated = runtime_with_recipe(launcher, other, &grant, client.clone());
+        let isolated = runtime_with_recipe(launcher, other, &grant, client.clone()).await;
         isolated.bind_secrets(gate.clone());
         isolated
             .activate_by_event(
@@ -207,6 +209,7 @@ exports.activate = async context => {
                 None,
                 Err(test_files_unavailable()),
             )
+            .await
             .unwrap();
         assert_eq!(
             invoke_registration(
@@ -215,16 +218,17 @@ exports.activate = async context => {
                 "test.node",
                 "execute",
                 json!({"arguments":["get"]})
-            ),
+            )
+            .await,
             false,
             "another package cannot read the first package's key"
         );
-        isolated.close_owner(22);
+        isolated.close_owner(22).await;
     }
-    assert_eq!(invoke(&runtime, 22, "delete"), true);
-    assert_eq!(invoke(&runtime, 22, "delete"), false);
-    assert_eq!(invoke(&runtime, 11, "get"), false);
-    assert_eq!(invoke(&runtime, 11, "store"), true);
+    assert_eq!(invoke(&runtime, 22, "delete").await, true);
+    assert_eq!(invoke(&runtime, 22, "delete").await, false);
+    assert_eq!(invoke(&runtime, 11, "get").await, false);
+    assert_eq!(invoke(&runtime, 11, "store").await, true);
     runtime.bind_secrets(Arc::new(ash_secrets::UnavailableSecretStore));
     assert!(
         call(&CoreServiceRequest::SecretLoad {
@@ -284,11 +288,11 @@ exports.activate = async context => {
             ash_external_ext::HostErrorCode::PermissionDenied
         );
     }
-    runtime.close_owner(11);
-    runtime.close_owner(22);
+    runtime.close_owner(11).await;
+    runtime.close_owner(22).await;
     source.enabled.store(true, Ordering::SeqCst);
-    activate(&runtime, 11);
-    assert_eq!(invoke(&runtime, 11, "activated"), true);
+    activate(&runtime, 11).await;
+    assert_eq!(invoke(&runtime, 11, "activated").await, true);
     assert_eq!(
         call(&CoreServiceRequest::SecretLoad {
             key: "token".into()
@@ -297,23 +301,23 @@ exports.activate = async context => {
         .code,
         ash_external_ext::HostErrorCode::PermissionDenied
     );
-    runtime.close_owner(11);
+    runtime.close_owner(11).await;
     drop(runtime);
     drop(gate);
     // Reopen the encrypted owner and start a new actual child process.
     let replacement = tempfile::tempdir().unwrap();
     let (launcher, _) = install_node_fixture(replacement.path());
-    let restored = runtime_with_recipe(launcher, deployment, &grant, client);
+    let restored = runtime_with_recipe(launcher, deployment, &grant, client).await;
     restored.bind_secrets(open_store());
-    activate(&restored, 22);
-    assert_eq!(invoke(&restored, 22, "activated"), true);
+    activate(&restored, 22).await;
+    assert_eq!(invoke(&restored, 22, "activated").await, true);
     assert!(
         call(&CoreServiceRequest::SecretLoad {
             key: "token".into()
         })
         .is_err()
     );
-    restored.close_owner(22);
+    restored.close_owner(22).await;
     let other_profile = tempfile::tempdir().unwrap();
     let other = ash_secrets::ProfileSecretStore::open(other_profile.path(), keyring).unwrap();
     assert!(

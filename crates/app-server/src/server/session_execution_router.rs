@@ -236,20 +236,21 @@ struct RoutedHarness {
     profile: Option<HomeContext>,
 }
 
+#[async_trait::async_trait]
 impl HarnessContextProvider for RoutedHarness {
-    fn snapshot(
+    async fn snapshot(
         &self,
         request: &HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError> {
         if let Some(session_id) = request.scope.session_id()
-            && !ash_async_utils::block_on(self.router.allows_workspace(session_id))?
+            && !self.router.allows_workspace(session_id).await?
         {
             return match &self.profile {
-                Some(profile) => profile.snapshot(request),
+                Some(profile) => profile.snapshot(request).await,
                 None => Ok(Arc::new(HarnessContext::default())),
             };
         }
-        self.workspace.snapshot(request)
+        self.workspace.snapshot(request).await
     }
 
     fn validate_tool_context(
@@ -286,6 +287,7 @@ struct RoutedSkills {
     grants: Arc<DirGrants>,
 }
 
+#[async_trait::async_trait]
 impl SessionSkillSourceProvider for RoutedSkills {
     fn snapshot(&self, session_id: &SessionId) -> Result<DynamicSkillSourceSnapshot, String> {
         self.grants.snapshot(session_id)
@@ -298,11 +300,14 @@ impl SessionSkillSourceProvider for RoutedSkills {
             .map(|dir| dir.canonical_path().to_path_buf())
     }
 
-    fn automatic_snapshot(
+    async fn automatic_snapshot(
         &self,
         session_id: &SessionId,
     ) -> Result<Option<DynamicSkillSourceSnapshot>, String> {
-        if ash_async_utils::block_on(self.router.allows_workspace(session_id))
+        if self
+            .router
+            .allows_workspace(session_id)
+            .await
             .map_err(|error| error.to_string())?
         {
             self.snapshot(session_id).map(Some)

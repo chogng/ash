@@ -1,7 +1,7 @@
 use super::*;
 use ash_async_utils::CancellationSource;
 use ash_client::{AshClient, ClientError, ClientRequest, OperationStreamSink, RetryPolicy};
-use ash_http_client::{HttpBodySink, HttpClient, HttpClientError, HttpRequest, HttpResponse};
+use ash_http_client::{HttpClient, HttpResponse};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, Default)]
@@ -148,16 +148,21 @@ fn outbound_trace_preserves_the_request_parent_on_the_writer_thread() {
 struct Transport;
 
 impl HttpClient for Transport {
-    fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        Ok(HttpResponse::new(200, vec![], b"private-response".to_vec()))
-    }
-    fn execute_streaming(
-        &self,
-        request: &HttpRequest,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        sink.emit(b"private-chunk")?;
-        self.execute(request)
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    sink.emit(b"private-chunk")?;
+                    self.execute(request).await
+                }
+                None => Ok(HttpResponse::new(200, vec![], b"private-response".to_vec())),
+            }
+        })
     }
 }
 
@@ -168,8 +173,8 @@ impl OperationStreamSink for Sink {
     }
 }
 
-#[test]
-fn rpc_model_and_http_share_parents_across_cancellable_transport_workers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rpc_model_and_http_share_parents_across_cancellable_transport_workers() {
     let captured = Captured::default();
     let telemetry = Telemetry::with_exporter(Diagnostics::default(), captured.clone());
     let transport = telemetry.instrument_http(Arc::new(Transport));
@@ -187,11 +192,13 @@ fn rpc_model_and_http_share_parents_across_cancellable_transport_workers() {
         let rpc = telemetry.start(Activity::Rpc);
         if streaming {
             client
-                .execute_streaming_with_cancellation(&request, &cancellation.token(), &mut Sink)
+                .execute_async(&request, &cancellation.token(), Some(&mut Sink))
+                .await
                 .unwrap();
         } else {
             client
-                .execute_with_cancellation(&request, &cancellation.token())
+                .execute_async(&request, &cancellation.token(), None)
+                .await
                 .unwrap();
         }
         rpc.finish(Outcome::Succeeded);

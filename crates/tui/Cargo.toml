@@ -14,7 +14,7 @@ path = "src/lib.rs"
 in-process-tests = ["ash-app-server-client/in-process", "dep:ash-client"]
 
 [dependencies]
-ash-async-utils = { workspace = true, features = ["wait"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 ash-utils-plugins = { workspace = true }
 ash-utils-string = { workspace = true }
 fuzzy-match = { workspace = true }
@@ -83,7 +83,6 @@ arboard = { workspace = true }
 image = { workspace = true, features = ["gif", "jpeg", "png", "webp"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
 ash-core-plugins = { workspace = true }
 ash-secrets = { workspace = true }
 insta = { workspace = true }

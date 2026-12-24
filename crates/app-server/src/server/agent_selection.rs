@@ -51,7 +51,7 @@ impl super::AppServer {
         result(&())
     }
 
-    pub(super) fn resolve_root_agent(
+    pub(super) async fn resolve_root_agent(
         &self,
         selection: &ash_protocol::AgentRoleSelection,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, CoreError> {
@@ -84,7 +84,7 @@ impl super::AppServer {
         roles.push(agent_roles::built_in_roles());
         agent::resolve_configured_agent(
             selection,
-            self.model_catalog.configured_default()?,
+            self.model_catalog.configured_default().await?,
             self.agent_runtime().agent_tool_catalog(),
             &roles,
             &instructions,
@@ -138,17 +138,17 @@ pub(super) struct ProjectAgents {
 }
 
 impl agent::SessionMemberResolver for ProjectAgents {
-    fn member(
-        &self,
-        session: &ash_protocol::SessionId,
-        member: &ash_protocol::AgentId,
-    ) -> Result<ash_teams::TeamMember, CoreError> {
-        self.resolve(None, session, member)
+    fn member<'a>(
+        &'a self,
+        session: &'a ash_protocol::SessionId,
+        member: &'a ash_protocol::AgentId,
+    ) -> futures::future::BoxFuture<'a, Result<ash_teams::TeamMember, CoreError>> {
+        Box::pin(self.resolve(None, session, member))
     }
 }
 
 impl ProjectAgents {
-    pub(super) fn resolve(
+    pub(super) async fn resolve(
         &self,
         expected: Option<&ash_protocol::ProjectId>,
         session: &ash_protocol::SessionId,
@@ -158,16 +158,17 @@ impl ProjectAgents {
         let project = self
             .projects
             .active_for_session(session)
+            .await
             .map_err(|_| unavailable())?
             .ok_or_else(unavailable)?;
         if expected.is_some_and(|id| id != &project.project_id) {
             return Err(unavailable());
         }
-        let team = ash_async_utils::block_on(
-            self.teams
-                .read(&project.default_team_id.ok_or_else(unavailable)?),
-        )
-        .map_err(|_| unavailable())?;
+        let team = self
+            .teams
+            .read(&project.default_team_id.ok_or_else(unavailable)?)
+            .await
+            .map_err(|_| unavailable())?;
         if team.status != ash_teams::TeamStatus::Active {
             return Err(unavailable());
         }

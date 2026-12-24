@@ -30,7 +30,7 @@ impl GitHub {
         repository: &Repository,
         number: u64,
     ) -> crate::Result<PullRequestFollowUp> {
-        self.validate_authorization()?;
+        self.validate_authorization().await?;
         let before = self.pull_request(repository, number).await?;
         if before.state != "open" || before.merged_at.is_some() {
             return Ok(PullRequestFollowUp::Closed);
@@ -104,7 +104,7 @@ impl GitHub {
             }
         }
         let after = self.pull_request(repository, number).await?;
-        self.validate_authorization()?;
+        self.validate_authorization().await?;
         if after.state != "open" || after.merged_at.is_some() {
             return Ok(PullRequestFollowUp::Closed);
         }
@@ -162,7 +162,7 @@ impl GitHub {
         number: u64,
         merge_target: Option<(&str, &str, &str)>,
     ) -> crate::Result<PullRequestFollowUp> {
-        self.validate_authorization()?;
+        self.validate_authorization().await?;
         let matches_target = |pr: &crate::PullRequest| {
             pr.number == number
                 && pr.state == "open"
@@ -270,7 +270,7 @@ impl GitHub {
             None
         };
         let after = self.pull_request(repository, number).await?;
-        self.validate_authorization()?;
+        self.validate_authorization().await?;
         if !matches_target(&after) {
             return Ok(PullRequestFollowUp::Closed);
         }

@@ -7,46 +7,24 @@ use super::request_serialization::RequestScheduler;
 use super::request_serialization::RequestSerializationScope;
 use ash_app_server_transport::JsonlWriter;
 use ash_async_utils::CancellationToken;
-use std::collections::HashMap;
+use futures::FutureExt as _;
 use std::future::Future;
 use std::io;
 use std::io::Write;
 use std::ops::Deref;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
-use std::sync::OnceLock;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Instant;
 use std::time::SystemTime;
+use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::Semaphore;
+use tokio_util::task::TaskTracker;
+use tokio_util::task::task_tracker::TaskTrackerToken;
 
 const REQUEST_CAPACITY: usize = 64;
 const CONTROL_CAPACITY: usize = 16;
 const NETWORK_CAPACITY: usize = 8;
-// Request workers drive Git worktree provisioning. Its nested futures
-// exceed the platform's default stack in unoptimized builds, including Bazel scenarios.
-const REQUEST_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
-
-/// All directory runtimes share the network executor. The request lease bounds both
-/// async tasks and HTTP work queued in its blocking pool; a connection owns their completion.
-pub(crate) fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
-    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .worker_threads(2)
-                .max_blocking_threads(32)
-                .thread_name("ash-request-network")
-                .build()
-                .map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .map_err(|error| io::Error::other(error.clone()))
-}
-
 #[derive(Clone)]
 pub(crate) struct IncomingRequest {
     raw: Arc<zeroize::Zeroizing<String>>,
@@ -157,10 +135,11 @@ impl RequestLane {
         Self::Language,
     ];
 
-    fn workers(self) -> usize {
+    fn concurrency(self) -> usize {
         match self {
             Self::Interactive | Self::Language => 2,
-            Self::Background | Self::Control | Self::Network => 1,
+            Self::Background | Self::Control => 1,
+            Self::Network => NETWORK_CAPACITY,
         }
     }
 
@@ -195,7 +174,7 @@ fn reserve_host_request(
     Ok((request, network))
 }
 
-/// Synchronous embedders use the same host ceilings as transport requests. Initializing
+/// In-process clients use the same host ceilings as transport requests. Initializing
 /// a connection does not consume ordinary execution capacity.
 pub(super) fn inline_admission(
     method: &str,
@@ -218,249 +197,87 @@ pub(crate) struct RequestAdmission {
     pub(crate) ready_at: Instant,
 }
 
-type JobFuture<'env> = Pin<Box<dyn Future<Output = io::Result<()>> + 'env>>;
-type Job<'env> = Box<dyn FnOnce(RequestAdmission) -> JobFuture<'env> + Send + 'env>;
-pub(super) type NetworkResult = Option<Result<serde_json::Value, super::RpcError>>;
-pub(super) type NetworkFuture = Pin<Box<dyn Future<Output = NetworkResult> + Send + 'static>>;
-type NetworkCompletion<'env> = Box<dyn FnOnce(NetworkResult) -> JobFuture<'env> + Send + 'env>;
-
-struct NetworkWork<'env> {
-    future: NetworkFuture,
-    complete: NetworkCompletion<'env>,
-    completion_sender: Arc<mpsc::Sender<Ready>>,
+/// Admission covers the resource queue, execution, and delivery. Dropping a
+/// cancelled waiter releases exactly the same permits as a completed request.
+struct Reservation {
+    _host: HostRequestPermit,
+    _connection: OwnedSemaphorePermit,
+    _network: Option<OwnedSemaphorePermit>,
+    _tracked: TaskTrackerToken,
 }
 
-enum PendingJob<'env> {
-    Blocking(Job<'env>),
-    Network(Box<dyn FnOnce(RequestAdmission) -> NetworkWork<'env> + Send + 'env>),
-}
+type JobFuture = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
+type Job = Box<dyn FnOnce(RequestAdmission) -> JobFuture + Send>;
 
-struct Pending<'env> {
-    next_ticket: u64,
-    ordinary: usize,
-    control: usize,
-    network: usize,
-    jobs: HashMap<u64, PendingJob<'env>>,
-    completions: HashMap<u64, NetworkCompletion<'env>>,
-    host_permits: HashMap<u64, HostRequestPermit>,
-    failure: Option<io::Error>,
-}
-
-enum Ready {
-    Stop,
-    Execute {
-        ticket: u64,
-        admission: RequestAdmission,
-    },
-    Complete {
-        ticket: u64,
-        result: NetworkResult,
-    },
-}
-
-/// One connection's bounded execution capacity, shared by direct and routed transports.
-/// Resource waiters live in the scheduler; only admitted work enters a worker queue. Network
-/// futures retain request capacity through completion without occupying a blocking worker. Control
-/// commands have separate admission and execution capacity so saturation cannot prevent cancel.
-pub(crate) struct RequestDispatcher<'scope, 'env> {
-    handle: RequestDispatchHandle<'env>,
-    workers: Vec<thread::ScopedJoinHandle<'scope, ()>>,
+/// A connection owns its admissions. The host owns all execution threads.
+pub(crate) struct RequestDispatcher {
+    handle: RequestDispatchHandle,
     _connection: MessageBytes,
 }
 
 #[derive(Clone)]
-pub(crate) struct RequestDispatchHandle<'env> {
-    pending: Arc<(Mutex<Pending<'env>>, Condvar)>,
-    ready: Vec<Arc<mpsc::Sender<Ready>>>,
+pub(crate) struct RequestDispatchHandle {
+    executor: tokio::runtime::Handle,
+    tasks: TaskTracker,
+    ordinary: Arc<Semaphore>,
+    control: Arc<Semaphore>,
+    network: Arc<Semaphore>,
+    lanes: [Arc<Semaphore>; RequestLane::ALL.len()],
+    failure: Arc<Mutex<Option<io::Error>>>,
     budgets: InputBudgets,
 }
 
-impl<'env> Deref for RequestDispatcher<'_, 'env> {
-    type Target = RequestDispatchHandle<'env>;
-
+impl Deref for RequestDispatcher {
+    type Target = RequestDispatchHandle;
     fn deref(&self) -> &Self::Target {
         &self.handle
     }
 }
-
-impl<'scope, 'env: 'scope> RequestDispatcher<'scope, 'env> {
-    pub(crate) fn start(scope: &'scope thread::Scope<'scope, 'env>) -> io::Result<Self> {
+impl RequestDispatcher {
+    pub(crate) fn start(executor: &tokio::runtime::Handle) -> io::Result<Self> {
         let budgets = InputBudgets::default();
         let connection = budgets
             .host
             .connections
             .try_reserve(1)
             .ok_or_else(|| io::Error::other("ServerOverloaded"))?;
-        let pending = Arc::new((
-            Mutex::new(Pending {
-                next_ticket: 0,
-                ordinary: 0,
-                control: 0,
-                network: 0,
-                jobs: HashMap::new(),
-                completions: HashMap::new(),
-                host_permits: HashMap::new(),
-                failure: None,
-            }),
-            Condvar::new(),
-        ));
-        let network_runtime = runtime()?;
-        let mut ready = Vec::new();
-        let mut workers = Vec::new();
-        for lane in RequestLane::ALL {
-            let capacity = lane.workers();
-            let (sender, receiver) = mpsc::channel::<Ready>();
-            let sender = Arc::new(sender);
-            ready.push(Arc::clone(&sender));
-            let receiver = Arc::new(Mutex::new(receiver));
-            for index in 0..capacity {
-                let receiver = Arc::clone(&receiver);
-                let pending = Arc::clone(&pending);
-                let worker = thread::Builder::new()
-                    .name(format!("ash-request-{}-{index}", lane.index()))
-                    .stack_size(REQUEST_WORKER_STACK_BYTES)
-                    .spawn_scoped(scope, move || {
-                        ash_async_utils::block_on(async move {
-                            loop {
-                                let Ok(ready) = receiver.lock().unwrap().recv() else {
-                                    break;
-                                };
-                                if matches!(ready, Ready::Stop) {
-                                    break;
-                                }
-                                let ticket = match &ready {
-                                    Ready::Stop => unreachable!("worker stop handled above"),
-                                    Ready::Execute { ticket, .. }
-                                    | Ready::Complete { ticket, .. } => *ticket,
-                                };
-                                let mut completion = Completion {
-                                    pending: Arc::clone(&pending),
-                                    lane,
-                                    ticket,
-                                    active: true,
-                                };
-                                let result = match ready {
-                                    Ready::Stop => unreachable!("worker stop handled above"),
-                                    Ready::Execute { ticket, admission } => {
-                                        let job = pending
-                                            .0
-                                            .lock()
-                                            .unwrap()
-                                            .jobs
-                                            .remove(&ticket)
-                                            .expect("admitted work retains its job");
-                                        match job {
-                                            PendingJob::Blocking(job) => job(admission).await,
-                                            PendingJob::Network(prepare) => {
-                                                let work = prepare(admission);
-                                                pending
-                                                    .0
-                                                    .lock()
-                                                    .unwrap()
-                                                    .completions
-                                                    .insert(ticket, work.complete);
-                                                let complete = work.completion_sender;
-                                                let task = network_runtime.spawn(work.future);
-                                                network_runtime.spawn(async move {
-                                                    let result = task.await.unwrap_or_else(|_| {
-                                                        Some(Err(super::RpcError::new(
-                                                        -32603,
-                                                        super::AppServerErrorName::InternalError,
-                                                    )))
-                                                    });
-                                                    let _ = complete
-                                                        .send(Ready::Complete { ticket, result });
-                                                });
-                                                completion.active = false;
-                                                continue;
-                                            }
-                                        }
-                                    }
-                                    Ready::Complete { ticket, result } => {
-                                        let complete = pending
-                                            .0
-                                            .lock()
-                                            .unwrap()
-                                            .completions
-                                            .remove(&ticket)
-                                            .expect("network work retains its completion");
-                                        complete(result).await
-                                    }
-                                };
-                                if let Err(error) = result {
-                                    pending.0.lock().unwrap().failure.get_or_insert(error);
-                                }
-                            }
-                        })
-                    });
-                match worker {
-                    Ok(worker) => workers.push(worker),
-                    Err(error) => {
-                        // Join workers already registered with this connection before
-                        // returning a construction error to its scoped thread owner.
-                        for (index, sender) in ready.iter().enumerate() {
-                            let count = if index == RequestLane::Interactive.index() {
-                                2
-                            } else {
-                                1
-                            };
-                            for _ in 0..count {
-                                let _ = sender.send(Ready::Stop);
-                            }
-                        }
-                        for worker in workers {
-                            let _ = worker.join();
-                        }
-                        return Err(error);
-                    }
-                }
-            }
-        }
         Ok(Self {
             handle: RequestDispatchHandle {
-                pending,
-                ready,
+                executor: executor.clone(),
+                tasks: TaskTracker::new(),
+                ordinary: Arc::new(Semaphore::new(REQUEST_CAPACITY)),
+                control: Arc::new(Semaphore::new(CONTROL_CAPACITY)),
+                network: Arc::new(Semaphore::new(NETWORK_CAPACITY)),
+                lanes: RequestLane::ALL.map(|lane| Arc::new(Semaphore::new(lane.concurrency()))),
+                failure: Arc::new(Mutex::new(None)),
                 budgets,
             },
-            workers,
             _connection: connection,
         })
     }
-
-    pub(crate) fn handle(&self) -> RequestDispatchHandle<'env> {
+    pub(crate) fn handle(&self) -> RequestDispatchHandle {
         self.handle.clone()
     }
 
-    /// Route owners must stop and join before this call, releasing their dispatch handles.
-    pub(crate) fn finish(self) -> io::Result<()> {
-        let failure = {
-            let mut pending = self.pending.0.lock().unwrap();
-            while pending.ordinary + pending.control != 0 {
-                pending = self.pending.1.wait(pending).unwrap();
-            }
-            pending.failure.take()
-        };
-        // Explicit stop frames end workers after all borrowed jobs drain, including when
-        // the route owner still holds a dispatch handle.
-        for lane in RequestLane::ALL {
-            for _ in 0..lane.workers() {
-                let _ = self.ready[lane.index()].send(Ready::Stop);
-            }
-        }
-        drop(self.handle);
-        for worker in self.workers {
-            worker
-                .join()
-                .map_err(|_| io::Error::other("App Server request worker panicked"))?;
-        }
-        match failure {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+    pub(crate) async fn finish(self) -> io::Result<()> {
+        self.tasks.close();
+        self.tasks.wait().await;
+        let failure = self
+            .failure
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        failure.map_or(Ok(()), Err)
     }
 }
 
-impl<'env> RequestDispatchHandle<'env> {
+impl Drop for RequestDispatcher {
+    fn drop(&mut self) {
+        self.tasks.close();
+    }
+}
+
+impl RequestDispatchHandle {
     pub(crate) fn budgets(&self) -> InputBudgets {
         self.budgets.clone()
     }
@@ -472,50 +289,68 @@ impl<'env> RequestDispatchHandle<'env> {
     ) -> Result<(), ()> {
         raw.retain(&self.budgets, lane)
     }
-    fn reserve(&self, lane: RequestLane) -> Result<u64, ()> {
-        let mut pending = self.pending.0.lock().unwrap();
-        let (count, capacity) = match lane {
-            RequestLane::Control => (pending.control, CONTROL_CAPACITY),
-            _ => (pending.ordinary, REQUEST_CAPACITY),
-        };
-        if count == capacity
-            || (lane == RequestLane::Network && pending.network == NETWORK_CAPACITY)
-        {
+    fn reserve(&self, lane: RequestLane) -> Result<Reservation, ()> {
+        // Acquire a token before testing close. A concurrent finish either observes
+        // the reservation or closes the dispatcher before admission succeeds.
+        let tracked = self.tasks.token();
+        if self.tasks.is_closed() {
             return Err(());
         }
-        let permit = reserve_host_request(&self.budgets.host, lane)?;
-        match lane {
-            RequestLane::Control => pending.control += 1,
-            _ => pending.ordinary += 1,
-        }
-        if lane == RequestLane::Network {
-            pending.network += 1;
-        }
-        pending.next_ticket += 1;
-        let ticket = pending.next_ticket;
-        pending.host_permits.insert(ticket, permit);
-        Ok(pending.next_ticket)
+        let capacity = if lane == RequestLane::Control {
+            &self.control
+        } else {
+            &self.ordinary
+        };
+        Ok(Reservation {
+            _host: reserve_host_request(&self.budgets.host, lane)?,
+            _connection: Arc::clone(capacity).try_acquire_owned().map_err(|_| ())?,
+            _network: if lane == RequestLane::Network {
+                Some(
+                    Arc::clone(&self.network)
+                        .try_acquire_owned()
+                        .map_err(|_| ())?,
+                )
+            } else {
+                None
+            },
+            _tracked: tracked,
+        })
     }
 
     fn schedule(
         &self,
-        ticket: u64,
+        reservation: Reservation,
         scheduler: &RequestScheduler,
         connection_id: u64,
         resource: Option<RequestSerializationScope>,
         cancellation: CancellationToken,
         lane: RequestLane,
-        job: PendingJob<'env>,
+        job: Job,
     ) {
-        self.pending.0.lock().unwrap().jobs.insert(ticket, job);
-        let sender = self.ready[lane.index()].clone();
+        let available = Arc::clone(&self.lanes[lane.index()]);
+        let executor = self.executor.clone();
+        let failure = Arc::clone(&self.failure);
         let ready = move |permit| {
-            let _ = sender.send(Ready::Execute {
-                ticket,
-                admission: RequestAdmission {
-                    permit,
-                    ready_at: Instant::now(),
-                },
+            let admission = RequestAdmission {
+                permit,
+                ready_at: Instant::now(),
+            };
+            executor.spawn(async move {
+                let _reservation = reservation;
+                let _slot = available
+                    .acquire()
+                    .await
+                    .expect("request lane remains open");
+                let result = std::panic::AssertUnwindSafe(async move { job(admission).await })
+                    .catch_unwind()
+                    .await
+                    .unwrap_or_else(|_| Err(io::Error::other("request task panicked")));
+                if let Err(error) = result {
+                    failure
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get_or_insert(error);
+                }
             });
         };
         match resource {
@@ -528,31 +363,20 @@ impl<'env> RequestDispatchHandle<'env> {
         }
     }
 
-    pub(crate) fn dispatch(
+    pub(crate) async fn dispatch<D: Future<Output = io::Result<()>> + Send + 'static>(
         &self,
-        server: impl Deref<Target = super::AppServer> + Send + 'env,
+        server: Arc<super::AppServer>,
         connection: &super::ConnectionState,
         raw: impl Into<IncomingRequest>,
-        deliver: impl FnOnce(String) -> io::Result<()> + Send + 'env,
-    ) -> io::Result<()> {
-        self.dispatch_with_completion(server, connection, raw, async |_| {}, deliver)
-    }
-
-    pub(crate) fn dispatch_with_completion(
-        &self,
-        server: impl Deref<Target = super::AppServer> + Send + 'env,
-        connection: &super::ConnectionState,
-        raw: impl Into<IncomingRequest>,
-        complete: impl AsyncFnOnce(&str) + Send + 'env,
-        deliver: impl FnOnce(String) -> io::Result<()> + Send + 'env,
+        deliver: impl FnOnce(String) -> D + Send + 'static,
     ) -> io::Result<()> {
         let mut raw = raw.into();
-        let prepared = server.prepare_request(connection, &raw);
+        let prepared = server.prepare_request(connection, &raw).await;
         let mut prepared = match prepared {
             Ok(prepared) => prepared,
             Err(response) => {
                 raw.clear();
-                return deliver(response);
+                return deliver(response).await;
             }
         };
         prepared.received_at = raw.received_at;
@@ -567,7 +391,7 @@ impl<'env> RequestDispatchHandle<'env> {
         let retained = self.retain_input(&mut raw, lane);
         raw.clear();
         let bytes = (raw.bytes.take(), raw.host_bytes.take());
-        let ticket = match retained.and_then(|()| self.reserve(lane)) {
+        let reservation = match retained.and_then(|()| self.reserve(lane)) {
             Ok(ticket) => ticket,
             Err(()) => {
                 drop(prepared.registration);
@@ -575,52 +399,20 @@ impl<'env> RequestDispatchHandle<'env> {
                     request_id,
                     -32000,
                     super::AppServerErrorName::ServerOverloaded,
-                )));
+                )))
+                .await;
             }
         };
-        let deliver = async move |response: String| {
-            complete(&response).await;
-            deliver(response)
-        };
-        let job = if lane == RequestLane::Network && connection.is_initialized() {
-            // The accepted job owns completion delivery, including when its dispatcher
-            // is dropped before a worker starts it. Idle workers own no input sender.
-            let completion_sender = Arc::clone(&self.ready[lane.index()]);
-            PendingJob::Network(Box::new(move |admission| {
-                let started_at = Instant::now();
-                let future = server.prepare_network_request(&connection, &mut prepared, &admission);
-                NetworkWork {
-                    future,
-                    completion_sender,
-                    complete: Box::new(move |result| {
-                        Box::pin(async move {
-                            let _bytes = bytes;
-                            server
-                                .execute_request_with(
-                                    &mut connection,
-                                    prepared,
-                                    admission,
-                                    started_at,
-                                    async |_, _| result,
-                                    deliver,
-                                )
-                                .await
-                        })
-                    }),
-                }
-            }))
-        } else {
-            PendingJob::Blocking(Box::new(move |admission| {
-                Box::pin(async move {
-                    let _bytes = bytes;
-                    server
-                        .execute_request(&mut connection, prepared, admission, deliver)
-                        .await
-                })
-            }))
-        };
+        let job: Job = Box::new(move |admission| {
+            Box::pin(async move {
+                let _bytes = bytes;
+                server
+                    .execute_request(&mut connection, prepared, admission, deliver)
+                    .await
+            })
+        });
         self.schedule(
-            ticket,
+            reservation,
             &scheduler,
             connection_id,
             resource,
@@ -630,31 +422,6 @@ impl<'env> RequestDispatchHandle<'env> {
         );
 
         Ok(())
-    }
-}
-
-struct Completion<'env> {
-    pending: Arc<(Mutex<Pending<'env>>, Condvar)>,
-    lane: RequestLane,
-    ticket: u64,
-    active: bool,
-}
-
-impl Drop for Completion<'_> {
-    fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        let mut pending = self.pending.0.lock().unwrap();
-        match self.lane {
-            RequestLane::Control => pending.control -= 1,
-            _ => pending.ordinary -= 1,
-        }
-        if self.lane == RequestLane::Network {
-            pending.network -= 1;
-        }
-        pending.host_permits.remove(&self.ticket);
-        self.pending.1.notify_all();
     }
 }
 

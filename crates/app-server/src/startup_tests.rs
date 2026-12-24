@@ -94,7 +94,7 @@ fn websocket_command_requires_loopback_token_auth_and_startup_record() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_connections_initialize_and_close_independently() {
     let profile = tempfile::tempdir().unwrap();
     let options = StartupOptions::new(profile.path(), None, GrantSource::HostConfiguration, None);
@@ -104,6 +104,7 @@ async fn websocket_connections_initialize_and_close_independently() {
             crate::TEST_ADAPTERS,
             build_info::BuildInfo::new(None, None),
         )
+        .await
         .unwrap(),
     );
     {
@@ -112,8 +113,12 @@ async fn websocket_connections_initialize_and_close_independently() {
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             token_digest(),
             move |reader, writer| {
-                let _ = connection_server
-                    .serve_product_host_stream(std::io::BufReader::new(reader), writer);
+                let connection_server = connection_server.clone();
+                async move {
+                    let _ = connection_server
+                        .serve_product_host_stream(std::io::BufReader::new(reader), writer)
+                        .await;
+                }
             },
         )
         .await

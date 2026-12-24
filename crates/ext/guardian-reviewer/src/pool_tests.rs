@@ -28,35 +28,43 @@ fn request() -> ActionReviewRequest {
 }
 struct TransientModel(Arc<AtomicUsize>);
 impl ReviewModel for TransientModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        _: &CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
-            Err(ReviewModelError::Transient("retry".into()))
-        } else {
-            Ok(r#"{"recommendation":"deny","reason":"test denial"}"#.into())
-        }
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        _: &'a CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Err(ReviewModelError::Transient("retry".into()))
+            } else {
+                Ok(r#"{"recommendation":"deny","reason":"test denial"}"#.into())
+            }
+        })
     }
 }
 struct WaitingModel(Arc<AtomicUsize>);
 impl ReviewModel for WaitingModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        token: &CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        while !token.is_cancelled() {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        self.0.fetch_sub(1, Ordering::SeqCst);
-        Err(ReviewModelError::Invocation("cancelled".into()))
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        token: &'a CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            struct Active<'a>(&'a std::sync::atomic::AtomicUsize);
+            impl Drop for Active<'_> {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+            let _active = Active(&self.0);
+            token.cancelled().await;
+            Err(ReviewModelError::Invocation("cancelled".into()))
+        })
     }
 }
-#[test]
-fn asynchronous_reviews_retry_only_transient_failures_and_keep_request_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asynchronous_reviews_retry_only_transient_failures_and_keep_request_identity() {
     let calls = Arc::new(AtomicUsize::new(0));
     let pool = ReviewerPool::new(TransientModel(calls.clone()));
     let cancellation = CancellationSource::new();
@@ -70,7 +78,8 @@ fn asynchronous_reviews_retry_only_transient_failures_and_keep_request_identity(
             Some(review.execution()),
         )
         .unwrap()
-        .wait()
+        .wait_async()
+        .await
         .unwrap();
     drop(review);
     let durations = path.finish(None).unwrap().durations;
@@ -80,8 +89,9 @@ fn asynchronous_reviews_retry_only_transient_failures_and_keep_request_identity(
     assert_eq!(assessment.action_digest(), request.action().digest());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
-#[test]
-fn review_deadline_cancels_the_provider_and_releases_capacity_without_waiting_for_a_consumer() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_deadline_cancels_the_provider_and_releases_capacity_without_waiting_for_a_consumer()
+{
     let running = Arc::new(AtomicUsize::new(0));
     let pool = ReviewerPool::with_limits(
         WaitingModel(running.clone()),
@@ -94,7 +104,7 @@ fn review_deadline_cancels_the_provider_and_releases_capacity_without_waiting_fo
     let source = CancellationSource::new();
     let task = pool.submit(request(), &source.token()).unwrap();
     std::thread::sleep(Duration::from_millis(60));
-    assert!(task.wait().is_err());
+    assert!(task.wait_async().await.is_err());
     assert_eq!(running.load(Ordering::SeqCst), 0);
     assert_eq!(pool.capacity.available_permits(), pool.limits.concurrent);
     let task = pool.submit(request(), &source.token()).unwrap();
@@ -115,25 +125,27 @@ struct RateLimitedModel {
 }
 
 impl ReviewModel for RateLimitedModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        _: &CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        let mut calls = self.calls.lock().unwrap();
-        calls.push(Instant::now());
-        if calls.len() == 1 {
-            Err(ReviewModelError::RateLimited {
-                retry_at: self.retry_at,
-            })
-        } else {
-            Ok(r#"{"recommendation":"deny","reason":"test denial"}"#.into())
-        }
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        _: &'a CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(Instant::now());
+            if calls.len() == 1 {
+                Err(ReviewModelError::RateLimited {
+                    retry_at: self.retry_at,
+                })
+            } else {
+                Ok(r#"{"recommendation":"deny","reason":"test denial"}"#.into())
+            }
+        })
     }
 }
 
-#[test]
-fn rate_limit_guidance_holds_back_other_reviews_of_the_same_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rate_limit_guidance_holds_back_other_reviews_of_the_same_model() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let retry_at = Instant::now() + Duration::from_millis(100);
     let pool = ReviewerPool::new(RateLimitedModel {
@@ -151,8 +163,8 @@ fn rate_limit_guidance_holds_back_other_reviews_of_the_same_model() {
         std::thread::yield_now();
     }
     let second = pool.submit(request(), &source.token()).unwrap();
-    assert!(first.wait().is_ok());
-    assert!(second.wait().is_ok());
+    assert!(first.wait_async().await.is_ok());
+    assert!(second.wait_async().await.is_ok());
     let calls = calls.lock().unwrap();
     assert_eq!(
         calls.len(),
@@ -163,8 +175,8 @@ fn rate_limit_guidance_holds_back_other_reviews_of_the_same_model() {
     assert_eq!(pool.capacity.available_permits(), pool.limits.concurrent);
 }
 
-#[test]
-fn absent_rate_limit_guidance_respects_the_review_deadline_and_expired_guidance_retries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn absent_rate_limit_guidance_respects_the_review_deadline_and_expired_guidance_retries() {
     for retry_at in [None, Some(Instant::now())] {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let pool = ReviewerPool::with_limits(
@@ -179,7 +191,11 @@ fn absent_rate_limit_guidance_respects_the_review_deadline_and_expired_guidance_
         )
         .unwrap();
         let source = CancellationSource::new();
-        let result = pool.submit(request(), &source.token()).unwrap().wait();
+        let result = pool
+            .submit(request(), &source.token())
+            .unwrap()
+            .wait_async()
+            .await;
         assert_eq!(result.is_ok(), retry_at.is_some());
         assert_eq!(
             calls.lock().unwrap().len(),
@@ -189,8 +205,8 @@ fn absent_rate_limit_guidance_respects_the_review_deadline_and_expired_guidance_
     }
 }
 
-#[test]
-fn production_review_metrics_count_one_decision_after_retries_and_no_denial_error() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_review_metrics_count_one_decision_after_retries_and_no_denial_error() {
     let metrics = diagnostics::Metrics::default();
     let calls = Arc::new(AtomicUsize::new(0));
     let pool = ReviewerPool::new(TransientModel(calls.clone())).with_metrics(
@@ -199,7 +215,8 @@ fn production_review_metrics_count_one_decision_after_retries_and_no_denial_erro
     );
     pool.submit(request(), &CancellationSource::new().token())
         .unwrap()
-        .wait()
+        .wait_async()
+        .await
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     let snapshot = metrics.snapshot();
@@ -217,8 +234,8 @@ fn production_review_metrics_count_one_decision_after_retries_and_no_denial_erro
     );
 }
 
-#[test]
-fn production_review_metrics_distinguish_deadlines_from_dropped_tasks() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_review_metrics_distinguish_deadlines_from_dropped_tasks() {
     let metrics = diagnostics::Metrics::default();
     let pool = ReviewerPool::with_limits(
         WaitingModel(Arc::new(AtomicUsize::new(0))),
@@ -231,7 +248,10 @@ fn production_review_metrics_distinguish_deadlines_from_dropped_tasks() {
     .with_metrics(metrics.clone(), vec![]);
     let source = CancellationSource::new();
     assert!(matches!(
-        pool.submit(request(), &source.token()).unwrap().wait(),
+        pool.submit(request(), &source.token())
+            .unwrap()
+            .wait_async()
+            .await,
         Err(AutoReviewError::TimedOut)
     ));
     drop(pool.submit(request(), &source.token()).unwrap());
@@ -293,23 +313,15 @@ fn completed_async_review_is_measured_before_the_consumer_waits() {
 struct PendingModel(Arc<AtomicUsize>);
 
 impl ReviewModel for PendingModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        _: &CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        panic!("native transport should be selected")
-    }
-
     fn complete_async<'a>(
         &'a self,
         _: &'a ReviewModelRequest,
         _: &'a CancellationToken,
-    ) -> Option<crate::ReviewFuture<'a>> {
-        Some(Box::pin(async move {
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
             self.0.fetch_add(1, Ordering::SeqCst);
             std::future::pending().await
-        }))
+        })
     }
 }
 

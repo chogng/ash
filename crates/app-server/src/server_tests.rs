@@ -131,10 +131,8 @@ use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-#[test]
-fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
-    use ash_client::ClientError;
-    use ash_client::ClientRequest;
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
     use ash_client::ClientResponse;
     use ash_client::OperationClient;
     use ash_secrets::SecretStore;
@@ -143,38 +141,50 @@ fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
         status: AtomicUsize,
     }
     impl OperationClient for Proxy {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.url().to_owned());
-            let status = self.status.load(Ordering::SeqCst) as u16;
-            let body = match request
-                .url()
-                .strip_prefix("https://cli-chat-proxy.grok.com/v1/")
-                .unwrap()
-            {
-                "user?include=subscription" => {
-                    r#"{"userId":"user-a","email":"ada@example.test","firstName":"Ada","subscriptionTier":"SuperGrokPro"}"#
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
                 }
-                "settings" => {
-                    r#"{"subscription_tier_display":"SuperGrok Heavy","allow_access":true,"on_demand_enabled":false}"#
-                }
-                "billing?format=credits" => {
-                    r#"{"config":{"creditUsagePercent":12.125,"prepaidBalance":{"val":"9007199254740993"},"onDemandUsed":{},"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-09-28T00:00:00Z"}}}"#
-                }
-                _ => panic!("unexpected route"),
-            };
-            if !request.url().contains("/user?") {
-                assert!(
+                self.requests.lock().unwrap().push(request.url().to_owned());
+                let status = self.status.load(Ordering::SeqCst) as u16;
+                let body = match request
+                    .url()
+                    .strip_prefix("https://cli-chat-proxy.grok.com/v1/")
+                    .unwrap()
+                {
+                    "user?include=subscription" => {
+                        r#"{"userId":"user-a","email":"ada@example.test","firstName":"Ada","subscriptionTier":"SuperGrokPro"}"#
+                    }
+                    "settings" => {
+                        r#"{"subscription_tier_display":"SuperGrok Heavy","allow_access":true,"on_demand_enabled":false}"#
+                    }
+                    "billing?format=credits" => {
+                        r#"{"config":{"creditUsagePercent":12.125,"prepaidBalance":{"val":"9007199254740993"},"onDemandUsed":{},"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-09-28T00:00:00Z"}}}"#
+                    }
+                    _ => panic!("unexpected route"),
+                };
+                if !request.url().contains("/user?") {
+                    assert!(
                     request
                         .headers()
                         .iter()
                         .any(|header| header.name() == "x-userid" && header.value() == "user-a")
                 );
-            }
-            Ok(ClientResponse::new(
-                status,
-                vec![],
-                body.as_bytes().to_vec(),
-            ))
+                }
+                Ok(ClientResponse::new(
+                    status,
+                    vec![],
+                    body.as_bytes().to_vec(),
+                ))
+            })
         }
     }
     let dir = tempfile::tempdir().unwrap();
@@ -186,38 +196,41 @@ fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
     });
     let auth =
         supergrok::SuperGrokOAuth::with_client(secrets, proxy.clone(), dir.path().join("lock"));
-    let login = Arc::new(LoginService::new(auth.clone()).unwrap());
+    let login = Arc::new(LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&login).unwrap();
     // Production subscription observation refreshes metadata separately from account/read.
     auth.refresh_account(
         "login-a",
         &ash_async_utils::CancellationSource::new().token(),
     )
+    .await
     .unwrap();
     let server = server()
+        .await
         .with_login_service(login)
         .with_supergrok_account(auth);
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let account = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         account["result"]["accounts"][0]["email"],
         "ada@example.test"
     );
     assert_eq!(account["result"]["accounts"][0]["displayName"], "Ada");
     assert_eq!(account["result"]["accounts"][0]["plan"], "SuperGrok Heavy");
-    let read = |connection: &mut ConnectionState, request_id: u64, account_id: &str| {
+    let read = async |connection: &mut ConnectionState, request_id: u64, account_id: &str| {
         call(
             &server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"account/rateLimits/read","params":{"provider":"xai-subscription","accountId":account_id}}),
-        )
+        ).await
     };
-    let result = read(&mut connection, 3, "login-a");
+    let result = read(&mut connection, 3, "login-a").await;
     assert_eq!(result["result"]["plan"], "SuperGrok Heavy");
     assert_eq!(result["result"]["xai"]["usedPercent"], 12.125);
     assert_eq!(result["result"]["xai"]["prepaidCents"], "9007199254740993");
@@ -225,13 +238,13 @@ fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
     assert!(result["result"]["xai"]["onDemandCapCents"].is_null());
     assert_eq!(proxy.requests.lock().unwrap().len(), 5);
     assert_eq!(
-        read(&mut connection, 4, "other")["error"]["message"],
+        read(&mut connection, 4, "other").await["error"]["message"],
         "AccountChanged"
     );
     assert_eq!(proxy.requests.lock().unwrap().len(), 5);
     proxy.status.store(429, Ordering::SeqCst);
     assert_eq!(
-        read(&mut connection, 5, "login-a")["error"]["message"],
+        read(&mut connection, 5, "login-a").await["error"]["message"],
         "AccountOperationFailed"
     );
     assert_eq!(proxy.requests.lock().unwrap().len(), 6);
@@ -239,9 +252,9 @@ fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"account/logout","params":{"provider":"xai-subscription"}}),
-    );
+    ).await;
     assert_eq!(
-        read(&mut connection, 7, "login-a")["error"]["message"],
+        read(&mut connection, 7, "login-a").await["error"]["message"],
         "AccountChanged"
     );
     assert_eq!(proxy.requests.lock().unwrap().len(), 6);
@@ -254,29 +267,39 @@ fn xai_account_and_usage_rpc_use_the_subscription_backend_and_observe_logout() {
     );
 }
 
-#[test]
-fn glm_coding_plan_usage_reads_each_account_and_preserves_reported_windows() {
-    use ash_client::ClientError;
-    use ash_client::ClientRequest;
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn glm_coding_plan_usage_reads_each_account_and_preserves_reported_windows() {
     use ash_client::ClientResponse;
     use ash_client::OperationClient;
     use ash_secrets::SecretStore;
 
     struct QuotaClient(Mutex<Vec<String>>);
     impl OperationClient for QuotaClient {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            let authorization = request
-                .headers()
-                .iter()
-                .find(|header| header.name() == "Authorization")
-                .unwrap();
-            assert!(matches!(authorization.value(), "bigmodel-key" | "zai-key"));
-            self.0.lock().unwrap().push(request.url().to_owned());
-            Ok(ClientResponse::new(
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                let authorization = request
+                    .headers()
+                    .iter()
+                    .find(|header| header.name() == "Authorization")
+                    .unwrap();
+                assert!(matches!(authorization.value(), "bigmodel-key" | "zai-key"));
+                self.0.lock().unwrap().push(request.url().to_owned());
+                Ok(ClientResponse::new(
                 200,
                 vec![],
                 br#"{"code":200,"data":{"limits":[{"type":"CREDIT_LIMIT","percentage":12.5,"unit":3,"number":5,"nextResetTime":1790553600000},{"type":"TOKENS_LIMIT","percentage":0,"unit":6,"number":1},{"type":"TIME_LIMIT","percentage":35,"unit":5,"number":1}]}}"#.to_vec(),
             ))
+            })
         }
     }
     let secrets = Arc::new(ash_secrets::MemorySecretStore::default());
@@ -298,7 +321,7 @@ fn glm_coding_plan_usage_reads_each_account_and_preserves_reported_windows() {
             .unwrap();
     }
     let client = Arc::new(QuotaClient(Mutex::new(Vec::new())));
-    let server = server().with_glm_accounts([
+    let server = server().await.with_glm_accounts([
         ash_glm::GlmOAuth::with_client(
             ash_glm::GlmProvider::BigModel,
             secrets.clone(),
@@ -307,7 +330,7 @@ fn glm_coding_plan_usage_reads_each_account_and_preserves_reported_windows() {
         ash_glm::GlmOAuth::with_client(ash_glm::GlmProvider::Zai, secrets, client.clone()),
     ]);
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     for (index, (provider, account, url)) in [
         (
             "bigmodel-coding-plan",
@@ -327,7 +350,7 @@ fn glm_coding_plan_usage_reads_each_account_and_preserves_reported_windows() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":index + 2,"method":"account/rateLimits/read","params":{"provider":provider,"accountId":account}}),
-        );
+        ).await;
         assert_eq!(
             response["result"]["limits"][0]["primary"]["usedPercent"],
             13
@@ -345,14 +368,13 @@ fn glm_coding_plan_usage_reads_each_account_and_preserves_reported_windows() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"account/rateLimits/read","params":{"provider":"zai-coding-plan","accountId":"other"}}),
-    );
+    ).await;
     assert_eq!(changed["error"]["message"], "AccountChanged");
     assert_eq!(client.0.lock().unwrap().len(), 2);
 }
 
-#[test]
-fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_credentials() {
-    use ash_client::ClientError;
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_credentials() {
     use ash_client::ClientRequest;
     use ash_client::ClientResponse;
     use ash_client::OperationClient;
@@ -362,22 +384,34 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
         status: AtomicUsize,
     }
     impl OperationClient for Proxy {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            let body = match request.url() {
-                "https://api.kimi.com/coding/v1/me" => {
-                    r#"{"user_id":"user-a","nickname":"Ada","email":"ada@example.test","user_level_name":"Allegro"}"#
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
                 }
-                "https://api.kimi.com/coding/v1/usages" => {
-                    r#"{"usages":{"limit_5h":{"used_ratio":0.125,"reset_time":"2026-09-28T00:00:00Z"},"limit_month_total":{"used_ratio":0.0056}}}"#
-                }
-                _ => panic!("unexpected Kimi route"),
-            };
-            Ok(ClientResponse::new(
-                self.status.load(Ordering::SeqCst) as u16,
-                vec![],
-                body.as_bytes().to_vec(),
-            ))
+                self.requests.lock().unwrap().push(request.clone());
+                let body = match request.url() {
+                    "https://api.kimi.com/coding/v1/me" => {
+                        r#"{"user_id":"user-a","nickname":"Ada","email":"ada@example.test","user_level_name":"Allegro"}"#
+                    }
+                    "https://api.kimi.com/coding/v1/usages" => {
+                        r#"{"usages":{"limit_5h":{"used_ratio":0.125,"reset_time":"2026-09-28T00:00:00Z"},"limit_month_total":{"used_ratio":0.0056}}}"#
+                    }
+                    _ => panic!("unexpected Kimi route"),
+                };
+                Ok(ClientResponse::new(
+                    self.status.load(Ordering::SeqCst) as u16,
+                    vec![],
+                    body.as_bytes().to_vec(),
+                ))
+            })
         }
     }
     let secrets = Arc::new(MemorySecretStore::default());
@@ -390,23 +424,34 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
         status: AtomicUsize::new(200),
     });
     let auth = ash_kimi::KimiOAuth::with_client(secrets, proxy.clone());
-    let login = Arc::new(LoginService::new(auth.clone()).unwrap());
+    let login = Arc::new(LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&login).unwrap();
     // Production subscription observation refreshes metadata separately from account/read.
-    let account_id = auth.read_account().unwrap().unwrap().account.account_id;
+    let account_id = auth
+        .read_account()
+        .await
+        .unwrap()
+        .unwrap()
+        .account
+        .account_id;
     auth.refresh_account(
         &account_id,
         &ash_async_utils::CancellationSource::new().token(),
     )
+    .await
     .unwrap();
-    let server = server().with_login_service(login).with_kimi_account(auth);
+    let server = server()
+        .await
+        .with_login_service(login)
+        .with_kimi_account(auth);
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let account = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(account["result"]["accounts"][0]["displayName"], "Ada");
     assert_eq!(
         account["result"]["accounts"][0]["email"],
@@ -417,7 +462,7 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"account/rateLimits/read","params":{"provider":"kimi-subscription","accountId":account_id}}),
-    );
+    ).await;
     assert_eq!(usage["result"]["plan"], "Allegro");
     assert_eq!(usage["result"]["limits"].as_array().unwrap().len(), 2);
     assert_eq!(usage["result"]["limits"][0]["primary"]["usedPercent"], 13);
@@ -429,7 +474,7 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"account/rateLimits/read","params":{"provider":"kimi-subscription","accountId":"other"}}),
-    );
+    ).await;
     assert_eq!(invalid["error"]["message"], "AccountChanged");
     assert_eq!(proxy.requests.lock().unwrap().len(), 3);
     proxy.status.store(401, Ordering::SeqCst);
@@ -437,7 +482,7 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"account/rateLimits/read","params":{"provider":"kimi-subscription","accountId":account_id}}),
-    );
+    ).await;
     assert_eq!(
         unauthorized["error"]["message"],
         "AccountAuthenticationRequired"
@@ -447,12 +492,12 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"account/logout","params":{"provider":"kimi-subscription"}}),
-    );
+    ).await;
     let after_logout = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":7,"method":"account/rateLimits/read","params":{"provider":"kimi-subscription","accountId":account_id}}),
-    );
+    ).await;
     assert_eq!(
         after_logout["error"]["message"],
         "AccountAuthenticationRequired"
@@ -460,28 +505,36 @@ fn kimi_account_and_usage_rpc_read_the_current_subscription_without_exposing_cre
     assert!(!format!("{account}{usage}").contains("fixture-access"));
 }
 
-fn server_with_model(model: Arc<dyn ModelService>) -> AppServer {
+async fn server_with_model(model: Arc<dyn ModelService>) -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
-    AppServer::new(threads, model, ash_app_server_diff::compute).with_ephemeral_environment_state()
+    AppServer::new(threads, model, ash_app_server_diff::compute)
+        .await
+        .unwrap()
+        .with_ephemeral_environment_state()
 }
 
-pub(crate) fn server() -> AppServer {
+pub(crate) async fn server() -> AppServer {
     server_with_model(Arc::new(crate::local::ProviderModelService::new(Arc::new(
         EchoModel,
     ))))
+    .await
 }
 
-fn directory_test_server(profile: &std::path::Path, directory: &std::path::Path) -> AppServer {
+async fn directory_test_server(
+    profile: &std::path::Path,
+    directory: &std::path::Path,
+) -> AppServer {
     directory_test_server_with_model(
         profile,
         directory,
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
     )
+    .await
 }
 
-fn directory_test_server_with_model(
+async fn directory_test_server_with_model(
     profile: &std::path::Path,
     directory: &std::path::Path,
     model: Arc<dyn ModelService>,
@@ -493,6 +546,7 @@ fn directory_test_server_with_model(
             .with_agent_model_service(model),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap()
 }
 
@@ -512,27 +566,28 @@ struct TestLoginDriver {
     account: Mutex<Option<AccountSnapshot>>,
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for TestLoginDriver {
     fn provider_id(&self) -> &'static str {
         "chatgpt-subscription"
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         Ok(self.account.lock().unwrap().clone())
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         Ok(BeginLogin::Browser {
             login_id: request.login_id,
             authorization_url: "https://auth.example.test/start".into(),
         })
     }
 
-    fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
         Ok(())
     }
 }
@@ -593,21 +648,25 @@ struct FixedModelCatalog {
     default: ModelRef,
 }
 
+#[async_trait::async_trait]
 impl crate::model_catalog::ModelCatalog for FixedModelCatalog {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("this catalog fixture does not accept preference writes")
     }
 
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
         Ok(self.models.clone())
     }
 
-    fn current_access(&self, model: &ModelRef) -> Result<ash_protocol::ModelAccess, CoreError> {
+    async fn current_access(
+        &self,
+        model: &ModelRef,
+    ) -> Result<ash_protocol::ModelAccess, CoreError> {
         Ok(self
             .models
             .iter()
@@ -617,7 +676,7 @@ impl crate::model_catalog::ModelCatalog for FixedModelCatalog {
             }))
     }
 
-    fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
         Ok(Some(self.default.clone()))
     }
 }
@@ -629,11 +688,12 @@ fn model_ref(model: &str) -> ModelRef {
     )
 }
 
-#[test]
-fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting_values() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting_values() {
     let profile = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
     let server = server()
+        .await
         .with_config_store(Arc::new(
             ConfigStore::open(profile.path().join("config.sqlite3")).unwrap(),
         ))
@@ -644,7 +704,7 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
             ),
         ));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let initial = call(
         &server,
@@ -652,7 +712,8 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"provider/list","params":{}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         initial["result"]["providers"].as_array().unwrap().len(),
         model_provider_info::ProviderConfigRegistry::builtin()
@@ -680,7 +741,8 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
                 "jsonrpc":"2.0","id":5,"method":"provider/apiKey/set",
                 "params":{"connection":id,"apiKey":"manual-plan-key"}
             }),
-        );
+        )
+        .await;
         assert!(attempted.get("error").is_some());
     }
 
@@ -691,7 +753,8 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
             "jsonrpc":"2.0","id":3,"method":"provider/apiKey/set",
             "params":{"connection":"openai","apiKey":"secret-provider-key"}
         }),
-    );
+    )
+    .await;
     assert_eq!(saved["result"]["connection"], "openai");
     assert!(!saved.to_string().contains("secret-provider-key"));
 
@@ -701,7 +764,8 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
         serde_json::json!({
             "jsonrpc":"2.0","id":4,"method":"provider/list","params":{}
         }),
-    );
+    )
+    .await;
     assert!(
         updated["result"]["providers"]
             .as_array()
@@ -717,7 +781,7 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
         serde_json::json!({
             "jsonrpc":"2.0", "id":6, "method":"provider/apiKey/remove", "params":{"connection":"openai"}
         }),
-    );
+    ).await;
     assert_eq!(
         removed["result"],
         serde_json::json!({"connection":"openai", "apiKeyConfigured":false})
@@ -728,7 +792,8 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
         serde_json::json!({
             "jsonrpc":"2.0", "id":7, "method":"provider/list", "params":{}
         }),
-    );
+    )
+    .await;
     assert!(
         without_key["result"]["providers"]
             .as_array()
@@ -740,8 +805,8 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
     assert!(!without_key.to_string().contains("secret-provider-key"));
 }
 
-#[test]
-fn provider_list_explains_the_same_default_connection_as_config_read() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_list_explains_the_same_default_connection_as_config_read() {
     let profile = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
     let registry = model_provider_info::ProviderConfigRegistry::builtin();
@@ -756,6 +821,7 @@ fn provider_list_explains_the_same_default_connection_as_config_read() {
             .unwrap();
     }
     let server = server()
+        .await
         .with_config_store(Arc::new(
             ConfigStore::open(profile.path().join("config.sqlite3")).unwrap(),
         ))
@@ -764,17 +830,19 @@ fn provider_list_explains_the_same_default_connection_as_config_read() {
         ))
         .with_provider_credentials(Arc::new(credentials));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let config = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     let list = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"provider/list","params":{}}),
-    );
+    )
+    .await;
     let result = &list["result"];
     for id in ["bigmodel", "zai"] {
         assert_eq!(config["result"]["activeConnections"][id], id);
@@ -800,8 +868,8 @@ fn provider_list_explains_the_same_default_connection_as_config_read() {
     assert!(!list.to_string().contains("fixture-key"));
 }
 
-#[test]
-fn provider_list_discovers_a_deferred_subscription_before_account_read() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_list_discovers_a_deferred_subscription_before_account_read() {
     let profile = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
     let driver = Arc::new(TestLoginDriver {
@@ -821,6 +889,7 @@ fn provider_list_discovers_a_deferred_subscription_before_account_read() {
     let login = Arc::new(LoginService::deferred(driver.clone()));
     assert!(login.read().unwrap().accounts.is_empty());
     let server = server()
+        .await
         .with_config_store(Arc::new(
             ConfigStore::open(profile.path().join("config.sqlite3")).unwrap(),
         ))
@@ -832,12 +901,13 @@ fn provider_list_discovers_a_deferred_subscription_before_account_read() {
         ))
         .with_login_service(login.clone());
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let response = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"provider/list","params":{}}),
-    );
+    )
+    .await;
     let chatgpt = response["result"]["providers"]
         .as_array()
         .unwrap()
@@ -853,7 +923,8 @@ fn provider_list_discovers_a_deferred_subscription_before_account_read() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"provider/list","params":{}}),
-    );
+    )
+    .await;
     let chatgpt = changed["result"]["providers"]
         .as_array()
         .unwrap()
@@ -863,13 +934,14 @@ fn provider_list_discovers_a_deferred_subscription_before_account_read() {
     assert_eq!(chatgpt["ready"], false);
 }
 
-#[test]
-fn provider_models_rpc_distinguishes_models_empty_and_classified_failure() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_models_rpc_distinguishes_models_empty_and_classified_failure() {
     use crate::model_catalog::ModelCatalogRefreshError;
     use ash_app_server_protocol::protocol::model::ModelCatalogEntry;
     struct Catalog(Result<Vec<ModelCatalogEntry>, ModelCatalogRefreshError>);
+    #[async_trait::async_trait]
     impl crate::model_catalog::ModelCatalog for Catalog {
-        fn set_preferences(
+        async fn set_preferences(
             &self,
             _: crate::model_catalog::ModelPreferencesCommand,
         ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError>
@@ -877,20 +949,23 @@ fn provider_models_rpc_distinguishes_models_empty_and_classified_failure() {
             unreachable!("this catalog fixture does not accept preference writes")
         }
 
-        fn refresh(
+        async fn refresh(
             &self,
             provider: &ash_protocol::ModelConnectionId,
         ) -> Result<Vec<ModelCatalogEntry>, ModelCatalogRefreshError> {
             assert_eq!(provider.as_str(), "openai");
             self.0.clone()
         }
-        fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
+        async fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
             Ok(vec![])
         }
-        fn current_access(&self, _: &ModelRef) -> Result<ash_protocol::ModelAccess, CoreError> {
+        async fn current_access(
+            &self,
+            _: &ModelRef,
+        ) -> Result<ash_protocol::ModelAccess, CoreError> {
             Ok(ash_protocol::ModelAccess::Unknown)
         }
-        fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
+        async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
             Ok(None)
         }
     }
@@ -918,24 +993,25 @@ fn provider_models_rpc_distinguishes_models_empty_and_classified_failure() {
             serde_json::json!({"type":"failed","failure":{"code":"unreachable"}}),
         ),
     ] {
-        let server = server().with_model_catalog(Arc::new(Catalog(value)));
+        let server = server().await.with_model_catalog(Arc::new(Catalog(value)));
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let reply = call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":2,"method":"provider/models/list","params":{"connection":"openai"}}),
-        );
+        ).await;
         assert_eq!(reply["result"], expected);
         assert!(reply.get("error").is_none());
     }
 }
 
-#[test]
-fn custom_provider_rpc_round_trips_protocol_and_stores_a_separate_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_provider_rpc_round_trips_protocol_and_stores_a_separate_key() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(directory.path().join("config.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_config_store(store)
         .with_provider_credentials(Arc::new(
             ash_model_provider::ProviderCredentialService::new(
@@ -944,7 +1020,7 @@ fn custom_provider_rpc_round_trips_protocol_and_stores_a_separate_key() {
             ),
         ));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let configured = call(
         &server,
         &mut connection,
@@ -955,19 +1031,20 @@ fn custom_provider_rpc_round_trips_protocol_and_stores_a_separate_key() {
                 }
             }
         }),
-    );
+    ).await;
     assert!(configured.get("error").is_none(), "{configured}");
     let saved = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"provider/apiKey/set","params":{"connection":"custom-example","apiKey":"test-key"}}),
-    );
+    ).await;
     assert_eq!(saved["result"]["apiKeyConfigured"], true);
     let catalog = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"provider/list","params":{}}),
-    );
+    )
+    .await;
     let providers = catalog["result"]["providers"].as_array().unwrap();
     assert!(
         providers
@@ -987,7 +1064,8 @@ fn custom_provider_rpc_round_trips_protocol_and_stores_a_separate_key() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         config["result"]["providers"]["custom-example"]["custom"]["protocol"],
         "responses"
@@ -1003,33 +1081,36 @@ fn custom_provider_rpc_round_trips_protocol_and_stores_a_separate_key() {
     assert!(!config.to_string().contains("test-key"));
 }
 
-pub(crate) fn call(
+pub(crate) async fn call(
     server: &AppServer,
     connection: &mut ConnectionState,
     request: serde_json::Value,
 ) -> serde_json::Value {
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-pub(crate) fn initialize(server: &AppServer, connection: &mut ConnectionState) {
-    initialize_with_capabilities(server, connection, serde_json::json!({}));
+pub(crate) async fn initialize(server: &AppServer, connection: &mut ConnectionState) {
+    initialize_with_capabilities(server, connection, serde_json::json!({})).await;
 }
 
-fn initialize_with_capabilities(
+async fn initialize_with_capabilities(
     server: &AppServer,
     connection: &mut ConnectionState,
     capabilities: serde_json::Value,
 ) {
-    let capabilities = initialize_test_connection(server, connection, capabilities);
+    let capabilities = initialize_test_connection(server, connection, capabilities).await;
     assert_eq!(capabilities["codebase"], false);
 }
 
-fn initialize_directory_test_connection(server: &AppServer, connection: &mut ConnectionState) {
-    let capabilities = initialize_test_connection(server, connection, serde_json::json!({}));
+async fn initialize_directory_test_connection(
+    server: &AppServer,
+    connection: &mut ConnectionState,
+) {
+    let capabilities = initialize_test_connection(server, connection, serde_json::json!({})).await;
     assert_eq!(capabilities["codebase"], true);
 }
 
-fn initialize_test_connection(
+async fn initialize_test_connection(
     server: &AppServer,
     connection: &mut ConnectionState,
     capabilities: serde_json::Value,
@@ -1043,19 +1124,20 @@ fn initialize_test_connection(
             "method":"initialize",
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":capabilities}
         }),
-    );
+    )
+    .await;
     assert_eq!(response["result"]["capabilities"]["sessions"], true);
     assert_eq!(response["result"]["capabilities"]["updateReplay"], true);
     response["result"]["capabilities"].clone()
 }
 
-#[test]
-fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_reference() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_reference() {
+    let server = server().await;
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
     let image = image::DynamicImage::new_rgba8(2, 1);
     let mut encoded = Cursor::new(Vec::new());
     image
@@ -1072,7 +1154,8 @@ fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_refer
             "method":"attachment/upload/start",
             "params":{"mediaType":"png","encodedBytes":bytes.len(),"detail":"auto"}
         }),
-    );
+    )
+    .await;
     let upload_id = started["result"]["uploadId"].as_str().unwrap();
     let rejected = call(
         &server,
@@ -1083,7 +1166,7 @@ fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_refer
             "method":"attachment/upload/write",
             "params":{"uploadId":upload_id,"offset":0,"dataBase64":base64::engine::general_purpose::STANDARD.encode(&bytes)}
         }),
-    );
+    ).await;
     assert_eq!(rejected["error"]["message"], "InvalidParams");
 
     let written = call(
@@ -1095,7 +1178,7 @@ fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_refer
             "method":"attachment/upload/write",
             "params":{"uploadId":upload_id,"offset":0,"dataBase64":base64::engine::general_purpose::STANDARD.encode(&bytes)}
         }),
-    );
+    ).await;
     assert_eq!(written["result"]["nextOffset"], bytes.len());
     let finished = call(
         &server,
@@ -1106,7 +1189,8 @@ fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_refer
             "method":"attachment/upload/finish",
             "params":{"uploadId":upload_id}
         }),
-    );
+    )
+    .await;
     let attachment = &finished["result"]["attachment"];
     assert_eq!(attachment["mediaType"], "png");
     assert_eq!(attachment["width"], 2);
@@ -1120,11 +1204,11 @@ fn attachment_upload_is_chunked_connection_owned_and_returns_an_attachment_refer
     assert!(!finished.to_string().contains("data:image/"));
 }
 
-#[test]
-fn attachment_upload_rejects_a_mismatched_image_format() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attachment_upload_rejects_a_mismatched_image_format() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let mut encoded = Cursor::new(Vec::new());
     image::DynamicImage::new_rgba8(2, 1)
         .write_to(&mut encoded, image::ImageFormat::Png)
@@ -1137,7 +1221,8 @@ fn attachment_upload_rejects_a_mismatched_image_format() {
             "jsonrpc":"2.0", "id":10, "method":"attachment/upload/start",
             "params":{"mediaType":"jpeg","encodedBytes":bytes.len(),"detail":"auto"}
         }),
-    );
+    )
+    .await;
     let upload_id = started["result"]["uploadId"].as_str().unwrap();
     let written = call(
         &server,
@@ -1146,7 +1231,7 @@ fn attachment_upload_rejects_a_mismatched_image_format() {
             "jsonrpc":"2.0", "id":11, "method":"attachment/upload/write",
             "params":{"uploadId":upload_id,"offset":0,"dataBase64":base64::engine::general_purpose::STANDARD.encode(&bytes)}
         }),
-    );
+    ).await;
     assert_eq!(written["result"]["nextOffset"], bytes.len());
     let finished = call(
         &server,
@@ -1155,18 +1240,19 @@ fn attachment_upload_rejects_a_mismatched_image_format() {
             "jsonrpc":"2.0", "id":12, "method":"attachment/upload/finish",
             "params":{"uploadId":upload_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(finished["error"]["message"], "InvalidParams");
     assert!(finished["result"].is_null());
 }
 
-#[test]
-fn document_collaboration_orders_updates_and_returns_rebase_history() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_collaboration_orders_updates_and_returns_rebase_history() {
+    let server = server().await;
     let mut first = server.connection();
     let mut second = server.connection();
-    initialize(&server, &mut first);
-    initialize(&server, &mut second);
+    initialize(&server, &mut first).await;
+    initialize(&server, &mut second).await;
     let document = collaboration_document();
     let opened = call(
         &server,
@@ -1177,7 +1263,8 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "method":"document/collaboration/open",
             "params":{"clientId":"client-a","schemaId":"arkdown-markdown-v1","document":document}
         }),
-    );
+    )
+    .await;
     let room_id = opened["result"]["snapshot"]["roomId"]
         .as_str()
         .expect("opening a room must return its identifier")
@@ -1199,7 +1286,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "method":"document/collaboration/open",
             "params":{"roomId":room_id,"clientId":"client-b","schemaId":"arkdown-markdown-v1","document":"{}"}
         }),
-    );
+    ).await;
     assert_eq!(joined["result"]["snapshot"]["document"], document);
     let presence = call(
         &server,
@@ -1210,7 +1297,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "method":"document/collaboration/presence/publish",
             "params":{"roomId":room_id,"clientId":"client-a","selection":"{\"kind\":\"text\",\"anchor\":{\"nodeId\":\"text-1\",\"offset\":0},\"head\":{\"nodeId\":\"text-1\",\"offset\":1}}"}
         }),
-    );
+    ).await;
     assert_eq!(presence["result"]["generation"], 1);
     assert_eq!(presence["result"]["presences"][0]["clientId"], "client-a");
     let notifications = server.drain_notifications(&mut second);
@@ -1228,7 +1315,8 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "method":"document/collaboration/presence/read",
             "params":{"roomId":room_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         read_presence["result"]["presences"][0]["clientId"],
         "client-a"
@@ -1242,7 +1330,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "method":"document/collaboration/submit",
             "params":{"roomId":room_id,"clientId":"client-a","sequence":1,"baseVersion":0,"transaction":collaboration_document(),"document":collaboration_document()}
         }),
-    );
+    ).await;
     assert_eq!(accepted["result"]["status"], "accepted");
     assert_eq!(accepted["result"]["update"]["version"], 1);
     let notifications = server.drain_notifications(&mut second);
@@ -1260,7 +1348,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "method":"document/collaboration/submit",
             "params":{"roomId":room_id,"clientId":"client-b","sequence":1,"baseVersion":0,"transaction":collaboration_document(),"document":"{}"}
         }),
-    );
+    ).await;
     assert_eq!(conflict["result"]["status"], "conflict");
     assert_eq!(conflict["result"]["updates"][0]["clientId"], "client-a");
     assert_eq!(conflict["result"]["updates"][0]["version"], 1);
@@ -1270,7 +1358,7 @@ fn collaboration_document() -> &'static str {
     r#"{"format":"ash.arkdown.crdt","version":1,"update":"AAA="}"#
 }
 
-fn create_session(
+async fn create_session(
     server: &AppServer,
     connection: &mut ConnectionState,
     request_id: u64,
@@ -1285,10 +1373,10 @@ fn create_session(
             "method":"session/create",
             "params":{"commandId":command_id,"title":"task","access":"workspace", "executionTarget":null}
         }),
-    )
+    ).await
 }
 
-fn create_thread(
+async fn create_thread(
     server: &AppServer,
     connection: &mut ConnectionState,
     request_id: u64,
@@ -1310,6 +1398,7 @@ fn create_thread(
             }
         }),
     )
+    .await
 }
 
 pub(crate) async fn wait_for_latest_turn(
@@ -1336,14 +1425,14 @@ pub(crate) async fn wait_for_latest_turn(
     }
 }
 
-#[test]
-fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "goal-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "goal-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "goal-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "goal-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     call(
         &server,
@@ -1354,7 +1443,8 @@ fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1}
         }),
-    );
+    )
+    .await;
     server.drain_notifications(&mut connection);
 
     let set = call(
@@ -1366,7 +1456,7 @@ fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
             "method":"thread/goal/set",
             "params":{"threadId":thread_id,"objective":"finish the implementation","tokenBudget":100}
         }),
-    );
+    ).await;
     assert_eq!(set["result"]["goal"]["status"], "active");
     assert_eq!(set["result"]["goal"]["tokensUsed"], 0);
     assert_eq!(set["result"]["goal"]["tokenBudget"], 100);
@@ -1389,7 +1479,8 @@ fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
             "method":"thread/goal/get",
             "params":{"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         get["result"]["goal"]["goalId"],
         set["result"]["goal"]["goalId"]
@@ -1404,7 +1495,8 @@ fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
             "method":"thread/goal/set",
             "params":{"threadId":thread_id,"objective":"finish the implementation"}
         }),
-    );
+    )
+    .await;
     assert_eq!(reaffirmed["result"]["goal"], set["result"]["goal"]);
     let updates = server.drain_notifications(&mut connection);
     assert!(
@@ -1427,7 +1519,8 @@ fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
             "method":"thread/goal/clear",
             "params":{"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(clear["result"]["cleared"], true);
     let updates = server.drain_notifications(&mut connection);
     assert!(
@@ -1449,28 +1542,31 @@ fn thread_goal_rpc_round_trips_and_publishes_scoped_updates() {
             "method":"thread/goal/get",
             "params":{"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     assert!(missing["result"]["goal"].is_null());
 }
 
-#[test]
-fn initialize_is_required_and_request_ids_are_connection_unique() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn initialize_is_required_and_request_ids_are_connection_unique() {
+    let server = server().await;
     let mut connection = server.connection();
     let gated = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(gated["error"]["message"], "NotInitialized");
 
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let duplicate = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(duplicate["error"]["message"], "InvalidRequest");
     // Gaps and out-of-order IDs remain legal, but completion never permits reuse.
     for id in [4, 2, 3] {
@@ -1478,7 +1574,8 @@ fn initialize_is_required_and_request_ids_are_connection_unique() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":"session/list","params":{}}),
-        );
+        )
+        .await;
         assert!(reply.get("result").is_some(), "{reply}");
     }
     for id in [2, 4] {
@@ -1486,31 +1583,33 @@ fn initialize_is_required_and_request_ids_are_connection_unique() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":"session/list","params":{}}),
-        );
+        )
+        .await;
         assert_eq!(reply["error"]["message"], "InvalidRequest");
     }
 }
 
-#[test]
-fn closed_connections_reject_future_requests() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closed_connections_reject_future_requests() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    server.close_connection(connection.clone());
+    initialize(&server, &mut connection).await;
+    server.close_connection(connection.clone()).await;
 
     let rejected = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "RequestCancelled");
 }
 
-#[test]
-fn language_cancel_uses_the_declared_operation_identity() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn language_cancel_uses_the_declared_operation_identity() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let requested = call(
         &server,
@@ -1519,7 +1618,8 @@ fn language_cancel_uses_the_declared_operation_identity() {
             "jsonrpc":"2.0","id":2,"method":"language/cancel",
             "params":{"operationId":"hover-1"}
         }),
-    );
+    )
+    .await;
     assert_eq!(requested["result"]["status"], "requested");
 
     let cancelled = call(
@@ -1529,7 +1629,8 @@ fn language_cancel_uses_the_declared_operation_identity() {
             "jsonrpc":"2.0","id":3,"method":"language/hover",
             "params":{"operationId":"hover-1","request":{}}
         }),
-    );
+    )
+    .await;
     assert_eq!(cancelled["error"]["message"], "RequestCancelled");
 
     let completed = call(
@@ -1539,16 +1640,17 @@ fn language_cancel_uses_the_declared_operation_identity() {
             "jsonrpc":"2.0","id":4,"method":"language/cancel",
             "params":{"operationId":"hover-1"}
         }),
-    );
+    )
+    .await;
     assert_eq!(completed["result"]["status"], "completed");
     assert!(server.drain_notifications(&mut connection).is_empty());
 }
 
-#[test]
-fn cancellable_language_request_requires_an_operation_identity() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellable_language_request_requires_an_operation_identity() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let rejected = call(
         &server,
@@ -1556,7 +1658,8 @@ fn cancellable_language_request_requires_an_operation_identity() {
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"language/hover","params":{"request":{}}
         }),
-    );
+    )
+    .await;
 
     assert_eq!(rejected["error"]["message"], "InvalidParams");
 
@@ -1566,13 +1669,14 @@ fn cancellable_language_request_requires_an_operation_identity() {
         serde_json::json!({
             "jsonrpc":"2.0","id":3,"method":"language/cancel","params":{"operationId":""}
         }),
-    );
+    )
+    .await;
     assert_eq!(invalid_cancel["error"]["message"], "InvalidParams");
 }
 
-#[test]
-fn dynamic_interaction_capability_requires_exact_hosted_tool_names() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dynamic_interaction_capability_requires_exact_hosted_tool_names() {
+    let server = server().await;
     let mut connection = server.connection();
     let missing_names = call(
         &server,
@@ -1588,7 +1692,8 @@ fn dynamic_interaction_capability_requires_exact_hosted_tool_names() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(missing_names["error"]["message"], "InvalidParams");
 
     let mut connection = server.connection();
@@ -1610,18 +1715,19 @@ fn dynamic_interaction_capability_requires_exact_hosted_tool_names() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(
         accepted["result"]["capabilities"]["agentInteractions"],
         true
     );
 }
 
-#[test]
-fn content_search_requires_an_installed_backend() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn content_search_requires_an_installed_backend() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let response = call(
         &server,
@@ -1639,16 +1745,17 @@ fn content_search_requires_an_installed_backend() {
                 "maxResults":100
             }
         }),
-    );
+    )
+    .await;
 
     assert_eq!(response["error"]["message"], "SearchUnavailable");
 }
 
-#[test]
-fn terminal_requires_an_installed_backend() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_requires_an_installed_backend() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let response = call(
         &server,
@@ -1659,13 +1766,13 @@ fn terminal_requires_an_installed_backend() {
             "method":"terminal/create",
             "params":{"rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"connectionOwned"}}
         }),
-    );
+    ).await;
 
     assert_eq!(response["error"]["message"], "TerminalUnavailable");
 }
 
-#[test]
-fn terminal_profiles_are_server_owned_and_reject_unknown_ids() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_profiles_are_server_owned_and_reject_unknown_ids() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-terminal-profiles-{}-{}",
         std::process::id(),
@@ -1676,10 +1783,11 @@ fn terminal_profiles_are_server_owned_and_reject_unknown_ids() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let server = server()
+        .await
         .with_terminal_root(dir_authorization(&root, DirPermission::ExecuteCommands))
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let profiles = call(
         &server,
@@ -1690,7 +1798,8 @@ fn terminal_profiles_are_server_owned_and_reject_unknown_ids() {
             "method":"terminal/profile/list",
             "params":{}
         }),
-    );
+    )
+    .await;
     let profiles = profiles["result"]["profiles"].as_array().unwrap();
     assert!(!profiles.is_empty());
     assert_eq!(
@@ -1720,7 +1829,8 @@ fn terminal_profiles_are_server_owned_and_reject_unknown_ids() {
                 "lifecycle":{"type":"connectionOwned"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "InvalidParams");
 
     let environment_injection = call(
@@ -1738,15 +1848,16 @@ fn terminal_profiles_are_server_owned_and_reject_unknown_ids() {
                 "environment":{"OPENAI_API_KEY":"injected"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(environment_injection["error"]["message"], "InvalidParams");
 
     drop(server);
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
     // Exercise the PTY contract without running the developer's interactive shell startup files.
     #[cfg(unix)]
     let profile =
@@ -1777,10 +1888,11 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let server = server()
+        .await
         .with_terminal_root(dir_authorization(&root, DirPermission::ExecuteCommands))
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let created = call(
         &server,
         &mut connection,
@@ -1790,7 +1902,7 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
             "method":"terminal/create",
             "params":{"rows":24,"cols":80,"profile":profile,"env":environment,"lifecycle":{"type":"connectionOwned"}}
         }),
-    );
+    ).await;
     let terminal_id = created["result"]["terminalId"].as_str().unwrap();
     let mut request_id = 3;
     let mut after_sequence = 0;
@@ -1810,7 +1922,7 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
                     "jsonrpc":"2.0", "id":request_id, "method":"terminal/read",
                     "params":{"terminalId":terminal_id,"afterSequence":after_sequence,"afterCommandSequence":0,"maxChunks":128}
                 }),
-            );
+            ).await;
             request_id += 1;
             after_sequence = read["result"]["nextSequence"].as_u64().unwrap();
             for chunk in read["result"]["chunks"].as_array().unwrap() {
@@ -1847,7 +1959,7 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
             "method":"terminal/writeBinary",
             "params":{"terminalId":terminal_id,"dataBase64":base64::engine::general_purpose::STANDARD.encode(input.as_bytes())}
         }),
-    );
+    ).await;
     request_id += 1;
     assert!(written["error"].is_null());
 
@@ -1871,7 +1983,8 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
                     "maxChunks":128
                 }
             }),
-        );
+        )
+        .await;
         request_id += 1;
         after_sequence = read["result"]["nextSequence"].as_u64().unwrap();
         after_command_sequence = read["result"]["nextCommandSequence"].as_u64().unwrap();
@@ -1895,7 +2008,8 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
                         "jsonrpc":"2.0", "id":request_id, "method":"terminal/write",
                         "params":{"terminalId":terminal_id,"data":"exit\r"}
                     }),
-                );
+                )
+                .await;
                 request_id += 1;
                 assert!(exit["error"].is_null(), "{exit}");
                 exit_sent = true;
@@ -1938,17 +2052,18 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
 }
 
 #[cfg(unix)]
-#[test]
-fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_output() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_output() {
     let root = tempfile::tempdir().unwrap();
     let server = server()
+        .await
         .with_terminal_root(dir_authorization(
             root.path(),
             DirPermission::ExecuteCommands,
         ))
         .unwrap();
     let mut owner = server.connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     let created = call(
         &server,
         &mut owner,
@@ -1963,7 +2078,7 @@ fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_ou
                 ] }
             }
         }),
-    );
+    ).await;
     let terminal_id = created["result"]["terminalId"].as_str().unwrap();
     let mut sequence = 0;
     let mut request_id = 3;
@@ -1978,7 +2093,7 @@ fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_ou
                     "jsonrpc": "2.0", "id": request_id, "method": "terminal/read",
                     "params": { "terminalId": terminal_id, "afterSequence": sequence, "afterCommandSequence": 0, "maxChunks": 128 }
                 }),
-            );
+            ).await;
             request_id += 1;
             sequence = read["result"]["nextSequence"].as_u64().unwrap();
             for chunk in read["result"]["chunks"].as_array().unwrap() {
@@ -2006,7 +2121,7 @@ fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_ou
                     "jsonrpc": "2.0", "id": request_id, "method": "terminal/setAutoReplies",
                     "params": { "terminalId": terminal_id, "rules": [{ "matchText": "Updated prompt?", "reply": "updated\r" }] }
                 }),
-            );
+            ).await;
             request_id += 1;
             assert!(updated["error"].is_null(), "{updated}");
             let written = call(
@@ -2016,7 +2131,8 @@ fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_ou
                     "jsonrpc": "2.0", "id": request_id, "method": "terminal/write",
                     "params": { "terminalId": terminal_id, "data": "continue\r" }
                 }),
-            );
+            )
+            .await;
             request_id += 1;
             assert!(written["error"].is_null(), "{written}");
         }
@@ -2027,12 +2143,12 @@ fn terminal_auto_reply_rpc_updates_the_execution_owner_and_replies_to_initial_ou
         serde_json::json!({
             "jsonrpc": "2.0", "id": request_id, "method": "terminal/close", "params": { "terminalId": terminal_id }
         }),
-    );
+    ).await;
     assert!(closed["error"].is_null(), "{closed}");
 }
 
-#[test]
-fn terminal_rpc_enforces_connection_ownership_and_close() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_rpc_enforces_connection_ownership_and_close() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-terminal-owner-{}-{}",
         std::process::id(),
@@ -2043,12 +2159,13 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let server = server()
+        .await
         .with_terminal_root(dir_authorization(&root, DirPermission::ExecuteCommands))
         .unwrap();
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
     let created = call(
         &server,
         &mut owner,
@@ -2058,7 +2175,7 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
             "method":"terminal/create",
             "params":{"rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"connectionOwned"}}
         }),
-    );
+    ).await;
     let terminal_id = created["result"]["terminalId"].as_str().unwrap();
 
     assert!(created["result"]["ready"]["pid"].as_u64().unwrap() > 0);
@@ -2103,7 +2220,7 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
             &server,
             &mut other,
             serde_json::json!({"jsonrpc":"2.0","id":20 + index,"method":method,"params":params}),
-        );
+        ).await;
         assert_eq!(rejected["error"]["data"]["kind"], "TerminalNotOwner");
     }
     for (index, data) in [
@@ -2118,20 +2235,20 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
             &server,
             &mut owner,
             serde_json::json!({"jsonrpc":"2.0","id":30 + index,"method":"terminal/writeBinary","params":{"terminalId":terminal_id,"dataBase64":data}}),
-        );
+        ).await;
         assert_eq!(rejected["error"]["code"], -32602);
     }
     let invalid_signal = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":24,"method":"terminal/sendSignal","params":{"terminalId":terminal_id,"signal":"unknown"}}),
-    );
+    ).await;
     assert_eq!(invalid_signal["error"]["code"], -32602);
     let properties = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":25,"method":"terminal/processInfo","params":{"terminalId":terminal_id}}),
-    );
+    ).await;
     assert_eq!(properties["result"]["ready"], created["result"]["ready"]);
     assert_eq!(
         (
@@ -2155,7 +2272,8 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
                 "maxChunks":1
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "TerminalNotOwner");
 
     let closed = call(
@@ -2167,7 +2285,8 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
             "method":"terminal/close",
             "params":{"terminalId":terminal_id}
         }),
-    );
+    )
+    .await;
     assert!(closed["error"].is_null());
     let missing = call(
         &server,
@@ -2183,15 +2302,16 @@ fn terminal_rpc_enforces_connection_ownership_and_close() {
                 "maxChunks":1
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(missing["error"]["message"], "TerminalNotFound");
 
     drop(server);
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attach() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attach() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-terminal-attach-{}-{}",
         std::process::id(),
@@ -2202,10 +2322,11 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
     ));
     std::fs::create_dir_all(&root).unwrap();
     let server = server()
+        .await
         .with_terminal_root(dir_authorization(&root, DirPermission::ExecuteCommands))
         .unwrap();
     let mut owner = server.connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     let created = call(
         &server,
         &mut owner,
@@ -2215,7 +2336,7 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
             "method":"terminal/create",
             "params":{"rows":24,"cols":80,"profile":{"type":"default"},"lifecycle":{"type":"reconnectable"}}
         }),
-    );
+    ).await;
     let terminal_id = created["result"]["terminalId"].as_str().unwrap().to_owned();
     let first_token = created["result"]["reconnect"]["reconnectToken"]
         .as_str()
@@ -2234,7 +2355,8 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
             "jsonrpc":"2.0", "id":3, "method":"terminal/detach",
             "params":{"terminalId":terminal_id}
         }),
-    );
+    )
+    .await;
     let handoff_token = offered["result"]["reconnectToken"]
         .as_str()
         .unwrap()
@@ -2247,12 +2369,13 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
             "jsonrpc":"2.0", "id":4, "method":"terminal/write",
             "params":{"terminalId":terminal_id,"data":"echo forbidden\n"}
         }),
-    );
+    )
+    .await;
     assert_eq!(retired["error"]["message"], "TerminalNotOwner");
     let first_token = handoff_token;
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     let mut replacement = server.connection();
-    initialize(&server, &mut replacement);
+    initialize(&server, &mut replacement).await;
     let rejected = call(
         &server,
         &mut replacement,
@@ -2262,7 +2385,8 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
             "method":"terminal/attach",
             "params":{"terminalId":terminal_id,"reconnectToken":"0".repeat(64),"rows":30,"cols":100}
         }),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "TerminalAttachRejected");
 
     let attach_nonce = "a".repeat(32);
@@ -2279,7 +2403,8 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
         &server,
         &mut replacement,
         attach(3, &first_token, Some(&attach_nonce)),
-    );
+    )
+    .await;
     assert_eq!(
         attached["result"]["ready"]["pid"],
         created["result"]["ready"]["pid"]
@@ -2294,17 +2419,19 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
         &server,
         &mut replacement,
         attach(4, &first_token, Some(&attach_nonce)),
-    );
+    )
+    .await;
     assert_eq!(duplicate["result"], attached["result"]);
     let mut final_connection = server.connection();
-    initialize(&server, &mut final_connection);
+    initialize(&server, &mut final_connection).await;
     let busy = call(
         &server,
         &mut final_connection,
         attach(2, &first_token, Some(&attach_nonce)),
-    );
+    )
+    .await;
     assert_eq!(busy["error"]["message"], "TerminalBusy");
-    server.close_connection(replacement);
+    server.close_connection(replacement).await;
 
     let other_nonce = "b".repeat(32);
     for (id, nonce) in [(3, None), (4, Some(other_nonce.as_str()))] {
@@ -2312,7 +2439,8 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
             &server,
             &mut final_connection,
             attach(id, &first_token, nonce),
-        );
+        )
+        .await;
         assert_eq!(rejected["error"]["message"], "TerminalAttachRejected");
     }
     // Simulate a lost response by resending the original request on a new connection.
@@ -2320,26 +2448,29 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
         &server,
         &mut final_connection,
         attach(5, &first_token, Some(&attach_nonce)),
-    );
+    )
+    .await;
     assert_eq!(recovered["result"], attached["result"]);
 
-    server.close_connection(final_connection);
+    server.close_connection(final_connection).await;
     let mut final_connection = server.connection();
-    initialize(&server, &mut final_connection);
+    initialize(&server, &mut final_connection).await;
     let final_attach = call(
         &server,
         &mut final_connection,
         attach(2, &second_token, None),
-    );
+    )
+    .await;
     assert_eq!(final_attach["result"]["terminalId"], terminal_id);
-    server.close_connection(final_connection);
+    server.close_connection(final_connection).await;
     let mut final_connection = server.connection();
-    initialize(&server, &mut final_connection);
+    initialize(&server, &mut final_connection).await;
     let stale = call(
         &server,
         &mut final_connection,
         attach(2, &first_token, Some(&attach_nonce)),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["message"], "TerminalAttachRejected");
     let fresh = call(
         &server,
@@ -2351,7 +2482,8 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
                 .unwrap(),
             None,
         ),
-    );
+    )
+    .await;
     assert_eq!(fresh["result"]["ready"], created["result"]["ready"]);
     let closed = call(
         &server,
@@ -2362,16 +2494,17 @@ fn reconnectable_terminal_rotates_its_token_and_confirms_an_unacknowledged_attac
             "method":"terminal/close",
             "params":{"terminalId":terminal_id}
         }),
-    );
+    )
+    .await;
     assert!(closed["error"].is_null());
 
-    server.close_connection(final_connection);
+    server.close_connection(final_connection).await;
     drop(server);
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-debug-adapter-owner-{}-{}",
         std::process::id(),
@@ -2382,6 +2515,7 @@ fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let server = server()
+        .await
         .with_debug_adapter_root(
             dir_authorization(&root, DirPermission::LoadConfig),
             dir_authorization(&root, DirPermission::ExecuteCommands),
@@ -2389,8 +2523,8 @@ fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
         .unwrap();
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
     #[cfg(windows)]
     let (program, arguments) = (
         std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
@@ -2407,7 +2541,8 @@ fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
             "method":"debug/adapter/start",
             "params":{"program":program,"arguments":arguments}
         }),
-    );
+    )
+    .await;
     let session_id = started["result"]["sessionId"].as_str().unwrap();
 
     let rejected = call(
@@ -2419,10 +2554,11 @@ fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
             "method":"debug/adapter/read",
             "params":{"sessionId":session_id,"afterSequence":0,"maxMessages":1}
         }),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "DebugAdapterNotOwner");
 
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     let missing = call(
         &server,
         &mut other,
@@ -2432,21 +2568,22 @@ fn debug_adapter_rpc_enforces_connection_ownership_and_connection_cleanup() {
             "method":"debug/adapter/read",
             "params":{"sessionId":session_id,"afterSequence":0,"maxMessages":1}
         }),
-    );
+    )
+    .await;
     assert_eq!(missing["error"]["message"], "DebugAdapterNotFound");
 
     drop(server);
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn debug_adapter_network_rpc_exchanges_frames_and_releases_both_halves() {
-    debug_adapter_network_roundtrip(false);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn debug_adapter_network_rpc_exchanges_frames_and_releases_both_halves() {
+    debug_adapter_network_roundtrip(false).await;
     #[cfg(unix)]
-    debug_adapter_network_roundtrip(true);
+    debug_adapter_network_roundtrip(true).await;
 }
 
-fn debug_adapter_network_roundtrip(named_pipe: bool) {
+async fn debug_adapter_network_roundtrip(named_pipe: bool) {
     use std::io::BufRead;
     use std::io::Read;
     use std::io::Write;
@@ -2459,6 +2596,7 @@ fn debug_adapter_network_roundtrip(named_pipe: bool) {
         })
         .unwrap();
     let server = server()
+        .await
         .with_debug_adapter_root(
             dir_authorization(root.path(), DirPermission::LoadConfig),
             dir_authorization(root.path(), DirPermission::ExecuteCommands),
@@ -2525,26 +2663,26 @@ fn debug_adapter_network_roundtrip(named_pipe: bool) {
     });
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
     let started = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"debug/adapter/start","params":{"arguments":[],"connection":endpoint}}),
-    );
+    ).await;
     assert!(started["error"].is_null(), "{started}");
     let id = started["result"]["sessionId"].clone();
     let rejected = call(
         &server,
         &mut other,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"debug/session/request","params":{"sessionId":id,"command":"custom:echo"}}),
-    );
+    ).await;
     assert_eq!(rejected["error"]["message"], "DebugAdapterNotOwner");
     let sent = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"debug/session/request","params":{"sessionId":id,"command":"custom:echo","arguments":{"literal":"$HOME"}}}),
-    );
+    ).await;
     assert!(sent["error"].is_null(), "{sent}");
     for (index, method) in [
         "debug/session/response",
@@ -2583,20 +2721,21 @@ fn debug_adapter_network_roundtrip(named_pipe: bool) {
             &server,
             &mut other,
             serde_json::json!({"jsonrpc":"2.0","id":100 + index,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert_eq!(denied["error"]["message"], "DebugAdapterNotOwner");
     }
     let injection = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":10,"method":"debug/session/input","params":{"sessionId":id,"messages":[],"outputGap":false,"stderr":"","exited":false,"exitCode":null,"protocolError":null}}),
-    );
+    ).await;
     assert_eq!(injection["error"]["message"], "InvalidParams");
     let bypass = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":11,"method":"debug/adapter/send","params":{"sessionId":id,"message":{"seq":999,"type":"request","command":"launch"}}}),
-    );
+    ).await;
     assert_eq!(bypass["error"]["message"], "InvalidParams");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut request_id = 20;
@@ -2605,7 +2744,7 @@ fn debug_adapter_network_roundtrip(named_pipe: bool) {
             &server,
             &mut owner,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"debug/adapter/read","params":{"sessionId":id,"afterSequence":1,"maxMessages":1}}),
-        );
+        ).await;
         request_id += 1;
         assert!(read["error"].is_null(), "{read}");
         if !read["result"]["messages"].as_array().unwrap().is_empty() {
@@ -2631,7 +2770,7 @@ fn debug_adapter_network_roundtrip(named_pipe: bool) {
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"debug/session/response","params":response_params}),
-    );
+    ).await;
     assert_eq!(response["result"]["state"], "complete");
     assert_eq!(
         response["result"]["response"]["body"],
@@ -2641,29 +2780,30 @@ fn debug_adapter_network_roundtrip(named_pipe: bool) {
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":request_id + 1,"method":"debug/session/response","params":response_params}),
-    );
+    ).await;
     assert_eq!(consumed["error"]["message"], "DebugAdapterNotFound");
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     peer.join().unwrap();
     let missing = call(
         &server,
         &mut other,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"debug/adapter/read","params":{"sessionId":id,"afterSequence":0,"maxMessages":1}}),
-    );
+    ).await;
     assert_eq!(missing["error"]["message"], "DebugAdapterNotFound");
 }
 
-#[test]
-fn debug_adapter_network_rpc_rejects_invalid_or_mixed_descriptors_before_connecting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn debug_adapter_network_rpc_rejects_invalid_or_mixed_descriptors_before_connecting() {
     let root = tempfile::tempdir().unwrap();
     let server = server()
+        .await
         .with_debug_adapter_root(
             dir_authorization(root.path(), DirPermission::LoadConfig),
             dir_authorization(root.path(), DirPermission::ExecuteCommands),
         )
         .unwrap();
     let mut owner = server.connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     for (index, params) in [
         serde_json::json!({"arguments":[]}),
         serde_json::json!({"arguments":[],"connection":{"type":"server","port":0}}),
@@ -2679,14 +2819,14 @@ fn debug_adapter_network_rpc_rejects_invalid_or_mixed_descriptors_before_connect
             &server,
             &mut owner,
             serde_json::json!({"jsonrpc":"2.0","id":index + 2,"method":"debug/adapter/start","params":params}),
-        );
+        ).await;
         assert_eq!(response["error"]["message"], "InvalidParams", "{response}");
     }
 }
 
 #[cfg(unix)]
-#[test]
-fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_server() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_server() {
     const CHILD: &str = "ASH_DEBUG_ENVIRONMENT_TEST_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let current = std::thread::current();
@@ -2707,19 +2847,20 @@ fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_se
     let child = root.path().join("child");
     std::fs::create_dir(&child).unwrap();
     let server = server()
+        .await
         .with_debug_adapter_root(
             dir_authorization(root.path(), DirPermission::LoadConfig),
             dir_authorization(root.path(), DirPermission::ExecuteCommands),
         )
         .unwrap();
     let mut owner = server.connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     for (index, params) in [
         serde_json::json!({"program":"/bin/sh", "arguments":["-c", "exit 0"], "cwd":"/"}),
         serde_json::json!({"program":"/bin/sh", "arguments":["-c", "exit 0"], "env":{"VALUE":"invalid\u{0000}"}}),
         serde_json::json!({"program":"/bin/sh", "arguments":["-c", "exit 0"], "env":{"node_repl_auth_token":"synthetic-host-control"}}),
     ].into_iter().enumerate() {
-        let result = call(&server, &mut owner, serde_json::json!({"jsonrpc":"2.0", "id":index + 100, "method":"debug/adapter/start", "params":params}));
+        let result = call(&server, &mut owner, serde_json::json!({"jsonrpc":"2.0", "id":index + 100, "method":"debug/adapter/start", "params":params})).await;
         assert_eq!(result["error"]["message"], "InvalidParams");
     }
     let started = call(
@@ -2731,7 +2872,7 @@ fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_se
                 "cwd":"child", "env":{"ASH_ADAPTER_VALUE":"$HOME literal", "TERM_PROGRAM":null}
             }
         }),
-    );
+    ).await;
     assert!(started["error"].is_null(), "{started}");
     let path = child.join("child-environment.txt");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -2756,7 +2897,7 @@ fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_se
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0", "id":5, "method":"debug/adapter/close", "params":{"sessionId":started["result"]["sessionId"]}}),
-    );
+    ).await;
     assert!(closed["error"].is_null(), "{closed}");
     let next = call(
         &server,
@@ -2764,7 +2905,7 @@ fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_se
         serde_json::json!({"jsonrpc":"2.0", "id":6, "method":"debug/adapter/start", "params":{
             "program":"/bin/sh", "arguments":["-c", "printf '%s\\n' \"$TERM_PROGRAM\" \"${ASH_ADAPTER_VALUE-unset}\" \"$OPENAI_API_KEY\" \"${CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN-private-excluded}\" > next-environment.txt; exec /bin/cat"], "cwd":"child"
         }}),
-    );
+    ).await;
     assert!(next["error"].is_null(), "{next}");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
@@ -2783,11 +2924,11 @@ fn debug_adapter_spawn_applies_child_cwd_and_environment_without_changing_the_se
         std::fs::read_to_string(child.join("next-environment.txt")).unwrap(),
         "ash\nunset\nsynthetic-developer-key\nprivate-excluded\n"
     );
-    server.close_connection(owner);
+    server.close_connection(owner).await;
 }
 
-#[test]
-fn initialize_advertises_the_server_slash_command_snapshot() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn initialize_advertises_the_server_slash_command_snapshot() {
     let catalog = SlashCommandCatalog::new([SlashCommandDefinition {
         name: "diagnose".into(),
         description: "inspect the current dir".into(),
@@ -2795,7 +2936,7 @@ fn initialize_advertises_the_server_slash_command_snapshot() {
         argument_hint: None,
     }])
     .unwrap();
-    let server = server().with_slash_command_catalog(catalog);
+    let server = server().await.with_slash_command_catalog(catalog);
     let mut connection = server.connection();
 
     let response = call(
@@ -2807,7 +2948,8 @@ fn initialize_advertises_the_server_slash_command_snapshot() {
             "method":"initialize",
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
 
     assert_eq!(
         response["result"]["slashCommands"],
@@ -2835,21 +2977,22 @@ fn initialize_advertises_the_server_slash_command_snapshot() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_request_starts_and_replays_manual_context_compaction() {
     let backend = Arc::new(CountingStartBackend::default());
     let selected = model_ref("gpt-6-astra");
     let server = server()
+        .await
         .with_turn_backend(backend.clone())
         .with_model_catalog(Arc::new(FixedModelCatalog {
             models: vec![],
             default: selected.clone(),
         }));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "compact-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "compact-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "compact-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "compact-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let request = |id| {
         serde_json::json!({
@@ -2867,8 +3010,8 @@ async fn session_request_starts_and_replays_manual_context_compaction() {
         })
     };
 
-    let started = call(&server, &mut connection, request(4));
-    let replayed = call(&server, &mut connection, request(5));
+    let started = call(&server, &mut connection, request(4)).await;
+    let replayed = call(&server, &mut connection, request(5)).await;
     let protocol_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let snapshot = server
         .threads()
@@ -2894,7 +3037,8 @@ async fn session_request_starts_and_replays_manual_context_compaction() {
                 "type": "thread", "sessionId": session_id, "threadId": thread_id
             }}
         }),
-    );
+    )
+    .await;
     assert!(read.get("error").is_none(), "{read}");
     let inspected: ash_protocol::ModelContextInspection =
         serde_json::from_value(read["result"]["context"].clone()).unwrap();
@@ -2915,12 +3059,12 @@ async fn session_request_starts_and_replays_manual_context_compaction() {
     ));
 }
 
-#[test]
-fn session_first_flow_exposes_derived_session_and_canonical_thread_models() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_first_flow_exposes_derived_session_and_canonical_thread_models() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "create-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "create-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     assert!(session["result"]["session"].get("sequence").is_none());
     assert_eq!(session["result"]["session"]["manager"]["status"], "idle");
@@ -2929,7 +3073,7 @@ fn session_first_flow_exposes_derived_session_and_canonical_thread_models() {
             .as_u64()
             .is_some()
     );
-    let thread = create_thread(&server, &mut connection, 3, "create-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "create-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     assert_eq!(
@@ -2954,7 +3098,8 @@ fn session_first_flow_exposes_derived_session_and_canonical_thread_models() {
             "method":"session/thread/read",
             "params":{"sessionId":session_id,"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["thread"]["sessionId"], session_id);
     assert_eq!(read["result"]["thread"]["sequence"], 1);
 
@@ -2962,22 +3107,23 @@ fn session_first_flow_exposes_derived_session_and_canonical_thread_models() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["sessions"][0],
         thread["result"]["value"]["session"]
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_without_execution() {
     let model = Arc::new(RecordingModel::default());
-    let server = server_with_model(model.clone());
+    let server = server_with_model(model.clone()).await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "trace-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "trace-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let root = create_thread(&server, &mut connection, 3, "trace-root", session_id, 1);
+    let root = create_thread(&server, &mut connection, 3, "trace-root", session_id, 1).await;
     let root_id = root["result"]["value"]["threadId"].as_str().unwrap();
     let started = call(
         &server,
@@ -2986,7 +3132,7 @@ async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_w
             "jsonrpc":"2.0","id":4,"method":"session/request",
             "params":{"commandId":"trace-turn","sessionId":session_id,"request":{"type":"startTurn","threadId":root_id,"expectedSequence":1,"input":[{"type":"text","text":"trace input"}]}}
         }),
-    );
+    ).await;
     assert!(started.get("result").is_some(), "{started}");
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let fork = call(
@@ -2996,7 +3142,7 @@ async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_w
             "jsonrpc":"2.0","id":5,"method":"session/request",
             "params":{"commandId":"trace-fork","sessionId":session_id,"request":{"type":"forkThread","parentThreadId":root_id,"title":"branch"}}
         }),
-    );
+    ).await;
     assert!(fork.get("result").is_some(), "{fork}");
     let identity = ash_protocol::SessionId::new(session_id).unwrap();
     let expected = server
@@ -3017,7 +3163,8 @@ async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_w
                 "jsonrpc":"2.0","id":request_id,"method":"session/trace/read",
                 "params":{"sessionId":session_id,"after":cursors,"limit":2}
             }),
-        );
+        )
+        .await;
         assert!(page.get("result").is_some(), "{page}");
         let page = &page["result"];
         let trace = &page["trace"];
@@ -3104,7 +3251,7 @@ async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_w
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":100+offset,"method":"session/trace/read","params":params}),
-        );
+        ).await;
         assert_eq!(failed["error"]["code"], code, "{failed}");
     }
     let started = call(
@@ -3114,14 +3261,14 @@ async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_w
             "jsonrpc":"2.0","id":110,"method":"session/request",
             "params":{"commandId":"trace-second-turn","sessionId":session_id,"request":{"type":"startTurn","threadId":root_id,"expectedSequence":cursors[root_id],"input":[{"type":"text","text":"new trace input"}]}}
         }),
-    );
+    ).await;
     assert!(started.get("result").is_some(), "{started}");
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let page = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":111,"method":"session/trace/read","params":{"sessionId":session_id,"after":cursors,"limit":500}}),
-    );
+    ).await;
     assert!(!page["result"]["hasMore"].as_bool().unwrap());
     for thread in page["result"]["trace"]["threads"].as_array().unwrap() {
         let events = thread["events"].as_array().unwrap();
@@ -3142,7 +3289,7 @@ async fn session_trace_pages_preserve_real_turns_forks_and_incremental_history_w
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_identity() {
     let root = tempfile::tempdir().unwrap();
     let model = Arc::new(RecordingModel::default());
@@ -3154,19 +3301,21 @@ async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt
             .with_diagnostics(recorder.clone()),
     );
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
+        .await
+        .unwrap()
         .with_trace_recorder(recorder.clone())
         .with_ephemeral_environment_state();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let created = create_session(&server, &mut connection, 2, "diagnostic-session");
+    initialize(&server, &mut connection).await;
+    let created = create_session(&server, &mut connection, 2, "diagnostic-session").await;
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
-    let created = create_thread(&server, &mut connection, 3, "diagnostic-thread", session, 1);
+    let created = create_thread(&server, &mut connection, 3, "diagnostic-thread", session, 1).await;
     let thread = created["result"]["value"]["threadId"].as_str().unwrap();
     let started = call(
         &server,
         &mut connection,
         serde_json::json!({ "jsonrpc": "2.0", "id": 4, "method": "session/request", "params": { "commandId": "diagnostic-turn", "sessionId": session, "request": { "type": "startTurn", "threadId": thread, "expectedSequence": 1, "input": [{ "type": "text", "text": "saved request input" }] } } }),
-    );
+    ).await;
     assert!(started.get("result").is_some(), "{started}");
     wait_for_latest_turn(&server, thread, TurnStatus::Completed).await;
     // Turn completion does not guarantee the asynchronous trace writer has drained.
@@ -3182,7 +3331,7 @@ async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt
             &server,
             &mut connection,
             serde_json::json!({ "jsonrpc": "2.0", "id": 10 + after, "method": "session/trace/diagnostics/read", "params": { "sessionId": session, "after": after, "limit": 1 } }),
-        );
+        ).await;
         assert!(page.get("result").is_some(), "{page}");
         let result = &page["result"];
         events.extend(
@@ -3219,7 +3368,7 @@ async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt
         &server,
         &mut connection,
         serde_json::json!({ "jsonrpc": "2.0", "id": 20, "method": "session/trace/payload/read", "params": { "sessionId": session, "captureId": capture, "payloadId": reference["payloadId"] } }),
-    );
+    ).await;
     assert_eq!(
         payload["result"]["payload"],
         serde_json::to_value(&model.requests()[0]).unwrap()
@@ -3228,7 +3377,7 @@ async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt
         &server,
         &mut connection,
         serde_json::json!({ "jsonrpc": "2.0", "id": 21, "method": "session/trace/graph/read", "params": { "sessionId": session } }),
-    );
+    ).await;
     assert!(
         graph["result"]["graph"]["nodes"]
             .as_object()
@@ -3279,7 +3428,8 @@ async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt
             &server,
             &mut connection,
             serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
-        );
+        )
+        .await;
         assert_eq!(failed["error"]["code"], code, "{failed}");
     }
     assert_eq!(
@@ -3289,21 +3439,21 @@ async fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt
     );
 }
 
-#[test]
-fn new_session_invalidates_other_connections_without_a_session_subscription() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_session_invalidates_other_connections_without_a_session_subscription() {
+    let server = server().await;
     let mut creator = server.connection();
     let mut observer = server.connection();
-    initialize(&server, &mut creator);
-    initialize(&server, &mut observer);
+    initialize(&server, &mut creator).await;
+    initialize(&server, &mut observer).await;
     let listed = call(
         &server,
         &mut observer,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/catalog/subscribe","params":{}}),
-    );
+    ).await;
     assert!(listed["result"]["sessions"].as_array().unwrap().is_empty());
 
-    let created = create_session(&server, &mut creator, 2, "create-session");
+    let created = create_session(&server, &mut creator, 2, "create-session").await;
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let notifications = server.drain_notifications(&mut observer);
 
@@ -3316,33 +3466,33 @@ fn new_session_invalidates_other_connections_without_a_session_subscription() {
         &server,
         &mut observer,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/catalog/read","params":{"sessionId":session_id}}),
-    );
+    ).await;
     assert_eq!(catalog["result"]["session"], created["result"]["session"]);
     let absent = call(
         &server,
         &mut observer,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"session/catalog/read","params":{"sessionId":"missing-session"}}),
-    );
+    ).await;
     assert!(absent["result"]["session"].is_null());
 
     let unsubscribed = call(
         &server,
         &mut observer,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/catalog/unsubscribe","params":{}}),
-    );
+    ).await;
     assert_eq!(unsubscribed["result"], serde_json::Value::Null);
-    create_session(&server, &mut creator, 4, "another-session");
+    create_session(&server, &mut creator, 4, "another-session").await;
     assert!(server.drain_notifications(&mut observer).is_empty());
 }
 
-#[test]
-fn session_stop_archives_the_session_and_blocks_new_turns() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_stop_archives_the_session_and_blocks_new_turns() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "create-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "create-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "create-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "create-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let stopped = call(
@@ -3358,7 +3508,8 @@ fn session_stop_archives_the_session_and_blocks_new_turns() {
                 "request":{"type":"stop"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(stopped["result"]["value"]["session"]["status"], "archived");
     assert_eq!(
         stopped["result"]["value"]["session"]["manager"]["status"],
@@ -3378,16 +3529,16 @@ fn session_stop_archives_the_session_and_blocks_new_turns() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"after stop"}]}
             }
         }),
-    );
+    ).await;
     assert_eq!(rejected["error"]["message"], "CoreOperationFailed");
 }
 
-#[test]
-fn session_archive_is_distinct_from_stop_in_the_manager_view() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_archive_is_distinct_from_stop_in_the_manager_view() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "archive-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "archive-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
 
     let archived = call(
@@ -3403,7 +3554,8 @@ fn session_archive_is_distinct_from_stop_in_the_manager_view() {
                 "request":{"type":"archive"}
             }
         }),
-    );
+    )
+    .await;
 
     assert_eq!(
         archived["result"]["value"]["session"]["manager"]["status"],
@@ -3411,12 +3563,12 @@ fn session_archive_is_distinct_from_stop_in_the_manager_view() {
     );
 }
 
-#[test]
-fn session_restore_reopens_archived_conversation_and_updates_catalog() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_restore_reopens_archived_conversation_and_updates_catalog() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "restore-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "restore-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     for (id, operation, expected) in [
         (3, "archive", "archived"),
@@ -3430,7 +3582,7 @@ fn session_restore_reopens_archived_conversation_and_updates_catalog() {
                 "jsonrpc":"2.0", "id":id, "method":"session/request",
                 "params":{"commandId":format!("restore-test-{id}"), "sessionId":session_id, "request":{"type":operation}}
             }),
-        );
+        ).await;
         assert_eq!(
             response["result"]["value"]["session"]["status"], expected,
             "{response}"
@@ -3440,7 +3592,8 @@ fn session_restore_reopens_archived_conversation_and_updates_catalog() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["sessions"][0]["status"], "active");
     assert!(
         server
@@ -3450,12 +3603,12 @@ fn session_restore_reopens_archived_conversation_and_updates_catalog() {
     );
 }
 
-#[test]
-fn session_delete_permanently_removes_an_archived_session() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_delete_permanently_removes_an_archived_session() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "delete-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "delete-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     call(
         &server,
@@ -3470,7 +3623,8 @@ fn session_delete_permanently_removes_an_archived_session() {
                 "request":{"type":"archive"}
             }
         }),
-    );
+    )
+    .await;
     server.drain_notifications(&mut connection);
 
     let deleted = call(
@@ -3486,13 +3640,15 @@ fn session_delete_permanently_removes_an_archived_session() {
                 "request":{"type":"delete"}
             }
         }),
-    );
+    )
+    .await;
     let notifications = server.drain_notifications(&mut connection);
     let listed = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     let missing = call(
         &server,
         &mut connection,
@@ -3502,7 +3658,8 @@ fn session_delete_permanently_removes_an_archived_session() {
             "method":"session/read",
             "params":{"sessionId":session_id}
         }),
-    );
+    )
+    .await;
 
     assert_eq!(deleted["result"]["type"], "deleted");
     assert_eq!(deleted["result"]["value"], session_id);
@@ -3528,13 +3685,14 @@ fn session_delete_permanently_removes_an_archived_session() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert_eq!(response["error"]["message"], "ThreadNotFound", "{response}");
     }
 }
 
-#[test]
-fn model_catalog_is_global_and_session_views_do_not_own_model_selection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_catalog_is_global_and_session_views_do_not_own_model_selection() {
     let default = model_ref("gpt-default");
     let alternate = model_ref("gpt-alternate");
     let mut default_info = ash_protocol::ModelInfo::new(default.model.clone(), "Default");
@@ -3554,30 +3712,32 @@ fn model_catalog_is_global_and_session_views_do_not_own_model_selection() {
         ],
         default,
     };
-    let server = server().with_model_catalog(Arc::new(catalog));
+    let server = server().await.with_model_catalog(Arc::new(catalog));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let listed = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["models"].as_array().unwrap().len(), 2);
-    let session = create_session(&server, &mut connection, 3, "session");
+    let session = create_session(&server, &mut connection, 3, "session").await;
     assert!(session["result"]["session"].get("model").is_none());
 }
 
-#[test]
-fn agent_capabilities_read_reports_unconfigured_local_execution() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_capabilities_read_reports_unconfigured_local_execution() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let response = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"agent/capabilities/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(response["result"]["tools"], serde_json::json!([]));
     assert_eq!(response["result"]["toolSets"], serde_json::json!([]));
     assert_eq!(response["result"]["localProcessSandboxConfigured"], false);
@@ -3589,7 +3749,7 @@ fn agent_capabilities_read_reports_unconfigured_local_execution() {
     assert_eq!(response["result"]["directoryGrantsReadable"], false);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
     let default = model_ref("gpt-default");
     let alternate = model_ref("gpt-alternate");
@@ -3602,16 +3762,18 @@ async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
             ash_app_server_protocol::protocol::model::ModelCatalogEntry::from_info(model, &info)
         })
         .collect();
-    let server = server().with_model_catalog(Arc::new(FixedModelCatalog {
-        models,
-        default: default.clone(),
-    }));
+    let server = server()
+        .await
+        .with_model_catalog(Arc::new(FixedModelCatalog {
+            models,
+            default: default.clone(),
+        }));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "model-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "model-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let first = create_thread(&server, &mut connection, 3, "first-thread", session_id, 1);
-    let second = create_thread(&server, &mut connection, 4, "second-thread", session_id, 1);
+    let first = create_thread(&server, &mut connection, 3, "first-thread", session_id, 1).await;
+    let second = create_thread(&server, &mut connection, 4, "second-thread", session_id, 1).await;
     let first_id = first["result"]["value"]["threadId"].as_str().unwrap();
     let second_id = second["result"]["value"]["threadId"].as_str().unwrap();
 
@@ -3628,7 +3790,7 @@ async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
                 }
             }
         }),
-    );
+    ).await;
     assert!(first_turn.get("error").is_none(), "{first_turn}");
     wait_for_latest_turn(&server, first_id, TurnStatus::Completed).await;
     let first_snapshot = server
@@ -3675,7 +3837,7 @@ async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
                 }
             }
         }),
-    );
+    ).await;
     assert_eq!(mode_conflict["error"]["code"], -32602, "{mode_conflict}");
 
     let second_turn = call(
@@ -3691,7 +3853,8 @@ async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert!(second_turn.get("error").is_none(), "{second_turn}");
     wait_for_latest_turn(&server, second_id, TurnStatus::Completed).await;
     let second_snapshot = server
@@ -3703,13 +3866,13 @@ async fn start_turn_model_and_reasoning_effort_are_scoped_to_their_thread() {
     assert_eq!(second_snapshot.turns.last().unwrap().reasoning_effort, None);
 }
 
-#[test]
-fn typed_commands_replay_and_reject_payload_conflicts() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typed_commands_replay_and_reject_payload_conflicts() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let first = create_session(&server, &mut connection, 2, "same-command");
-    let replayed = create_session(&server, &mut connection, 3, "same-command");
+    initialize(&server, &mut connection).await;
+    let first = create_session(&server, &mut connection, 2, "same-command").await;
+    let replayed = create_session(&server, &mut connection, 3, "same-command").await;
     assert_eq!(
         replayed["result"]["session"]["sessionId"],
         first["result"]["session"]["sessionId"]
@@ -3723,19 +3886,19 @@ fn typed_commands_replay_and_reject_payload_conflicts() {
             "method":"session/create",
             "params":{"commandId":"same-command","title":"different","access":"workspace", "executionTarget":null}
         }),
-    );
+    ).await;
     assert_eq!(conflict["error"]["message"], "CommandConflict");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fork_preserves_parent_context_without_calling_the_model() {
     let model = Arc::new(RecordingModel::default());
-    let server = server_with_model(model.clone());
+    let server = server_with_model(model.clone()).await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1);
+    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1).await;
     let root_id = root["result"]["value"]["threadId"].as_str().unwrap();
     call(
         &server,
@@ -3747,7 +3910,7 @@ async fn fork_preserves_parent_context_without_calling_the_model() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":root_id,"input":[{"type":"text","text":"parent prompt"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     assert_eq!(model.requests().len(), 1);
 
@@ -3764,7 +3927,8 @@ async fn fork_preserves_parent_context_without_calling_the_model() {
                 "request":{"type":"forkThread","parentThreadId":root_id,"title":"branch"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(model.requests().len(), 1);
 
     let child_id = fork["result"]["value"]["threadId"].as_str().unwrap();
@@ -3783,7 +3947,8 @@ async fn fork_preserves_parent_context_without_calling_the_model() {
             "jsonrpc":"2.0","id":6,"method":"session/thread/read",
             "params":{"sessionId":session_id,"threadId":child_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         child["result"]["thread"]["turns"].as_array().unwrap().len(),
         1
@@ -3798,7 +3963,7 @@ async fn fork_preserves_parent_context_without_calling_the_model() {
                 "request":{"type":"startTurn","expectedSequence":child["result"]["thread"]["sequence"],"threadId":child_id,"input":[{"type":"text","text":"child prompt"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, child_id, TurnStatus::Completed).await;
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
@@ -3820,14 +3985,14 @@ async fn fork_preserves_parent_context_without_calling_the_model() {
     }));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1);
+    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1).await;
     let root_id = root["result"]["value"]["threadId"].as_str().unwrap();
 
     let first = call(
@@ -3840,7 +4005,7 @@ async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":root_id,"input":[{"type":"text","text":"first"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let after_first = call(
         &server,
@@ -3848,7 +4013,7 @@ async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
         serde_json::json!({
             "jsonrpc":"2.0","id":5,"method":"session/thread/read","params":{"sessionId":session_id,"threadId":root_id}
         }),
-    );
+    ).await;
     let second = call(
         &server,
         &mut connection,
@@ -3859,7 +4024,7 @@ async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
                 "request":{"type":"startTurn","expectedSequence":after_first["result"]["thread"]["sequence"],"threadId":root_id,"input":[{"type":"text","text":"second"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let rewound = call(
         &server,
@@ -3871,7 +4036,7 @@ async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
                 "request":{"type":"rewindThread","parentThreadId":root_id,"beforeTurnId":second["result"]["value"]["turnId"],"title":"rewound"}
             }
         }),
-    );
+    ).await;
     let child_id = rewound["result"]["value"]["threadId"].as_str().unwrap();
     let child = call(
         &server,
@@ -3879,7 +4044,7 @@ async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
         serde_json::json!({
             "jsonrpc":"2.0","id":8,"method":"session/thread/read","params":{"sessionId":session_id,"threadId":child_id}
         }),
-    );
+    ).await;
 
     assert_eq!(
         child["result"]["thread"]["turns"].as_array().unwrap().len(),
@@ -3899,14 +4064,14 @@ async fn rewind_endpoint_imports_only_history_before_the_selected_turn() {
     assert_eq!(child_view["forkedFromId"], root_id);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1);
+    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1).await;
     let root_id = root["result"]["value"]["threadId"].as_str().unwrap();
 
     let first = call(
@@ -3919,7 +4084,7 @@ async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":root_id,"input":[{"type":"text","text":"first"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
     let root_snapshot = call(
         &server,
@@ -3928,7 +4093,8 @@ async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
             "jsonrpc":"2.0","id":5,"method":"session/thread/read",
             "params":{"sessionId":session_id,"threadId":root_id}
         }),
-    );
+    )
+    .await;
     let second = call(
         &server,
         &mut connection,
@@ -3939,7 +4105,7 @@ async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
                 "request":{"type":"startTurn","expectedSequence":root_snapshot["result"]["thread"]["sequence"],"threadId":root_id,"input":[{"type":"text","text":"/plan second"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, root_id, TurnStatus::Completed).await;
 
     let rewrite_request = serde_json::json!({
@@ -3956,7 +4122,7 @@ async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
             }
         }
     });
-    let rewritten = call(&server, &mut connection, rewrite_request.clone());
+    let rewritten = call(&server, &mut connection, rewrite_request.clone()).await;
     assert!(rewritten.get("error").is_none(), "{rewritten}");
     let child_id = rewritten["result"]["value"]["threadId"].as_str().unwrap();
     let replacement_turn_id = rewritten["result"]["value"]["turn"]["turnId"]
@@ -3966,7 +4132,7 @@ async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
 
     let mut replay_request = rewrite_request.clone();
     replay_request["id"] = serde_json::json!(8);
-    let replayed = call(&server, &mut connection, replay_request);
+    let replayed = call(&server, &mut connection, replay_request).await;
     assert!(replayed.get("error").is_none(), "{replayed}");
     assert_eq!(replayed["result"]["value"]["threadId"], child_id);
     assert_eq!(
@@ -4022,24 +4188,25 @@ async fn rewrite_endpoint_replays_one_child_and_one_replacement_turn() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(conflict["error"]["message"], "CommandConflict");
     let mut changed_interpretation = rewrite_request;
     changed_interpretation["id"] = serde_json::json!(10);
     changed_interpretation["params"]["request"]["commandInterpretation"] =
         serde_json::json!("literal");
-    let conflict = call(&server, &mut connection, changed_interpretation);
+    let conflict = call(&server, &mut connection, changed_interpretation).await;
     assert_eq!(conflict["error"]["message"], "CommandConflict");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thread_read_returns_a_bounded_latest_history_window() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1);
+    let root = create_thread(&server, &mut connection, 3, "root", session_id, 1).await;
     let thread_id = root["result"]["value"]["threadId"].as_str().unwrap();
 
     let first = call(
@@ -4052,7 +4219,7 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"first"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let full_after_first = call(
         &server,
@@ -4061,7 +4228,8 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
             "jsonrpc":"2.0","id":5,"method":"session/thread/read",
             "params":{"sessionId":session_id,"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     let second = call(
         &server,
         &mut connection,
@@ -4072,7 +4240,7 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
                 "request":{"type":"startTurn","expectedSequence":full_after_first["result"]["thread"]["sequence"],"threadId":thread_id,"input":[{"type":"text","text":"second"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
 
     let page = call(
@@ -4085,7 +4253,8 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
                 "history":{"type":"latest","turnLimit":1}
             }
         }),
-    );
+    )
+    .await;
 
     assert_eq!(
         page["result"]["thread"]["turns"].as_array().unwrap().len(),
@@ -4119,7 +4288,8 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(
         older_page["result"]["thread"]["turns"]
             .as_array()
@@ -4143,7 +4313,8 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
                 "history":{"type":"latest","turnLimit":1}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(
         subscription["result"]["thread"]["turns"]
             .as_array()
@@ -4169,7 +4340,8 @@ async fn thread_read_returns_a_bounded_latest_history_window() {
                 "history":{"type":"latest","turnLimit":0}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(invalid["error"]["message"], "InvalidParams");
 }
 
@@ -4302,47 +4474,48 @@ impl ToolService for ShellTestTool {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(call.arguments.to_string()),
-                ActionKind::LocalProcess(ProcessInvocationKind::Shell),
-                "run test shell command",
-                CapabilitySet::new([Capability::new(CapabilityKind::ProcessSpawn, "/bin/sh")]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "shell-command"),
-            SandboxCompatibility::Supported(shell_test_sandbox()),
-            ActionPolicyRevision::new("test-shell-v1"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(call.arguments.to_string()),
+                    ActionKind::LocalProcess(ProcessInvocationKind::Shell),
+                    "run test shell command",
+                    CapabilitySet::new([Capability::new(CapabilityKind::ProcessSpawn, "/bin/sh")]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "shell-command"),
+                SandboxCompatibility::Supported(shell_test_sandbox()),
+                ActionPolicyRevision::new("test-shell-v1"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Success(
-            serde_json::json!({
-                "exit_code": 0,
-                "stdout": "shell output\n",
-                "stderr": "",
-                "stdout_truncated": false,
-                "stderr_truncated": false,
-            })
-            .to_string(),
-        ))
-    }
-
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        sink.emit(ToolOutputStream::Stdout, "shell output\n".into())?;
-        self.execute(call, authorization, cancellation)
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        sink: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            sink.emit(ToolOutputStream::Stdout, "shell output\n".into())?;
+            Ok(ToolExecutionOutput::Success(
+                serde_json::json!({
+                    "exit_code": 0,
+                    "stdout": "shell output\n",
+                    "stderr": "",
+                    "stdout_truncated": false,
+                    "stderr_truncated": false,
+                })
+                .to_string(),
+            ))
+        })
     }
 }
 
@@ -4353,12 +4526,13 @@ impl ActionPolicyService for ShellTestPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunSandboxed(shell_test_sandbox()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { Ok(ExecutionDecision::RunSandboxed(shell_test_sandbox())) })
     }
 }
 
@@ -4366,11 +4540,12 @@ fn shell_test_sandbox() -> SandboxPolicy {
     SandboxPolicy::new(FileSystemAccess::DirectoryWrite, NetworkAccess::Denied)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
     let model = Arc::new(CountingModel::default());
     let terminal_root = tempfile::tempdir().unwrap();
     let server = server_with_model(model.clone())
+        .await
         .with_terminal_root(dir_authorization(
             terminal_root.path(),
             DirPermission::ExecuteCommands,
@@ -4378,10 +4553,10 @@ async fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
         .unwrap()
         .with_tool_service(Arc::new(ShellTestTool), Arc::new(ShellTestPolicy));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     call(
         &server,
@@ -4392,7 +4567,8 @@ async fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1}
         }),
-    );
+    )
+    .await;
 
     let response = call(
         &server,
@@ -4407,7 +4583,7 @@ async fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
                 "request":{"type":"startShellTurn","expectedSequence":1,"threadId":thread_id,"command":"printf shell output","workingDirectory":"."}
             }
         }),
-    );
+    ).await;
 
     assert!(response["result"]["value"]["turnId"].is_string());
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
@@ -4443,69 +4619,76 @@ async fn shell_turn_runs_without_a_model_and_publishes_typed_output() {
 }
 
 impl ModelService for CountingModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.calls.fetch_add(1, Ordering::Relaxed);
-        let prompt = request
-            .input
-            .iter()
-            .find_map(|item| match item {
-                InputItem::Message(message) => message.content.iter().find_map(|content| {
-                    let ContentPart::Text(text) = content else {
-                        return None;
-                    };
-                    Some(text.as_str())
-                }),
-                InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let prompt = request
+                .input
+                .iter()
+                .find_map(|item| match item {
+                    InputItem::Message(message) => message.content.iter().find_map(|content| {
+                        let ContentPart::Text(text) = content else {
+                            return None;
+                        };
+                        Some(text.as_str())
+                    }),
+                    InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+                })
+                .unwrap_or_default();
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(format!("answer: {prompt}"))],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
             })
-            .unwrap_or_default();
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(format!("answer: {prompt}"))],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
         })
     }
 }
 
 impl ModelService for AppServerSteeringModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let mut state = self.state.lock().unwrap();
-        let call = state.requests.len();
-        state.requests.push(request.clone());
-        if call == 0 {
-            state.first_call_started = true;
-            self.changed.notify_all();
-            while !state.release_first_call {
-                state = self.changed.wait(state).unwrap();
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut state = self.state.lock().unwrap();
+            let call = state.requests.len();
+            state.requests.push(request.clone());
+            if call == 0 {
+                state.first_call_started = true;
+                self.changed.notify_all();
+                while !state.release_first_call {
+                    state = self.changed.wait(state).unwrap();
+                }
             }
-        }
-        drop(state);
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(format!("response-{call}"))],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+            drop(state);
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(format!("response-{call}"))],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn completed_turn_replays_without_invoking_the_model_twice() {
     let model = Arc::new(CountingModel::default());
     let home = tempfile::tempdir().unwrap();
     let diagnostics = diagnostics::Diagnostics::default();
     let meter = diagnostics.metrics();
     let server = server_with_model(model.clone())
+        .await
         .with_home(Arc::new(ash_home::AshHome::new(
             ash_utils_absolute_path::AbsolutePathBuf::from_absolute(home.path()).unwrap(),
         )))
@@ -4515,10 +4698,10 @@ async fn completed_turn_replays_without_invoking_the_model_twice() {
             Arc::new(analytics::Analytics::default()),
         );
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let request = |id| {
         serde_json::json!({
@@ -4537,8 +4720,8 @@ async fn completed_turn_replays_without_invoking_the_model_twice() {
             }
         })
     };
-    let first = call(&server, &mut connection, request(4));
-    let replayed = call(&server, &mut connection, request(5));
+    let first = call(&server, &mut connection, request(4)).await;
+    let replayed = call(&server, &mut connection, request(5)).await;
 
     assert_eq!(
         first["result"]["value"]["turnId"],
@@ -4584,7 +4767,8 @@ async fn completed_turn_replays_without_invoking_the_model_twice() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"diagnostics/read","params":{}}),
-    );
+    )
+    .await;
     let metrics = snapshot["result"]["metrics"]
         .as_array()
         .expect("diagnostics/read should return metric series");
@@ -4660,18 +4844,21 @@ impl ash_skills_extension::SkillConfigSnapshotProvider for EmptySkillConfig {
 }
 
 impl ModelService for RecordingModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("done".into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("done".into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -4688,7 +4875,7 @@ fn model_request_contains_text(request: &ModelRequest, expected: &str) -> bool {
     })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
     check_review_turn("review-fixture").await;
     check_review_turn("gpt-6-astra").await;
@@ -4706,6 +4893,7 @@ async fn check_review_turn(model_id: &str) {
     let config =
         ConfigStore::open_with_paths(profile.path().join("config.sqlite3"), &config_path).unwrap();
     let server = server_with_model(model.clone())
+        .await
         .with_config_store(Arc::new(config))
         .with_skill_runtime(
             ash_skills_extension::BuiltInSkillSource::Root(
@@ -4717,10 +4905,10 @@ async fn check_review_turn(model_id: &str) {
         .unwrap()
         .with_tool_service(Arc::new(ShellTestTool), Arc::new(ShellTestPolicy));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "review-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "review-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "review-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "review-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let started = call(
@@ -4736,7 +4924,8 @@ async fn check_review_turn(model_id: &str) {
                 }
             }
         }),
-    );
+    )
+    .await;
 
     assert!(started["result"]["value"]["turnId"].is_string());
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
@@ -4825,7 +5014,7 @@ async fn check_review_turn(model_id: &str) {
     assert_eq!(instructions.shared(), expected);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn explicit_skill_flows_through_core_extension_lifecycle() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-extension-skill-{}-{}",
@@ -4844,6 +5033,7 @@ async fn explicit_skill_flows_through_core_extension_lifecycle() {
     .unwrap();
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone())
+        .await
         .with_skill_runtime(
             ash_skills_extension::BuiltInSkillSource::Root(root.clone()),
             Arc::new(EmptySkillConfig),
@@ -4851,10 +5041,10 @@ async fn explicit_skill_flows_through_core_extension_lifecycle() {
         )
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "skill-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "skill-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "skill-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "skill-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let started = call(
@@ -4876,7 +5066,7 @@ async fn explicit_skill_flows_through_core_extension_lifecycle() {
                 }
             }
         }),
-    );
+    ).await;
 
     assert!(started["result"]["value"]["turnId"].is_string());
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
@@ -4928,7 +5118,7 @@ async fn explicit_skill_flows_through_core_extension_lifecycle() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn create_instructions_skill_uses_normal_activation() {
     let home_root = tempfile::tempdir().unwrap();
     let home = Arc::new(ash_home::AshHome::new(
@@ -4936,6 +5126,7 @@ async fn create_instructions_skill_uses_normal_activation() {
     ));
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone())
+        .await
         .with_home(home)
         .with_skill_runtime(
             ash_skills_extension::BuiltInSkillSource::Root(
@@ -4953,7 +5144,8 @@ async fn create_instructions_skill_uses_normal_activation() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(
         !initialized["result"]["slashCommands"]
             .as_array()
@@ -4968,7 +5160,8 @@ async fn create_instructions_skill_uses_normal_activation() {
             "jsonrpc":"2.0","id":20,"method":"skills/list",
             "params":{"reload":"cached"}
         }),
-    );
+    )
+    .await;
     let skill = catalog["result"]["skills"]
         .as_array()
         .unwrap()
@@ -4979,7 +5172,7 @@ async fn create_instructions_skill_uses_normal_activation() {
     assert_eq!(skill["metadata"]["version"], "1.0.0");
     assert_eq!(skill["metadata"]["updated-at"], "2026-10-22");
 
-    let session = create_session(&server, &mut connection, 2, "instructions-session");
+    let session = create_session(&server, &mut connection, 2, "instructions-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(
         &server,
@@ -4988,7 +5181,8 @@ async fn create_instructions_skill_uses_normal_activation() {
         "instructions-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let started = call(
@@ -5004,7 +5198,7 @@ async fn create_instructions_skill_uses_normal_activation() {
                 }
             }
         }),
-    );
+    ).await;
 
     assert!(
         started["result"]["value"]["turnId"].is_string(),
@@ -5029,19 +5223,19 @@ async fn create_instructions_skill_uses_normal_activation() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn init_command_freezes_ash_md_guidance_without_skill_activation() {
     let home_root = tempfile::tempdir().unwrap();
     let home = Arc::new(ash_home::AshHome::new(
         ash_utils_absolute_path::AbsolutePathBuf::from_absolute(home_root.path()).unwrap(),
     ));
     let model = Arc::new(RecordingModel::default());
-    let server = server_with_model(model.clone()).with_home(home);
+    let server = server_with_model(model.clone()).await.with_home(home);
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "init-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "init-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "init-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "init-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let started = call(
@@ -5057,7 +5251,8 @@ async fn init_command_freezes_ash_md_guidance_without_skill_activation() {
                 }
             }
         }),
-    );
+    )
+    .await;
 
     assert!(
         started["result"]["value"]["turnId"].is_string(),
@@ -5082,12 +5277,12 @@ async fn init_command_freezes_ash_md_guidance_without_skill_activation() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
 
     let thread = call(
@@ -5103,7 +5298,8 @@ async fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode(
                 "request":{"type":"createThread","title":"thread"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(thread["result"]["type"], "thread");
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let turn = call(
@@ -5125,7 +5321,8 @@ async fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode(
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(turn["result"]["type"], "turn");
     assert!(turn["result"]["value"]["turnId"].is_string());
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
@@ -5140,27 +5337,29 @@ async fn session_request_routes_thread_mutations_and_freezes_turn_approval_mode(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
     let model = Arc::new(AppServerSteeringModel::default());
     let _release_on_drop = ReleaseSteeringModel(Arc::clone(&model));
     let selected = model_ref("steering");
     let mut info = ash_protocol::ModelInfo::new(selected.model.clone(), "Steering model");
     info.access = ash_protocol::ModelAccess::Subscription;
-    let server = server_with_model(model.clone()).with_model_catalog(Arc::new(FixedModelCatalog {
-        models: vec![
-            ash_app_server_protocol::protocol::model::ModelCatalogEntry::from_info(
-                selected.clone(),
-                &info,
-            ),
-        ],
-        default: selected,
-    }));
+    let server = server_with_model(model.clone())
+        .await
+        .with_model_catalog(Arc::new(FixedModelCatalog {
+            models: vec![
+                ash_app_server_protocol::protocol::model::ModelCatalogEntry::from_info(
+                    selected.clone(),
+                    &info,
+                ),
+            ],
+            default: selected,
+        }));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "steer-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "steer-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "steer-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "steer-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let started = call(
         &server,
@@ -5173,7 +5372,7 @@ async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"initial"}]}
             }
         }),
-    );
+    ).await;
     let turn_id = started["result"]["value"]["turnId"].as_str().unwrap();
     let start_sequence = started["result"]["value"]["sequence"].as_u64().unwrap();
     model.wait_for_first_call();
@@ -5195,10 +5394,11 @@ async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(blocked["error"]["message"], "CoreOperationFailed");
 
-    let source = create_session(&server, &mut connection, 41, "steer-reference-source");
+    let source = create_session(&server, &mut connection, 41, "steer-reference-source").await;
     let source_id = &source["result"]["session"]["sessionId"];
     assert!(source_id.is_string(), "{source}");
     let steer_request = |id| {
@@ -5220,7 +5420,7 @@ async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
             }
         })
     };
-    let steered = call(&server, &mut connection, steer_request(5));
+    let steered = call(&server, &mut connection, steer_request(5)).await;
     assert_eq!(steered["result"]["type"], "turnSteer");
     assert_eq!(steered["result"]["value"]["turnId"], turn_id);
     assert_eq!(
@@ -5236,9 +5436,10 @@ async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
                 "commandId":"delete-steer-source","sessionId":source_id,"request":{"type":"delete"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(deleted["result"]["type"], "deleted", "{deleted}");
-    let replayed = call(&server, &mut connection, steer_request(6));
+    let replayed = call(&server, &mut connection, steer_request(6)).await;
     assert_eq!(replayed["result"], steered["result"]);
     let conflict = call(
         &server,
@@ -5260,7 +5461,7 @@ async fn session_request_steers_a_running_turn_retry_safely_and_replans() {
                 }
             }
         }),
-    );
+    ).await;
     assert_eq!(conflict["error"]["message"], "CommandConflict");
 
     let protocol_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
@@ -5331,13 +5532,13 @@ impl ash_core::TurnExecutionBackend for FailingStartBackend {
     }
 }
 
-#[test]
-fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retry() {
     let backend = Arc::new(FailingStartBackend::default());
-    let server = server().with_turn_backend(backend.clone());
+    let server = server().await.with_turn_backend(backend.clone());
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "failed-start-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "failed-start-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(
         &server,
@@ -5346,7 +5547,8 @@ fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retr
         "failed-start-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     call(
         &server,
@@ -5355,7 +5557,8 @@ fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retr
             "jsonrpc":"2.0", "id":4, "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1}
         }),
-    );
+    )
+    .await;
     server.drain_notifications(&mut connection);
     let request = |id| {
         serde_json::json!({
@@ -5367,11 +5570,11 @@ fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retr
         })
     };
     assert_eq!(
-        call(&server, &mut connection, request(5))["error"]["message"],
+        call(&server, &mut connection, request(5)).await["error"]["message"],
         "CoreOperationFailed"
     );
     assert_eq!(
-        call(&server, &mut connection, request(6))["error"]["message"],
+        call(&server, &mut connection, request(6)).await["error"]["message"],
         "CoreOperationFailed"
     );
     assert_eq!(backend.starts.load(Ordering::Relaxed), 1);
@@ -5382,7 +5585,8 @@ fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retr
             "jsonrpc":"2.0", "id":7, "method":"session/thread/read",
             "params":{"sessionId":session_id,"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["thread"]["turns"][0]["status"], "failed",
         "{read}"
@@ -5398,13 +5602,13 @@ fn failed_backend_start_publishes_terminal_state_and_does_not_repeat_on_rpc_retr
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
     let backend = Arc::new(FailingSteerBackend::default());
-    let server = server().with_turn_backend(backend.clone());
+    let server = server().await.with_turn_backend(backend.clone());
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "failed-steer-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "failed-steer-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(
         &server,
@@ -5413,7 +5617,8 @@ async fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
         "failed-steer-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let started = call(
         &server,
@@ -5426,7 +5631,7 @@ async fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"initial"}]}
             }
         }),
-    );
+    ).await;
     let turn_id = started["result"]["value"]["turnId"].as_str().unwrap();
     let sequence = started["result"]["value"]["sequence"].as_u64().unwrap();
     let request = |id| {
@@ -5446,8 +5651,8 @@ async fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
         })
     };
 
-    let failed = call(&server, &mut connection, request(5));
-    let replayed = call(&server, &mut connection, request(6));
+    let failed = call(&server, &mut connection, request(5)).await;
+    let replayed = call(&server, &mut connection, request(6)).await;
 
     assert_eq!(failed["error"]["message"], "CoreOperationFailed");
     assert_eq!(replayed["error"]["message"], "CoreOperationFailed");
@@ -5465,14 +5670,14 @@ async fn failed_backend_steer_is_not_replayed_across_rpc_retry() {
     );
 }
 
-#[test]
-fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing() {
+    let server = server().await;
     let mut writer = server.connection();
     let mut reader = server.connection();
-    initialize(&server, &mut writer);
-    initialize(&server, &mut reader);
-    let created = create_session(&server, &mut writer, 2, "details-session");
+    initialize(&server, &mut writer).await;
+    initialize(&server, &mut reader).await;
+    let created = create_session(&server, &mut writer, 2, "details-session").await;
     let id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let read = call(
         &server,
@@ -5480,7 +5685,8 @@ fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing(
         serde_json::json!({
             "jsonrpc":"2.0", "id":3, "method":"session/read", "params":{"sessionId":id}
         }),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["agentTree"]["roots"][0]["threadId"], id);
     assert_eq!(
         read["result"]["agentTree"]["roots"][0]["executionStatus"],
@@ -5492,7 +5698,8 @@ fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing(
         serde_json::json!({
             "jsonrpc":"2.0", "id":4, "method":"session/subscribe", "params":{"sessionId":id}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["agentTree"],
         subscribed["result"]["agentTree"]
@@ -5506,7 +5713,8 @@ fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing(
                 "request":{"type":"forkThread", "parentThreadId":id, "title":"Alternative"}
             }
         }),
-    );
+    )
+    .await;
     assert!(fork.get("error").is_none(), "{fork}");
     assert!(server.drain_notifications(&mut reader).is_empty());
     let read = call(
@@ -5515,7 +5723,8 @@ fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing(
         serde_json::json!({
             "jsonrpc":"2.0", "id":6, "method":"session/read", "params":{"sessionId":id}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["agentTree"]["roots"]
             .as_array()
@@ -5532,18 +5741,18 @@ fn session_read_returns_the_same_agent_tree_as_subscription_without_subscribing(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn updates_are_broadcast_to_other_subscribed_connections() {
-    let server = server();
+    let server = server().await;
     let mut writer = server.connection();
-    initialize(&server, &mut writer);
-    let session = create_session(&server, &mut writer, 2, "session");
+    initialize(&server, &mut writer).await;
+    let session = create_session(&server, &mut writer, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut writer, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut writer, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let mut observer = server.connection();
-    initialize(&server, &mut observer);
+    initialize(&server, &mut observer).await;
     let session_subscription = call(
         &server,
         &mut observer,
@@ -5551,7 +5760,8 @@ async fn updates_are_broadcast_to_other_subscribed_connections() {
             "jsonrpc":"2.0","id":2,"method":"session/subscribe",
             "params":{"sessionId":session_id,"afterSequence":3}
         }),
-    );
+    )
+    .await;
     // session/create already started a root. The additional thread can occur in either position.
     let result = &session_subscription["result"];
     assert!(
@@ -5579,7 +5789,8 @@ async fn updates_are_broadcast_to_other_subscribed_connections() {
                 "request":{"type":"forkThread","parentThreadId":thread_id,"title":"branch"}
             }
         }),
-    );
+    )
+    .await;
     call(
         &server,
         &mut writer,
@@ -5591,7 +5802,7 @@ async fn updates_are_broadcast_to_other_subscribed_connections() {
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"text","text":"hello"}]}
             }
         }),
-    );
+    ).await;
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
 
     // A completed turn can be visible just before its final notification is published.
@@ -5622,18 +5833,18 @@ async fn updates_are_broadcast_to_other_subscribed_connections() {
     }
 }
 
-#[test]
-fn subscribe_returns_durable_gap_for_reconnect() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscribe_returns_durable_gap_for_reconnect() {
+    let server = server().await;
     let mut first_connection = server.connection();
-    initialize(&server, &mut first_connection);
-    let session = create_session(&server, &mut first_connection, 2, "session");
+    initialize(&server, &mut first_connection).await;
+    let session = create_session(&server, &mut first_connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut first_connection, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut first_connection, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
 
     let mut reconnected = server.connection();
-    initialize(&server, &mut reconnected);
+    initialize(&server, &mut reconnected).await;
     let replay = call(
         &server,
         &mut reconnected,
@@ -5643,7 +5854,8 @@ fn subscribe_returns_durable_gap_for_reconnect() {
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    )
+    .await;
     assert_eq!(replay["result"]["updates"][0]["durableSequence"], 1);
     assert_eq!(
         replay["result"]["updates"][0]["update"]["type"],
@@ -5651,13 +5863,13 @@ fn subscribe_returns_durable_gap_for_reconnect() {
     );
 }
 
-#[test]
-fn resources_remain_connection_owned_and_chunked() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resources_remain_connection_owned_and_chunked() {
+    let server = server().await;
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
     let resource_id = server
         .create_resource(&owner, "text/plain".into(), b"hello".to_vec())
         .unwrap();
@@ -5668,7 +5880,8 @@ fn resources_remain_connection_owned_and_chunked() {
             "jsonrpc":"2.0","id":2,"method":"resource/read",
             "params":{"resourceId":resource_id,"offset":0,"maxBytes":3}
         }),
-    );
+    )
+    .await;
     assert_eq!(owner_read["result"]["decodedLength"], 3);
     let denied = call(
         &server,
@@ -5677,12 +5890,13 @@ fn resources_remain_connection_owned_and_chunked() {
             "jsonrpc":"2.0","id":2,"method":"resource/read",
             "params":{"resourceId":resource_id,"offset":0,"maxBytes":3}
         }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner");
 }
 
-#[test]
-fn gui_config_updates_round_trip_without_backend_field_interpretation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gui_config_updates_round_trip_without_backend_field_interpretation() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-gui-config-{}.sqlite3",
         SystemTime::now()
@@ -5690,9 +5904,11 @@ fn gui_config_updates_round_trip_without_backend_field_interpretation() {
             .unwrap()
             .as_nanos()
     ));
-    let server = server().with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
+    let server = server()
+        .await
+        .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let updated = call(
         &server,
@@ -5711,13 +5927,15 @@ fn gui_config_updates_round_trip_without_backend_field_interpretation() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(updated["result"]["revision"], 1);
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["gui"],
         serde_json::json!({
@@ -5740,13 +5958,15 @@ fn gui_config_updates_round_trip_without_backend_field_interpretation() {
                 "gui":null
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(reset["result"]["revision"], 2);
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["gui"], serde_json::json!({}));
 
     drop(connection);
@@ -5757,8 +5977,8 @@ fn gui_config_updates_round_trip_without_backend_field_interpretation() {
     let _ = std::fs::remove_file(format!("{}-wal", path.display()));
 }
 
-#[test]
-fn config_updates_use_typed_command_ids() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn config_updates_use_typed_command_ids() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-config-{}.sqlite3",
         SystemTime::now()
@@ -5766,11 +5986,13 @@ fn config_updates_use_typed_command_ids() {
             .unwrap()
             .as_nanos()
     ));
-    let server = server().with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
+    let server = server()
+        .await
+        .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
     let mut connection = server.connection();
     let mut observer = server.connection();
-    initialize(&server, &mut connection);
-    initialize(&server, &mut observer);
+    initialize(&server, &mut connection).await;
+    initialize(&server, &mut observer).await;
     let updated = call(
         &server,
         &mut connection,
@@ -5781,7 +6003,8 @@ fn config_updates_use_typed_command_ids() {
                 "approvalReviewModel":{"type":"automatic"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(updated["result"]["revision"], 0);
     assert_eq!(updated["result"]["generation"], 0);
     assert_eq!(updated["result"]["disposition"], "updated");
@@ -5789,7 +6012,8 @@ fn config_updates_use_typed_command_ids() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["revision"], 0);
     assert_eq!(
         read["result"]["approvalReviewModel"],
@@ -5812,7 +6036,8 @@ fn config_updates_use_typed_command_ids() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(mcp["result"]["revision"], 1);
     let mcp_status = call(
         &server,
@@ -5820,7 +6045,8 @@ fn config_updates_use_typed_command_ids() {
         serde_json::json!({
             "jsonrpc":"2.0","id":40,"method":"mcp/server/status","params":{}
         }),
-    );
+    )
+    .await;
     assert_eq!(mcp_status["result"]["catalogGeneration"], 1);
     assert_eq!(mcp_status["result"]["servers"][0]["id"], "user:mcp:github");
     assert_eq!(
@@ -5841,7 +6067,8 @@ fn config_updates_use_typed_command_ids() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(skill["result"]["revision"], 2);
     let enabled = call(
         &server,
@@ -5853,7 +6080,8 @@ fn config_updates_use_typed_command_ids() {
                 "serverId":"user:mcp:github","enablement":"enabled"
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(enabled["result"]["revision"], 3);
     let stale = call(
         &server,
@@ -5865,7 +6093,8 @@ fn config_updates_use_typed_command_ids() {
                 "sourceId":"user:skill-source:personal","enablement":"enabled"
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["message"], "ConfigRevisionConflict");
     let plugin = call(
         &server,
@@ -5881,7 +6110,8 @@ fn config_updates_use_typed_command_ids() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(plugin["result"]["revision"], 4);
     let hook = call(
         &server,
@@ -5899,7 +6129,8 @@ fn config_updates_use_typed_command_ids() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(hook["result"]["revision"], 5);
     let plugin_enabled = call(
         &server,
@@ -5911,7 +6142,8 @@ fn config_updates_use_typed_command_ids() {
                 "pluginId":"acme/code-review","enablement":"enabled"
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(plugin_enabled["result"]["revision"], 6);
     let hook_enabled = call(
         &server,
@@ -5923,7 +6155,8 @@ fn config_updates_use_typed_command_ids() {
                 "hookId":"user:hook:review","enablement":"enabled"
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(hook_enabled["result"]["revision"], 7);
     let executable = std::env::temp_dir()
         .join("rust-analyzer")
@@ -5940,13 +6173,15 @@ fn config_updates_use_typed_command_ids() {
                 "config":{"mode":"enabled","executable":executable}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(language_server["result"]["revision"], 8);
     let configured = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":13,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(configured["result"]["revision"], 8);
     assert_eq!(
         configured["result"]["mcpServers"]["user:mcp:github"]["enablement"],
@@ -5996,8 +6231,8 @@ fn config_updates_use_typed_command_ids() {
     let _ = std::fs::remove_file(format!("{}-wal", path.display()));
 }
 
-#[test]
-fn config_update_persists_and_reads_the_tui_section() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn config_update_persists_and_reads_the_tui_section() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-tui-theme-{}.sqlite3",
         SystemTime::now()
@@ -6005,9 +6240,11 @@ fn config_update_persists_and_reads_the_tui_section() {
             .unwrap()
             .as_nanos()
     ));
-    let server = server().with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
+    let server = server()
+        .await
+        .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let updated = call(
         &server,
@@ -6020,14 +6257,16 @@ fn config_update_persists_and_reads_the_tui_section() {
                 "tui":{"theme":"ash-code-light"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(updated["result"]["revision"], 1);
 
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["tui"]["theme"], "ash-code-light");
     let document = std::fs::read_to_string(path.with_extension("toml")).unwrap();
     assert!(document.contains("[tui]\n"));
@@ -6039,8 +6278,8 @@ fn config_update_persists_and_reads_the_tui_section() {
     let _ = std::fs::remove_file(format!("{}-wal", path.display()));
 }
 
-#[test]
-fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-exec-policy-{}.sqlite3",
         SystemTime::now()
@@ -6048,9 +6287,11 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
             .unwrap()
             .as_nanos()
     ));
-    let server = server().with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
+    let server = server()
+        .await
+        .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let upserted = call(
         &server,
@@ -6073,14 +6314,16 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(upserted["result"]["revision"], 1);
 
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["execPolicyRules"],
         serde_json::json!([{
@@ -6107,17 +6350,19 @@ fn exec_policy_rule_rpc_round_trips_typed_user_rules() {
                 "ruleId":"allow-git-read"
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(removed["result"]["revision"], 2);
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["execPolicyRules"], serde_json::json!([]));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-mcp-intent-{}.sqlite3",
@@ -6127,8 +6372,10 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
             .as_nanos()
     ));
     let server = server()
+        .await
         .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()))
         .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .await
         .unwrap();
     let mut connection = server.connection();
     let initialized = call(
@@ -6138,7 +6385,8 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(
         initialized["result"]["capabilities"]["sessions"]
             .as_bool()
@@ -6161,7 +6409,8 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(created["result"]["revision"], 1);
     let connected = call(
         &server,
@@ -6170,7 +6419,8 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
             "jsonrpc":"2.0","id":3,"method":"mcp/server/connect",
             "params":{"serverId":"user:mcp:intent"}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         connected["result"],
         serde_json::json!({
@@ -6184,7 +6434,8 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
             "jsonrpc":"2.0","id":4,"method":"mcp/server/disconnect",
             "params":{"serverId":"user:mcp:intent"}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         disconnected["result"],
         serde_json::json!({
@@ -6195,7 +6446,8 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["revision"], 1);
     assert_eq!(
         read["result"]["mcpServers"]["user:mcp:intent"]["enablement"],
@@ -6203,8 +6455,8 @@ async fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
     );
 }
 
-#[test]
-fn tool_search_configure_rejects_an_unavailable_embedding_before_commit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tool_search_configure_rejects_an_unavailable_embedding_before_commit() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-tool-search-config-{}.sqlite3",
         SystemTime::now()
@@ -6212,9 +6464,11 @@ fn tool_search_configure_rejects_an_unavailable_embedding_before_commit() {
             .unwrap()
             .as_nanos()
     ));
-    let server = server().with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
+    let server = server()
+        .await
+        .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let rejected = call(
         &server,
@@ -6227,14 +6481,16 @@ fn tool_search_configure_rejects_an_unavailable_embedding_before_commit() {
                 "embeddingModel":{"provider":"ollama","model":"nomic-embed-text"}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "ToolSearchUnavailable");
 
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["revision"], 0);
     assert_eq!(read["result"]["toolSearch"]["mode"], "lexical");
     assert_eq!(
@@ -6243,8 +6499,8 @@ fn tool_search_configure_rejects_an_unavailable_embedding_before_commit() {
     );
 }
 
-#[test]
-fn provider_context_budget_metadata_round_trips_through_the_rpc() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_context_budget_metadata_round_trips_through_the_rpc() {
     let path = std::env::temp_dir().join(format!(
         "ash-app-server-model-context-{}.sqlite3",
         SystemTime::now()
@@ -6252,9 +6508,11 @@ fn provider_context_budget_metadata_round_trips_through_the_rpc() {
             .unwrap()
             .as_nanos()
     ));
-    let server = server().with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
+    let server = server()
+        .await
+        .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let configured = call(
         &server,
@@ -6274,14 +6532,16 @@ fn provider_context_budget_metadata_round_trips_through_the_rpc() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(configured["result"]["revision"], 1);
 
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         read["result"]["connections"]["openai"]["modelContext"]["gpt-5.6"],
         serde_json::json!({
@@ -6333,44 +6593,47 @@ async fn wait_for_offered_approval(
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn protected_file_approval_is_reused_by_the_running_app_server() {
     struct FileModel(AtomicUsize);
     impl ModelService for FileModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            _: &ash_protocol::ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, CoreError> {
-            let step = self.0.fetch_add(1, Ordering::SeqCst);
-            let (name, arguments) = match step {
-                0 => (
-                    "write_file",
-                    serde_json::json!({"path":".vscode/tasks.json","content":"{}\n"}),
-                ),
-                1 => (
-                    "apply_patch",
-                    serde_json::json!({"patch":"*** Begin Patch\n*** Update File: .vscode/tasks.json\n@@\n-{}\n+{\"version\":\"2.0.0\"}\n*** End Patch"}),
-                ),
-                2 => (
-                    "write_file",
-                    serde_json::json!({"path":".vscode/launch.json","content":"{}\n"}),
-                ),
-                _ => panic!("the second file should be awaiting approval"),
-            };
-            Ok(ash_protocol::ModelResponse {
-                output: vec![ash_protocol::ResponseItem::ToolCall(
-                    ash_protocol::ToolCall {
-                        id: ash_protocol::ToolCallId::new(format!("protected-write-{step}"))
-                            .unwrap(),
-                        name: ash_protocol::ToolName::new(name).unwrap(),
-                        arguments,
-                    },
-                )],
-                usage: None,
-                billing: None,
-                stop_reason: ash_protocol::StopReason::Completed,
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            _: &'a ash_protocol::ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let step = self.0.fetch_add(1, Ordering::SeqCst);
+                let (name, arguments) = match step {
+                    0 => (
+                        "write_file",
+                        serde_json::json!({"path":".vscode/tasks.json","content":"{}\n"}),
+                    ),
+                    1 => (
+                        "apply_patch",
+                        serde_json::json!({"patch":"*** Begin Patch\n*** Update File: .vscode/tasks.json\n@@\n-{}\n+{\"version\":\"2.0.0\"}\n*** End Patch"}),
+                    ),
+                    2 => (
+                        "write_file",
+                        serde_json::json!({"path":".vscode/launch.json","content":"{}\n"}),
+                    ),
+                    _ => panic!("the second file should be awaiting approval"),
+                };
+                Ok(ash_protocol::ModelResponse {
+                    output: vec![ash_protocol::ResponseItem::ToolCall(
+                        ash_protocol::ToolCall {
+                            id: ash_protocol::ToolCallId::new(format!("protected-write-{step}"))
+                                .unwrap(),
+                            name: ash_protocol::ToolName::new(name).unwrap(),
+                            arguments,
+                        },
+                    )],
+                    usage: None,
+                    billing: None,
+                    stop_reason: ash_protocol::StopReason::Completed,
+                })
             })
         }
     }
@@ -6382,7 +6645,8 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
         profile.path(),
         workspace.path(),
         Arc::new(FileModel(AtomicUsize::new(0))),
-    );
+    )
+    .await;
     let mut connection = server.connection();
     let capabilities = initialize_test_connection(
         &server,
@@ -6390,9 +6654,10 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["approval"]}
         }),
-    );
+    )
+    .await;
     assert_eq!(capabilities["codebase"], true);
-    let session = create_session(&server, &mut connection, 2, "protected-files");
+    let session = create_session(&server, &mut connection, 2, "protected-files").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(
         &server,
@@ -6401,7 +6666,8 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
         "protected-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let subscribed = call(
         &server,
@@ -6410,7 +6676,8 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
             "jsonrpc":"2.0","id":6,"method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    )
+    .await;
     assert!(subscribed["result"].is_object(), "{subscribed}");
     let started = call(
         &server,
@@ -6420,7 +6687,7 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
             "params":{"commandId":"protected-turn","sessionId":session_id,
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"approvalMode":"auto","toolMode":"direct","input":[{"type":"text","text":"Update the workspace configuration"}]}}
         }),
-    );
+    ).await;
     assert!(started.get("error").is_none(), "{started}");
     let typed_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let snapshot = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
@@ -6448,7 +6715,7 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
                 "request":{"type":"resolveInteraction","expectedSequence":snapshot.sequence,"threadId":thread_id,"turnId":turn.turn_id,"requestId":first.request_id,
                     "response":{"type":"approval","response":{"decision":"approveFileWriteForSession"}}}}
         }),
-    );
+    ).await;
     assert!(resolved.get("error").is_none(), "{resolved}");
     let snapshot = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
     let pending = snapshot
@@ -6483,34 +6750,38 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_subcommand() {
     struct ShellModel(AtomicUsize);
     impl ModelService for ShellModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            _: &ash_protocol::ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, CoreError> {
-            let step = self.0.fetch_add(1, Ordering::SeqCst);
-            let (program, arguments) = match step {
-                0 => ("git", vec!["status"]),
-                1 => ("sh", vec!["-c", "git status --short"]),
-                2 => ("sh", vec!["-c", "git status && touch not-approved"]),
-                _ => panic!("the compound command should be awaiting approval"),
-            };
-            Ok(ash_protocol::ModelResponse {
-                output: vec![ash_protocol::ResponseItem::ToolCall(
-                    ash_protocol::ToolCall {
-                        id: ash_protocol::ToolCallId::new(format!("shell-prefix-{step}")).unwrap(),
-                        name: ash_protocol::ToolName::new("shell-command").unwrap(),
-                        arguments: serde_json::json!({"program":program,"arguments":arguments,"working_directory":"."}),
-                    },
-                )],
-                usage: None,
-                billing: None,
-                stop_reason: ash_protocol::StopReason::Completed,
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            _: &'a ash_protocol::ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let step = self.0.fetch_add(1, Ordering::SeqCst);
+                let (program, arguments) = match step {
+                    0 => ("git", vec!["status"]),
+                    1 => ("sh", vec!["-c", "git status --short"]),
+                    2 => ("sh", vec!["-c", "git status && touch not-approved"]),
+                    _ => panic!("the compound command should be awaiting approval"),
+                };
+                Ok(ash_protocol::ModelResponse {
+                    output: vec![ash_protocol::ResponseItem::ToolCall(
+                        ash_protocol::ToolCall {
+                            id: ash_protocol::ToolCallId::new(format!("shell-prefix-{step}"))
+                                .unwrap(),
+                            name: ash_protocol::ToolName::new("shell-command").unwrap(),
+                            arguments: serde_json::json!({"program":program,"arguments":arguments,"working_directory":"."}),
+                        },
+                    )],
+                    usage: None,
+                    billing: None,
+                    stop_reason: ash_protocol::StopReason::Completed,
+                })
             })
         }
     }
@@ -6520,7 +6791,8 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
         profile.path(),
         workspace.path(),
         Arc::new(ShellModel(AtomicUsize::new(0))),
-    );
+    )
+    .await;
     let mut connection = server.connection();
     initialize_test_connection(
         &server,
@@ -6528,8 +6800,9 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["approval"]}
         }),
-    );
-    let session = create_session(&server, &mut connection, 2, "shell-session-prefix");
+    )
+    .await;
+    let session = create_session(&server, &mut connection, 2, "shell-session-prefix").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(
         &server,
@@ -6538,7 +6811,8 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
         "shell-prefix-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let subscribed = call(
         &server,
@@ -6547,7 +6821,8 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
             "jsonrpc":"2.0","id":6,"method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    )
+    .await;
     assert!(subscribed["result"].is_object(), "{subscribed}");
     let started = call(
         &server,
@@ -6557,7 +6832,7 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
             "params":{"commandId":"shell-prefix-turn","sessionId":session_id,
                 "request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"approvalMode":"auto","toolMode":"direct","input":[{"type":"text","text":"Check Git status"}]}}
         }),
-    );
+    ).await;
     assert!(started.get("error").is_none(), "{started}");
     let typed_thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let first = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
@@ -6582,7 +6857,7 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
                 "request":{"type":"resolveInteraction","expectedSequence":first.sequence,"threadId":thread_id,"turnId":turn.turn_id,"requestId":pending.request_id,
                     "response":{"type":"approval","response":{"decision":"approveCommandPrefixForSession"}}}}
         }),
-    );
+    ).await;
     assert!(approved.get("error").is_none(), "{approved}");
     let later = wait_for_offered_approval(&server, &mut connection, &typed_thread_id).await;
     let pending = later
@@ -6619,9 +6894,9 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
     initialize_with_capabilities(
         &server,
@@ -6629,10 +6904,11 @@ async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn()
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["userInput"]}
         }),
-    );
-    let session = create_session(&server, &mut connection, 2, "session");
+    )
+    .await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let session_id = ash_protocol::SessionId::new(session_id).unwrap();
@@ -6690,7 +6966,8 @@ async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn()
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    )
+    .await;
     assert!(subscribed["result"]["thread"].is_object());
     let notifications = server.drain_notifications(&mut connection);
     assert!(
@@ -6712,7 +6989,7 @@ async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn()
                 "request":{"type":"resolveInteraction","expectedSequence":5,"threadId":thread_id,"turnId":started.turn_id,"requestId":"input-1","response":{"type":"userInput", "response":{"answers":{}}}}
             }
         }),
-    );
+    ).await;
 
     assert_eq!(resolved["result"]["value"]["sequence"], 6);
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -6740,30 +7017,33 @@ struct AppServerInteractiveModel {
 }
 
 impl ModelService for AppServerInteractiveModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let call = self.calls.fetch_add(1, Ordering::Relaxed);
-        if call == 0 {
-            return Ok(ModelResponse {
-                output: vec![ResponseItem::ToolCall(ToolCall {
-                    id: ash_protocol::ToolCallId::new("app-server-interactive-call").unwrap(),
-                    name: ash_protocol::ToolName::new("app-server-interactive").unwrap(),
-                    arguments: serde_json::json!({}),
-                })],
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let call = self.calls.fetch_add(1, Ordering::Relaxed);
+            if call == 0 {
+                return Ok(ModelResponse {
+                    output: vec![ResponseItem::ToolCall(ToolCall {
+                        id: ash_protocol::ToolCallId::new("app-server-interactive-call").unwrap(),
+                        name: ash_protocol::ToolName::new("app-server-interactive").unwrap(),
+                        arguments: serde_json::json!({}),
+                    })],
+                    usage: None,
+                    billing: None,
+                    stop_reason: StopReason::ToolUse,
+                });
+            }
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("done".into())],
                 usage: None,
                 billing: None,
-                stop_reason: StopReason::ToolUse,
-            });
-        }
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("done".into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -6780,59 +7060,59 @@ impl ToolService for AppServerInteractiveTool {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
-                ActionKind::SystemOperation,
-                "request test user input",
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "app-server-interactive"),
-            SandboxCompatibility::Supported(shell_test_sandbox()),
-            ActionPolicyRevision::new("app-server-interactive-v1"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(serde_json::to_vec(call).unwrap()),
+                    ActionKind::SystemOperation,
+                    "request test user input",
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "app-server-interactive"),
+                SandboxCompatibility::Supported(shell_test_sandbox()),
+                ActionPolicyRevision::new("app-server-interactive-v1"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "interactive execution context is required".into(),
-        ))
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-        _: &ash_core::ToolExecutionFacts,
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
         interactions: Arc<dyn ash_core::ToolInteractionService>,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        match interactions.request_user_input(RequestUserInput {
-            plan_review: None,
-            questions: vec![ash_protocol::UserInputQuestion {
-                required: true,
-                id: "city".into(),
-                header: "City".into(),
-                question: "Which city?".into(),
-                options: Vec::new(),
-                allow_free_form: true,
-                validation: None,
-            }],
-        })? {
-            ash_core::ToolUserInputOutcome::Answered(response) => Ok(ToolExecutionOutput::Success(
-                response.answers["city"].value.clone(),
-            )),
-            ash_core::ToolUserInputOutcome::Cancelled(reason) => Ok(ToolExecutionOutput::Failure(
-                format!("interaction cancelled: {reason:?}"),
-            )),
-        }
+        _: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            match interactions
+                .request_user_input_async(RequestUserInput {
+                    plan_review: None,
+                    questions: vec![ash_protocol::UserInputQuestion {
+                        required: true,
+                        id: "city".into(),
+                        header: "City".into(),
+                        question: "Which city?".into(),
+                        options: Vec::new(),
+                        allow_free_form: true,
+                        validation: None,
+                    }],
+                })
+                .await?
+            {
+                ash_core::ToolUserInputOutcome::Answered(response) => Ok(
+                    ToolExecutionOutput::Success(response.answers["city"].value.clone()),
+                ),
+                ash_core::ToolUserInputOutcome::Cancelled(reason) => Ok(
+                    ToolExecutionOutput::Failure(format!("interaction cancelled: {reason:?}")),
+                ),
+            }
+        })
     }
 }
 
@@ -6871,17 +7151,17 @@ impl ash_core::TurnExecutionBackend for CountingResumeBackend {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_tool_interaction_resolution_wakes_execution_without_duplicate_backend_resume() {
     live_tool_interaction_finishes(LiveInteractionDelivery::Response).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_tool_question_can_be_cancelled_without_interrupting_the_turn() {
     live_tool_interaction_finishes(LiveInteractionDelivery::Cancel).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_desktop_handoff_moves_live_input_and_finishes_the_same_turn() {
     live_tool_interaction_finishes(LiveInteractionDelivery::Desktop).await;
 }
@@ -6899,9 +7179,9 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     let directory = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let server = if handoff {
-        directory_test_server_with_model(profile.path(), directory.path(), model.clone())
+        directory_test_server_with_model(profile.path(), directory.path(), model.clone()).await
     } else {
-        server_with_model(model.clone())
+        server_with_model(model.clone()).await
     };
     let server = server.with_tool_service(
         Arc::new(AppServerInteractiveTool),
@@ -6924,7 +7204,8 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["userInput"]}
         }),
-    );
+    )
+    .await;
     let (session_id, thread_id) = if handoff {
         let response = call(
             &server,
@@ -6934,7 +7215,7 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "params":{"commandId":"handoff-session","title":"Live input handoff","access":"workspace",
                     "executionTarget":{"type":"local","root":directory.path()}}
             }),
-        );
+        ).await;
         let session = &response["result"]["session"];
         assert!(session.is_object(), "{response}");
         (
@@ -6945,7 +7226,7 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 .to_owned(),
         )
     } else {
-        let session = create_session(&server, &mut connection, 2, "interactive-session");
+        let session = create_session(&server, &mut connection, 2, "interactive-session").await;
         let session_id = session["result"]["session"]["sessionId"]
             .as_str()
             .unwrap()
@@ -6957,7 +7238,8 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
             "interactive-thread",
             &session_id,
             1,
-        );
+        )
+        .await;
         (
             session_id,
             thread["result"]["value"]["threadId"]
@@ -6975,7 +7257,8 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":1}
         }),
-    );
+    )
+    .await;
     let protocol_thread_id = ash_protocol::ThreadId::new(&thread_id).unwrap();
     let sequence = server
         .threads()
@@ -6996,7 +7279,7 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "request":{"type":"startTurn","expectedSequence":sequence,"threadId":thread_id,"input":[{"type":"text","text":"ask"}]}
             }
         }),
-    );
+    ).await;
     assert!(started["result"].is_object(), "{started}");
     let turn_id = started["result"]["value"]["turnId"]
         .as_str()
@@ -7051,7 +7334,8 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                     }
                 }
             }),
-        );
+        )
+        .await;
         assert_eq!(rejected["error"]["code"], -32030);
     }
     let request = if cancel {
@@ -7080,7 +7364,8 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "agentInteractions": {"version":1,"requiresThreadSubscription":true,
                     "kinds":["approval","permissions","userInput","toolResultReview"]}
             }),
-        );
+        )
+        .await;
         let opened = call(
             &server,
             &mut editor,
@@ -7088,7 +7373,7 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "jsonrpc":"2.0","id":2,"method":"ide/request",
                 "params":{"type":"register","title":"Desktop","roots":[directory.path()],"conversationHandoff":true}
             }),
-        );
+        ).await;
         let selected = call(
             &server,
             &mut connection,
@@ -7096,65 +7381,68 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "jsonrpc":"2.0","id":11,"method":"ide/request",
                 "params":{"type":"connect","windowId":opened["result"]["window"]["id"]}
             }),
-        );
+        )
+        .await;
         assert!(selected.get("result").is_some(), "{selected}");
         let notifications = server.connection_notifications(&editor);
-        let response = thread::scope(|scope| {
+        let response = {
             let source = &mut connection;
-            let open = scope.spawn(|| {
-                call(&server, source, serde_json::json!({
+            let (open, ()) = tokio::join!(
+                async {
+                    call(&server, source, serde_json::json!({
                     "jsonrpc":"2.0","id":12,"method":"ide/request",
                     "params":{"type":"openConversation","sessionId":session_id,"threadId":thread_id,"transferRunning":true}
-                }))
-            });
-            let deadline = Instant::now() + Duration::from_secs(2);
-            'host: loop {
-                for frame in notifications.drain_values() {
-                    if frame["method"] != "ide/hostRequest" {
-                        continue;
-                    }
-                    let ready_request = |id| {
-                        serde_json::json!({
-                            "jsonrpc":"2.0","id":id,"method":"session/request",
-                            "params":{"sessionId":session_id,"commandId":"desktop-ready","request":{
-                                "type":"readyConversationHandoff","threadId":thread_id,"handoffId":frame["params"]["handoffId"]
-                            }}
-                        })
-                    };
-                    let premature = call(&server, &mut editor, ready_request(3));
-                    assert!(premature.get("error").is_some(), "{premature}");
-                    let subscribed = call(
+                })).await
+                },
+                async {
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    'host: loop {
+                        for frame in notifications.drain_values() {
+                            if frame["method"] != "ide/hostRequest" {
+                                continue;
+                            }
+                            let ready_request = |id| {
+                                serde_json::json!({
+                                    "jsonrpc":"2.0","id":id,"method":"session/request",
+                                    "params":{"sessionId":session_id,"commandId":"desktop-ready","request":{
+                                        "type":"readyConversationHandoff","threadId":thread_id,"handoffId":frame["params"]["handoffId"]
+                                    }}
+                                })
+                            };
+                            let premature = call(&server, &mut editor, ready_request(3)).await;
+                            assert!(premature.get("error").is_some(), "{premature}");
+                            let subscribed = call(
                         &server,
                         &mut editor,
                         serde_json::json!({
                             "jsonrpc":"2.0","id":4,"method":"session/thread/subscribe",
                             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
                         }),
-                    );
-                    assert!(subscribed.get("result").is_some(), "{subscribed}");
-                    let ready = call(&server, &mut editor, ready_request(5));
-                    assert_eq!(
-                        ready["result"]["type"], "conversationHandoffReady",
-                        "{ready}"
-                    );
-                    server
-                        .handle_product_host_response(
-                            &editor,
-                            serde_json::json!({
-                                "jsonrpc":"2.0","id":frame["id"],"result":{"type":"opened"}
-                            }),
-                        )
-                        .unwrap();
-                    break 'host;
+                    ).await;
+                            assert!(subscribed.get("result").is_some(), "{subscribed}");
+                            let ready = call(&server, &mut editor, ready_request(5)).await;
+                            assert_eq!(
+                                ready["result"]["type"], "conversationHandoffReady",
+                                "{ready}"
+                            );
+                            server
+                                .handle_product_host_response(
+                                    &editor,
+                                    serde_json::json!({
+                                        "jsonrpc":"2.0","id":frame["id"],"result":{"type":"opened"}
+                                    }),
+                                )
+                                .unwrap();
+                            break 'host;
+                        }
+
+                        assert!(Instant::now() < deadline, "IDE open request did not arrive");
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                    }
                 }
-                if open.is_finished() {
-                    break;
-                }
-                assert!(Instant::now() < deadline, "IDE open request did not arrive");
-                thread::sleep(Duration::from_millis(2));
-            }
-            open.join().unwrap()
-        });
+            );
+            open
+        };
         assert_eq!(
             response["result"]["type"], "conversationOpened",
             "{response}"
@@ -7171,7 +7459,7 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "jsonrpc":"2.0","id":13,"method":"session/request",
                 "params":{"commandId":"stale-source-response","sessionId":session_id,"request":request}
             }),
-        );
+        ).await;
         assert_eq!(stale["error"]["message"], "AgentInteractionNotOwner");
         assert_eq!(
             server
@@ -7185,7 +7473,7 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 .connection_id,
             editor.connection_id
         );
-        server.close_connection(connection);
+        server.close_connection(connection).await;
         connection = editor;
     }
     let resolved = call(
@@ -7201,7 +7489,8 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
                 "request":request
             }
         }),
-    );
+    )
+    .await;
     assert!(resolved["result"]["value"]["sequence"].is_number());
     wait_for_latest_turn(&server, &thread_id, TurnStatus::Completed).await;
     assert_eq!(resumes.load(Ordering::Relaxed), 0);
@@ -7218,9 +7507,9 @@ async fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
     )));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn expired_interaction_is_cancelled_and_fails_the_turn() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
     initialize_with_capabilities(
         &server,
@@ -7228,10 +7517,11 @@ async fn expired_interaction_is_cancelled_and_fails_the_turn() {
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["userInput"]}
         }),
-    );
-    let session = create_session(&server, &mut connection, 2, "session");
+    )
+    .await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let session_id = ash_protocol::SessionId::new(session_id).unwrap();
@@ -7293,7 +7583,8 @@ async fn expired_interaction_is_cancelled_and_fails_the_turn() {
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    )
+    .await;
     assert!(subscribed["result"]["thread"].is_object());
 
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -7315,9 +7606,9 @@ async fn expired_interaction_is_cancelled_and_fails_the_turn() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
     initialize_with_capabilities(
         &server,
@@ -7325,10 +7616,11 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
         serde_json::json!({
             "agentInteractions":{"version":1,"kinds":["approval"]}
         }),
-    );
-    let session = create_session(&server, &mut connection, 2, "session");
+    )
+    .await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let session_id = ash_protocol::SessionId::new(session_id).unwrap();
@@ -7399,7 +7691,8 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
             "method":"session/thread/subscribe",
             "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    )
+    .await;
     assert!(subscribed["result"]["thread"].is_object());
     let notifications = server.drain_notifications(&mut connection);
     assert!(
@@ -7424,13 +7717,13 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
                 }}
             }
         }),
-    );
+    ).await;
 
     assert_eq!(resolved["result"]["value"]["sequence"], 6);
     // The delivery assignment is gone, but the committed command remains retryable after reconnect.
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     let mut reconnected = server.connection();
-    initialize(&server, &mut reconnected);
+    initialize(&server, &mut reconnected).await;
     let retry_params = serde_json::json!({
         "commandId":"resolve-approval-1", "sessionId":session_id,
         "request":{"type":"resolveInteraction","expectedSequence":5,"threadId":thread_id,
@@ -7443,7 +7736,8 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"session/request","params":retry_params
         }),
-    );
+    )
+    .await;
     assert_eq!(replayed["result"]["value"]["sequence"], 6, "{replayed}");
     let mut conflicting = retry_params.clone();
     conflicting["request"]["response"]["response"]["decision"] = serde_json::json!("decline");
@@ -7453,7 +7747,8 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
         serde_json::json!({
             "jsonrpc":"2.0","id":3,"method":"session/request","params":conflicting
         }),
-    );
+    )
+    .await;
     assert_eq!(
         conflict["error"]["message"], "CommandConflict",
         "{conflict}"
@@ -7466,7 +7761,8 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
         serde_json::json!({
             "jsonrpc":"2.0","id":4,"method":"session/request","params":new_command
         }),
-    );
+    )
+    .await;
     assert_eq!(
         rejected["error"]["message"], "AgentInteractionNotOwner",
         "{rejected}"
@@ -7499,19 +7795,19 @@ async fn approval_interaction_resolves_through_the_typed_app_server_contract() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn interaction_response_is_rejected_from_a_capable_non_owner_connection() {
-    let server = server();
+    let server = server().await;
     let mut owner = server.connection();
     let mut other = server.connection();
     let capabilities = serde_json::json!({
         "agentInteractions":{"version":1,"kinds":["approval"]}
     });
-    initialize_with_capabilities(&server, &mut owner, capabilities.clone());
-    initialize_with_capabilities(&server, &mut other, capabilities);
-    let session = create_session(&server, &mut owner, 2, "session");
+    initialize_with_capabilities(&server, &mut owner, capabilities.clone()).await;
+    initialize_with_capabilities(&server, &mut other, capabilities).await;
+    let session = create_session(&server, &mut owner, 2, "session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut owner, 3, "thread", session_id, 1);
+    let thread = create_thread(&server, &mut owner, 3, "thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let session_id = ash_protocol::SessionId::new(session_id).unwrap();
@@ -7583,7 +7879,8 @@ async fn interaction_response_is_rejected_from_a_capable_non_owner_connection() 
                 "method":"session/thread/subscribe",
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
             }),
-        );
+        )
+        .await;
         assert!(subscribed["result"]["thread"].is_object());
     }
     assert!(
@@ -7615,7 +7912,7 @@ async fn interaction_response_is_rejected_from_a_capable_non_owner_connection() 
                 }}
             }
         }),
-    );
+    ).await;
 
     assert_eq!(rejected["error"]["message"], "AgentInteractionNotOwner");
     assert!(
@@ -7630,49 +7927,70 @@ async fn interaction_response_is_rejected_from_a_capable_non_owner_connection() 
     );
 }
 
-#[test]
-fn jsonl_transport_writes_response_before_causal_updates() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsonl_transport_writes_response_before_causal_updates() {
+    let server = Arc::new(server().await);
     let input = concat!(
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"test\",\"version\":\"1\"},\"capabilities\":{}}}\n",
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\",\"params\":{\"commandId\":\"session\",\"title\":\"task\"}}\n"
     );
-    let mut output = Vec::new();
+    let captured = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     server
-        .serve_jsonl(Cursor::new(input.as_bytes()), &mut output)
+        .serve_jsonl(
+            Cursor::new(input.as_bytes().to_vec()),
+            CapturingWriter {
+                output: Arc::clone(&captured),
+            },
+        )
+        .await
         .unwrap();
+    let output = std::mem::take(&mut *captured.0.lock().unwrap());
     let lines = String::from_utf8(output).unwrap();
     assert_eq!(lines.lines().count(), 2);
     assert!(lines.lines().all(|line| line.contains("\"id\":")));
 }
 
-#[test]
-fn only_product_host_jsonl_transport_accepts_host_capabilities() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_product_host_jsonl_transport_accepts_host_capabilities() {
+    let server = Arc::new(server().await);
     let input = concat!(
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"test\",\"version\":\"1\"},\"capabilities\":{\"directoryGrantsHost\":{\"version\":1}}}}\n",
     );
 
-    let mut client_output = Vec::new();
+    let captured = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     server
-        .serve_jsonl(Cursor::new(input.as_bytes()), &mut client_output)
+        .serve_jsonl(
+            Cursor::new(input.as_bytes().to_vec()),
+            CapturingWriter {
+                output: Arc::clone(&captured),
+            },
+        )
+        .await
         .unwrap();
+    let client_output = std::mem::take(&mut *captured.0.lock().unwrap());
     let client_response: serde_json::Value =
         serde_json::from_slice(client_output.trim_ascii_end()).unwrap();
     assert_eq!(client_response["error"]["message"], "PermissionRequired");
 
-    let mut host_output = Vec::new();
+    let captured = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     server
-        .serve_product_host_jsonl(Cursor::new(input.as_bytes()), &mut host_output)
+        .serve_product_host_jsonl(
+            Cursor::new(input.as_bytes().to_vec()),
+            CapturingWriter {
+                output: Arc::clone(&captured),
+            },
+        )
+        .await
         .unwrap();
+    let host_output = std::mem::take(&mut *captured.0.lock().unwrap());
     let host_response: serde_json::Value =
         serde_json::from_slice(host_output.trim_ascii_end()).unwrap();
     assert!(host_response["result"].is_object());
 }
 
-#[test]
-fn remote_host_keeps_editor_authority_but_rejects_local_media() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_host_keeps_editor_authority_but_rejects_local_media() {
+    let server = Arc::new(server().await);
     let input = concat!(
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"remote-test\",\"version\":\"1\"},\"capabilities\":{\"directoryGrantsHost\":{\"version\":1}}}}\n",
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/list\",\"params\":{}}\n",
@@ -7680,10 +7998,17 @@ fn remote_host_keeps_editor_authority_but_rejects_local_media() {
         "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"dictation/options\",\"params\":{\"backend\":{\"type\":\"local\",\"modelId\":\"fixture\"}}}\n",
         "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"voice/stop\",\"params\":{\"resourceId\":\"voice\"}}\n"
     );
-    let mut output = Vec::new();
+    let captured = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     server
-        .serve_remote_jsonl(Cursor::new(input.as_bytes()), &mut output)
+        .serve_remote_jsonl(
+            Cursor::new(input.as_bytes().to_vec()),
+            CapturingWriter {
+                output: Arc::clone(&captured),
+            },
+        )
+        .await
         .unwrap();
+    let output = std::mem::take(&mut *captured.0.lock().unwrap());
     let replies: Vec<serde_json::Value> = String::from_utf8(output)
         .unwrap()
         .lines()
@@ -7699,18 +8024,20 @@ fn remote_host_keeps_editor_authority_but_rejects_local_media() {
     }
 }
 
-#[test]
-fn jsonl_transport_writes_notifications_without_another_request() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn jsonl_transport_writes_notifications_without_another_request() {
+    let server = Arc::new(server().await);
     let (mut client, host) = IpcStream::pair().unwrap();
     let output = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     let served = Arc::clone(&server);
     let captured = Arc::clone(&output);
-    let server_thread = thread::spawn(move || {
-        served.serve_jsonl(
-            std::io::BufReader::new(host),
-            CapturingWriter { output: captured },
-        )
+    let server_thread = tokio::spawn(async move {
+        served
+            .serve_jsonl(
+                std::io::BufReader::new(host),
+                CapturingWriter { output: captured },
+            )
+            .await
     });
 
     client
@@ -7728,40 +8055,42 @@ fn jsonl_transport_writes_notifications_without_another_request() {
 
     wait_for_captured(&output, "\"method\":\"fs/changed\"");
     client.shutdown(Shutdown::Write).unwrap();
-    server_thread.join().unwrap().unwrap();
+    server_thread.await.unwrap().unwrap();
 }
 
-#[test]
-fn slow_connection_writer_does_not_block_another_connection() {
-    let server = Arc::new(server());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_connection_writer_does_not_block_another_connection() {
+    let server = Arc::new(server().await);
     let input = concat!(
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"slow\",\"version\":\"1\"},\"capabilities\":{}}}\n",
     );
     let (started_tx, started_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let served = Arc::clone(&server);
-    let slow = thread::spawn(move || {
-        served.serve_jsonl(
-            Cursor::new(input.as_bytes()),
-            BlockingWriter {
-                started: Some(started_tx),
-                release: release_rx,
-                released: false,
-            },
-        )
+    let slow = tokio::spawn(async move {
+        served
+            .serve_jsonl(
+                Cursor::new(input.as_bytes()),
+                BlockingWriter {
+                    started: Some(started_tx),
+                    release: release_rx,
+                    released: false,
+                },
+            )
+            .await
     });
     started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
 
     let mut fast_connection = server.connection();
-    initialize(&server, &mut fast_connection);
+    initialize(&server, &mut fast_connection).await;
 
     release_tx.send(()).unwrap();
-    slow.join().unwrap().unwrap();
-    server.close_connection(fast_connection);
+    slow.await.unwrap().unwrap();
+    server.close_connection(fast_connection).await;
 }
 
-#[test]
-fn secret_storage_recovery_refreshes_the_account_projection_for_all_windows() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn secret_storage_recovery_refreshes_the_account_projection_for_all_windows() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(
         ash_secrets::ProfileSecretStore::open(
@@ -7773,13 +8102,14 @@ fn secret_storage_recovery_refreshes_the_account_projection_for_all_windows() {
     let driver = Arc::new(TestLoginDriver::default());
     let login = Arc::new(LoginService::deferred(driver.clone()));
     let server = server()
+        .await
         .with_login_service(login.clone())
         .with_secret_store(store);
     let mut actor = server.connection();
     let mut observer = server.connection();
-    initialize(&server, &mut actor);
-    initialize(&server, &mut observer);
-    assert!(login.read_or_refresh().unwrap().accounts.is_empty());
+    initialize(&server, &mut actor).await;
+    initialize(&server, &mut observer).await;
+    assert!(login.read_or_refresh().await.unwrap().accounts.is_empty());
     for (index, (method, params)) in [
         ("secrets/authorize", serde_json::json!({})),
         (
@@ -7809,7 +8139,8 @@ fn secret_storage_recovery_refreshes_the_account_projection_for_all_windows() {
             serde_json::json!({
                 "jsonrpc":"2.0", "id":index + 2, "method":method, "params":params,
             }),
-        );
+        )
+        .await;
         assert_eq!(reply["result"]["status"], "available", "{reply}");
         assert_eq!(login.read().unwrap().accounts[0].account.account_id, id);
         for window in [&mut actor, &mut observer] {
@@ -7827,21 +8158,22 @@ fn secret_storage_recovery_refreshes_the_account_projection_for_all_windows() {
     }
 }
 
-#[test]
-fn account_rpc_projects_login_completion_without_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_rpc_projects_login_completion_without_credentials() {
     let driver = Arc::new(TestLoginDriver::default());
-    let login = Arc::new(LoginService::new(driver.clone()).unwrap());
-    let server = server().with_login_service(Arc::clone(&login));
+    let login = Arc::new(LoginService::new(driver.clone()).await.unwrap());
+    let server = server().await.with_login_service(Arc::clone(&login));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let mut observer = server.connection();
-    initialize(&server, &mut observer);
+    initialize(&server, &mut observer).await;
 
     let initial = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(initial["result"]["accounts"], serde_json::json!([]));
     let started = call(
         &server,
@@ -7850,7 +8182,8 @@ fn account_rpc_projects_login_completion_without_credentials() {
             "jsonrpc":"2.0","id":3,"method":"account/login/start",
             "params":{"method":{"type":"openAiChatGptBrowser"}}
         }),
-    );
+    )
+    .await;
     let login_id = LoginId::new(started["result"]["loginId"].as_str().unwrap()).unwrap();
     let foreign_cancel = call(
         &server,
@@ -7858,7 +8191,7 @@ fn account_rpc_projects_login_completion_without_credentials() {
         serde_json::json!({
             "jsonrpc":"2.0","id":3,"method":"account/login/cancel","params":{"loginId":login_id.as_str()}
         }),
-    );
+    ).await;
     assert_eq!(foreign_cancel["result"]["status"], "notFound");
     login
         .complete(CompleteLogin {
@@ -7912,7 +8245,8 @@ fn account_rpc_projects_login_completion_without_credentials() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"account/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["accounts"][0]["plan"], "plus");
     assert_eq!(read["result"]["revision"], "1");
     assert_eq!(
@@ -7924,30 +8258,34 @@ fn account_rpc_projects_login_completion_without_credentials() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"account/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["accounts"], serde_json::json!([]));
 }
 
-#[test]
-fn file_import_only_publishes_exact_bytes_from_the_owning_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_import_only_publishes_exact_bytes_from_the_owning_connection() {
     let root = tempfile::tempdir().unwrap();
-    let server = server().with_file_system(Arc::new(LocalFileSystem::new(
-        ash_file_access::Grant::for_environment(
-            Dir::open_local(root.path()).unwrap(),
-            ash_file_access::GrantSource::ExplicitUser,
-            ash_file_access::Permissions::new([ash_file_access::Permission::WriteFiles]),
-        ),
-    )));
+    let server = server()
+        .await
+        .with_file_system(Arc::new(LocalFileSystem::new(
+            ash_file_access::Grant::for_environment(
+                Dir::open_local(root.path()).unwrap(),
+                ash_file_access::GrantSource::ExplicitUser,
+                ash_file_access::Permissions::new([ash_file_access::Permission::WriteFiles]),
+            ),
+        )));
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
-    let request = |connection: &mut _, id, method, params| {
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
+    let request = async |connection: &mut _, id, method, params| {
         call(
             &server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
         )
+        .await
     };
     for (id, upload_id) in [(3, "publish"), (4, "cancel")] {
         let started = request(
@@ -7955,13 +8293,13 @@ fn file_import_only_publishes_exact_bytes_from_the_owning_connection() {
             id,
             "fs/upload/start",
             serde_json::json!({"uploadId":upload_id,"path":format!("{upload_id}.bin"),"sizeBytes":3}),
-        );
+        ).await;
         assert!(started.get("error").is_none(), "{started}");
     }
     let chunk = serde_json::json!({"uploadId":"publish","offset":0,"dataBase64":"AP8q"});
-    let foreign = request(&mut other, 5, "fs/upload/write", chunk.clone());
+    let foreign = request(&mut other, 5, "fs/upload/write", chunk.clone()).await;
     assert_eq!(foreign["error"]["data"]["kind"], "ResourceNotFound");
-    let written = request(&mut owner, 6, "fs/upload/write", chunk);
+    let written = request(&mut owner, 6, "fs/upload/write", chunk).await;
     assert!(written.get("error").is_none(), "{written}");
     assert!(!root.path().join("publish.bin").exists());
     let finish = request(
@@ -7969,7 +8307,8 @@ fn file_import_only_publishes_exact_bytes_from_the_owning_connection() {
         7,
         "fs/upload/finish",
         serde_json::json!({"uploadId":"publish"}),
-    );
+    )
+    .await;
     assert_eq!(finish["result"]["sizeBytes"], 3, "{finish}");
     assert_eq!(
         std::fs::read(root.path().join("publish.bin")).unwrap(),
@@ -7980,75 +8319,79 @@ fn file_import_only_publishes_exact_bytes_from_the_owning_connection() {
         8,
         "fs/upload/cancel",
         serde_json::json!({"uploadId":"cancel"}),
-    );
+    )
+    .await;
     assert!(cancelled.get("error").is_none(), "{cancelled}");
     let discarded = request(
         &mut owner,
         9,
         "fs/upload/finish",
         serde_json::json!({"uploadId":"cancel"}),
-    );
+    )
+    .await;
     assert_eq!(discarded["error"]["data"]["kind"], "RequestCancelled");
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
 }
 
-#[test]
-fn bounded_binary_read_does_not_require_browse_permission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bounded_binary_read_does_not_require_browse_permission() {
     let root = tempfile::tempdir().unwrap();
     let bytes = b"read-only bytes";
     std::fs::write(root.path().join("preview.bin"), bytes).unwrap();
-    let server = server().with_file_system(Arc::new(LocalFileSystem::new(
-        ash_file_access::Grant::for_environment(
-            Dir::open_local(root.path()).unwrap(),
-            ash_file_access::GrantSource::ExplicitUser,
-            ash_file_access::Permissions::new([ash_file_access::Permission::ReadFiles]),
-        ),
-    )));
+    let server = server()
+        .await
+        .with_file_system(Arc::new(LocalFileSystem::new(
+            ash_file_access::Grant::for_environment(
+                Dir::open_local(root.path()).unwrap(),
+                ash_file_access::GrantSource::ExplicitUser,
+                ash_file_access::Permissions::new([ash_file_access::Permission::ReadFiles]),
+            ),
+        )));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let metadata = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"fs/getMetadata","params":{"path":"preview.bin"}}),
-    );
+    ).await;
     assert!(metadata.get("error").is_some(), "{metadata}");
     let oversized = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"fs/readBinaryFile","params":{"path":"preview.bin","maxBytes":bytes.len() - 1}}),
-    );
+    ).await;
     assert_eq!(oversized["error"]["data"]["kind"], "ResourceTooLarge");
     assert!(oversized.get("result").is_none());
     let admitted = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"fs/readBinaryFile","params":{"path":"preview.bin","maxBytes":bytes.len()}}),
-    );
+    ).await;
     assert_eq!(admitted["result"]["resource"]["size"], bytes.len());
 
     let transfer = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"fs/readBinaryFile","params":{"path":"preview.bin","transfer":true,"operationId":"snapshot"}}),
-    );
+    ).await;
     assert_eq!(transfer["result"]["resource"]["size"], bytes.len());
     let cancel = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"fs/readBinaryFile/cancel","params":{"operationId":"cancelled-snapshot"}}),
-    );
+    ).await;
     assert!(cancel.get("error").is_none(), "{cancel}");
     let cancelled = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":7,"method":"fs/readBinaryFile","params":{"path":"preview.bin","transfer":true,"operationId":"cancelled-snapshot"}}),
-    );
+    ).await;
     assert_eq!(cancelled["error"]["data"]["kind"], "RequestCancelled");
 }
 
-#[test]
-fn filesystem_rpc_lists_and_describes_paths() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn filesystem_rpc_lists_and_describes_paths() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-files-{}-{}",
         std::process::id(),
@@ -8062,19 +8405,21 @@ fn filesystem_rpc_lists_and_describes_paths() {
     std::fs::write(root.join("paper.pdf"), b"%PDF-1.7\n").unwrap();
     let large_size = 17 * 1024 * 1024;
     std::fs::write(root.join("large.txt"), vec![b'x'; large_size]).unwrap();
-    let server = server().with_file_system(Arc::new(LocalFileSystem::new(
-        ash_file_access::Grant::for_environment(
-            Dir::open_local(&root).unwrap(),
-            ash_file_access::GrantSource::ExplicitUser,
-            ash_file_access::Permissions::new([
-                ash_file_access::Permission::ReadFiles,
-                ash_file_access::Permission::WriteFiles,
-                ash_file_access::Permission::BrowseFiles,
-            ]),
-        ),
-    )));
+    let server = server()
+        .await
+        .with_file_system(Arc::new(LocalFileSystem::new(
+            ash_file_access::Grant::for_environment(
+                Dir::open_local(&root).unwrap(),
+                ash_file_access::GrantSource::ExplicitUser,
+                ash_file_access::Permissions::new([
+                    ash_file_access::Permission::ReadFiles,
+                    ash_file_access::Permission::WriteFiles,
+                    ash_file_access::Permission::BrowseFiles,
+                ]),
+            ),
+        )));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let listed = call(
         &server,
@@ -8085,13 +8430,14 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/readDirectory",
             "params":{"path":"src"}
         }),
-    );
+    )
+    .await;
 
     let casing = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0", "id":200, "method":"fs/readPathCaseSensitivity", "params":{"path":"src/missing/new.txt"}}),
-    );
+    ).await;
     let scopes = casing["result"]["scopes"].as_array().unwrap();
     assert_eq!(
         scopes
@@ -8114,7 +8460,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/getMetadata",
             "params":{"path":"src/lib.rs"}
         }),
-    );
+    )
+    .await;
     let contents = call(
         &server,
         &mut connection,
@@ -8124,7 +8471,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/readFile",
             "params":{"path":"src/lib.rs"}
         }),
-    );
+    )
+    .await;
     let written = call(
         &server,
         &mut connection,
@@ -8134,7 +8482,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/writeFile",
             "params":{"path":"src/lib.rs","content":"updated","expectedRevision":contents["result"]["revision"]}
         }),
-    );
+    ).await;
     let created = call(
         &server,
         &mut connection,
@@ -8144,7 +8492,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/writeFile",
             "params":{"path":"src/new.rs","content":"new"}
         }),
-    );
+    )
+    .await;
     let stale = call(
         &server,
         &mut connection,
@@ -8154,7 +8503,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/writeFile",
             "params":{"path":"src/lib.rs","content":"stale","expectedRevision":contents["result"]["revision"]}
         }),
-    );
+    ).await;
     let binary = call(
         &server,
         &mut connection,
@@ -8164,7 +8513,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/readBinaryFile",
             "params":{"path":"paper.pdf"}
         }),
-    );
+    )
+    .await;
     let binary_data = call(
         &server,
         &mut connection,
@@ -8174,7 +8524,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"resource/read",
             "params":{"resourceId":binary["result"]["resource"]["resourceId"],"offset":0,"maxBytes":262144}
         }),
-    );
+    ).await;
     let directory = call(
         &server,
         &mut connection,
@@ -8184,7 +8534,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/createDirectory",
             "params":{"path":"src/generated"}
         }),
-    );
+    )
+    .await;
     let pasted = call(
         &server,
         &mut connection,
@@ -8194,7 +8545,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/writeBinaryFile",
             "params":{"path":"src/picture.bin","dataBase64":"AP8q"}
         }),
-    );
+    )
+    .await;
     let pasted_again = call(
         &server,
         &mut connection,
@@ -8204,7 +8556,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
             "method":"fs/writeBinaryFile",
             "params":{"path":"src/picture.bin","dataBase64":"AQID"}
         }),
-    );
+    )
+    .await;
 
     assert_eq!(
         listed["result"]["entries"],
@@ -8230,7 +8583,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":17,"method":"fs/writeBinaryFile","params":{
             "path":"src/new.rs","dataBase64":"AP8=","options":{"mode":"create"}
         }}),
-    );
+    )
+    .await;
     assert!(exclusive.get("error").is_some());
     assert_eq!(std::fs::read(root.join("src/new.rs")).unwrap(), b"new");
     let replaced = call(
@@ -8239,7 +8593,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":18,"method":"fs/writeBinaryFile","params":{
             "path":"src/picture.bin","dataBase64":"AP8=","options":{"mode":"replace","expectedRevision":pasted["result"]["revision"]}
         }}),
-    );
+    ).await;
     assert_eq!(replaced["result"]["metadata"]["sizeBytes"], 2);
     let stale_bytes = call(
         &server,
@@ -8247,7 +8601,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":19,"method":"fs/writeBinaryFile","params":{
             "path":"src/picture.bin","dataBase64":"AQ==","options":{"mode":"createOrReplace","expectedRevision":pasted["result"]["revision"]}
         }}),
-    );
+    ).await;
     assert_eq!(
         stale_bytes["error"]["message"],
         "FileSystemRevisionConflict"
@@ -8262,7 +8616,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":20,"method":"fs/writeBinaryFile","params":{
             "path":"src/missing.bin","dataBase64":"AQ==","options":{"mode":"replace"}
         }}),
-    );
+    )
+    .await;
     assert_eq!(missing_replace["error"]["message"], "FileSystemNotFound");
     assert!(!root.join("src/missing.bin").exists());
     let stale_delete = call(
@@ -8271,7 +8626,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":21,"method":"fs/deleteFileIfUnchanged","params":{
             "path":"src/picture.bin","expectedRevision":pasted["result"]["revision"]
         }}),
-    );
+    )
+    .await;
     assert_eq!(
         stale_delete["error"]["message"],
         "FileSystemRevisionConflict"
@@ -8286,19 +8642,20 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":22,"method":"fs/deleteFileIfUnchanged","params":{
             "path":"src/picture.bin","expectedRevision":replaced["result"]["revision"]
         }}),
-    );
+    )
+    .await;
     assert_eq!(deleted["result"]["kind"], "deleted");
     assert!(!root.join("src/picture.bin").exists());
     let large_text = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":13,"method":"fs/readFile","params":{"path":"large.txt"}}),
-    );
+    ).await;
     let large_bytes = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":14,"method":"fs/readBinaryFile","params":{"path":"large.txt","maxBytes":large_size}}),
-    );
+    ).await;
     assert_eq!(
         large_text["result"]["content"].as_str().unwrap().len(),
         large_size
@@ -8308,7 +8665,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":40,"method":"fs/readBinaryFile","params":{"path":"large.txt","maxBytes":large_size - 1}}),
-    );
+    ).await;
     assert_eq!(
         large_over_limit["error"]["data"]["kind"],
         "ResourceTooLarge"
@@ -8324,7 +8681,7 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":15,"method":"resource/read","params":{
             "resourceId":large_bytes["result"]["resource"]["resourceId"],"offset":large_size - 1,"maxBytes":1
         }}),
-    );
+    ).await;
     assert_eq!(final_byte["result"]["dataBase64"], "eA==");
     assert_eq!(final_byte["result"]["eof"], true);
     let released = call(
@@ -8333,7 +8690,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
         serde_json::json!({"jsonrpc":"2.0","id":16,"method":"resource/release","params":{
             "resourceId":large_bytes["result"]["resource"]["resourceId"]
         }}),
-    );
+    )
+    .await;
     assert_eq!(released["result"], serde_json::Value::Null);
     assert!(root.join("src/generated").is_dir());
     assert_eq!(stale["error"]["code"], -32042);
@@ -8358,8 +8716,8 @@ fn filesystem_rpc_lists_and_describes_paths() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn filesystem_watcher_publishes_only_dir_relative_paths() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn filesystem_watcher_publishes_only_dir_relative_paths() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-files-watch-{}-{}",
         std::process::id(),
@@ -8371,6 +8729,7 @@ fn filesystem_watcher_publishes_only_dir_relative_paths() {
     std::fs::create_dir_all(&root).unwrap();
     let dir = Dir::open_local(&root).unwrap();
     let server = server()
+        .await
         .with_file_system(Arc::new(LocalFileSystem::new(
             ash_file_access::Grant::for_environment(
                 dir.clone(),
@@ -8385,7 +8744,7 @@ fn filesystem_watcher_publishes_only_dir_relative_paths() {
         .with_file_system_watcher(dir)
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let mut observed = None;
     for attempt in 0..60 {
@@ -8433,14 +8792,14 @@ fn filesystem_watcher_publishes_only_dir_relative_paths() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn git_clone_requires_the_product_host_and_returns_a_new_repository_path() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_clone_requires_the_product_host_and_returns_a_new_repository_path() {
     let source = tempfile::tempdir().unwrap();
     run_git(source.path(), &["init"]);
     let destination = tempfile::tempdir().unwrap();
-    let server = server();
+    let server = server().await;
     let mut client = server.connection();
-    initialize(&server, &mut client);
+    initialize(&server, &mut client).await;
     let params = serde_json::json!({
         "url": source.path().to_str().unwrap(),
         "parentPath": destination.path().to_str().unwrap(),
@@ -8449,17 +8808,19 @@ fn git_clone_requires_the_product_host_and_returns_a_new_repository_path() {
         &server,
         &mut client,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/clone","params":params}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["code"], -32073);
     assert_eq!(destination.path().read_dir().unwrap().count(), 0);
 
     let mut host = server.product_host_connection();
-    initialize(&server, &mut host);
+    initialize(&server, &mut host).await;
     let cloned = call(
         &server,
         &mut host,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/clone","params":params}),
-    );
+    )
+    .await;
     let path = cloned["result"]["repositoryPath"].as_str().unwrap();
     assert!(std::path::Path::new(path).join(".git").exists());
     assert!(
@@ -8467,51 +8828,54 @@ fn git_clone_requires_the_product_host_and_returns_a_new_repository_path() {
     );
 }
 
-#[test]
-fn git_clone_to_is_host_only_and_cancellation_is_connection_scoped() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_clone_to_is_host_only_and_cancellation_is_connection_scoped() {
     let source = tempfile::tempdir().unwrap();
     run_git(source.path(), &["init"]);
     let destination = tempfile::tempdir().unwrap();
     let target = destination.path().join("checkout");
-    let server = server();
+    let server = server().await;
     let params = serde_json::json!({ "operationId": "clone-test", "url": source.path().to_str().unwrap(), "targetPath": target.to_str().unwrap(), "reference": null });
     let mut client = server.connection();
-    initialize(&server, &mut client);
+    initialize(&server, &mut client).await;
     let denied = call(
         &server,
         &mut client,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/cloneTo","params":params}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["code"], -32073);
     assert!(!target.exists());
     let mut host = server.product_host_connection();
-    initialize(&server, &mut host);
+    initialize(&server, &mut host).await;
     let cancelled = call(
         &server,
         &mut host,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/cloneTo/cancel","params":{"operationId":"clone-test"}}),
-    );
+    ).await;
     assert_eq!(cancelled["result"], serde_json::json!({}));
     let stopped = call(
         &server,
         &mut host,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/cloneTo","params":params}),
-    );
+    )
+    .await;
     assert_eq!(stopped["error"]["code"], -32800);
     assert!(!target.exists());
     let mut other_host = server.product_host_connection();
-    initialize(&server, &mut other_host);
+    initialize(&server, &mut other_host).await;
     let cloned = call(
         &server,
         &mut other_host,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/cloneTo","params":params}),
-    );
+    )
+    .await;
     assert!(cloned.get("error").is_none(), "{cloned}");
     assert!(target.join(".git").is_dir());
 }
 
-#[test]
-fn git_status_rpc_returns_dir_repository_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_status_rpc_returns_dir_repository_state() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-git-{}-{}",
         std::process::id(),
@@ -8534,10 +8898,12 @@ fn git_status_rpc_returns_dir_repository_state() {
     std::fs::write(root.join("outside.txt"), "outside changed\n").unwrap();
 
     let server = server()
+        .await
         .with_git_root(dir_authorization(&dir, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let repositories = call(
         &server,
         &mut connection,
@@ -8547,7 +8913,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/repositories",
             "params":{}
         }),
-    );
+    )
+    .await;
     let repository_id = repositories["result"]["repositories"][0]["id"]
         .as_str()
         .unwrap()
@@ -8562,7 +8929,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/status",
             "params":{"repositoryId":repository_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(response["result"]["repositoryId"], repository_id);
     assert_eq!(response["result"]["head"]["type"], "branch");
     assert_eq!(response["result"]["changes"].as_array().unwrap().len(), 2);
@@ -8594,7 +8962,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/stage",
             "params":{"repositoryId":repository_id,"paths":["new.txt"]}
         }),
-    );
+    )
+    .await;
     assert!(
         staged["result"]["status"]["changes"]
             .as_array()
@@ -8611,7 +8980,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/unstage",
             "params":{"repositoryId":repository_id,"paths":["new.txt"]}
         }),
-    );
+    )
+    .await;
     assert!(
         unstaged["result"]["status"]["changes"].is_array(),
         "unexpected unstage response: {unstaged}"
@@ -8634,7 +9004,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/stage",
             "params":{"repositoryId":repository_id,"paths":["../outside.txt"]}
         }),
-    );
+    )
+    .await;
     assert_eq!(invalid["error"]["message"], "InvalidParams");
     let _ = call(
         &server,
@@ -8645,7 +9016,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/stage",
             "params":{"repositoryId":repository_id,"paths":["new.txt"]}
         }),
-    );
+    )
+    .await;
     let read_git = |args: &[&str]| {
         let output = std::process::Command::new("git")
             .current_dir(&root)
@@ -8666,7 +9038,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/commit",
             "params":{"repositoryId":repository_id,"message":"add dir file"}
         }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["code"], -32061, "{denied}");
     assert_eq!(denied["error"]["data"]["kind"], "GitOperationFailed");
     assert_eq!(read_git(&["rev-parse", "HEAD"]), head_before);
@@ -8685,10 +9058,12 @@ fn git_status_rpc_returns_dir_repository_state() {
 
     // A commit publishes the entire index; the legacy request needs a whole-checkout Grant too.
     let authorized_server = self::server()
+        .await
         .with_git_root(dir_authorization(&root, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut authorized_connection = authorized_server.connection();
-    initialize(&authorized_server, &mut authorized_connection);
+    initialize(&authorized_server, &mut authorized_connection).await;
     let committed = call(
         &authorized_server,
         &mut authorized_connection,
@@ -8698,7 +9073,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/commit",
             "params":{"message":"add dir file"}
         }),
-    );
+    )
+    .await;
     assert!(
         !committed["result"]["objectId"].as_str().unwrap().is_empty(),
         "{committed}"
@@ -8718,7 +9094,8 @@ fn git_status_rpc_returns_dir_repository_state() {
             "method":"git/discardWorktree",
             "params":{"repositoryId":repository_id,"paths":["tracked.txt"]}
         }),
-    );
+    )
+    .await;
     assert!(
         discarded["result"]["status"]["changes"]
             .as_array()
@@ -8729,18 +9106,18 @@ fn git_status_rpc_returns_dir_repository_state() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn git_amend_rejects_advanced_head_before_any_staging() {
-    assert_stale_amend_target_is_rejected("new commit");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_amend_rejects_advanced_head_before_any_staging() {
+    assert_stale_amend_target_is_rejected("new commit").await;
 }
 
-#[test]
-fn git_amend_rejects_same_oid_branch_switch_before_any_staging() {
-    assert_stale_amend_target_is_rejected("another branch");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_amend_rejects_same_oid_branch_switch_before_any_staging() {
+    assert_stale_amend_target_is_rejected("another branch").await;
 }
 
-#[test]
-fn git_amend_accepts_current_target_and_legacy_requests() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_amend_accepts_current_target_and_legacy_requests() {
     for bound in [false, true] {
         for scope in ["staged", "tracked", "includeUntracked"] {
             let directory = tempfile::tempdir().unwrap();
@@ -8752,15 +9129,18 @@ fn git_amend_accepts_current_target_and_legacy_requests() {
             run_git(root, &["add", "."]);
             run_git(root, &["commit", "-m", "initial"]);
             let server = server()
+                .await
                 .with_git_root(dir_authorization(root, DirPermission::MutateRepository))
+                .await
                 .unwrap();
             let mut connection = server.connection();
-            initialize(&server, &mut connection);
+            initialize(&server, &mut connection).await;
             let status = call(
                 &server,
                 &mut connection,
                 serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/status","params":{}}),
-            );
+            )
+            .await;
             std::fs::write(root.join("tracked.txt"), "staged\n").unwrap();
             run_git(root, &["add", "tracked.txt"]);
             std::fs::write(root.join("tracked.txt"), "working\n").unwrap();
@@ -8775,7 +9155,8 @@ fn git_amend_accepts_current_target_and_legacy_requests() {
                 &server,
                 &mut connection,
                 serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/commit","params":params}),
-            );
+            )
+            .await;
             assert!(committed.get("error").is_none(), "{committed}");
             assert_ne!(
                 committed["result"]["objectId"],
@@ -8808,8 +9189,8 @@ fn git_amend_accepts_current_target_and_legacy_requests() {
     }
 }
 
-#[test]
-fn git_amend_rejects_invalid_target_before_mutation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_amend_rejects_invalid_target_before_mutation() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     run_git(root, &["init", "--initial-branch=main"]);
@@ -8829,10 +9210,12 @@ fn git_amend_rejects_invalid_target_before_mutation() {
     let index = std::fs::read(root.join(".git/index")).unwrap();
     let head = std::fs::read(root.join(".git/refs/heads/main")).unwrap();
     let server = server()
+        .await
         .with_git_root(dir_authorization(root, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     for (request_index, target) in [
         serde_json::json!({"type":"unborn","name":"main"}),
         serde_json::json!({"type":"detached","objectId":"invalid"}),
@@ -8845,7 +9228,7 @@ fn git_amend_rejects_invalid_target_before_mutation() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_index + 2,"method":"git/commit","params":{"message":"must reject","mode":"amend","scope":"includeUntracked","expectedHead":target}}),
-        );
+        ).await;
         assert_eq!(
             rejected["error"]["data"]["kind"], "InvalidParams",
             "{rejected}"
@@ -8858,7 +9241,7 @@ fn git_amend_rejects_invalid_target_before_mutation() {
     }
 }
 
-fn assert_stale_amend_target_is_rejected(change: &str) {
+async fn assert_stale_amend_target_is_rejected(change: &str) {
     for scope in ["staged", "tracked", "includeUntracked"] {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
@@ -8869,21 +9252,24 @@ fn assert_stale_amend_target_is_rejected(change: &str) {
         run_git(root, &["add", "."]);
         run_git(root, &["commit", "-m", "Old target", "-m", "Old body."]);
         let server = server()
+            .await
             .with_git_root(dir_authorization(root, DirPermission::MutateRepository))
+            .await
             .unwrap();
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let status = call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/status","params":{}}),
-        );
+        )
+        .await;
         let target = status["result"]["head"].clone();
         let message = call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/commitMessage","params":{"objectId":target["objectId"]}}),
-        );
+        ).await;
         let draft = message["result"]["message"].as_str().unwrap();
         assert_eq!(draft.trim(), "Old target\n\nOld body.");
         match change {
@@ -8913,7 +9299,7 @@ fn assert_stale_amend_target_is_rejected(change: &str) {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":4,"method":"git/commit","params":{"message":draft,"mode":"amend","scope":scope,"expectedHead":target}}),
-        );
+        ).await;
         assert_eq!(
             (
                 rejected["error"]["data"]["kind"].as_str(),
@@ -8936,7 +9322,7 @@ fn assert_stale_amend_target_is_rejected(change: &str) {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restricted_dir_exposes_git_status_but_rejects_mutations() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-restricted-git-{}-{}",
@@ -8956,7 +9342,9 @@ async fn restricted_dir_exposes_git_status_but_rejects_mutations() {
     std::fs::write(root.join("tracked.txt"), "changed\n").unwrap();
 
     let server = server()
+        .await
         .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .await
         .unwrap();
     assert_eq!(
         server.switch_local_dir_root(root.clone()).await,
@@ -8972,14 +9360,16 @@ async fn restricted_dir_exposes_git_status_but_rejects_mutations() {
             "method":"initialize",
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert_eq!(initialized["result"]["capabilities"]["git"], true);
 
     let status = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/status","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(status["result"]["changes"].as_array().unwrap().len(), 1);
     assert_eq!(status["result"]["changes"][0]["path"], "tracked.txt");
 
@@ -8992,27 +9382,28 @@ async fn restricted_dir_exposes_git_status_but_rejects_mutations() {
             "method":"git/stage",
             "params":{"paths":["tracked.txt"]}
         }),
-    );
+    )
+    .await;
     assert_eq!(staged["error"]["data"]["kind"], "PermissionRequired");
 
     let missing_repository = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"git/status","params":{"repositoryId":"retired-repository"}}),
-    );
+    ).await;
     assert_eq!(missing_repository["error"]["code"], -32602);
     assert_eq!(
         missing_repository["error"]["data"]["kind"],
         "GitRepositoryNotFound"
     );
 
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
     std::fs::remove_dir_all(root).expect("closed server must release restricted directory handles");
 }
 
-#[test]
-fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_names() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_names() {
     let root = tempfile::tempdir().unwrap();
     run_git(
         root.path(),
@@ -9058,21 +9449,24 @@ fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_n
     let dirty = read_git(&["status", "--porcelain=v1"]);
     let origin_ref = read_git(&["rev-parse", "refs/remotes/origin/main"]);
     let server = server()
+        .await
         .with_git_root(dir_authorization(&dir, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let initial = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/status","params":{}}),
-    );
+    )
+    .await;
     let repository_id = initial["result"]["repositoryId"].as_str().unwrap();
     let catalog = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/catalog","params":{"repositoryId":repository_id}}),
-    );
+    ).await;
     assert_eq!(catalog["result"]["upstreamRemote"], "team/backup");
     server.drain_notifications(&mut connection);
     std::fs::write(producer.join("remote.txt"), "origin update\n").unwrap();
@@ -9087,7 +9481,7 @@ fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_n
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"git/fetch","params":{"repositoryId":repository_id,"mode":{"remote":"team/backup"}}}),
-    );
+    ).await;
     assert!(fetched.get("error").is_none(), "{fetched}");
     let backup_head = String::from_utf8(
         std::process::Command::new("git")
@@ -9148,7 +9542,7 @@ fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_n
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":"git/fetch","params":{"repositoryId":repository_id,"mode":{"remote":name}}}),
-        );
+        ).await;
         assert_eq!(rejected["error"]["message"], "GitOperationFailed");
         assert_eq!(
             read_git(&["rev-parse", "refs/remotes/origin/main"]),
@@ -9156,15 +9550,17 @@ fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_n
         );
     }
     let readonly = self::server()
+        .await
         .with_git_root(dir_authorization(&dir, DirPermission::InspectRepository))
+        .await
         .unwrap();
     let mut reader = readonly.connection();
-    initialize(&readonly, &mut reader);
+    initialize(&readonly, &mut reader).await;
     let rejected = call(
         &readonly,
         &mut reader,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/fetch","params":{"mode":{"remote":"origin"}}}),
-    );
+    ).await;
     assert_eq!(rejected["error"]["data"]["kind"], "PermissionRequired");
     assert_eq!(
         read_git(&["rev-parse", "refs/remotes/origin/main"]),
@@ -9172,8 +9568,8 @@ fn git_named_fetch_rpc_keeps_other_refs_and_local_state_and_revalidates_remote_n
     );
 }
 
-#[test]
-fn git_named_fetch_connection_close_cancels_inflight_requests_and_releases_the_repository() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_named_fetch_connection_close_cancels_inflight_requests_and_releases_the_repository() {
     use std::io::Read;
     use std::net::TcpListener;
     let root = tempfile::tempdir().unwrap();
@@ -9184,19 +9580,22 @@ fn git_named_fetch_connection_close_cancels_inflight_requests_and_releases_the_r
     run_git(root.path(), &["remote", "add", "waiting", &url]);
     let server = Arc::new(
         server()
+            .await
             .with_git_root(dir_authorization(
                 root.path(),
                 DirPermission::MutateRepository,
             ))
+            .await
             .unwrap(),
     );
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let initial = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/status","params":{}}),
-    );
+    )
+    .await;
     let repository_id = initial["result"]["repositoryId"]
         .as_str()
         .unwrap()
@@ -9204,12 +9603,12 @@ fn git_named_fetch_connection_close_cancels_inflight_requests_and_releases_the_r
     let close = connection.clone();
     let worker_server = Arc::clone(&server);
     let (done, completed) = std::sync::mpsc::channel();
-    let worker = thread::spawn(move || {
+    let worker = tokio::spawn(async move {
         let result = call(
             &worker_server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/fetch","params":{"repositoryId":repository_id,"mode":{"remote":"waiting"}}}),
-        );
+        ).await;
         done.send(result).unwrap();
     });
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -9232,9 +9631,9 @@ fn git_named_fetch_connection_close_cancels_inflight_requests_and_releases_the_r
         remote.read(&mut bytes).ok()
     });
     // Cancel even if transport startup fails, so a failed assertion cannot strand the worker.
-    server.close_connection(close);
+    server.close_connection(close).await;
     let cancelled = completed.recv_timeout(Duration::from_secs(3)).unwrap();
-    worker.join().unwrap();
+    worker.await.unwrap();
     assert!(
         received.is_some_and(|count| count > 0),
         "named fetch did not reach the local remote"
@@ -9250,17 +9649,18 @@ fn git_named_fetch_connection_close_cancels_inflight_requests_and_releases_the_r
         result => panic!("named fetch process retained its remote after cancellation: {result:?}"),
     }
     let mut next = server.connection();
-    initialize(&server, &mut next);
+    initialize(&server, &mut next).await;
     let status = call(
         &server,
         &mut next,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/status","params":{}}),
-    );
+    )
+    .await;
     assert!(status.get("error").is_none(), "{status}");
 }
 
-#[test]
-fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-git-remote-{}-{}",
         std::process::id(),
@@ -9290,10 +9690,12 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
     run_git(&peer, &["config", "core.autocrlf", "false"]);
 
     let server = server()
+        .await
         .with_git_root(dir_authorization(&dir, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     std::fs::write(peer.join("shared.txt"), "from peer\n").unwrap();
     run_git(&peer, &["add", "shared.txt"]);
     run_git(&peer, &["commit", "-m", "peer update"]);
@@ -9303,13 +9705,14 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"git/fetch","params":{"mode":"default"}}),
-    );
+    ).await;
     assert!(fetched.get("error").is_none(), "{fetched}");
     let pulled = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"git/pull","params":{}}),
-    );
+    )
+    .await;
     assert!(pulled.get("error").is_none(), "{pulled}");
     assert_eq!(
         std::fs::read_to_string(dir.join("shared.txt")).unwrap(),
@@ -9326,7 +9729,8 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
             "method":"git/stage",
             "params":{"paths":["local.txt"]}
         }),
-    );
+    )
+    .await;
     assert!(staged.get("error").is_none(), "{staged}");
     let committed = call(
         &server,
@@ -9337,13 +9741,15 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
             "method":"git/commit",
             "params":{"message":"app server update"}
         }),
-    );
+    )
+    .await;
     assert!(committed.get("error").is_none(), "{committed}");
     let pushed = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"git/push","params":{}}),
-    );
+    )
+    .await;
     assert!(pushed.get("error").is_none(), "{pushed}");
     run_git(&peer, &["pull", "--ff-only"]);
     assert_eq!(
@@ -9365,7 +9771,7 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
             serde_json::json!({"jsonrpc":"2.0","id":100+index,"method":"git/transport",
                 "params":{"operationId":format!("failure-{index}"),
                     "transport":ash_app_server_protocol::protocol::git::GitTransportOptionsDto::default(),"operation":operation}}),
-        );
+        ).await;
         assert_eq!(failed["error"]["code"], -32061, "{failed}");
         assert_eq!(failed["error"]["data"]["kind"], "GitOperationFailed");
         let message = failed["error"]["message"].as_str().unwrap();
@@ -9385,7 +9791,8 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":7,"method":"git/graph","params":{"limit":50}}),
-    );
+    )
+    .await;
     assert!(graph.get("error").is_none(), "{graph}");
     assert!(
         graph["result"]["references"]
@@ -9407,7 +9814,8 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":8,"method":"git/graph","params":{"limit":1}}),
-    );
+    )
+    .await;
     assert!(graph_page.get("error").is_none(), "{graph_page}");
     assert_eq!(graph_page["result"]["commits"].as_array().unwrap().len(), 1);
     assert_eq!(graph_page["result"]["hasMore"], true);
@@ -9418,7 +9826,7 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":9,"method":"git/graph","params":{"limit":50,"cursor":cursor}}),
-    );
+    ).await;
     assert!(graph_tail.get("error").is_none(), "{graph_tail}");
     assert_eq!(graph_tail["result"]["hasMore"], false);
     assert!(graph_tail["result"]["nextCursor"].is_null());
@@ -9435,7 +9843,8 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
             "method":"git/commitChanges",
             "params":{"objectId":committed_object_id}
         }),
-    );
+    )
+    .await;
     assert!(commit_changes.get("error").is_none(), "{commit_changes}");
     assert!(commit_changes["result"]["parentObjectId"].is_string());
     assert!(
@@ -9454,7 +9863,8 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
             "method":"git/commitFile",
             "params":{"objectId":committed_object_id,"path":"local.txt"}
         }),
-    );
+    )
+    .await;
     assert!(commit_file.get("error").is_none(), "{commit_file}");
     assert_eq!(commit_file["result"]["original"]["kind"], "missing");
     assert_eq!(commit_file["result"]["modified"]["kind"], "text");
@@ -9467,13 +9877,13 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":12,"method":"git/commitMessage","params":{"objectId":committed_object_id}}),
-    );
+    ).await;
     assert_eq!(message["result"]["message"], "app server update");
     let details = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":120,"method":"git/commitDetails","params":{"objectId":committed_object_id}}),
-    );
+    ).await;
     assert!(details.get("error").is_none(), "{details}");
     assert_eq!(details["result"]["message"], "app server update");
     assert_eq!(details["result"]["authorName"], "Ash Test");
@@ -9492,14 +9902,14 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":13,"method":"git/compareChanges","params":{"objectId":committed_object_id,"baseReference":base,"mode":"direct"}}),
-    );
+    ).await;
     assert!(compared.get("error").is_none(), "{compared}");
     assert_eq!(compared["result"]["baseObjectId"], base.trim());
     let file = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":14,"method":"git/commitFile","params":{"objectId":committed_object_id,"path":"local.txt","parentObjectId":base.trim()}}),
-    );
+    ).await;
     assert_eq!(file["result"]["original"]["kind"], "missing");
     assert_eq!(file["result"]["modified"]["text"], "from app server\n");
 
@@ -9507,14 +9917,14 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":15,"method":"git/commitFile","params":{"objectId":committed_object_id,"path":"shared.txt","parentObjectId":base}}),
-    );
+    ).await;
     assert_eq!(earlier_shared["result"]["original"]["text"], "initial\n");
     assert_eq!(earlier_shared["result"]["modified"]["text"], "from peer\n");
     let merge_base = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":16,"method":"git/compareChanges","params":{"objectId":committed_object_id,"baseReference":base,"mode":"mergeBase"}}),
-    );
+    ).await;
     assert_eq!(merge_base["result"]["baseObjectId"], base);
     for (id, params) in [
         (
@@ -9534,7 +9944,7 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":"git/compareChanges","params":params}),
-        );
+        ).await;
         assert!(rejected.get("error").is_some(), "{rejected}");
     }
 
@@ -9542,8 +9952,8 @@ fn git_remote_rpcs_fetch_pull_and_push_against_a_local_bare_remote() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-git-change-file-{}-{}",
         std::process::id(),
@@ -9564,10 +9974,12 @@ fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
     std::fs::write(root.join("tracked.txt"), "from working tree\n").unwrap();
 
     let server = server()
+        .await
         .with_git_root(dir_authorization(&root, DirPermission::InspectRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let staged = call(
         &server,
         &mut connection,
@@ -9577,7 +9989,8 @@ fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
             "method":"git/changeFile",
             "params":{"path":"tracked.txt","comparison":"staged"}
         }),
-    );
+    )
+    .await;
     assert!(staged.get("error").is_none(), "{staged}");
     assert_eq!(staged["result"]["original"]["text"], "from head\n");
     assert_eq!(staged["result"]["modified"]["text"], "from index\n");
@@ -9591,7 +10004,8 @@ fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
             "method":"git/changeFile",
             "params":{"path":"tracked.txt","comparison":"unstaged"}
         }),
-    );
+    )
+    .await;
     assert!(unstaged.get("error").is_none(), "{unstaged}");
     assert_eq!(unstaged["result"]["original"]["text"], "from index\n");
     assert_eq!(
@@ -9607,7 +10021,8 @@ fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
             "jsonrpc":"2.0", "id":4, "method":"git/changeFile",
             "params":{"path":"tracked.txt","comparison":"unstaged"}
         }),
-    );
+    )
+    .await;
     assert_eq!(refreshed["result"]["original"]["text"], "from index\n");
     assert_eq!(
         refreshed["result"]["modified"]["text"],
@@ -9618,8 +10033,8 @@ fn git_change_file_rpc_preserves_head_index_and_worktree_sides() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbounded_reads() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbounded_reads() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     run_git(&root, &["init"]);
@@ -9638,10 +10053,12 @@ fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbound
         std::fs::write(root.join(name), format!("WORKTREE {name}\n")).unwrap();
     }
     let server = server()
+        .await
         .with_git_root(dir_authorization(&root, DirPermission::InspectRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     for (index, (comparison, before, after)) in [
         ("staged", "HEAD", "INDEX"),
         ("unstaged", "INDEX", "WORKTREE"),
@@ -9656,7 +10073,8 @@ fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbound
                 "jsonrpc":"2.0", "id":index + 2, "method":"git/changeFiles",
                 "params":{"paths":["second.txt","first.txt"], "comparison":comparison}
             }),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{response}");
         for (index, name) in ["second.txt", "first.txt"].iter().enumerate() {
             assert_eq!(
@@ -9677,7 +10095,8 @@ fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbound
             "jsonrpc":"2.0", "id":4, "method":"git/changeFiles",
             "params":{"paths":["first.txt"], "comparison":"unstaged"}
         }),
-    );
+    )
+    .await;
     assert_eq!(fresh["result"]["files"][0]["modified"]["text"], "fresh\n");
     for (index, paths) in [
         vec![],
@@ -9695,7 +10114,8 @@ fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbound
                 "jsonrpc":"2.0", "id":index + 5, "method":"git/changeFiles",
                 "params":{"paths":paths, "comparison":"unstaged"}
             }),
-        );
+        )
+        .await;
         assert!(response.get("error").is_some(), "{response}");
         assert_ne!(response["error"]["message"], "InvalidRequest", "{response}");
         assert!(
@@ -9705,8 +10125,8 @@ fn git_change_files_rpc_preserves_order_freshness_and_rejects_partial_or_unbound
     }
 }
 
-#[test]
-fn git_change_file_rpc_preserves_renames_and_rejects_sources_outside_the_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_change_file_rpc_preserves_renames_and_rejects_sources_outside_the_grant() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     std::fs::create_dir(root.join("nested")).unwrap();
@@ -9722,13 +10142,15 @@ fn git_change_file_rpc_preserves_renames_and_rejects_sources_outside_the_grant()
         (root.join("nested"), "renamed.txt", false),
     ] {
         let server = server()
+            .await
             .with_git_root(dir_authorization(
                 &grant_root,
                 DirPermission::InspectRepository,
             ))
+            .await
             .unwrap();
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let batch = call(
             &server,
             &mut connection,
@@ -9736,7 +10158,8 @@ fn git_change_file_rpc_preserves_renames_and_rejects_sources_outside_the_grant()
                 "jsonrpc":"2.0", "id":3, "method":"git/changeFiles",
                 "params":{"paths":[path], "comparison":"staged"}
             }),
-        );
+        )
+        .await;
         if allowed {
             assert!(batch.get("error").is_none(), "{batch}");
             assert_eq!(
@@ -9753,7 +10176,8 @@ fn git_change_file_rpc_preserves_renames_and_rejects_sources_outside_the_grant()
                 "jsonrpc":"2.0", "id":2, "method":"git/changeFile",
                 "params":{"path":path,"comparison":"staged"}
             }),
-        );
+        )
+        .await;
         if allowed {
             assert!(result.get("error").is_none(), "{result}");
             assert_eq!(result["result"]["original"]["text"], "original content\n");
@@ -9764,8 +10188,8 @@ fn git_change_file_rpc_preserves_renames_and_rejects_sources_outside_the_grant()
     }
 }
 
-#[test]
-fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-git-conflict-{}-{}",
         std::process::id(),
@@ -9795,17 +10219,20 @@ fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
     assert!(!merge.status.success());
 
     let server = server()
+        .await
         .with_git_root(dir_authorization(&root, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let file = call(
         &server,
         &mut connection,
         serde_json::json!({
             "jsonrpc":"2.0", "id":2, "method":"git/conflictFile", "params":{"path":"tracked.txt"}
         }),
-    );
+    )
+    .await;
     assert!(file.get("error").is_none(), "{file}");
     assert_eq!(file["result"]["base"]["text"], "base\n");
     assert_eq!(file["result"]["current"]["text"], "current\n");
@@ -9820,7 +10247,8 @@ fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
         serde_json::json!({
             "jsonrpc":"2.0", "id":5, "method":"git/conflictFile", "params":{"path":"tracked.txt"}
         }),
-    );
+    )
+    .await;
     assert!(saved.get("error").is_none(), "{saved}");
     let result_object_id = saved["result"]["resultObjectId"].clone();
     assert_ne!(file["result"]["resultObjectId"], result_object_id);
@@ -9831,7 +10259,7 @@ fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
             "jsonrpc":"2.0", "id":3, "method":"git/completeConflict",
             "params":{"path":"tracked.txt", "expectedStageIds":[null,null,null], "expectedResultObjectId":result_object_id, "resolution":{"kind":"edited","text":"resolved\n"}}
         }),
-    );
+    ).await;
     assert!(stale.get("error").is_some(), "{stale}");
     let stale_result = call(
         &server,
@@ -9840,7 +10268,7 @@ fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
             "jsonrpc":"2.0", "id":6, "method":"git/completeConflict",
             "params":{"path":"tracked.txt", "expectedStageIds":stage_ids, "expectedResultObjectId":file["result"]["resultObjectId"], "resolution":{"kind":"edited","text":"resolved\n"}}
         }),
-    );
+    ).await;
     assert_eq!(stale_result["error"]["message"], "GitConflictChanged");
     let completed = call(
         &server,
@@ -9849,7 +10277,7 @@ fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
             "jsonrpc":"2.0", "id":4, "method":"git/completeConflict",
             "params":{"path":"tracked.txt", "expectedStageIds":stage_ids, "expectedResultObjectId":result_object_id, "resolution":{"kind":"edited","text":"resolved\n"}}
         }),
-    );
+    ).await;
     assert!(completed.get("error").is_none(), "{completed}");
     assert_eq!(
         completed["result"]["status"]["changes"][0]["conflicted"],
@@ -9866,8 +10294,8 @@ fn git_conflict_rpc_reads_stages_and_completes_only_the_selected_state() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn git_watcher_publishes_external_repository_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_watcher_publishes_external_repository_changes() {
     let root = std::env::temp_dir().join(format!(
         "ash-app-server-git-watch-{}-{}",
         std::process::id(),
@@ -9884,10 +10312,12 @@ fn git_watcher_publishes_external_repository_changes() {
     run_git(&root, &["add", "tracked.txt"]);
     run_git(&root, &["commit", "-m", "initial"]);
     let server = server()
+        .await
         .with_git_root(dir_authorization(&root, DirPermission::MutateRepository))
+        .await
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let initial = call(
         &server,
         &mut connection,
@@ -9897,7 +10327,8 @@ fn git_watcher_publishes_external_repository_changes() {
             "method":"git/status",
             "params":{}
         }),
-    );
+    )
+    .await;
     let initial_revision = initial["result"]["revision"].as_u64().unwrap();
     server.drain_notifications(&mut connection);
 
@@ -9959,8 +10390,8 @@ fn dir_authorization(root: &std::path::Path, permission: DirPermission) -> Autho
     .unwrap()
 }
 
-#[test]
-fn custom_provider_order_survives_edits_and_remove_cleans_only_its_secret() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_provider_order_survives_edits_and_remove_cleans_only_its_secret() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(directory.path().join("config.sqlite3")).unwrap());
     let secrets = Arc::new(MemorySecretStore::default());
@@ -9970,10 +10401,11 @@ fn custom_provider_order_survives_edits_and_remove_cleans_only_its_secret() {
         secrets.clone(),
     ));
     let server = server()
+        .await
         .with_config_store(store.clone())
         .with_provider_credentials(credentials.clone());
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     for (revision, id, name) in [
         (0, "custom-a", "Zulu"),
         (1, "custom-b", "Alpha"),
@@ -9983,7 +10415,7 @@ fn custom_provider_order_survives_edits_and_remove_cleans_only_its_secret() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":revision+2,"method":"provider/configure","params":{"commandId":format!("configure-{revision}"),"expectedRevision":revision,"config":{"provider":id,"connection":id,"baseUrl":"https://example.test/v1","custom":{"name":name,"protocol":"anthropicMessages","order":999}}}}),
-        );
+        ).await;
         assert!(reply.get("error").is_none(), "{reply}");
     }
     let snapshot = store.read_snapshot().unwrap();
@@ -10024,7 +10456,7 @@ fn custom_provider_order_survives_edits_and_remove_cleans_only_its_secret() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"provider/remove","params":{"commandId":"remove-custom","expectedRevision":3,"connection":"custom-a"}}),
-    );
+    ).await;
     assert!(removed.get("error").is_none(), "{removed}");
     assert!(
         secrets
@@ -10052,12 +10484,12 @@ fn custom_provider_order_survives_edits_and_remove_cleans_only_its_secret() {
     );
 }
 
-#[test]
-fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let first = create_session(&server, &mut connection, 2, "identity-first");
+    initialize(&server, &mut connection).await;
+    let first = create_session(&server, &mut connection, 2, "identity-first").await;
     let session_id = first["result"]["session"]["sessionId"].as_str().unwrap();
     let root_id = first["result"]["session"]["threads"][0]["threadId"]
         .as_str()
@@ -10069,7 +10501,8 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
             "jsonrpc":"2.0", "id":3, "method":"session/thread/read",
             "params":{"sessionId":session_id,"threadId":root_id}
         }),
-    );
+    )
+    .await;
     let agent_id = root["result"]["thread"]["agentId"].as_str().unwrap();
     let second = call(
         &server,
@@ -10078,7 +10511,7 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
             "jsonrpc":"2.0", "id":4, "method":"session/create",
             "params":{"commandId":"identity-second","title":"another task","access":"workspace", "executionTarget":null,"agentId":agent_id}
         }),
-    );
+    ).await;
     assert!(second.get("error").is_none(), "{second}");
     assert_ne!(second["result"]["session"]["sessionId"], session_id);
     let fork = call(
@@ -10088,7 +10521,7 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
             "jsonrpc":"2.0", "id":5, "method":"session/request",
             "params":{"commandId":"identity-fork","sessionId":session_id,"request":{"type":"forkThread","parentThreadId":root_id,"title":"fork"}}
         }),
-    );
+    ).await;
     assert!(fork.get("error").is_none(), "{fork}");
     let archived = call(
         &server,
@@ -10097,17 +10530,17 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
             "jsonrpc":"2.0", "id":6, "method":"session/request",
             "params":{"commandId":"identity-archive","sessionId":session_id,"request":{"type":"archive"}}
         }),
-    );
+    ).await;
     assert!(archived.get("error").is_none(), "{archived}");
     let replacement_request = serde_json::json!({
         "jsonrpc":"2.0", "id":7, "method":"session/request",
         "params":{"commandId":"identity-replace","sessionId":session_id,"request":{"type":"replaceThread","sourceThreadId":root_id,"title":"replacement"}}
     });
-    let replaced = call(&server, &mut connection, replacement_request.clone());
+    let replaced = call(&server, &mut connection, replacement_request.clone()).await;
     assert!(replaced.get("error").is_none(), "{replaced}");
     let mut retry = replacement_request;
     retry["id"] = serde_json::json!(10);
-    let replayed = call(&server, &mut connection, retry);
+    let replayed = call(&server, &mut connection, retry).await;
     assert!(replayed.get("error").is_none(), "{replayed}");
     assert_eq!(replayed["result"], replaced["result"]);
     let agent = call(
@@ -10116,7 +10549,8 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
         serde_json::json!({
             "jsonrpc":"2.0", "id":8, "method":"agent/read", "params":{"agentId":agent_id}
         }),
-    );
+    )
+    .await;
     let branches = agent["result"]["threads"].as_array().unwrap();
     assert_eq!(branches.len(), 4);
     assert_eq!(agent["result"]["agentId"], agent_id);
@@ -10133,16 +10567,16 @@ fn agent_identity_spans_tasks_forks_and_replacement_through_rpc() {
             "jsonrpc":"2.0", "id":9, "method":"session/create",
             "params":{"commandId":"identity-unknown","title":"unknown","access":"workspace", "executionTarget":null,"agentId":"missing-agent"}
         }),
-    );
+    ).await;
     assert!(unknown.get("error").is_some());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn message_restore_interrupts_the_source_and_replays_without_interrupting_later_work() {
-    let server = server();
+    let server = server().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let created = create_session(&server, &mut connection, 2, "restore-session");
+    initialize(&server, &mut connection).await;
+    let created = create_session(&server, &mut connection, 2, "restore-session").await;
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let source = ash_protocol::ThreadId::new(session).unwrap();
     let start = async |command: &str| {
@@ -10177,12 +10611,12 @@ async fn message_restore_interrupts_the_source_and_replays_without_interrupting_
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/thread/checkpoints","params":{"sessionId":session,"threadId":source}}),
-    );
+    ).await;
     let item = checkpoints["result"]["checkpoints"][0]["itemId"]
         .as_str()
         .unwrap();
     let restore = |id| serde_json::json!({"jsonrpc":"2.0","id":id,"method":"session/request","params":{"sessionId":session,"commandId":"restore-active","request":{"type":"restoreMessage","threadId":source,"itemId":item,"boundary":"after","title":"restored"}}});
-    let restored = call(&server, &mut connection, restore(4));
+    let restored = call(&server, &mut connection, restore(4)).await;
     assert!(restored.get("error").is_none(), "{restored}");
     let current = server.threads().read_thread(&source).await.unwrap();
     assert_eq!(current.turns[0].turn_id, first.turn_id);
@@ -10199,7 +10633,7 @@ async fn message_restore_interrupts_the_source_and_replays_without_interrupting_
     assert_eq!(branch.items, current.items);
     assert_eq!(branch.turns[0].status, TurnStatus::Interrupted);
     let later = start("later work").await;
-    let replay = call(&server, &mut connection, restore(5));
+    let replay = call(&server, &mut connection, restore(5)).await;
     assert!(replay.get("error").is_none(), "{replay}");
     assert_eq!(
         replay["result"]["value"]["threadId"],
@@ -10217,8 +10651,8 @@ async fn message_restore_interrupts_the_source_and_replays_without_interrupting_
     );
 }
 
-#[test]
-fn filesystem_rpc_enforces_file_permissions_and_revocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn filesystem_rpc_enforces_file_permissions_and_revocation() {
     for permission in [
         ash_file_access::Permission::ReadFiles,
         ash_file_access::Permission::BrowseFiles,
@@ -10231,11 +10665,14 @@ fn filesystem_rpc_enforces_file_permissions_and_revocation() {
             ash_file_access::GrantSource::ExplicitUser,
             ash_file_access::Permissions::new([permission]),
         );
-        let server = server().with_file_system(Arc::new(ash_file_system::LocalFileSystem::new(
-            grant.clone(),
-        )));
+        let server =
+            server()
+                .await
+                .with_file_system(Arc::new(ash_file_system::LocalFileSystem::new(
+                    grant.clone(),
+                )));
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         for (index, method, params, required) in [
             (
                 2,
@@ -10272,7 +10709,8 @@ fn filesystem_rpc_enforces_file_permissions_and_revocation() {
                 &server,
                 &mut connection,
                 serde_json::json!({"jsonrpc":"2.0", "id":index, "method":method, "params":params}),
-            );
+            )
+            .await;
             assert_eq!(
                 response.get("error").is_none(),
                 permission == required,
@@ -10284,12 +10722,12 @@ fn filesystem_rpc_enforces_file_permissions_and_revocation() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0", "id":5, "method":"fs/readFile", "params":{"path":"file"}}),
-        );
+        ).await;
         assert!(response.get("error").is_some());
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instruction_list_and_explicit_attachment_use_current_authorized_files() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("instructions")).unwrap();
@@ -10301,16 +10739,20 @@ async fn instruction_list_and_explicit_attachment_use_current_authorized_files()
     )
     .unwrap();
     let model = Arc::new(RecordingModel::default());
-    let server = server_with_model(model.clone()).with_home(Arc::new(ash_home::AshHome::new(
-        ash_utils_absolute_path::AbsolutePathBuf::from_absolute(root.path()).unwrap(),
-    )));
+    let server =
+        server_with_model(model.clone())
+            .await
+            .with_home(Arc::new(ash_home::AshHome::new(
+                ash_utils_absolute_path::AbsolutePathBuf::from_absolute(root.path()).unwrap(),
+            )));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let preview = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":12,"method":"instructions/list","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         std::path::Path::new(
             preview["result"]["instructions"][0]["path"]
@@ -10324,13 +10766,13 @@ async fn instruction_list_and_explicit_attachment_use_current_authorized_files()
         1
     );
     assert!(server.threads.list_sessions().await.unwrap().is_empty());
-    let session = create_session(&server, &mut connection, 2, "instruction-list-session");
+    let session = create_session(&server, &mut connection, 2, "instruction-list-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let listed = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"instructions/list","params":{"sessionId":session_id}}),
-    );
+    ).await;
     assert_eq!(
         std::path::Path::new(
             listed["result"]["instructions"][0]["path"]
@@ -10357,13 +10799,14 @@ async fn instruction_list_and_explicit_attachment_use_current_authorized_files()
         "instruction-list-thread",
         session_id,
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let started = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"session/request","params":{"commandId":"attach-instruction","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"instruction","path":path},{"type":"text","text":"Review this API"}]}}}),
-    );
+    ).await;
     assert!(
         started["result"]["value"]["turnId"].is_string(),
         "{started}"
@@ -10388,7 +10831,7 @@ async fn instruction_list_and_explicit_attachment_use_current_authorized_files()
             "jsonrpc":"2.0","id":6,"method":"session/request",
             "params":{"commandId":"outside-instruction","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"instruction","path":root.path().join("private.md")},{"type":"text","text":"Review"}]}}
         }),
-    );
+    ).await;
     assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
     std::fs::remove_file(&path).unwrap();
     let rejected = call(
@@ -10398,14 +10841,14 @@ async fn instruction_list_and_explicit_attachment_use_current_authorized_files()
             "jsonrpc":"2.0","id":7,"method":"session/request",
             "params":{"commandId":"deleted-instruction","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":[{"type":"instruction","path":path},{"type":"text","text":"Review"}]}}
         }),
-    );
+    ).await;
     assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
 }
 
 #[path = "execution_environment_tests.rs"]
 mod execution_environment_tests;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() {
     let backend = Arc::new(CountingStartBackend::default());
     let profile = tempfile::tempdir().unwrap();
@@ -10437,13 +10880,14 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
         })
         .unwrap();
     let server = server()
+        .await
         .with_config_store(config.clone())
         .with_turn_backend(backend.clone());
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "advisor-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "advisor-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "advisor-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 3, "advisor-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let request = |id: u64, command: &str, body: serde_json::Value| serde_json::json!({"jsonrpc":"2.0","id":id,"method":"session/request","params":{"commandId":command,"sessionId":session_id,"request":body}});
     let mut off = request(
@@ -10451,10 +10895,10 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
         "off",
         serde_json::json!({"type":"configureAdvisor","threadId":thread_id,"expectedSequence":1,"selection":{"type":"off"}}),
     );
-    let changed = call(&server, &mut connection, off.clone());
+    let changed = call(&server, &mut connection, off.clone()).await;
     assert_eq!(changed["result"]["type"], "advisorConfigured");
     off["id"] = serde_json::json!(5);
-    let retry = call(&server, &mut connection, off);
+    let retry = call(&server, &mut connection, off).await;
     assert_eq!(
         retry["result"], changed["result"],
         "configuration retry must return the original receipt: {retry}"
@@ -10486,7 +10930,7 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
                 "selection":{"type":"model", "config":{"model":{"provider":"test", "model":"advisor"}}}
             }),
         ),
-    );
+    ).await;
     assert_eq!(
         replayed["result"]["value"]["sequence"], sequence,
         "retry must use its receipt even if the model is no longer in the catalog: {replayed}"
@@ -10526,12 +10970,12 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
             "disabled-ask",
             serde_json::json!({"type":"consultAdvisor","threadId":thread_id,"expectedSequence":off_sequence,"question":"Check cancellation"}),
         ),
-    );
+    ).await;
     assert_eq!(
         rejected["error"]["data"]["kind"], "AdvisorDisabled",
         "{rejected}"
     );
-    let explicit_session = create_session(&server, &mut connection, 71, "disabled-session");
+    let explicit_session = create_session(&server, &mut connection, 71, "disabled-session").await;
     let explicit_session_id = explicit_session["result"]["session"]["sessionId"]
         .as_str()
         .unwrap();
@@ -10542,7 +10986,8 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
         "disabled-thread",
         explicit_session_id,
         1,
-    );
+    )
+    .await;
     let explicit_id = explicit["result"]["value"]["threadId"].as_str().unwrap();
     let explicit_thread_id = ash_protocol::ThreadId::new(explicit_id).unwrap();
     let explicit_sequence = server
@@ -10570,7 +11015,8 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
                 "input":[{"type":"text","text":"Review this"}]
             }}
         }),
-    );
+    )
+    .await;
     assert_eq!(ordinary["result"]["type"], "turn", "{ordinary}");
     let ordinary_thread = server
         .threads()
@@ -10598,11 +11044,11 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
         "ask",
         serde_json::json!({"type":"consultAdvisor","threadId":thread_id,"expectedSequence":off_sequence,"question":"Check cancellation"}),
     );
-    let accepted = call(&server, &mut connection, ask.clone());
+    let accepted = call(&server, &mut connection, ask.clone()).await;
     assert_eq!(accepted["result"]["type"], "turn", "{accepted}");
     ask["id"] = serde_json::json!(8);
     assert_eq!(
-        call(&server, &mut connection, ask)["result"],
+        call(&server, &mut connection, ask).await["result"],
         accepted["result"]
     );
     assert_eq!(backend.starts.load(Ordering::Relaxed), 2);
@@ -10628,24 +11074,25 @@ async fn advisor_requests_are_typed_retry_safe_and_separate_from_worker_turns() 
             "ask",
             serde_json::json!({"type":"startTurn","threadId":thread_id,"expectedSequence":off_sequence,"input":[{"type":"text","text":"Check cancellation"}]}),
         ),
-    );
+    ).await;
     assert!(conflicting.get("error").is_some());
 }
 
-#[test]
-fn cancelled_subscription_login_preserves_connection_selection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_subscription_login_preserves_connection_selection() {
     struct Driver {
         provider: &'static str,
         method: ash_login::LoginMethod,
     }
+    #[async_trait::async_trait]
     impl InteractiveLoginDriver for Driver {
         fn provider_id(&self) -> &'static str {
             self.provider
         }
-        fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+        async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
             Ok(None)
         }
-        fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+        async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
             assert_eq!(request.method, self.method);
             if matches!(
                 request.method,
@@ -10663,10 +11110,10 @@ fn cancelled_subscription_login_preserves_connection_selection() {
                 })
             }
         }
-        fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+        async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
             Ok(CancelLoginOutcome::Cancelled)
         }
-        fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+        async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
             Ok(())
         }
     }
@@ -10695,22 +11142,24 @@ fn cancelled_subscription_login_preserves_connection_selection() {
         let profile = tempfile::tempdir().unwrap();
         let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
         let server = server()
+            .await
             .with_config_store(config.clone())
             .with_login_service(Arc::new(
                 LoginService::new(Arc::new(Driver {
                     provider,
                     method: method.clone(),
                 }))
+                .await
                 .unwrap(),
             ));
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         for id in 2..4 {
             let response = call(
                 &server,
                 &mut connection,
                 serde_json::json!({"jsonrpc":"2.0","id":id,"method":"account/login/start","params":{"method":{"type":rpc_method}}}),
-            );
+            ).await;
             if matches!(
                 method,
                 ash_login::LoginMethod::BigModelBrowser | ash_login::LoginMethod::ZaiBrowser
@@ -10729,7 +11178,7 @@ fn cancelled_subscription_login_preserves_connection_selection() {
                 &server,
                 &mut connection,
                 serde_json::json!({"jsonrpc":"2.0","id":id+2,"method":"account/login/cancel","params":{"loginId":response["result"]["loginId"]}}),
-            );
+            ).await;
             assert_eq!(cancelled["result"]["status"], "cancelled");
             let snapshot = config.read_snapshot().unwrap();
             assert_eq!(snapshot.revision.get(), 0);
@@ -10740,27 +11189,28 @@ fn cancelled_subscription_login_preserves_connection_selection() {
     }
 }
 
-#[test]
-fn glm_account_login_does_not_persist_a_connection_choice() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn glm_account_login_does_not_persist_a_connection_choice() {
     struct Driver(&'static str, ash_login::LoginMethod);
+    #[async_trait::async_trait]
     impl InteractiveLoginDriver for Driver {
         fn provider_id(&self) -> &'static str {
             self.0
         }
-        fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+        async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
             Ok(None)
         }
-        fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+        async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
             assert_eq!(request.method, self.1);
             Ok(BeginLogin::Browser {
                 login_id: request.login_id,
                 authorization_url: "https://zcode.z.ai/authorize".into(),
             })
         }
-        fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+        async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
             Ok(CancelLoginOutcome::Cancelled)
         }
-        fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+        async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
             Ok(())
         }
     }
@@ -10778,17 +11228,22 @@ fn glm_account_login_does_not_persist_a_connection_choice() {
     ] {
         let profile = tempfile::tempdir().unwrap();
         let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
-        let login = Arc::new(LoginService::new(Arc::new(Driver(provider, method))).unwrap());
+        let login = Arc::new(
+            LoginService::new(Arc::new(Driver(provider, method)))
+                .await
+                .unwrap(),
+        );
         let server = server()
+            .await
             .with_config_store(config.clone())
             .with_login_service(login.clone());
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let started = call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":2,"method":"account/login/start","params":{"method":{"type":rpc_method}}}),
-        );
+        ).await;
         assert_eq!(
             started["result"]["authorizationUrl"],
             "https://zcode.z.ai/authorize"
@@ -10825,27 +11280,28 @@ fn glm_account_login_does_not_persist_a_connection_choice() {
     }
 }
 
-#[test]
-fn github_account_login_routes_browser_challenge_without_model_provider_configuration() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_account_login_routes_browser_challenge_without_model_provider_configuration() {
     struct Driver;
+    #[async_trait::async_trait]
     impl InteractiveLoginDriver for Driver {
         fn provider_id(&self) -> &'static str {
             "github"
         }
-        fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+        async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
             Ok(None)
         }
-        fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+        async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
             assert_eq!(request.method, ash_login::LoginMethod::GitHubBrowser);
             Ok(BeginLogin::Browser {
                 login_id: request.login_id,
                 authorization_url: "https://github.com/login/oauth/authorize".into(),
             })
         }
-        fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+        async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
             Ok(CancelLoginOutcome::Cancelled)
         }
-        fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+        async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
             Ok(())
         }
     }
@@ -10853,10 +11309,11 @@ fn github_account_login_routes_browser_challenge_without_model_provider_configur
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
+        .await
         .with_config_store(config.clone())
-        .with_login_service(Arc::new(LoginService::new(Arc::new(Driver)).unwrap()));
+        .with_login_service(Arc::new(LoginService::new(Arc::new(Driver)).await.unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let response = call(
         &server,
         &mut connection,
@@ -10864,7 +11321,8 @@ fn github_account_login_routes_browser_challenge_without_model_provider_configur
             "jsonrpc":"2.0","id":2,"method":"account/login/start",
             "params":{"method":{"type":"gitHubBrowser"}}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         response["result"]["authorizationUrl"],
         "https://github.com/login/oauth/authorize"
@@ -10877,27 +11335,29 @@ fn github_account_login_routes_browser_challenge_without_model_provider_configur
             "jsonrpc":"2.0","id":3,"method":"account/login/cancel",
             "params":{"loginId":response["result"]["loginId"]}
         }),
-    );
+    )
+    .await;
     assert_eq!(cancelled["result"]["status"], "cancelled");
 }
 
-#[test]
-fn chatgpt_login_keeps_connection_selection_out_of_account_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chatgpt_login_keeps_connection_selection_out_of_account_state() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let driver = Arc::new(TestLoginDriver::default());
-    let login = Arc::new(LoginService::new(driver.clone()).unwrap());
+    let login = Arc::new(LoginService::new(driver.clone()).await.unwrap());
     let server = server()
+        .await
         .with_config_store(config.clone())
         .with_login_service(login.clone());
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     let started = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"account/login/start","params":{"method":{"type":"openAiChatGptBrowser"}}}),
-    );
+    ).await;
     assert!(started["result"]["loginId"].is_string(), "{started}");
     let snapshot = config.read_snapshot().unwrap();
     assert_eq!(snapshot.revision.get(), 0);
@@ -10913,13 +11373,13 @@ fn chatgpt_login_keeps_connection_selection_out_of_account_state() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"account/login/cancel","params":{"loginId":started["result"]["loginId"]}}),
-    );
+    ).await;
     assert_eq!(cancelled["result"]["status"], "cancelled");
     let restarted = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"account/login/start","params":{"method":{"type":"openAiChatGptBrowser"}}}),
-    );
+    ).await;
     assert!(restarted["result"]["loginId"].is_string(), "{restarted}");
     assert_eq!(config.read_snapshot().unwrap().revision.get(), 0);
     *driver.account.lock().unwrap() = Some(AccountSnapshot {
@@ -10938,7 +11398,8 @@ fn chatgpt_login_keeps_connection_selection_out_of_account_state() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"account/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["accounts"][0]["status"], "ready");
     assert_eq!(config.read_snapshot().unwrap().revision.get(), 0);
     login
@@ -10955,8 +11416,8 @@ fn chatgpt_login_keeps_connection_selection_out_of_account_state() {
     assert!(snapshot.values.model.is_none());
 }
 
-#[test]
-fn account_read_never_activates_an_existing_chatgpt_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_read_never_activates_an_existing_chatgpt_login() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let driver = Arc::new(TestLoginDriver {
@@ -10974,17 +11435,19 @@ fn account_read_never_activates_an_existing_chatgpt_login() {
         })),
     });
     let server = server()
+        .await
         .with_config_store(config.clone())
-        .with_login_service(Arc::new(LoginService::new(driver).unwrap()));
+        .with_login_service(Arc::new(LoginService::new(driver).await.unwrap()));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
 
     for id in 2..4 {
         let read = call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":"account/read","params":{}}),
-        );
+        )
+        .await;
         assert_eq!(read["result"]["accounts"][0]["status"], "ready");
         let snapshot = config.read_snapshot().unwrap();
         assert_eq!(snapshot.revision.get(), 0);
@@ -10997,32 +11460,42 @@ fn account_read_never_activates_an_existing_chatgpt_login() {
 #[path = "server/network_operations_tests.rs"]
 mod network_tests;
 
-#[test]
-fn start_plan_rate_limits_report_the_current_plan_and_token_bucket_for_both_regions() {
-    use ash_client::ClientError;
-    use ash_client::ClientRequest;
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_plan_rate_limits_report_the_current_plan_and_token_bucket_for_both_regions() {
     use ash_client::ClientResponse;
     use ash_client::OperationClient;
     use ash_secrets::SecretStore;
     struct BalanceClient;
     impl OperationClient for BalanceClient {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(
-                request.url(),
-                "https://zcode.z.ai/api/v1/zcode-plan/billing/balance"
-            );
-            assert!(
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                assert_eq!(
+                    request.url(),
+                    "https://zcode.z.ai/api/v1/zcode-plan/billing/balance"
+                );
+                assert!(
                 request
                     .headers()
                     .iter()
                     .any(|header| header.name() == "X-Device-Mid" && header.value().len() == 36)
             );
-            Ok(ClientResponse::new(200, vec![], serde_json::to_vec(&serde_json::json!({"code":0,"data":{
+                Ok(ClientResponse::new(200, vec![], serde_json::to_vec(&serde_json::json!({"code":0,"data":{
                 "server_time":1000,
                 "plans":[{"user_plan_id":"plan","name":"Start Trial","status":"active","starts_at":900,"ends_at":2000}],
                 "balances":[{"bucket_id":"bucket","user_plan_id":"plan","show_name":"GLM Flash","capabilities":["model:glm-5.3-flash"],
                     "total_units":1000,"used_units":250,"available_units":750,"period_start":900,"period_end":2000,"expires_at":2000}]
             }})).unwrap()))
+            })
         }
     }
     for (provider, id) in [
@@ -11036,14 +11509,14 @@ fn start_plan_rate_limits_report_the_current_plan_and_token_bucket_for_both_regi
         secrets.store(&ash_secrets::SecretKey::new(format!("provider/{id}/current/oauth")).unwrap(),
             &ash_secrets::SecretValue::new(br#"{"account_id":"account","email":null,"display_name":null,"model_key":"jwt","revision":1}"#.to_vec())).unwrap();
         let auth = ash_glm::GlmOAuth::with_client(provider, secrets, Arc::new(BalanceClient));
-        let server = server().with_glm_accounts([auth]);
+        let server = server().await.with_glm_accounts([auth]);
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let usage = call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read","params":{"provider":id,"accountId":"account"}}),
-        );
+        ).await;
         assert_eq!(
             usage["result"],
             serde_json::json!({"provider":id,"accountId":"account","plan":"Start Trial","credits":null,
@@ -11054,21 +11527,22 @@ fn start_plan_rate_limits_report_the_current_plan_and_token_bucket_for_both_regi
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":3,"method":"account/rateLimits/read","params":{"provider":id,"accountId":"other-account"}}),
-        );
+        ).await;
         assert_eq!(changed["error"]["message"], "AccountChanged");
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc() {
     let model = Arc::new(RecordingModel::default());
     let server = server_with_model(model.clone())
+        .await
         .with_tool_service(Arc::new(ShellTestTool), Arc::new(ShellTestPolicy));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = create_session(&server, &mut connection, 2, "tools-session");
+    initialize(&server, &mut connection).await;
+    let session = create_session(&server, &mut connection, 2, "tools-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let root = create_thread(&server, &mut connection, 3, "tools-root", session_id, 1);
+    let root = create_thread(&server, &mut connection, 3, "tools-root", session_id, 1).await;
     let thread_id = root["result"]["value"]["threadId"].as_str().unwrap();
     let mut request = serde_json::json!({
         "jsonrpc":"2.0", "id":4, "method":"session/request",
@@ -11076,7 +11550,7 @@ async fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc(
           "request":{"type":"startTurn", "expectedSequence":1, "threadId":thread_id, "toolMode":"direct",
             "input":[{"type":"text", "text":"hello"},{"type":"toolSelection", "disabled":["shell-command"], "scope":{"tools":["shell-command"]}}]}}
     });
-    let started = call(&server, &mut connection, request.clone());
+    let started = call(&server, &mut connection, request.clone()).await;
     assert!(started.get("error").is_none(), "{started}");
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     assert!(model.requests()[0].tools.is_empty());
@@ -11098,7 +11572,7 @@ async fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc(
         [ash_protocol::ToolName::new("shell-command").unwrap()]
     );
     request["id"] = serde_json::json!(5);
-    let replayed = call(&server, &mut connection, request.clone());
+    let replayed = call(&server, &mut connection, request.clone()).await;
     assert!(replayed.get("error").is_none(), "{replayed}");
     assert_eq!(model.requests().len(), 1);
     for (id, input) in [
@@ -11121,6 +11595,7 @@ async fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc(
         request["params"]["request"]["input"] = input;
         assert!(
             call(&server, &mut connection, request.clone())
+                .await
                 .get("error")
                 .is_some()
         );
@@ -11137,26 +11612,27 @@ async fn typed_tool_selection_freezes_the_model_surface_and_replays_through_rpc(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(&root.path().join("config.db")).unwrap());
-    let server = server().with_config_store(store);
+    let server = server().await.with_config_store(store);
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let updated = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"config/update","params":{"commandId":"execution","expectedRevision":0,"execution":{"approvalMode":"auto","commandFileAccess":"readOnly","commandNetworkAccess":"allowed"}}}),
-    );
+    ).await;
     assert_eq!(updated["result"]["revision"], 1, "{updated}");
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["execution"]["approvalMode"], "auto");
-    let session = create_session(&server, &mut connection, 4, "defaults-session");
+    let session = create_session(&server, &mut connection, 4, "defaults-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     for (index, expected) in [
         (0, ash_protocol::ApprovalMode::Auto),
@@ -11166,7 +11642,7 @@ async fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":5+index*2,"method":"session/request","params":{"commandId":format!("defaults-thread-{index}"),"sessionId":session_id,"request":{"type":"createThread","title":"thread"}}}),
-        );
+        ).await;
         let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
         let mut request = serde_json::json!({"type":"startTurn","threadId":thread_id,"expectedSequence":1,"input":[{"type":"text","text":"hello"}]});
         if index == 1 {
@@ -11176,7 +11652,7 @@ async fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":6+index*2,"method":"session/request","params":{"commandId":format!("defaults-turn-{index}"),"sessionId":session_id,"request":request}}),
-        );
+        ).await;
         assert_eq!(started["result"]["type"], "turn", "{started}");
         wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
         let snapshot = server
@@ -11190,29 +11666,31 @@ async fn execution_defaults_are_shared_and_turn_overrides_are_frozen() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":10,"method":"config/update","params":{"commandId":"reset-execution","expectedRevision":1,"execution":null}}),
-    );
+    ).await;
     assert_eq!(reset["result"]["revision"], 2);
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":11,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["execution"]["approvalMode"], "manual");
 }
 
-#[test]
-fn terminal_environment_reads_require_authorization_and_validate_names() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_environment_reads_require_authorization_and_validate_names() {
     let root = tempfile::tempdir().unwrap();
     let server = server()
+        .await
         .with_terminal_root(dir_authorization(
             root.path(),
             DirPermission::ExecuteCommands,
         ))
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let mut request_id = 1;
-    let mut read = |connection: &mut ConnectionState, params| {
+    let mut read = async |connection: &mut ConnectionState, params| {
         request_id += 1;
         call(
             &server,
@@ -11220,41 +11698,44 @@ fn terminal_environment_reads_require_authorization_and_validate_names() {
             serde_json::json!({
                 "jsonrpc": "2.0", "id": request_id, "method": "terminal/environment/read", "params": params
             }),
-        )
+        ).await
     };
     assert_eq!(
         read(
             &mut connection,
             serde_json::json!({"names": ["TERM_PROGRAM", "ASH_MISSING_VALUE"]})
-        )["result"],
+        )
+        .await["result"],
         serde_json::json!({"values": {"TERM_PROGRAM": "ash"}})
     );
     assert_eq!(
         read(
             &mut connection,
             serde_json::json!({"names": ["HOME"], "dirId": "00000000-0000-4000-8000-000000000001"})
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "TerminalUnavailable"
     );
     assert_eq!(
         read(
             &mut connection,
             serde_json::json!({"names": ["INVALID=NAME"]})
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "InvalidParams"
     );
 }
 
-#[test]
-fn disconnect_cancels_only_the_connections_pending_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_cancels_only_the_connections_pending_login() {
     let driver = Arc::new(TestLoginDriver::default());
-    let login = Arc::new(LoginService::new(driver).unwrap());
-    let server = server().with_login_service(login.clone());
+    let login = Arc::new(LoginService::new(driver).await.unwrap());
+    let server = server().await.with_login_service(login.clone());
     let mut first = server.connection();
     let mut second = server.connection();
-    initialize(&server, &mut first);
-    initialize(&server, &mut second);
-    let start = |connection: &mut ConnectionState| {
+    initialize(&server, &mut first).await;
+    initialize(&server, &mut second).await;
+    let start = async |connection: &mut ConnectionState| {
         let response = call(
             &server,
             connection,
@@ -11262,14 +11743,15 @@ fn disconnect_cancels_only_the_connections_pending_login() {
                 "jsonrpc":"2.0","id":2,"method":"account/login/start",
                 "params":{"method":{"type":"openAiChatGptBrowser"}}
             }),
-        );
+        )
+        .await;
         LoginId::new(response["result"]["loginId"].as_str().unwrap()).unwrap()
     };
-    let first_id = start(&mut first);
-    let second_id = start(&mut second);
-    server.close_connection(first);
+    let first_id = start(&mut first).await;
+    let second_id = start(&mut second).await;
+    server.close_connection(first).await;
     assert_eq!(
-        login.cancel(&first_id).unwrap(),
+        login.cancel(&first_id).await.unwrap(),
         CancelLoginOutcome::NotFound
     );
     let cancelled = call(
@@ -11278,34 +11760,36 @@ fn disconnect_cancels_only_the_connections_pending_login() {
         serde_json::json!({
             "jsonrpc":"2.0","id":3,"method":"account/login/cancel","params":{"loginId":second_id.as_str()}
         }),
-    );
+    ).await;
     assert_eq!(cancelled["result"]["status"], "cancelled");
-    server.close_connection(second);
+    server.close_connection(second).await;
 }
 
-#[test]
-fn debug_workspace_rpc_shares_revisions_and_preserves_migration_across_connection_close() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn debug_workspace_rpc_shares_revisions_and_preserves_migration_across_connection_close() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
-    let server = server().with_debug_workspace_store(Arc::new(
-        ash_async_utils::block_on(ash_debug_manager::DebugWorkspaceStore::open(&path)).unwrap(),
+    let server = server().await.with_debug_workspace_store(Arc::new(
+        ash_debug_manager::DebugWorkspaceStore::open(&path)
+            .await
+            .unwrap(),
     ));
     let mut first = server.connection();
     let mut second = server.connection();
-    initialize(&server, &mut first);
-    initialize(&server, &mut second);
+    initialize(&server, &mut first).await;
+    initialize(&server, &mut second).await;
     let legacy = serde_json::json!({"breakpoints":[],"functionBreakpoints":[],"dataBreakpoints":[],"watchExpressions":["legacy"],"exceptionBreakpoints":{}});
     let imported = call(
         &server,
         &mut first,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"debug/workspace/read","params":{"workspaceId":"workspace","legacy":legacy}}),
-    );
+    ).await;
     assert_eq!(imported["result"]["status"], "applied");
     let edited = call(
         &server,
         &mut second,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"debug/workspace/write","params":{"workspaceId":"workspace","revision":1,"edits":[{"kind":"addWatch","expression":"new"}]}}),
-    );
+    ).await;
     assert_eq!(
         edited["result"]["snapshot"]["state"]["watchExpressions"],
         serde_json::json!(["legacy", "new"])
@@ -11314,7 +11798,7 @@ fn debug_workspace_rpc_shares_revisions_and_preserves_migration_across_connectio
         &server,
         &mut first,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"debug/workspace/write","params":{"workspaceId":"workspace","revision":1,"edits":[{"kind":"removeWatch","expression":"legacy"}]}}),
-    );
+    ).await;
     assert_eq!(conflict["result"]["status"], "conflict");
     assert_eq!(conflict["result"]["snapshot"], edited["result"]["snapshot"]);
     drop(first);
@@ -11322,24 +11806,25 @@ fn debug_workspace_rpc_shares_revisions_and_preserves_migration_across_connectio
         &server,
         &mut second,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"debug/workspace/read","params":{"workspaceId":"workspace","legacy":legacy}}),
-    );
+    ).await;
     assert_eq!(resumed["result"]["status"], "current");
     assert_eq!(resumed["result"]["snapshot"], edited["result"]["snapshot"]);
     let invalid = call(
         &server,
         &mut second,
         serde_json::json!({"jsonrpc":"2.0","id":6,"method":"debug/workspace/write","params":{"workspaceId":"workspace","revision":2,"edits":[{"kind":"addWatch","expression":"\u{0}"}]}}),
-    );
+    ).await;
     assert_eq!(invalid["error"]["code"], -32602);
 }
 
-#[test]
-fn debug_session_graph_rpc_keeps_prepared_children_connection_owned_and_console_output_ephemeral() {
-    let server = server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn debug_session_graph_rpc_keeps_prepared_children_connection_owned_and_console_output_ephemeral()
+ {
+    let server = server().await;
     let mut owner = server.connection();
     let mut other = server.connection();
-    initialize(&server, &mut owner);
-    initialize(&server, &mut other);
+    initialize(&server, &mut owner).await;
+    initialize(&server, &mut other).await;
     let mut sequence = 20;
     let mut reserve = |id: &str, parent: serde_json::Value| {
         sequence += 1;
@@ -11349,95 +11834,96 @@ fn debug_session_graph_rpc_keeps_prepared_children_connection_owned_and_console_
         &server,
         &mut owner,
         reserve("parent", serde_json::Value::Null),
-    );
+    )
+    .await;
     assert!(root["error"].is_null(), "{root}");
-    let child = call(&server, &mut owner, reserve("child", "parent".into()));
+    let child = call(&server, &mut owner, reserve("child", "parent".into())).await;
     assert!(child["error"].is_null(), "{child}");
     assert_eq!(child["result"]["lifecycleTargetId"], "parent", "{child}");
     assert_eq!(child["result"]["consoleId"], "parent");
-    let foreign = call(&server, &mut other, reserve("foreign", "parent".into()));
+    let foreign = call(&server, &mut other, reserve("foreign", "parent".into())).await;
     assert!(foreign["result"].is_null(), "{foreign}");
     let output = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":31,"method":"debug/session/console","params":{"id":"child","clear":false,"diagnostic":"marker\n"}}),
-    );
+    ).await;
     assert_eq!(output["result"]["entries"][0]["sessionId"], "child");
     let ended = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":32,"method":"debug/session/lifecycle","params":{"id":"parent","action":"end"}}),
-    );
+    ).await;
     assert_eq!(ended["result"]["descendants"], serde_json::json!(["child"]));
-    let late = call(&server, &mut owner, reserve("late", "child".into()));
+    let late = call(&server, &mut owner, reserve("late", "child".into())).await;
     assert!(late["result"].is_null(), "{late}");
     let clear = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":33,"method":"debug/session/console","params":{"id":"parent","clear":true}}),
-    );
+    ).await;
     assert_eq!(clear["result"]["entries"], serde_json::json!([]));
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     let mut reconnected = server.connection();
-    initialize(&server, &mut reconnected);
+    initialize(&server, &mut reconnected).await;
     let gone = call(
         &server,
         &mut reconnected,
         serde_json::json!({"jsonrpc":"2.0","id":34,"method":"debug/session/console","params":{"id":"parent","clear":false}}),
-    );
+    ).await;
     assert!(gone["result"].is_null(), "{gone}");
 }
 
-#[test]
-fn browser_tcp_is_connection_owned_and_closes_native_sockets_on_disconnect() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_tcp_is_connection_owned_and_closes_native_sockets_on_disconnect() {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let server = server();
+    let server = server().await;
     let mut owner = server.product_host_connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     let opened = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"browser/tcp/open","params":{"streamId":"stream","host":"127.0.0.1","port":listener.local_addr().unwrap().port()}}),
-    );
+    ).await;
     assert!(opened.get("error").is_none(), "{opened}");
     let (mut socket, _) = listener.accept().unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
     let mut stranger = server.product_host_connection();
-    initialize(&server, &mut stranger);
+    initialize(&server, &mut stranger).await;
     let denied = call(
         &server,
         &mut stranger,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"browser/tcp/read","params":{"streamId":"stream"}}),
-    );
+    ).await;
     assert!(denied.get("error").is_some());
     let mut untrusted = server.connection();
-    initialize(&server, &mut untrusted);
+    initialize(&server, &mut untrusted).await;
     let denied = call(
         &server,
         &mut untrusted,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"browser/tcp/open","params":{"streamId":"stream","host":"127.0.0.1","port":listener.local_addr().unwrap().port()}}),
-    );
+    ).await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner");
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     let mut byte = [0];
     assert_eq!(std::io::Read::read(&mut socket, &mut byte).unwrap(), 0);
-    server.close_connection(stranger);
-    server.close_connection(untrusted);
+    server.close_connection(stranger).await;
+    server.close_connection(untrusted).await;
 }
 
-#[test]
-fn browser_tcp_half_close_keeps_the_response_readable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_tcp_half_close_keeps_the_response_readable() {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let server = server();
+    let server = server().await;
     let mut owner = server.product_host_connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     let opened = call(
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"browser/tcp/open","params":{"streamId":"stream","host":"127.0.0.1","port":listener.local_addr().unwrap().port()}}),
-    );
+    ).await;
     assert!(opened.get("error").is_none(), "{opened}");
     let (mut socket, _) = listener.accept().unwrap();
     socket
@@ -11447,7 +11933,7 @@ fn browser_tcp_half_close_keeps_the_response_readable() {
         &server,
         &mut owner,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"browser/tcp/write","params":{"streamId":"stream","dataBase64":"","eof":true}}),
-    );
+    ).await;
     assert_eq!(ended["result"]["written"], 0, "{ended}");
     assert_eq!(std::io::Read::read(&mut socket, &mut [0]).unwrap(), 0);
     std::io::Write::write_all(&mut socket, b"reply").unwrap();
@@ -11460,7 +11946,7 @@ fn browser_tcp_half_close_keeps_the_response_readable() {
             &server,
             &mut owner,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"browser/tcp/read","params":{"streamId":"stream"}}),
-        );
+        ).await;
         assert!(response.get("error").is_none(), "{response}");
         let chunk: ash_app_server_protocol::protocol::browser::BrowserTcpReadResult =
             serde_json::from_value(response["result"].clone()).unwrap();
@@ -11477,10 +11963,10 @@ fn browser_tcp_half_close_keeps_the_response_readable() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(received, b"reply");
-    server.close_connection(owner);
+    server.close_connection(owner).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
     use ash_http_client::NetworkAccess;
     use ash_http_client::OutboundNetworkPolicy;
@@ -11500,17 +11986,20 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
         Arc::default(),
         policy.clone(),
         ash_app_server_diff::compute,
+        crate::host_runtime::HostRuntime::current().unwrap(),
+        Arc::new(workflows::Store::in_memory().await.unwrap()),
     );
     let mut owner = server.product_host_connection();
-    initialize(&server, &mut owner);
+    initialize(&server, &mut owner).await;
     let mut id = 1;
-    let mut rpc = |method: &str, params: serde_json::Value| {
+    let mut rpc = async |method: &str, params: serde_json::Value| {
         id += 1;
         call(
             &server,
             &mut owner,
             serde_json::json!({"jsonrpc":"2.0", "id":id, "method":method,"params":params}),
         )
+        .await
     };
     let mut peers = Vec::new();
     for stream in ["read", "write", "end", "unrelated"] {
@@ -11522,7 +12011,8 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
         let opened = rpc(
             "browser/tcp/open",
             serde_json::json!({"streamId":stream,"host":host,"port":port}),
-        );
+        )
+        .await;
         assert!(opened.get("error").is_none(), "{opened}");
         let (peer, _) = listener.accept().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -11533,7 +12023,8 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
     let written = rpc(
         "browser/tcp/write",
         serde_json::json!({"streamId":"unrelated","dataBase64":"b2s="}),
-    );
+    )
+    .await;
     assert_eq!(written["result"]["written"], 2, "{written}");
     let mut bytes = [0; 2];
     peers[3].read_exact(&mut bytes).unwrap();
@@ -11545,7 +12036,8 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
         let read = rpc(
             "browser/tcp/read",
             serde_json::json!({"streamId":"unrelated"}),
-        );
+        )
+        .await;
         assert!(read.get("error").is_none(), "{read}");
         received.extend(
             base64::engine::general_purpose::STANDARD
@@ -11562,7 +12054,8 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
     let denied = rpc(
         "browser/tcp/open",
         serde_json::json!({"streamId":"denied","host":"localhost","port":port}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner", "{denied}");
     peers[0].write_all(b"private buffered data").unwrap();
     // Both immediate use and use after a regrant must reject the old permits.
@@ -11586,7 +12079,7 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
                 .as_object_mut()
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
-            let denied = rpc(method, params);
+            let denied = rpc(method, params).await;
             assert!(
                 denied.get("error").is_some(),
                 "revoked {stream} succeeded: {denied}"
@@ -11601,12 +12094,13 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
             "revoked socket sent bytes or remained open: {closed:?}"
         );
     }
-    let closed = rpc("browser/tcp/close", serde_json::json!({"streamId":"read"}));
+    let closed = rpc("browser/tcp/close", serde_json::json!({"streamId":"read"})).await;
     assert!(closed.get("error").is_none(), "{closed}");
     let reopened = rpc(
         "browser/tcp/open",
         serde_json::json!({"streamId":"read","host":"localhost","port":port}),
-    );
+    )
+    .await;
     assert!(reopened.get("error").is_none(), "{reopened}");
     let (mut replacement, _) = listener.accept().unwrap();
     replacement
@@ -11615,12 +12109,13 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
     let written = rpc(
         "browser/tcp/write",
         serde_json::json!({"streamId":"read","dataBase64":"bmV3"}),
-    );
+    )
+    .await;
     assert_eq!(written["result"]["written"], 3, "{written}");
     let mut bytes = [0; 3];
     replacement.read_exact(&mut bytes).unwrap();
     assert_eq!(&bytes, b"new");
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     assert_eq!(replacement.read(&mut [0]).unwrap(), 0);
     assert_eq!(peers[3].read(&mut [0]).unwrap(), 0);
 }

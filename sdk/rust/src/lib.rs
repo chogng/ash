@@ -114,21 +114,47 @@ pub struct CommandInvocation {
     pub active_editor: Option<Value>,
 }
 
+type CallbackFuture = std::pin::Pin<Box<dyn Future<Output = Result<Value, ExtensionError>> + Send>>;
+type Callback = Arc<dyn Fn(Value, CancellationToken) -> CallbackFuture + Send + Sync>;
+
 type Handler = Arc<dyn Fn(Value, CancellationToken) -> Result<Value, ExtensionError> + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct Registration {
     pub descriptor: RegistrationDescriptor,
-    pub handlers: BTreeMap<String, Handler>,
+    pub handlers: BTreeMap<String, Callback>,
 }
 
 impl Registration {
     fn new(descriptor: RegistrationDescriptor, operation: &str, handler: Handler) -> Self {
+        Self::asynchronous(descriptor, operation, native_callback(handler))
+    }
+    fn asynchronous(
+        descriptor: RegistrationDescriptor,
+        operation: &str,
+        callback: Callback,
+    ) -> Self {
         Self {
             descriptor,
-            handlers: BTreeMap::from([(operation.into(), handler)]),
+            handlers: BTreeMap::from([(operation.into(), callback)]),
         }
     }
+}
+
+// Editor APIs that call native providers run on the host's blocking pool.
+// A queued callback must recheck cancellation before touching extension state.
+fn native_callback(handler: Handler) -> Callback {
+    Arc::new(move |payload, token| {
+        let handler = Arc::clone(&handler);
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                token.check_cancelled()?;
+                handler(payload, token)
+            })
+            .await
+            .map_err(|_| ExtensionError::new(HostErrorCode::Internal, "native callback failed"))?
+        })
+    })
 }
 
 /// Commands registered for the current activation. Registration IDs equal command IDs.
@@ -146,6 +172,38 @@ impl Commands {
         + Sync
         + 'static,
     ) -> Result<(), ExtensionError> {
+        let handler: Handler = Arc::new(move |payload, token| {
+            let invocation = serde_json::from_value(payload)
+                .map_err(|_| ExtensionError::invalid_request("invalid command invocation"))?;
+            callback(invocation, token)
+        });
+        self.insert(command, native_callback(handler))
+    }
+
+    pub fn register_async_command<F>(
+        &mut self,
+        command: Command,
+        callback: impl Fn(CommandInvocation, CancellationToken) -> F + Send + Sync + 'static,
+    ) -> Result<(), ExtensionError>
+    where
+        F: Future<Output = Result<Value, ExtensionError>> + Send + 'static,
+    {
+        let callback = Arc::new(callback);
+        self.insert(
+            command,
+            Arc::new(move |payload, token| {
+                let callback = Arc::clone(&callback);
+                Box::pin(async move {
+                    let invocation = serde_json::from_value(payload).map_err(|_| {
+                        ExtensionError::invalid_request("invalid command invocation")
+                    })?;
+                    callback(invocation, token).await
+                })
+            }),
+        )
+    }
+
+    fn insert(&mut self, command: Command, handler: Callback) -> Result<(), ExtensionError> {
         let id = command.id.clone();
         let descriptor = RegistrationDescriptor {
             registration_id: id.clone(),
@@ -158,14 +216,9 @@ impl Commands {
                 menus: command.menus,
             },
         };
-        let handler: Handler = Arc::new(move |payload, token| {
-            let invocation = serde_json::from_value(payload)
-                .map_err(|_| ExtensionError::invalid_request("invalid command invocation"))?;
-            callback(invocation, token)
-        });
         match self.registrations.entry(id) {
             std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(Registration::new(descriptor, "execute", handler));
+                entry.insert(Registration::asynchronous(descriptor, "execute", handler));
                 Ok(())
             }
             std::collections::btree_map::Entry::Occupied(_) => Err(ExtensionError::new(

@@ -9,7 +9,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
+async-trait = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 chrono = { workspace = true }
 tz-rs = { workspace = true, features = ["alloc"] }
 tzdb = { workspace = true }
@@ -21,6 +23,7 @@ thiserror = { workspace = true }
 ash-protocol = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["sync"] }
 tempfile = { workspace = true }
 
 [lints]

@@ -223,22 +223,29 @@ impl ContextCompactionResult {
     }
 }
 
+/// Accounts for a completed model invocation before a compactor consumes its response.
+#[async_trait::async_trait]
+pub trait CompactionUsageRecorder: Send {
+    async fn record(
+        &mut self,
+        usage: Option<ModelUsage>,
+        timing: Option<ash_protocol::ModelInvocationTiming>,
+    ) -> Result<core_api::ModelInvocationReceipt, CoreError>;
+}
+
 /// Produces a bounded summary from immutable durable Thread facts.
+#[async_trait::async_trait]
 pub trait ContextCompactionService: Send + Sync {
     /// Compacts one context prefix and accounts for every completed model response.
     ///
-    /// Model-backed implementations must call `record_model_usage` immediately after each model
+    /// Model-backed implementations must call [`CompactionUsageRecorder::record`] after each model
     /// response, before validating or consuming its output. A compactor that performs no model
     /// invocation must not call the recorder.
-    fn compact(
+    async fn compact(
         &self,
         request: &ContextCompactionRequest,
         cancellation: &CancellationToken,
-        record_model_usage: &mut dyn FnMut(
-            Option<ModelUsage>,
-            Option<ash_protocol::ModelInvocationTiming>,
-        )
-            -> Result<core_api::ModelInvocationReceipt, CoreError>,
+        recorder: &mut dyn CompactionUsageRecorder,
     ) -> Result<ContextCompactionResult, CoreError>;
 }
 
@@ -256,16 +263,13 @@ impl ModelContextCompactionService {
     }
 }
 
+#[async_trait::async_trait]
 impl ContextCompactionService for ModelContextCompactionService {
-    fn compact(
+    async fn compact(
         &self,
         request: &ContextCompactionRequest,
         cancellation: &CancellationToken,
-        record_model_usage: &mut dyn FnMut(
-            Option<ModelUsage>,
-            Option<ash_protocol::ModelInvocationTiming>,
-        )
-            -> Result<core_api::ModelInvocationReceipt, CoreError>,
+        recorder: &mut dyn CompactionUsageRecorder,
     ) -> Result<ContextCompactionResult, CoreError> {
         let model_request = if let Some(handoff) = request.handoff_request() {
             handoff.clone()
@@ -305,7 +309,8 @@ impl ContextCompactionService for ModelContextCompactionService {
         let model_selection = request.model_selection();
         let budget = self
             .model
-            .context_budget(model_selection)?
+            .context_budget(model_selection)
+            .await?
             .for_checkpoint(request.target_tokens);
         let estimated = request.estimated_input_tokens()?;
         if let ash_context_engine::ResolvedContextBudget::CoreManaged(limits) = budget
@@ -314,16 +319,16 @@ impl ContextCompactionService for ModelContextCompactionService {
         {
             // Count the actual checkpoint request when supported. It uses a different input
             // shape from ordinary work, so ordinary-request calibration cannot prove it fits.
-            let measured =
-                match self
-                    .model
-                    .measure_input(model_selection, &model_request, cancellation)?
-                {
-                    ash_context_engine::ContextTokenMeasurementOutcome::Measured(measurement) => {
-                        measurement.accounted_input()
-                    }
-                    ash_context_engine::ContextTokenMeasurementOutcome::Unavailable => estimated,
-                };
+            let measured = match self
+                .model
+                .measure_input_async(model_selection, &model_request, cancellation)
+                .await?
+            {
+                ash_context_engine::ContextTokenMeasurementOutcome::Measured(measurement) => {
+                    measurement.accounted_input()
+                }
+                ash_context_engine::ContextTokenMeasurementOutcome::Unavailable => estimated,
+            };
             if measured
                 > request.input_limit.map_or(limits.maximum_input(), |limit| {
                     limit.min(limits.maximum_input())
@@ -342,20 +347,25 @@ impl ContextCompactionService for ModelContextCompactionService {
             )
         });
         let mut timing = crate::diagnostic_model::InvocationTimer::start();
-        let response = self.model.stream(
-            model_selection,
-            &model_request,
-            cancellation,
-            &mut crate::diagnostic_model::DiagnosticStream {
-                timing: &mut timing,
-                attempt: &mut attempt,
-                downstream: None,
-            },
-        );
+        let response = self
+            .model
+            .execute_async(
+                model_selection,
+                &model_request,
+                cancellation,
+                Some(&mut crate::diagnostic_model::DiagnosticStream {
+                    timing: &mut timing,
+                    attempt: &mut attempt,
+                    downstream: None,
+                }),
+            )
+            .await;
         let timing = timing.finish(response.as_ref().ok());
         crate::diagnostic_model::finish_attempt(&mut attempt, &response);
         let response = response?;
-        let receipt = record_model_usage(response.usage.clone(), Some(timing))?;
+        let receipt = recorder
+            .record(response.usage.clone(), Some(timing))
+            .await?;
         if let Some(attempt) = &mut attempt {
             attempt.accounted(&receipt);
         }

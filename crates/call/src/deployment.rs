@@ -33,7 +33,7 @@ pub struct LocalDeployment {
 impl LocalDeployment {
     /// Resolves or installs the SFU only when the product explicitly hosts a local call.
     /// Joining an external room and dictation do not resolve this deployment dependency.
-    pub fn livekit_server(home: &Path, http: &dyn HttpClient) -> Result<PathBuf, CallError> {
+    pub async fn livekit_server(home: &Path, http: &dyn HttpClient) -> Result<PathBuf, CallError> {
         if let Some(path) = std::env::var_os("ASH_LIVEKIT_SERVER_PATH") {
             return executable(PathBuf::from(path));
         }
@@ -54,6 +54,7 @@ impl LocalDeployment {
             CapabilitySource::ProductBound
         };
         let root = ash_package_store::install_capability(home, "livekit", source, http)
+            .await
             .map_err(|_| CallError::Deployment)?;
         executable(
             root.join("bin")

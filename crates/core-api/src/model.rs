@@ -45,28 +45,20 @@ pub type ModelFuture<'a> =
 /// Implementations receive a complete immutable request assembled by Core. They must not read
 /// Thread state or mutable product configuration. Implementations should observe `cancellation`
 /// before beginning expensive work and at every safe checkpoint supported by their transport.
+#[async_trait::async_trait]
 pub trait ModelService: Send + Sync {
-    fn supports_async(&self) -> bool {
-        false
-    }
+    /// Returns the final response and forwards incremental output to the optional sink.
     fn execute_async<'a>(
         &'a self,
         selection: ModelSelection<'a>,
         request: &'a ModelRequest,
         cancellation: &'a CancellationToken,
         sink: Option<&'a mut dyn ModelStreamSink>,
-    ) -> ModelFuture<'a> {
-        Box::pin(async move {
-            crate::run_sync_callback(|| match sink {
-                Some(sink) => self.stream(selection, request, cancellation, sink),
-                None => self.invoke(selection, request, cancellation),
-            })
-        })
-    }
+    ) -> ModelFuture<'a>;
 
     /// Reports the selected runtime's actual output path. Unary services never synthesize deltas;
     /// configuration-backed services and their frozen snapshots delegate to the selected invoker.
-    fn output_transport(
+    async fn output_transport(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ash_protocol::ModelOutputTransport, CoreError> {
@@ -75,7 +67,7 @@ pub trait ModelService: Send + Sync {
 
     /// Freezes a configuration-backed selector for one invocation. Already immutable services
     /// return `None`; callers retain that same service for preparation and invocation.
-    fn snapshot(
+    async fn snapshot(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<Option<std::sync::Arc<dyn ModelService>>, CoreError> {
@@ -83,24 +75,24 @@ pub trait ModelService: Send + Sync {
     }
 
     /// Freezes model configuration for the host-admitted directory of this Turn.
-    fn snapshot_for_turn(
+    async fn snapshot_for_turn(
         &self,
         selection: ModelSelection<'_>,
         _: Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<Option<std::sync::Arc<dyn ModelService>>, CoreError> {
-        self.snapshot(selection)
+        self.snapshot(selection).await
     }
 
     /// Resolves the configured approval model against this Turn's frozen configuration.
     /// Absence means automatic model review is unavailable.
-    fn approval_review_model(
+    async fn approval_review_model(
         &self,
     ) -> Result<Option<(ModelRef, std::sync::Arc<dyn ModelService>)>, CoreError> {
         Ok(None)
     }
 
     /// Returns the verified billing surface for the selected immutable runtime.
-    fn billing_scope(&self, _: ModelSelection<'_>) -> Result<ModelBillingScope, CoreError> {
+    async fn billing_scope(&self, _: ModelSelection<'_>) -> Result<ModelBillingScope, CoreError> {
         Ok(ModelBillingScope::Unavailable)
     }
 
@@ -109,7 +101,7 @@ pub trait ModelService: Send + Sync {
     /// Implementations should return a Core-managed budget only when the model window and product
     /// output reservation are known. Unknown or unlisted models retain provider-managed overflow
     /// behavior rather than receiving a fabricated context limit.
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         Ok(ContextBudget::provider_managed())
     }
 
@@ -118,7 +110,7 @@ pub trait ModelService: Send + Sync {
     /// Unknown adapters use a conservative product default. Implementations that can resolve an
     /// immutable provider/model snapshot should override this with that snapshot's declared
     /// policy; durable attachment bytes are never changed by this operation.
-    fn image_input_policy(
+    async fn image_input_policy(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<PromptImageDetailLimits, CoreError> {
@@ -126,7 +118,7 @@ pub trait ModelService: Send + Sync {
     }
 
     /// Resolves the requested effort against the selected model and its configuration.
-    fn reasoning_config(
+    async fn reasoning_config(
         &self,
         _: ModelSelection<'_>,
         requested: Option<ReasoningEffort>,
@@ -138,53 +130,25 @@ pub trait ModelService: Send + Sync {
     }
 
     /// Reports whether the selected immutable model can measure input locally or remotely.
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
         Ok(ContextTokenMeasurementCapability::Unavailable)
     }
 
+    /// Measures the same immutable candidate request that execution will receive.
     fn measure_input_async<'a>(
         &'a self,
-        selection: ModelSelection<'a>,
-        request: &'a ModelRequest,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
         cancellation: &'a CancellationToken,
     ) -> MeasurementFuture<'a> {
-        Box::pin(async move { self.measure_input(selection, request, cancellation) })
-    }
-    /// Measures one fully assembled candidate request before invocation.
-    ///
-    /// Implementations must measure the same immutable model and canonical request snapshot that
-    /// [`Self::invoke`] receives. Post-response usage does not satisfy this contract.
-    fn measure_input(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        Ok(ContextTokenMeasurementOutcome::Unavailable)
-    }
-
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError>;
-
-    /// Returns the authoritative result and delivers incremental output when the service supports it.
-    /// Synchronous services return only the result. They never synthesize deltas from completed text.
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        _: &mut dyn ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        self.invoke(selection, request, cancellation)
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            Ok(ContextTokenMeasurementOutcome::Unavailable)
+        })
     }
 }

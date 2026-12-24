@@ -86,8 +86,8 @@ impl McpSession for FakeSession {
     }
 }
 
-#[test]
-fn bridges_sync_calls_to_continuously_running_async_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dispatches_calls_on_the_host_runtime() {
     let server = McpServerId::new("user:mcp:test").unwrap();
     let definition = McpServerDefinition::new(
         server.clone(),
@@ -100,6 +100,7 @@ fn bridges_sync_calls_to_continuously_running_async_runtime() {
         McpRuntimeOptions::new("app-server-test", "0"),
         Arc::new(FakeFactory),
     )
+    .await
     .expect("start owner");
 
     assert_eq!(owner.definitions().len(), 1);
@@ -113,7 +114,16 @@ fn bridges_sync_calls_to_continuously_running_async_runtime() {
         .expect("prepare call");
     assert_eq!(prepared.binding().exposed_name(), &tool_name);
     let output = owner
-        .call(prepared, CancellationSource::new().token(), None, None)
+        .call_async(
+            prepared,
+            CancellationSource::new().token(),
+            None,
+            None,
+            crate::runtime::CallLeases::default(),
+        )
+        .await
+        .expect("call delivered")
+        .0
         .expect("call tool");
 
     assert_eq!(output.status(), ToolOutputStatus::Success);
@@ -124,14 +134,15 @@ fn bridges_sync_calls_to_continuously_running_async_runtime() {
             "docs://original".into(),
             CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert!(
         matches!(resource.data, ash_protocol::ToolOutputArtifactData::Text { text } if text == server.as_str())
     );
 }
 
-#[test]
-fn runtime_status_keeps_only_the_http_origin() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_status_keeps_only_the_http_origin() {
     let definition = McpServerDefinition::new(
         McpServerId::new("plugin:acme/search:mcp:remote").unwrap(),
         "Search",
@@ -148,6 +159,7 @@ fn runtime_status_keeps_only_the_http_origin() {
         McpRuntimeOptions::new("app-server-test", "0"),
         Arc::new(FakeFactory),
     )
+    .await
     .expect("start owner");
 
     assert_eq!(
@@ -158,8 +170,8 @@ fn runtime_status_keeps_only_the_http_origin() {
     assert!(!format!("{:?}", owner.status()).contains("private"));
 }
 
-#[test]
-fn prepared_call_rejects_non_object_arguments_before_dispatch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepared_call_rejects_non_object_arguments_before_dispatch() {
     let server = McpServerId::new("user:mcp:test").unwrap();
     let definition = McpServerDefinition::new(
         server,
@@ -172,6 +184,7 @@ fn prepared_call_rejects_non_object_arguments_before_dispatch() {
         McpRuntimeOptions::new("app-server-test", "0"),
         Arc::new(FakeFactory),
     )
+    .await
     .expect("start owner");
 
     let error = owner
@@ -183,8 +196,8 @@ fn prepared_call_rejects_non_object_arguments_before_dispatch() {
     assert!(error.to_string().contains("JSON object"));
 }
 
-#[test]
-fn tool_activity_is_bound_to_its_frozen_catalog_and_validated_arguments() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tool_activity_is_bound_to_its_frozen_catalog_and_validated_arguments() {
     let definition = McpServerDefinition::new(
         McpServerId::new("user:mcp:activity").unwrap(),
         "Activity",
@@ -196,6 +209,7 @@ fn tool_activity_is_bound_to_its_frozen_catalog_and_validated_arguments() {
         McpRuntimeOptions::new("test", "0"),
         Arc::new(FakeFactory),
     )
+    .await
     .unwrap();
     let name = &owner.definitions()[0].name;
     let presentation = serde_json::json!({"type":"confirmation","presentation":{"type":"extensionsInstall","extensions":["publisher.extension"]}});
@@ -221,8 +235,8 @@ fn tool_activity_is_bound_to_its_frozen_catalog_and_validated_arguments() {
     );
 }
 
-#[test]
-fn dropping_response_future_keeps_runtime_lease_until_worker_settles() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_response_future_keeps_runtime_lease_until_worker_settles() {
     struct Lease(std::sync::mpsc::Sender<()>);
     impl crate::connector::RuntimeInvocationLease for Lease {}
     impl Drop for Lease {
@@ -242,6 +256,7 @@ fn dropping_response_future_keeps_runtime_lease_until_worker_settles() {
         McpRuntimeOptions::new("app-server-test", "0"),
         Arc::new(FakeFactory),
     )
+    .await
     .unwrap();
     let prepared = owner
         .prepare_call(&owner.definitions()[0].name, serde_json::json!({}))

@@ -7,7 +7,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn message_history_processors_share_profile_inputs_across_trusted_authorities() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -63,7 +63,7 @@ async fn message_history_processors_share_profile_inputs_across_trusted_authorit
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn message_history_processor_checks_authority_and_availability_before_decoding() {
     let directory = tempfile::tempdir().unwrap();
     let configured = MessageHistoryRequestProcessor::new(Arc::new(
@@ -117,18 +117,20 @@ async fn message_history_processor_checks_authority_and_availability_before_deco
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn message_history_initialize_capability_matches_rpc_access_for_every_authority() {
     let directory = tempfile::tempdir().unwrap();
-    let configured = crate::tests::server().with_message_history_store(Arc::new(
-        SqliteMessageHistory::open(
-            &directory.path().join("state.db"),
-            MessageHistoryRetention::default(),
-        )
+    let configured = crate::tests::server()
         .await
-        .unwrap(),
-    ));
-    let unavailable = crate::tests::server();
+        .with_message_history_store(Arc::new(
+            SqliteMessageHistory::open(
+                &directory.path().join("state.db"),
+                MessageHistoryRetention::default(),
+            )
+            .await
+            .unwrap(),
+        ));
+    let unavailable = crate::tests::server().await;
     for (server, trusted_error) in [
         (&configured, None),
         (&unavailable, Some("MessageHistoryUnavailable")),
@@ -145,7 +147,7 @@ async fn message_history_initialize_capability_matches_rpc_access_for_every_auth
                     "jsonrpc":"2.0","id":1,"method":"initialize",
                     "params":{"clientInfo":{"name":"message-history-test","version":"1"},"capabilities":{}}
                 }),
-            );
+            ).await;
             assert!(initialized.get("result").is_some(), "{initialized}");
             let contract = &initialized["result"]["capabilities"]["contracts"]["messageHistory"];
             assert_eq!(contract.is_object(), expected_error.is_none());
@@ -159,13 +161,14 @@ async fn message_history_initialize_capability_matches_rpc_access_for_every_auth
                     "jsonrpc":"2.0","id":2,"method":"messageHistory/read",
                     "params":{"before":null,"text":"","kind":null,"limit":20}
                 }),
-            );
+            )
+            .await;
             if let Some(error) = expected_error {
                 assert_eq!(read["error"]["message"], error, "{read}");
             } else {
                 assert_eq!(read["result"]["entries"], json!([]), "{read}");
             }
-            server.close_connection(connection);
+            server.close_connection(connection).await;
         }
     }
 }

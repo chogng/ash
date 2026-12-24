@@ -50,7 +50,7 @@ impl GitHubDeviceOAuthProvider {
         Ok(Self { config, http })
     }
 
-    fn post_form(
+    async fn post_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -69,10 +69,13 @@ impl GitHubDeviceOAuthProvider {
             body,
         )
         .map_err(|_| provider_failure())?;
-        self.http.execute(&request).map_err(|_| provider_failure())
+        self.http
+            .execute(&request)
+            .await
+            .map_err(|_| provider_failure())
     }
 
-    fn account(&self, token: &str) -> Result<GitHubUser, ConnectorOAuthError> {
+    async fn account(&self, token: &str) -> Result<GitHubUser, ConnectorOAuthError> {
         let request = HttpRequest::new(
             HttpMethod::Get,
             USER_URL,
@@ -88,6 +91,7 @@ impl GitHubDeviceOAuthProvider {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| provider_failure())?;
         if !response.is_success() {
             return Err(provider_failure());
@@ -96,16 +100,19 @@ impl GitHubDeviceOAuthProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl ConnectorDeviceOAuthProvider for GitHubDeviceOAuthProvider {
-    fn start(
+    async fn start(
         &self,
         _: &ConnectorDefinition,
     ) -> Result<ConnectorDeviceOAuthGrant, ConnectorOAuthError> {
         let scopes = self.config.scopes.join(" ");
-        let response = self.post_form(
-            DEVICE_CODE_URL,
-            &[("client_id", &self.config.client_id), ("scope", &scopes)],
-        )?;
+        let response = self
+            .post_form(
+                DEVICE_CODE_URL,
+                &[("client_id", &self.config.client_id), ("scope", &scopes)],
+            )
+            .await?;
         if !response.is_success() {
             return Err(provider_failure());
         }
@@ -120,7 +127,7 @@ impl ConnectorDeviceOAuthProvider for GitHubDeviceOAuthProvider {
         })
     }
 
-    fn poll(
+    async fn poll(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorDeviceOAuthPollRequest<'_>,
@@ -128,14 +135,16 @@ impl ConnectorDeviceOAuthProvider for GitHubDeviceOAuthProvider {
         let mut device_code = std::str::from_utf8(request.device_code.expose())
             .map_err(|_| provider_failure())?
             .to_owned();
-        let response = self.post_form(
-            TOKEN_URL,
-            &[
-                ("client_id", &self.config.client_id),
-                ("device_code", &device_code),
-                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ],
-        );
+        let response = self
+            .post_form(
+                TOKEN_URL,
+                &[
+                    ("client_id", &self.config.client_id),
+                    ("device_code", &device_code),
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ],
+            )
+            .await;
         device_code.zeroize();
         let response = response?;
         if !response.is_success() {
@@ -156,7 +165,7 @@ impl ConnectorDeviceOAuthProvider for GitHubDeviceOAuthProvider {
         if access_token.is_empty() {
             return Err(provider_failure());
         }
-        let user = self.account(&access_token)?;
+        let user = self.account(&access_token).await?;
         let account_id =
             ConnectorAccountId::new(user.id.to_string()).map_err(|_| provider_failure())?;
         let display_name = user
@@ -183,7 +192,7 @@ impl ConnectorDeviceOAuthProvider for GitHubDeviceOAuthProvider {
         ))
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ConnectorDefinition,
         _: ConnectorOAuthRefreshRequest,
@@ -194,7 +203,7 @@ impl ConnectorDeviceOAuthProvider for GitHubDeviceOAuthProvider {
         ))
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &ConnectorDefinition,
         _: ConnectorOAuthRevokeRequest,

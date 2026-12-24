@@ -174,7 +174,7 @@ impl ResolvedProviderTarget {
 }
 
 impl ProviderTarget {
-    fn identity(&self) -> Result<Option<String>, ModelProviderError> {
+    async fn identity(&self) -> Result<Option<String>, ModelProviderError> {
         match self {
             Self::ChatGptPlan(auth) => auth
                 .account_id()
@@ -182,6 +182,7 @@ impl ProviderTarget {
             Self::Fixed(_) => Ok(None),
             Self::ChatGpt(auth) => auth
                 .model_execution_identity()
+                .await
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
             Self::Xai(auth) => auth
                 .account_id()
@@ -209,27 +210,7 @@ impl ProviderTarget {
         }
     }
 
-    async fn resolve_for_model_async(
-        &self,
-        model_id: &ModelId,
-        cancellation: &CancellationToken,
-    ) -> Result<ResolvedProviderTarget, ModelProviderError> {
-        match self {
-            Self::Fixed(_) => self.resolve(),
-            Self::ChatGpt(auth) => auth
-                .api_target_async()
-                .await
-                .map(ResolvedProviderTarget::ChatGpt)
-                .map_err(|error| ModelProviderError::Credential(error.to_string())),
-            _ => {
-                let provider = self.clone();
-                let id = model_id.clone();
-                let token = cancellation.clone();
-                credential_task(move || provider.resolve_for_model(&id, &token)).await
-            }
-        }
-    }
-    fn resolve_for_model(
+    async fn resolve_for_model(
         &self,
         model_id: &ModelId,
         cancellation: &CancellationToken,
@@ -237,6 +218,7 @@ impl ProviderTarget {
         match self {
             Self::Glm(auth) => auth
                 .model_api_target(model_id.as_str(), cancellation)
+                .await
                 .map(ResolvedProviderTarget::Glm)
                 .map_err(|error| {
                     if cancellation.is_cancelled() {
@@ -245,19 +227,21 @@ impl ProviderTarget {
                         ModelProviderError::Credential(error.to_string())
                     }
                 }),
-            _ => self.resolve(),
+            _ => self.resolve().await,
         }
     }
 
-    fn resolve(&self) -> Result<ResolvedProviderTarget, ModelProviderError> {
+    async fn resolve(&self) -> Result<ResolvedProviderTarget, ModelProviderError> {
         match self {
             Self::ChatGptPlan(auth) => auth
                 .api_target()
+                .await
                 .map(ResolvedProviderTarget::ChatGptPlan)
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
             Self::Fixed(target) => Ok(ResolvedProviderTarget::Fixed(target.clone())),
             Self::Kimi(auth) => auth
                 .api_target()
+                .await
                 .map(ResolvedProviderTarget::Kimi)
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
             Self::KimiDesktop(desktop) => desktop
@@ -274,10 +258,12 @@ impl ProviderTarget {
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
             Self::Xai(auth) => auth
                 .api_target()
+                .await
                 .map(ResolvedProviderTarget::Xai)
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
             Self::ChatGpt(auth) => auth
                 .api_target()
+                .await
                 .map(ResolvedProviderTarget::ChatGpt)
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
         }
@@ -288,18 +274,13 @@ impl ProviderTarget {
         rejected: &ResolvedProviderTarget,
     ) -> Result<Option<ResolvedProviderTarget>, ModelProviderError> {
         match (self, rejected) {
-            (Self::Xai(auth), ResolvedProviderTarget::Xai(rejected)) => {
-                let auth = auth.clone();
-                let rejected = rejected.clone();
-                credential_task(move || {
-                    auth.recover_unauthorized(&rejected)
-                        .map(|target| target.map(ResolvedProviderTarget::Xai))
-                        .map_err(|error| ModelProviderError::Credential(error.to_string()))
-                })
+            (Self::Xai(auth), ResolvedProviderTarget::Xai(rejected)) => auth
+                .recover_unauthorized(rejected)
                 .await
-            }
+                .map(|target| target.map(ResolvedProviderTarget::Xai))
+                .map_err(|error| ModelProviderError::Credential(error.to_string())),
             (Self::ChatGpt(auth), ResolvedProviderTarget::ChatGpt(rejected)) => auth
-                .recover_unauthorized_async(rejected)
+                .recover_unauthorized(rejected)
                 .await
                 .map(|target| target.map(ResolvedProviderTarget::ChatGpt))
                 .map_err(|error| ModelProviderError::Credential(error.to_string())),
@@ -307,12 +288,12 @@ impl ProviderTarget {
         }
     }
 
-    fn note_rejected(&self, target: &ResolvedProviderTarget) {
+    async fn note_rejected(&self, target: &ResolvedProviderTarget) {
         if let (Self::Xai(auth), ResolvedProviderTarget::Xai(target)) = (self, target) {
-            auth.note_rejected(target);
+            auth.note_rejected(target).await;
         }
         if let (Self::ChatGpt(auth), ResolvedProviderTarget::ChatGpt(target)) = (self, target) {
-            auth.note_rejected(target);
+            auth.note_rejected(target).await;
         }
     }
 }
@@ -366,36 +347,6 @@ impl OperationClient for AttemptClient<'_> {
             self.observe(self.client.execute_async(request, cancellation, sink).await)
         })
     }
-
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.observe(self.client.execute(request))
-    }
-    fn execute_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClientResponse, ClientError> {
-        self.observe(self.client.execute_with_cancellation(request, cancellation))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.observe(self.client.execute_streaming(request, sink))
-    }
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.observe(
-            self.client
-                .execute_streaming_with_cancellation(request, cancellation, sink),
-        )
-    }
 }
 
 impl ModelEventSink for AttemptEvents<'_> {
@@ -426,7 +377,7 @@ pub struct Provider {
 }
 
 impl Provider {
-    fn instantiate(
+    async fn instantiate(
         definition: ProviderDefinition,
         config: NormalizedModelProviderConfig,
         models: ModelsManager,
@@ -505,7 +456,7 @@ impl Provider {
             config,
             models,
             adapter,
-            account_identity: target.identity()?,
+            account_identity: target.identity().await?,
             target,
             remote_measurement,
             client,
@@ -513,7 +464,7 @@ impl Provider {
         })
     }
 
-    fn prepare_request(
+    async fn prepare_request(
         &self,
         model: &Model,
         request: &ModelRequest,
@@ -551,11 +502,11 @@ impl Provider {
                 .effort = effort;
         }
         request.max_output_tokens = request.max_output_tokens.or(self.config.max_output_tokens);
-        let acceleration = self.selected_acceleration(model)?;
+        let acceleration = self.selected_acceleration(model).await?;
         // An explicit request may override the saved choice, but it cannot bypass this
         // connection's option restrictions. Default tiers are not acceleration choices.
         let declared = model.settings.acceleration_options();
-        let available = self.acceleration_options(model)?;
+        let available = self.acceleration_options(model).await?;
         let requested = request
             .service_tier
             .as_deref()
@@ -593,6 +544,7 @@ impl Provider {
         if let ProviderTarget::ChatGpt(auth) = &self.target {
             let access = auth
                 .speed_access()
+                .await
                 .map_err(|error| ModelProviderError::Credential(error.to_string()))?;
             if match request.service_tier.as_deref() {
                 Some("priority") => access.fast == Some(false),
@@ -611,7 +563,7 @@ impl Provider {
         Ok(request)
     }
 
-    fn acceleration_options(
+    async fn acceleration_options(
         &self,
         model: &Model,
     ) -> Result<Vec<ash_protocol::ModelAccelerationOption>, ModelProviderError> {
@@ -619,10 +571,10 @@ impl Provider {
             ProviderTarget::ChatGpt(auth) => Some(auth.as_ref()),
             _ => None,
         };
-        connection_acceleration_options(&self.config, model, auth)
+        connection_acceleration_options(&self.config, model, auth).await
     }
 
-    fn selected_acceleration(
+    async fn selected_acceleration(
         &self,
         model: &Model,
     ) -> Result<Option<ash_protocol::ModelAcceleration>, ModelProviderError> {
@@ -630,7 +582,8 @@ impl Provider {
             return Ok(None);
         };
         if !self
-            .acceleration_options(model)?
+            .acceleration_options(model)
+            .await?
             .iter()
             .any(|entry| &entry.id == option)
         {
@@ -676,35 +629,37 @@ impl Provider {
         self.target.endpoint(self.adapter.endpoint()).protocol()
     }
 
-    pub fn build_model(
+    pub async fn build_model(
         &self,
         model_id: &ModelId,
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError> {
-        let model = self.resolve_model(model_id)?;
+        let model = self.resolve_model(model_id).await?;
         Ok(Arc::new(RegisteredModelInvoker {
             provider: self.clone(),
             model,
         }))
     }
 
-    pub fn complete(
+    pub async fn complete(
         &self,
         model_id: &ModelId,
         request: &ModelRequest,
     ) -> Result<ModelResponse, ModelProviderError> {
         self.complete_with_cancellation(model_id, request, &CancellationSource::new().token())
+            .await
     }
 
-    pub fn complete_with_cancellation(
+    pub async fn complete_with_cancellation(
         &self,
         model_id: &ModelId,
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ModelResponse, ModelProviderError> {
         self.execute_with_cancellation(model_id, request, cancellation, &mut DiscardModelEvents)
+            .await
     }
 
-    pub fn stream_with_cancellation(
+    pub async fn stream_with_cancellation(
         &self,
         model_id: &ModelId,
         request: &ModelRequest,
@@ -718,29 +673,22 @@ impl Provider {
             ));
         }
         self.execute_with_cancellation(model_id, request, cancellation, sink)
+            .await
     }
 
-    fn execute_with_cancellation(
+    async fn execute_with_cancellation(
         &self,
         model_id: &ModelId,
         request: &ModelRequest,
         cancellation: &CancellationToken,
         sink: &mut dyn ModelEventSink,
     ) -> Result<ModelResponse, ModelProviderError> {
-        let model = self.resolve_model(model_id)?;
-        self.execute_model_with_cancellation(&model, request, cancellation, sink)
+        let model = self.resolve_model(model_id).await?;
+        self.execute_model_async(&model, request, cancellation, sink)
+            .await
     }
 
     // Bound runtimes use their captured metadata; discovery cannot rewrite an accepted call.
-    fn execute_model_with_cancellation(
-        &self,
-        model: &Model,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        ash_async_utils::block_on(self.execute_model_async(model, request, cancellation, sink))
-    }
 
     async fn execute_model_async(
         &self,
@@ -756,12 +704,12 @@ impl Provider {
         );
         let result = async {
             // Catalog metadata is frozen; credentials remain revocable for every invocation.
-            self.ensure_account_async().await?;
-            let request = self.prepare_request(model, request)?;
+            self.ensure_account().await?;
+            let request = self.prepare_request(model, request).await?;
             check_cancellation(cancellation)?;
             let target = self
                 .target
-                .resolve_for_model_async(&model.id, cancellation)
+                .resolve_for_model(&model.id, cancellation)
                 .await?;
             check_cancellation(cancellation)?;
             target.ensure_account(&self.account_identity)?;
@@ -813,12 +761,12 @@ impl Provider {
                             | ModelProviderError::Api(ash_api::ApiError::HttpStatus(401)))
                     ) && retry_client.was_unauthorized()
                     {
-                        self.target.note_rejected(&renewed);
+                        self.target.note_rejected(&renewed).await;
                     }
                     check_cancellation(cancellation)?;
                     return response;
                 }
-                self.target.note_rejected(&target);
+                self.target.note_rejected(&target).await;
             }
             check_cancellation(cancellation)?;
             response
@@ -903,7 +851,7 @@ impl Provider {
                 .await
             }
             ModelOutputTransport::Unary => endpoint
-                .complete_with_options_async(target, model, &request, options, client, cancellation)
+                .complete_with_options(target, model, &request, options, client, cancellation)
                 .await
                 .map_err(Into::into),
         }?;
@@ -915,11 +863,11 @@ impl Provider {
         Ok(response)
     }
 
-    pub fn input_token_measurement_capability(
+    pub async fn input_token_measurement_capability(
         &self,
         model_id: &ModelId,
     ) -> Result<ContextTokenMeasurementCapability, ModelProviderError> {
-        let model = self.resolve_model(model_id)?;
+        let model = self.resolve_model(model_id).await?;
         Ok(self.model_input_token_measurement_capability(&model))
     }
 
@@ -935,18 +883,15 @@ impl Provider {
         }
     }
 
-    pub fn measure_input_with_cancellation(
+    pub async fn measure_input_with_cancellation(
         &self,
         model_id: &ModelId,
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        let model = self.resolve_model(model_id)?;
-        ash_async_utils::block_on(self.measure_model_with_cancellation(
-            &model,
-            request,
-            cancellation,
-        ))
+        let model = self.resolve_model(model_id).await?;
+        self.measure_model_with_cancellation(&model, request, cancellation)
+            .await
     }
 
     async fn measure_model_with_cancellation(
@@ -955,8 +900,8 @@ impl Provider {
         request: &ModelRequest,
         cancellation: &CancellationToken,
     ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        self.ensure_account_async().await?;
-        let request = self.prepare_request(model, request)?;
+        self.ensure_account().await?;
+        let request = self.prepare_request(model, request).await?;
         check_cancellation(cancellation)?;
         let target = match &self.remote_measurement {
             RemoteMeasurement::Enabled(target) => target.clone(),
@@ -1000,15 +945,8 @@ impl Provider {
         }
     }
 
-    async fn ensure_account_async(&self) -> Result<(), ModelProviderError> {
-        if matches!(self.target, ProviderTarget::Fixed(_)) {
-            return self.ensure_account();
-        }
-        let provider = self.clone();
-        credential_task(move || provider.ensure_account()).await
-    }
-    fn ensure_account(&self) -> Result<(), ModelProviderError> {
-        if self.target.identity()? != self.account_identity {
+    async fn ensure_account(&self) -> Result<(), ModelProviderError> {
+        if self.target.identity().await? != self.account_identity {
             return Err(ModelProviderError::Credential(
                 "the connection account changed or is no longer ready".into(),
             ));
@@ -1016,8 +954,8 @@ impl Provider {
         Ok(())
     }
 
-    fn resolve_model(&self, model_id: &ModelId) -> Result<Model, ModelProviderError> {
-        self.ensure_account()?;
+    async fn resolve_model(&self, model_id: &ModelId) -> Result<Model, ModelProviderError> {
+        self.ensure_account().await?;
         let model_ref = ModelRef::new(self.definition.id.clone(), model_id.clone());
         // The provider registry seeds built-in membership independently of remote listings.
         // Resolve through its catalog so every transport observes the same declarations.
@@ -1112,11 +1050,14 @@ impl ModelProviderRuntime {
     }
 
     /// Admits subscription dictation independently of the selected text model or API key.
-    pub fn codex_dictation(&self) -> Result<ash_chatgpt::ChatGptDictation, ModelProviderError> {
+    pub async fn codex_dictation(
+        &self,
+    ) -> Result<ash_chatgpt::ChatGptDictation, ModelProviderError> {
         let auth = self.chatgpt_oauth.as_ref().ok_or_else(|| {
             ModelProviderError::Credential("CodexDictationAuthenticationRequired".into())
         })?;
         ash_chatgpt::ChatGptDictation::new(Arc::clone(auth))
+            .await
             .map_err(|error| ModelProviderError::Credential(error.to_string()))
     }
 
@@ -1137,15 +1078,15 @@ impl ModelProviderRuntime {
     /// Readiness proves local credentials only; upstream plan eligibility is checked by the call.
     /// Unreadable credentials make only their connection unready. Binding that connection
     /// directly still reports its credential error instead of changing authentication or storage.
-    pub fn preferred_connections(
+    pub async fn preferred_connections(
         &self,
         configs: &BTreeMap<ash_protocol::ModelConnectionId, ModelProviderConfig>,
     ) -> Result<BTreeMap<ProviderId, ModelProviderConfig>, ModelProviderError> {
-        Ok(self.resolve_connection_selection(configs)?.preferred)
+        Ok(self.resolve_connection_selection(configs).await?.preferred)
     }
 
     /// Explains the same profile-level selection used to bind an automatic invocation.
-    pub fn resolve_connection_selection(
+    pub async fn resolve_connection_selection(
         &self,
         configs: &BTreeMap<ash_protocol::ModelConnectionId, ModelProviderConfig>,
     ) -> Result<ProviderConnectionResolution, ModelProviderError> {
@@ -1169,7 +1110,10 @@ impl ModelProviderRuntime {
                     .as_ref()
                     .is_some_and(|auth| auth.account_id().is_ok_and(|id| id.is_some())),
                 "chatgpt-subscription" => match &runtime.chatgpt_oauth {
-                    Some(auth) => auth.model_execution_identity().is_ok_and(|id| id.is_some()),
+                    Some(auth) => auth
+                        .model_execution_identity()
+                        .await
+                        .is_ok_and(|id| id.is_some()),
                     None => false,
                 },
                 "kimi-subscription" => match &runtime.kimi_oauth {
@@ -1360,14 +1304,14 @@ impl ModelProviderRuntime {
         self
     }
 
-    pub fn read_kimi_desktop_usage(
+    pub async fn read_kimi_desktop_usage(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<ash_kimi::DesktopUsage, ash_kimi::KimiError> {
         let Some(desktop) = &self.kimi_desktop else {
             return Ok(ash_kimi::DesktopUsage::default());
         };
-        desktop.read_usage(self.client.as_ref(), cancellation)
+        desktop.read_usage(self.client.as_ref(), cancellation).await
     }
 
     fn kimi_desktop_connection(&self) -> Result<&KimiDesktop, ModelProviderError> {
@@ -1376,19 +1320,21 @@ impl ModelProviderRuntime {
         })
     }
 
-    pub fn set_kimi_desktop_renewal(
+    pub async fn set_kimi_desktop_renewal(
         &self,
         scope: &str,
         enabled: bool,
     ) -> Result<(), ModelProviderError> {
         self.kimi_desktop_connection()?
             .set_membership_renewal(scope, enabled)
+            .await
             .map_err(|error| ModelProviderError::Credential(error.to_string()))
     }
 
-    pub fn set_kimi_desktop_reuse(&self, enabled: bool) -> Result<(), ModelProviderError> {
+    pub async fn set_kimi_desktop_reuse(&self, enabled: bool) -> Result<(), ModelProviderError> {
         self.kimi_desktop_connection()?
             .set_reuse_enabled(enabled)
+            .await
             .map_err(|error| ModelProviderError::Credential(error.to_string()))
     }
 
@@ -1408,16 +1354,6 @@ impl ModelProviderRuntime {
         self
     }
 
-    /// Invokes a small request against an unsaved connection, or discovers its model IDs.
-    /// The optional key is used only for this call; stored credentials are never changed.
-    pub fn probe_connection(
-        &self,
-        config: &ModelProviderConfig,
-        api_key: Option<Vec<u8>>,
-        model: Option<&str>,
-    ) -> Result<Option<Vec<String>>, ModelProviderError> {
-        ash_async_utils::block_on(self.probe_connection_async(config, api_key, model))
-    }
     pub async fn probe_connection_async(
         &self,
         config: &ModelProviderConfig,
@@ -1433,19 +1369,18 @@ impl ModelProviderRuntime {
                 .map_err(|error| ModelProviderError::InvalidRequest(error.to_string()))?;
             let runtime = self.clone();
             let config = config.clone();
-            let (provider, info) = credential_task(move || {
-                let provider = runtime.instantiate(&config)?;
-                let info = match runtime.catalog_binding(&config)? {
+            let (provider, info) = {
+                let provider = runtime.instantiate(&config).await?;
+                let info = match runtime.catalog_binding(&config).await? {
                     Some(binding) => provider
                         .models
                         .resolve(binding.scope(), &id, &ModelRequirements::agent())
                         .map(|entry| entry.entry().info().clone())
                         .map_err(model_resolution_error)?,
-                    None => provider.resolve_model(&id)?,
+                    None => provider.resolve_model(&id).await?,
                 };
-                Ok((provider, info))
-            })
-            .await?;
+                (provider, info)
+            };
             let mut request = ModelRequest::text("Reply with OK.");
             request.max_output_tokens = Some(1024);
             provider
@@ -1521,7 +1456,7 @@ impl ModelProviderRuntime {
                     }
                     ModelOutputTransport::Unary => {
                         endpoint
-                            .complete_with_options_async(
+                            .complete_with_options(
                                 &target,
                                 model,
                                 &request,
@@ -1620,7 +1555,7 @@ impl ModelProviderRuntime {
     }
 
     /// Resolves a dynamic model catalog source for one immutable provider configuration.
-    pub fn catalog_binding(
+    pub async fn catalog_binding(
         &self,
         config: &ModelProviderConfig,
     ) -> Result<Option<ModelCatalogBinding>, ModelProviderError> {
@@ -1653,19 +1588,16 @@ impl ModelProviderRuntime {
         if normalized.access_mode == ProviderAccessMode::Subscription
             && normalized.provider.as_str() == "openai"
         {
-            return self
-                .chatgpt_oauth
-                .as_ref()
-                .map(|auth| {
-                    crate::catalog::chatgpt_catalog_binding(
-                        &normalized,
-                        Arc::clone(auth),
-                        Arc::clone(&self.client),
-                        self.diagnostics.clone(),
-                    )
-                })
-                .transpose()
-                .map(Option::flatten);
+            let Some(auth) = &self.chatgpt_oauth else {
+                return Ok(None);
+            };
+            return crate::catalog::chatgpt_catalog_binding(
+                &normalized,
+                Arc::clone(auth),
+                Arc::clone(&self.client),
+                self.diagnostics.clone(),
+            )
+            .await;
         }
         if normalized.access_mode == ProviderAccessMode::Subscription
             && normalized.provider.as_str() == "kimi"
@@ -1785,18 +1717,18 @@ impl ModelProviderRuntime {
         }
     }
 
-    pub fn instantiate(
+    pub async fn instantiate(
         &self,
         config: &ModelProviderConfig,
     ) -> Result<Provider, ModelProviderError> {
         let runtime = self.with_configs([config])?;
         let normalized = runtime.configs.normalize(config)?;
-        runtime.instantiate_normalized(normalized)
+        runtime.instantiate_normalized(normalized).await
     }
 
     /// Effective choices combine model capability, connection restrictions and current account
     /// permissions. Reading this list never fetches an endpoint or persists account permissions.
-    pub fn acceleration_options(
+    pub async fn acceleration_options(
         &self,
         config: &ModelProviderConfig,
         model: &Model,
@@ -1806,36 +1738,40 @@ impl ModelProviderRuntime {
         }
         let runtime = self.with_configs([config])?;
         let normalized = runtime.configs.normalize(config)?;
-        connection_acceleration_options(&normalized, model, runtime.chatgpt_oauth.as_deref())
+        connection_acceleration_options(&normalized, model, runtime.chatgpt_oauth.as_deref()).await
     }
 
-    pub fn model_info(
+    pub async fn model_info(
         &self,
         config: &ModelProviderConfig,
         model: &ModelRef,
     ) -> Result<Model, ModelProviderError> {
         let runtime = self.with_configs([config])?;
         let normalized = runtime.configs.normalize_for(config, &model.provider)?;
-        let connection = runtime.connection(&normalized)?;
+        let connection = runtime.connection(&normalized).await?;
         runtime
-            .instantiate_normalized_with_connection(normalized, connection)?
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?
             .resolve_model(&model.model)
+            .await
     }
 
-    pub fn build_model(
+    pub async fn build_model(
         &self,
         config: &ModelProviderConfig,
         model_ref: &ModelRef,
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError> {
         let runtime = self.with_configs([config])?;
         let normalized = runtime.configs.normalize_for(config, &model_ref.provider)?;
-        let connection = runtime.connection(&normalized)?;
+        let connection = runtime.connection(&normalized).await?;
         runtime
-            .instantiate_normalized_with_connection(normalized, connection)?
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?
             .build_model(&model_ref.model)
+            .await
     }
 
-    pub fn complete(
+    pub async fn complete(
         &self,
         config: &ModelProviderConfig,
         model_ref: &ModelRef,
@@ -1843,21 +1779,24 @@ impl ModelProviderRuntime {
     ) -> Result<ModelResponse, ModelProviderError> {
         let runtime = self.with_configs([config])?;
         let normalized = runtime.configs.normalize_for(config, &model_ref.provider)?;
-        let connection = runtime.connection(&normalized)?;
+        let connection = runtime.connection(&normalized).await?;
         runtime
-            .instantiate_normalized_with_connection(normalized, connection)?
+            .instantiate_normalized_with_connection(normalized, connection)
+            .await?
             .complete(&model_ref.model, request)
+            .await
     }
 
-    fn instantiate_normalized(
+    async fn instantiate_normalized(
         &self,
         normalized: NormalizedModelProviderConfig,
     ) -> Result<Provider, ModelProviderError> {
-        let connection = self.connection(&normalized)?;
+        let connection = self.connection(&normalized).await?;
         self.instantiate_normalized_with_connection(normalized, connection)
+            .await
     }
 
-    fn instantiate_normalized_with_connection(
+    async fn instantiate_normalized_with_connection(
         &self,
         normalized: NormalizedModelProviderConfig,
         connection: ProviderConnection,
@@ -1873,12 +1812,13 @@ impl ModelProviderRuntime {
             self.models.clone(),
             self.client.clone(),
             connection,
-        )?;
+        )
+        .await?;
         provider.diagnostics = self.diagnostics.clone();
         Ok(provider)
     }
 
-    fn connection(
+    async fn connection(
         &self,
         normalized: &NormalizedModelProviderConfig,
     ) -> Result<ProviderConnection, ModelProviderError> {
@@ -1900,6 +1840,7 @@ impl ModelProviderRuntime {
                     )
                 })?;
                 auth.api_target()
+                    .await
                     .map_err(|error| ModelProviderError::Credential(error.to_string()))?;
                 Ok(ProviderConnection::ChatGptPlan {
                     auth: Arc::clone(auth),
@@ -1926,6 +1867,7 @@ impl ModelProviderRuntime {
                     ModelProviderError::Credential("Kimi Code OAuth is unavailable".into())
                 })?;
                 auth.api_target()
+                    .await
                     .map_err(|error| ModelProviderError::Credential(error.to_string()))?;
                 Ok(ProviderConnection::Kimi {
                     auth: Arc::clone(auth),
@@ -1957,6 +1899,7 @@ impl ModelProviderRuntime {
                     ModelProviderError::Credential("ChatGPT OAuth is unavailable".into())
                 })?;
                 auth.api_target()
+                    .await
                     .map_err(|error| ModelProviderError::Credential(error.to_string()))?;
                 // Keep the authority so each invocation still observes token rotation and logout.
                 Ok(ProviderConnection::ChatGpt {
@@ -2120,30 +2063,17 @@ pub type ModelFuture<'a> =
 /// state or mutable product configuration; a newly resolved invoker is used when configuration
 /// changes should affect a later invocation.
 pub trait ModelInvoker: Send + Sync {
-    fn supports_async(&self) -> bool {
-        false
-    }
+    /// Runs one cancellation-bound invocation and forwards deltas when a sink is present.
     fn execute_async<'a>(
         &'a self,
         request: &'a ModelRequest,
         cancellation: &'a CancellationToken,
         sink: Option<&'a mut dyn ModelEventSink>,
-    ) -> ModelFuture<'a> {
-        Box::pin(async move {
-            match sink {
-                Some(sink) => self.stream_with_cancellation(request, cancellation, sink),
-                None => self.invoke_with_cancellation(request, cancellation),
-            }
-        })
-    }
+    ) -> ModelFuture<'a>;
 
     /// Returns image limits belonging to this immutable provider/model selection.
     fn image_input_policy(&self) -> PromptImageDetailLimits {
         PromptImageDetailLimits::default()
-    }
-
-    fn invoke(&self, request: &ModelRequest) -> Result<ModelResponse, ModelProviderError> {
-        self.invoke_with_cancellation(request, &CancellationSource::new().token())
     }
 
     /// Reports whether this immutable runtime uses a native provider stream or a unary call.
@@ -2154,57 +2084,17 @@ pub trait ModelInvoker: Send + Sync {
         ContextTokenMeasurementCapability::Unavailable
     }
 
-    /// Measures one fully assembled request using a fresh compatibility cancellation scope.
-    fn measure_input(
-        &self,
-        request: &ModelRequest,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        self.measure_input_with_cancellation(request, &CancellationSource::new().token())
-    }
-
-    /// Measures input tokens within one caller-owned cancellation scope.
-    ///
-    /// Implementations that declare a remote capability must override this method and
-    /// measure the same canonical request snapshot that will be passed to invocation.
-    fn measure_input_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        check_cancellation(cancellation)?;
-        Ok(ContextTokenMeasurementOutcome::Unavailable)
-    }
-
+    /// Measures the same canonical request as execution using caller-owned cancellation.
     fn measure_input_async<'a>(
         &'a self,
-        request: &'a ModelRequest,
+        _: &'a ModelRequest,
         cancellation: &'a CancellationToken,
     ) -> MeasurementFuture<'a> {
-        Box::pin(async move { self.measure_input_with_cancellation(request, cancellation) })
+        Box::pin(async move {
+            check_cancellation(cancellation)?;
+            Ok(ContextTokenMeasurementOutcome::Unavailable)
+        })
     }
-    /// Returns the final result of the same invocation used for incremental output.
-    /// Explicitly unary runtimes override this method and reject stream requests.
-    fn invoke_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        check_cancellation(cancellation)?;
-        let response =
-            self.stream_with_cancellation(request, cancellation, &mut DiscardModelEvents)?;
-        check_cancellation(cancellation)?;
-        Ok(response)
-    }
-
-    /// Delivers incremental output before completion and returns the authoritative final result.
-    /// Implementations propagate cancellation and receiver errors. A unary runtime must return
-    /// an unsupported error rather than turn a completed response into incremental events.
-    fn stream_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError>;
 }
 
 /// Resolves declarative provider configuration into immutable Ash model runtimes.
@@ -2212,20 +2102,22 @@ pub trait ModelInvoker: Send + Sync {
 /// Implementations must validate and normalize configuration before creating runtime state,
 /// resolve the provider-specific API adapter and endpoint, and keep transport or client state out
 /// of the serializable configuration layer.
+#[async_trait::async_trait]
 pub trait ModelProvider: Send + Sync {
-    fn runtime(
+    async fn runtime(
         &self,
         request: ModelRuntimeRequest,
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError>;
 }
 
+#[async_trait::async_trait]
 impl ModelProvider for ModelProviderRuntime {
-    fn runtime(
+    async fn runtime(
         &self,
         request: ModelRuntimeRequest,
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError> {
         let Some(info) = request.info else {
-            return self.build_model(&request.config, &request.model);
+            return self.build_model(&request.config, &request.model).await;
         };
         if info.id != request.model.model {
             return Err(ModelProviderError::InvalidRequest(
@@ -2239,10 +2131,10 @@ impl ModelProvider for ModelProviderRuntime {
         let normalized = runtime
             .configs
             .normalize_for(&request.config, &request.model.provider)?;
-        let provider = runtime.instantiate_normalized(normalized)?;
+        let provider = runtime.instantiate_normalized(normalized).await?;
         // The caller supplies a catalog-validated identity, including models learned by discovery.
         // Static membership cannot validate an account-scoped discovered model.
-        provider.ensure_account()?;
+        provider.ensure_account().await?;
         Ok(Arc::new(RegisteredModelInvoker {
             provider,
             model: info,
@@ -2256,9 +2148,6 @@ struct RegisteredModelInvoker {
 }
 
 impl ModelInvoker for RegisteredModelInvoker {
-    fn supports_async(&self) -> bool {
-        true
-    }
     fn execute_async<'a>(
         &'a self,
         request: &'a ModelRequest,
@@ -2287,36 +2176,8 @@ impl ModelInvoker for RegisteredModelInvoker {
         self.provider.adapter.image_input_policy(&self.model)
     }
 
-    fn invoke_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        self.provider.execute_model_with_cancellation(
-            &self.model,
-            request,
-            cancellation,
-            &mut DiscardModelEvents,
-        )
-    }
-
     fn output_transport(&self) -> ModelOutputTransport {
         self.provider.definition.output_transport
-    }
-
-    fn stream_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        if self.output_transport() == ModelOutputTransport::Unary {
-            return Err(ModelProviderError::Unavailable(
-                "the configured model endpoint does not support streaming".into(),
-            ));
-        }
-        self.provider
-            .execute_model_with_cancellation(&self.model, request, cancellation, sink)
     }
 
     fn input_token_measurement_capability(&self) -> ContextTokenMeasurementCapability {
@@ -2324,13 +2185,6 @@ impl ModelInvoker for RegisteredModelInvoker {
             .model_input_token_measurement_capability(&self.model)
     }
 
-    fn measure_input_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        ash_async_utils::block_on(self.measure_input_async(request, cancellation))
-    }
     fn measure_input_async<'a>(
         &'a self,
         request: &'a ModelRequest,
@@ -2365,14 +2219,16 @@ impl ModelInvoker for UnavailableModel {
         ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        cancellation: &CancellationToken,
-        _: &mut dyn ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        check_cancellation(cancellation)?;
-        Err(self.error.clone())
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        _: Option<&'a mut dyn ModelEventSink>,
+    ) -> ModelFuture<'a> {
+        Box::pin(async move {
+            check_cancellation(cancellation)?;
+            Err(self.error.clone())
+        })
     }
 }
 
@@ -2384,35 +2240,39 @@ impl ModelInvoker for EchoModel {
         ModelOutputTransport::NativeStreaming
     }
 
-    fn stream_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        check_cancellation(cancellation)?;
-        let prompt = request
-            .input
-            .iter()
-            .rev()
-            .find_map(|item| match item {
-                InputItem::Message(message) => message.content.iter().find_map(|content| {
-                    let ContentPart::Text(text) = content else {
-                        return None;
-                    };
-                    Some(text.as_str())
-                }),
-                InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ModelEventSink>,
+    ) -> ModelFuture<'a> {
+        Box::pin(async move {
+            check_cancellation(cancellation)?;
+            let prompt = request
+                .input
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    InputItem::Message(message) => message.content.iter().find_map(|content| {
+                        let ContentPart::Text(text) = content else {
+                            return None;
+                        };
+                        Some(text.as_str())
+                    }),
+                    InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+                })
+                .unwrap_or_default();
+            let text = format!("Ash: {prompt}");
+            if let Some(sink) = sink {
+                sink.emit(ModelStreamEvent::TextDelta(text.clone()))?;
+            }
+            check_cancellation(cancellation)?;
+            Ok(ModelResponse {
+                output: vec![OutputItem::Text(text)],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
             })
-            .unwrap_or_default();
-        let text = format!("Ash: {prompt}");
-        sink.emit(ModelStreamEvent::TextDelta(text.clone()))?;
-        check_cancellation(cancellation)?;
-        Ok(ModelResponse {
-            output: vec![OutputItem::Text(text)],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
         })
     }
 }
@@ -2446,7 +2306,7 @@ async fn stream_endpoint(
         failure: None,
     };
     let response = endpoint
-        .stream_with_options_async(
+        .stream_with_options(
             target,
             model,
             request,
@@ -2479,7 +2339,7 @@ impl ApiStreamSink for ProviderApiStreamSink<'_> {
     }
 }
 
-fn connection_acceleration_options(
+async fn connection_acceleration_options(
     config: &NormalizedModelProviderConfig,
     model: &Model,
     auth: Option<&ChatGptOAuth>,
@@ -2489,6 +2349,7 @@ fn connection_acceleration_options(
         let access = match auth {
             Some(auth) => auth
                 .speed_access()
+                .await
                 .map_err(|error| ModelProviderError::Credential(error.to_string()))?,
             None => ash_chatgpt::ChatGptSpeedAccess {
                 fast: None,
@@ -2513,9 +2374,6 @@ pub type MeasurementFuture<'a> = std::pin::Pin<
 async fn credential_task<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, ModelProviderError> + Send + 'static,
 ) -> Result<T, ModelProviderError> {
-    if tokio::runtime::Handle::try_current().is_err() {
-        return task();
-    }
     tokio::task::spawn_blocking(task)
         .await
         .map_err(|_| ModelProviderError::Credential("credential task stopped".into()))?

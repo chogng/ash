@@ -24,6 +24,7 @@ ash-file-access = { workspace = true }
 ash-protocol = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tempfile.workspace = true
 pretty_assertions = { workspace = true }
 

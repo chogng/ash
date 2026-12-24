@@ -1,7 +1,7 @@
 use crate::ALGORITHM;
 use crate::Failure;
 use crate::valid_key_id;
-use ash_http_client::HttpClient;
+use ash_http_client::BlockingHttpClient;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;

@@ -11,8 +11,6 @@ use protocol::ThreadId;
 use sqlx::Connection;
 use sqlx::Row;
 use std::path::Path;
-use std::sync::Mutex;
-use std::time::Duration;
 
 // Version 5 is already recorded in current profiles. Its request rewrite has been removed.
 const QUEUE_SCHEMA_VERSION: u32 = 6;
@@ -54,27 +52,16 @@ pub struct QueueChange {
 
 pub struct QueueStore {
     connection: Database,
-    wake: std::sync::Condvar,
-    signal: Mutex<u64>,
+    wake: ash_async_utils::Notify,
 }
 
 impl QueueStore {
     pub fn wake(&self) {
-        let mut signal = self.signal.lock().expect("queue wake lock poisoned");
-        *signal = signal.wrapping_add(1);
-        self.wake.notify_all();
-    }
-    pub(crate) fn wake_generation(&self) -> u64 {
-        *self.signal.lock().expect("queue wake lock poisoned")
+        self.wake.notify();
     }
 
-    pub(crate) fn wait(&self, observed: u64, timeout: Duration) {
-        let signal = self.signal.lock().expect("queue wake lock poisoned");
-        drop(
-            self.wake
-                .wait_timeout_while(signal, timeout, |signal| *signal == observed)
-                .expect("queue wake lock poisoned"),
-        );
+    pub(crate) fn listen(&self) -> impl std::future::Future<Output = ()> + Send + use<> {
+        self.wake.listen()
     }
 
     pub async fn open(path: &Path) -> Result<Self, QueueError> {
@@ -119,8 +106,7 @@ impl QueueStore {
         drop(connection);
         Ok(Self {
             connection: db,
-            wake: std::sync::Condvar::new(),
-            signal: Mutex::new(0),
+            wake: ash_async_utils::Notify::default(),
         })
     }
 

@@ -19,9 +19,12 @@ protocol = { package = "ash-protocol", path = "../../protocol" }
 guardian-context = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["wait"] }
+async-utils = { package = "ash-async-utils", path = "../../async-utils", features = ["runtime"] }
 action-policy = { package = "ash-action-policy", path = "../../action-policy" }
 sandboxing = { package = "ash-sandboxing", path = "../../sandboxing" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

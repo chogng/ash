@@ -94,8 +94,8 @@ fn approved_command_with_protected_metadata_uses_scoped_windows_authority() {
     }
 }
 
-#[test]
-fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
     let directory = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(directory.path()).unwrap();
     let grant = ash_file_access::Grant::for_environment(
@@ -157,7 +157,8 @@ fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
         crate::tool_composition::executor::assert_managed_sandbox_execution(
             command,
             Arc::clone(&shell.reviewer),
-        );
+        )
+        .await;
     }
 }
 

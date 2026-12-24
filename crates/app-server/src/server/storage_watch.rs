@@ -14,29 +14,17 @@ use ash_file_watcher::WatchPath;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
-use tokio::sync::oneshot;
 
 #[derive(Debug)]
 pub(super) struct StorageWatch {
     roots: Vec<PathBuf>,
     ignored: PathBuf,
-    shutdown: Option<oneshot::Sender<()>>,
-    thread: Option<thread::JoinHandle<()>>,
+    worker: crate::host_runtime::Worker,
 }
 
-impl Drop for StorageWatch {
-    fn drop(&mut self) {
-        self.shutdown.take();
-        if let Some(worker) = self.thread.take() {
-            let _ = worker.join();
-        }
-    }
-}
-
-pub(super) fn subscribe(
+pub(super) async fn subscribe(
+    executor: &tokio::runtime::Handle,
     connection: &ConnectionState,
     profile: &Path,
     worktrees: &Path,
@@ -67,39 +55,49 @@ pub(super) fn subscribe(
         if state.closed || cancellation.is_cancelled() {
             return false;
         }
-        if state.storage_watch.as_ref().is_some_and(|watch| {
-            watch.roots == distinct
-                && watch.ignored == ignored
-                && watch.thread.as_ref().is_some_and(|t| !t.is_finished())
+        if state.watches.storage.as_ref().is_some_and(|watch| {
+            watch.roots == distinct && watch.ignored == ignored && watch.worker.is_running()
         }) {
             return true;
         }
     }
     // Register before scanning. Never join a retired watcher under the connection lock.
     let next = StorageWatch::start(
+        executor,
         distinct,
         ignored.to_owned(),
         connection.outbound_notifications.downgrade(),
-    );
+    )
+    .await;
     let watching = next.is_some();
-    let mut state = connection_state(connection);
-    if state.closed || cancellation.is_cancelled() {
-        return false;
+    let (retired, watching) = {
+        let mut state = connection_state(connection);
+        if state.closed || cancellation.is_cancelled() {
+            (next, false)
+        } else {
+            (
+                std::mem::replace(&mut state.watches.storage, next),
+                watching,
+            )
+        }
+    };
+    if let Some(watch) = retired {
+        watch.shutdown().await;
     }
-    let previous = std::mem::replace(&mut state.storage_watch, next);
-    drop(state);
-    drop(previous);
     watching
 }
 
 impl StorageWatch {
-    fn start(
+    pub(super) async fn shutdown(self) {
+        self.worker.shutdown().await;
+    }
+
+    async fn start(
+        executor: &tokio::runtime::Handle,
         roots: Vec<PathBuf>,
         ignored: PathBuf,
         queue: NotificationQueueHandle,
     ) -> Option<Self> {
-        let (shutdown, mut stop) = oneshot::channel();
-        let (ready, started) = mpsc::channel();
         let paths = roots
             .iter()
             .map(|p| WatchPath {
@@ -108,61 +106,46 @@ impl StorageWatch {
             })
             .collect();
         let state_file = ignored.clone();
-        let thread = thread::Builder::new()
-            .name("ash-storage-watch".into())
-            .spawn(move || {
-                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
-                    .build()
-                else {
-                    return;
-                };
-                runtime.block_on(async move {
-                    let Ok(watcher) = FileWatcher::new() else {
-                        return;
-                    };
-                    let watcher = Arc::new(watcher);
-                    let (subscriber, receiver) = watcher.add_subscriber();
-                    let Ok(_lease) = subscriber.register_paths(paths) else {
-                        return;
-                    };
-                    let mut receiver =
-                        DebouncedWatchReceiver::new(receiver, Duration::from_millis(100));
-                    if ready.send(()).is_err() {
-                        return;
-                    }
-                    loop {
-                        let event = tokio::select! {
-                            _=&mut stop=>break,
-                            event=receiver.recv()=>event,
-                        };
-                        if let Some(FileWatcherEvent::PathsChanged { paths }) = &event
-                            && paths
-                                .iter()
-                                .all(|path| is_estimate_write(path, &state_file))
-                        {
-                            continue;
-                        }
-                        let Some(queue) = queue.upgrade() else { break };
-                        queue.push(notification(
-                            ServerNotificationMethod::StorageChanged,
-                            &EmptyParams {},
-                        ));
-                        if event.is_none() {
-                            break;
-                        }
-                    }
-                });
+        let (subscriber, registration, receiver) = executor
+            .spawn_blocking(move || {
+                let watcher = Arc::new(FileWatcher::new().ok()?);
+                let (subscriber, receiver) = watcher.add_subscriber();
+                let registration = subscriber.register_paths(paths).ok()?;
+                Some((subscriber, registration, receiver))
             })
-            .ok()?;
-        let watch = Self {
+            .await
+            .ok()??;
+        let worker = crate::host_runtime::spawn_worker(executor, |stop| async move {
+            let mut receiver = DebouncedWatchReceiver::new(receiver, Duration::from_millis(100));
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    event = receiver.recv() => event,
+                };
+                if let Some(FileWatcherEvent::PathsChanged { paths }) = &event
+                    && paths
+                        .iter()
+                        .all(|path| is_estimate_write(path, &state_file))
+                {
+                    continue;
+                }
+                let Some(queue) = queue.upgrade() else { break };
+                queue.push(notification(
+                    ServerNotificationMethod::StorageChanged,
+                    &EmptyParams {},
+                ));
+                if event.is_none() {
+                    break;
+                }
+            }
+            tokio::task::block_in_place(|| drop((registration, subscriber)));
+        });
+        Some(Self {
             roots,
             ignored,
-            shutdown: Some(shutdown),
-            thread: Some(thread),
-        };
-        started.recv().ok()?;
-        Some(watch)
+            worker,
+        })
     }
 }
 

@@ -3,10 +3,11 @@ use crate::tests::initialize;
 use crate::tests::server;
 use ash_core::ToolService;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn context_read_routes_initial_and_thread_inspections_and_checks_session_membership() {
     let profile = tempfile::tempdir().unwrap();
     let server = server()
+        .await
         .with_tool_service(
             std::sync::Arc::new(InspectionTools),
             std::sync::Arc::new(InspectionPolicy),
@@ -15,25 +16,26 @@ async fn context_read_routes_initial_and_thread_inspections_and_checks_session_m
             ash_config::ConfigStore::open(&profile.path().join("config.sqlite3")).unwrap(),
         ));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let policy = serde_json::json!({"mode": "handoff", "bufferTokens": 16384, "stateTokens": 8192});
     let updated = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc": "2.0", "id": 21, "method": "config/update", "params": {"commandId": "handoff", "expectedRevision": 0, "context": policy}}),
-    );
+    ).await;
     assert_eq!(updated["result"]["revision"], 1, "{updated}");
     let config = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc": "2.0", "id": 22, "method": "config/read", "params": {}}),
-    );
+    )
+    .await;
     assert_eq!(config["result"]["context"], policy);
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "context/read", "params": { "detail": "usage", "scope": { "type": "environment" } } }),
-    );
+    ).await;
     assert!(read.get("error").is_none(), "{read}");
     assert_eq!(read["result"]["context"]["compactionPolicy"], policy);
     let inspected: ash_protocol::ModelContextInspection =
@@ -46,7 +48,7 @@ async fn context_read_routes_initial_and_thread_inspections_and_checks_session_m
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc": "2.0", "id": 20, "method": "context/read", "params": {"detail": "diagnostics", "scope": {"type": "environment"}}}),
-    );
+    ).await;
     assert!(diagnostics.get("error").is_none(), "{diagnostics}");
     assert_eq!(diagnostics["result"]["context"], read["result"]["context"]);
     let definitions: Vec<ash_app_server_protocol::protocol::model::ContextToolDefinition> =
@@ -101,7 +103,7 @@ async fn context_read_routes_initial_and_thread_inspections_and_checks_session_m
             &server,
             &mut connection,
             serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "context/read", "params": { "detail": "usage", "scope": { "type": "thread", "sessionId": session, "threadId": thread_id } } }),
-        );
+        ).await;
         assert_eq!(read.get("error").is_none(), succeeds, "{read}");
     }
     let after = server.threads.read_thread(&thread_id).await.unwrap();
@@ -142,13 +144,13 @@ async fn context_read_routes_initial_and_thread_inspections_and_checks_session_m
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc": "2.0", "id": 23, "method": "config/update", "params": {"commandId": "summary", "expectedRevision": 1, "context": null}}),
-    );
+    ).await;
     assert_eq!(reset["result"]["revision"], 2, "{reset}");
     let read = call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc": "2.0", "id": 24, "method": "context/read", "params": {"detail": "usage", "scope": {"type": "environment"}}}),
-    );
+    ).await;
     assert_eq!(
         read["result"]["context"]["compactionPolicy"]["mode"],
         "summary"
@@ -158,7 +160,7 @@ async fn context_read_routes_initial_and_thread_inspections_and_checks_session_m
         &server,
         &mut connection,
         serde_json::json!({ "jsonrpc": "2.0", "id": 5, "method": "context/read", "params": { "detail": "usage", "scope": { "type": "thread", "sessionId": session_id, "threadId": thread_id } } }),
-    );
+    ).await;
     assert!(read.get("error").is_none(), "{read}");
     assert_eq!(read["result"]["context"]["compactionPolicy"], policy);
     let inspected: ash_protocol::ModelContextInspection =
@@ -191,19 +193,23 @@ impl ToolService for InspectionTools {
             strict: true,
         }]
     }
-    fn prepare(
-        &self,
-        _: &ash_protocol::ToolCall,
-    ) -> Result<ash_action_policy::ActionReviewRequest, core_api::CoreError> {
-        panic!("inspection must not prepare an action")
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ash_protocol::ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ash_action_policy::ActionReviewRequest> {
+        Box::pin(async move { panic!("inspection must not prepare an action") })
     }
-    fn execute(
-        &self,
-        _: &ash_protocol::ToolCall,
-        _: &ash_core::ToolAuthorization,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_protocol::ToolExecutionOutput, core_api::CoreError> {
-        panic!("inspection must not execute a tool")
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_protocol::ToolCall,
+        _: &'a ash_core::ToolAuthorization,
+        _: &'a ash_async_utils::CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move { panic!("inspection must not execute a tool") })
     }
 }
 struct InspectionPolicy;
@@ -211,11 +217,12 @@ impl core_api::ActionPolicyService for InspectionPolicy {
     fn revision(&self) -> String {
         "inspection".into()
     }
-    fn decide(
-        &self,
-        _: &ash_action_policy::ActionReviewRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_action_policy::ExecutionDecision, core_api::CoreError> {
-        panic!("inspection must not request action authorization")
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ash_action_policy::ActionReviewRequest,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+        Box::pin(async move { panic!("inspection must not request action authorization") })
     }
 }

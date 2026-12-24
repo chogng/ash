@@ -64,12 +64,12 @@ fn configured_codex_home_requires_a_directory_and_resolves_its_identity() {
     );
 }
 
-#[test]
-fn creates_codex_schema_with_private_permissions_and_refuses_replacement() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn creates_codex_schema_with_private_permissions_and_refuses_replacement() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join(".codex");
     let store = CodexAuthStore::new(home.clone());
-    store.create(&tokens()).unwrap();
+    store.create(&tokens()).await.unwrap();
     let original = fs::read(home.join("auth.json")).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&original).unwrap();
     assert_eq!(
@@ -96,7 +96,7 @@ fn creates_codex_schema_with_private_permissions_and_refuses_replacement() {
         ])
     );
     assert!(chrono::DateTime::parse_from_rfc3339(json["last_refresh"].as_str().unwrap()).is_ok());
-    assert!(store.create(&tokens()).is_err());
+    assert!(store.create(&tokens()).await.is_err());
     assert_eq!(fs::read(home.join("auth.json")).unwrap(), original);
     assert!(!home.join("config.toml").exists());
     #[cfg(unix)]
@@ -113,8 +113,8 @@ fn creates_codex_schema_with_private_permissions_and_refuses_replacement() {
     }
 }
 
-#[test]
-fn malformed_other_auth_modes_and_api_keys_are_never_treated_as_absent() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_other_auth_modes_and_api_keys_are_never_treated_as_absent() {
     let home = tempfile::tempdir().unwrap();
     let store = CodexAuthStore::new(home.path().into());
     for contents in [
@@ -123,11 +123,11 @@ fn malformed_other_auth_modes_and_api_keys_are_never_treated_as_absent() {
         r#"{"auth_mode":"chatgpt","tokens":null}"#,
     ] {
         fs::write(home.path().join("auth.json"), contents).unwrap();
-        let error = store.load().err().unwrap().to_string();
+        let error = store.load().await.err().unwrap().to_string();
         assert!(!error.contains("private-api-key"));
         assert!(!error.contains("broken-secret-json"));
-        assert!(store.ensure_creatable().is_err());
-        assert!(store.create(&tokens()).is_err());
+        assert!(store.ensure_creatable().await.is_err());
+        assert!(store.create(&tokens()).await.is_err());
         assert_eq!(
             fs::read_to_string(home.path().join("auth.json")).unwrap(),
             contents
@@ -135,8 +135,8 @@ fn malformed_other_auth_modes_and_api_keys_are_never_treated_as_absent() {
     }
 }
 
-#[test]
-fn login_without_user_identity_cannot_create_or_replace_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn login_without_user_identity_cannot_create_or_replace_credentials() {
     let home = tempfile::tempdir().unwrap();
     let store = CodexAuthStore::new(home.path().into());
     let mut incomplete = tokens();
@@ -147,10 +147,15 @@ fn login_without_user_identity_cannot_create_or_replace_credentials() {
         base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(serde_json::to_vec(&claims).unwrap())
     );
-    assert!(store.write_login(&incomplete, LoginWrite::Create).is_err());
+    assert!(
+        store
+            .write_login(&incomplete, LoginWrite::Create)
+            .await
+            .is_err()
+    );
     let path = home.path().join("auth.json");
     assert!(!path.exists());
-    let credential = store.create(&tokens()).unwrap();
+    let credential = store.create(&tokens()).await.unwrap();
     let original = fs::read(&path).unwrap();
     assert!(
         store
@@ -160,32 +165,33 @@ fn login_without_user_identity_cannot_create_or_replace_credentials() {
                     revision: credential.storage_revision,
                 }
             )
+            .await
             .is_err()
     );
     assert_eq!(fs::read(path).unwrap(), original);
 }
 
-#[test]
-fn a_concurrent_login_wins_without_being_overwritten() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_concurrent_login_wins_without_being_overwritten() {
     let home = tempfile::tempdir().unwrap();
     let store = CodexAuthStore::new(home.path().into());
-    store.ensure_creatable().unwrap();
+    store.ensure_creatable().await.unwrap();
     fs::write(home.path().join("auth.json"), b"created-by-codex").unwrap();
-    assert!(store.create(&tokens()).is_err());
+    assert!(store.create(&tokens()).await.is_err());
     assert_eq!(
         fs::read(home.path().join("auth.json")).unwrap(),
         b"created-by-codex"
     );
 }
 
-#[test]
-fn read_observes_external_changes_and_respects_workspace_restrictions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_observes_external_changes_and_respects_workspace_restrictions() {
     let home = tempfile::tempdir().unwrap();
     let store = CodexAuthStore::new(home.path().into());
-    assert!(store.load().unwrap().is_none());
-    store.create(&tokens()).unwrap();
+    assert!(store.load().await.unwrap().is_none());
+    store.create(&tokens()).await.unwrap();
     assert_eq!(
-        store.load().unwrap().unwrap().account_id.as_deref(),
+        store.load().await.unwrap().unwrap().account_id.as_deref(),
         Some("account-1")
     );
     fs::write(
@@ -193,23 +199,23 @@ fn read_observes_external_changes_and_respects_workspace_restrictions() {
         "forced_chatgpt_workspace_id = 'different'\n",
     )
     .unwrap();
-    assert!(store.load().is_err());
+    assert!(store.load().await.is_err());
     fs::write(
         home.path().join("config.toml"),
         "forced_login_method = 'api'\n",
     )
     .unwrap();
-    assert!(store.load().is_err());
+    assert!(store.load().await.is_err());
     fs::write(home.path().join("config.toml"), "").unwrap();
     fs::remove_file(home.path().join("auth.json")).unwrap();
-    assert!(store.load().unwrap().is_none());
+    assert!(store.load().await.unwrap().is_none());
 }
 
-#[test]
-fn legacy_auth_mode_precedence_matches_codex_without_reading_other_secrets() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn legacy_auth_mode_precedence_matches_codex_without_reading_other_secrets() {
     let home = tempfile::tempdir().unwrap();
     let store = CodexAuthStore::new(home.path().into());
-    store.create(&tokens()).unwrap();
+    store.create(&tokens()).await.unwrap();
     let path = home.path().join("auth.json");
     let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     json.as_object_mut().unwrap().remove("auth_mode");
@@ -218,7 +224,7 @@ fn legacy_auth_mode_precedence_matches_codex_without_reading_other_secrets() {
         .unwrap()
         .remove("refresh_token");
     fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
-    assert!(store.load().unwrap().unwrap().is_usable());
+    assert!(store.load().await.unwrap().unwrap().is_usable());
     for field in [
         "OPENAI_API_KEY",
         "personal_access_token",
@@ -229,13 +235,13 @@ fn legacy_auth_mode_precedence_matches_codex_without_reading_other_secrets() {
         other[field] = serde_json::json!("another-credential");
         let original = serde_json::to_vec(&other).unwrap();
         fs::write(&path, &original).unwrap();
-        assert!(store.load().is_err());
+        assert!(store.load().await.is_err());
         assert!(fs::read(&path).unwrap() == original);
     }
 }
 
-#[test]
-fn unsupported_storage_is_explicit_and_does_not_create_a_different_store() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupported_storage_is_explicit_and_does_not_create_a_different_store() {
     let home = tempfile::tempdir().unwrap();
     let store = CodexAuthStore::new(home.path().into());
     for config in [
@@ -243,18 +249,19 @@ fn unsupported_storage_is_explicit_and_does_not_create_a_different_store() {
         "cli_auth_credentials_store = 'keyring'\n[features]\nsecret_auth_storage = true",
     ] {
         fs::write(home.path().join("config.toml"), config).unwrap();
-        assert!(store.load().is_err());
-        assert!(store.create(&tokens()).is_err());
+        assert!(store.load().await.is_err());
+        assert!(store.create(&tokens()).await.is_err());
         assert!(!home.path().join("auth.json").exists());
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Requires an installed official Codex CLI; uses only synthetic credentials, no model"]
-fn codex_cli_accepts_the_generated_auth_file() {
+async fn codex_cli_accepts_the_generated_auth_file() {
     let home = tempfile::tempdir().unwrap();
     CodexAuthStore::new(home.path().into())
         .create(&tokens())
+        .await
         .unwrap();
     let path = home.path().join("auth.json");
     let before = fs::read(&path).unwrap();

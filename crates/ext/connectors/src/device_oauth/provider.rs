@@ -36,25 +36,26 @@ pub enum ConnectorDeviceOAuthPoll {
 ///
 /// Implementations own provider endpoints, public client identity, scopes, polling error mapping,
 /// refresh behavior, and remote revocation behavior. Provider errors must not contain secrets.
+#[async_trait::async_trait]
 pub trait ConnectorDeviceOAuthProvider: Send + Sync {
-    fn start(
+    async fn start(
         &self,
         connector: &ConnectorDefinition,
     ) -> Result<ConnectorDeviceOAuthGrant, ConnectorOAuthError>;
 
-    fn poll(
+    async fn poll(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorDeviceOAuthPollRequest<'_>,
     ) -> Result<ConnectorDeviceOAuthPoll, ConnectorOAuthError>;
 
-    fn refresh(
+    async fn refresh(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
     ) -> Result<ConnectorOAuthCredentialReplacement, ConnectorOAuthError>;
 
-    fn revoke(
+    async fn revoke(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthRevokeRequest,

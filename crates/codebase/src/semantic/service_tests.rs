@@ -21,8 +21,13 @@ use super::*;
 
 struct KeywordEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for KeywordEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -41,8 +46,13 @@ impl EmbeddingInvoker for KeywordEmbedding {
 
 struct PreferAlphaRerank;
 
+#[async_trait::async_trait]
 impl RerankInvoker for PreferAlphaRerank {
-    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, SemanticModelError> {
+    async fn rerank(
+        &self,
+        request: &RerankRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<RerankResponse, SemanticModelError> {
         RerankResponse::new(
             request
                 .documents()
@@ -55,8 +65,13 @@ impl RerankInvoker for PreferAlphaRerank {
 
 struct WrongCardinalityEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for WrongCardinalityEmbedding {
-    fn embed(&self, _request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        _request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(vec![EmbeddingVector::new(vec![1.0, 0.0])?])
     }
 }
@@ -81,20 +96,30 @@ impl CodebaseSemanticMetricsSink for RecordingMetrics {
     }
 }
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for TransientOnceEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
             return Err(SemanticModelError::Transient {
                 message: "temporary".into(),
                 retry_at: None,
             });
         }
-        KeywordEmbedding.embed(request)
+        KeywordEmbedding.embed(request, cancellation).await
     }
 }
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for CancellingBatchEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         let call = self.calls.fetch_add(1, Ordering::Relaxed);
         if call == 0
             && let Some(cancellation) = self.cancellation.lock().unwrap().as_ref()

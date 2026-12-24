@@ -3,7 +3,6 @@ use crate::HttpClient;
 use crate::HttpClientError;
 use crate::HttpMethod;
 use crate::HttpRequest;
-use crate::HttpResponse;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -80,72 +79,8 @@ impl TelemetryHttpClient {
     pub fn new(inner: Arc<dyn HttpClient>, telemetry: Arc<dyn HttpClientTelemetry>) -> Self {
         Self { inner, telemetry }
     }
-
-    fn record_execute(
-        &self,
-        request: &HttpRequest,
-        send: impl FnOnce(&dyn HttpClient, &HttpRequest) -> Result<HttpResponse, HttpClientError>,
-    ) -> Result<HttpResponse, HttpClientError> {
-        let span = self.telemetry.start();
-        let started = Instant::now();
-        let result = send(self.inner.as_ref(), request);
-        let (outcome, response_body_bytes) = match &result {
-            Ok(response) => (
-                HttpTransportOutcome::Response {
-                    status_class: HttpStatusClass::from_status(response.status()),
-                },
-                response.body().len(),
-            ),
-            Err(_) => (HttpTransportOutcome::TransportFailure, 0),
-        };
-        span.finish(HttpClientTelemetryEvent {
-            method: request.method(),
-            outcome,
-            request_body_bytes: request.body().len(),
-            response_body_bytes,
-            elapsed: started.elapsed(),
-        });
-        result
-    }
-
-    fn record_streaming(
-        &self,
-        request: &HttpRequest,
-        sink: &mut dyn HttpBodySink,
-        send: impl FnOnce(
-            &dyn HttpClient,
-            &HttpRequest,
-            &mut dyn HttpBodySink,
-        ) -> Result<HttpResponse, HttpClientError>,
-    ) -> Result<HttpResponse, HttpClientError> {
-        let span = self.telemetry.start();
-        let started = Instant::now();
-        let mut counting_sink = CountingHttpBodySink {
-            inner: sink,
-            emitted_bytes: 0,
-        };
-        let result = send(self.inner.as_ref(), request, &mut counting_sink);
-        let (outcome, buffered_bytes) = match &result {
-            Ok(response) => (
-                HttpTransportOutcome::Response {
-                    status_class: HttpStatusClass::from_status(response.status()),
-                },
-                response.body().len(),
-            ),
-            Err(_) => (HttpTransportOutcome::TransportFailure, 0),
-        };
-        span.finish(HttpClientTelemetryEvent {
-            method: request.method(),
-            outcome,
-            request_body_bytes: request.body().len(),
-            response_body_bytes: counting_sink.emitted_bytes.saturating_add(buffered_bytes),
-            elapsed: started.elapsed(),
-        });
-        result
-    }
 }
-
-impl crate::AsyncHttpClient for TelemetryHttpClient {
+impl HttpClient for TelemetryHttpClient {
     fn send_async<'a>(
         &'a self,
         request: &'a HttpRequest,
@@ -158,10 +93,8 @@ impl crate::AsyncHttpClient for TelemetryHttpClient {
                 inner,
                 emitted_bytes: 0,
             });
-            let inner = self.inner.async_client().ok_or_else(|| {
-                HttpClientError::Transport("asynchronous transport unavailable".into())
-            })?;
-            let result = inner
+            let result = self
+                .inner
                 .send_async(
                     request,
                     cancellation,
@@ -188,49 +121,6 @@ impl crate::AsyncHttpClient for TelemetryHttpClient {
                 elapsed: started.elapsed(),
             });
             result
-        })
-    }
-}
-
-impl HttpClient for TelemetryHttpClient {
-    fn async_client(&self) -> Option<&dyn crate::AsyncHttpClient> {
-        self.inner
-            .async_client()
-            .map(|_| self as &dyn crate::AsyncHttpClient)
-    }
-
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.record_execute(request, |inner, request| inner.execute(request))
-    }
-
-    fn execute_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.record_execute(request, |inner, request| {
-            inner.execute_with_cancellation(request, cancellation)
-        })
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &HttpRequest,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.record_streaming(request, sink, |inner, request, sink| {
-            inner.execute_streaming(request, sink)
-        })
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        cancellation: &ash_async_utils::CancellationToken,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.record_streaming(request, sink, |inner, request, sink| {
-            inner.execute_streaming_with_cancellation(request, cancellation, sink)
         })
     }
 }

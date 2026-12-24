@@ -40,20 +40,17 @@ use core_api::CoreError;
 /// perform the requested side effect. The executor receives authority only after Core reviews the
 /// returned action.
 pub(crate) trait ToolExecutorReviewer: Send + Sync {
-    fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError>;
-
     /// A profile permission can be withdrawn while an already prepared call waits for approval.
     fn validate_authorization(&self, _: &ToolCall, _: &ToolAuthorization) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolExecutionFacts,
-    ) -> Result<PreparedToolExecution, CoreError> {
-        self.prepare(call)
-    }
+    /// Materializes a review bound to the current call and its execution facts.
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, PreparedToolExecution>;
 
     fn evidence(&self, _: &ToolCall) -> Result<Vec<ReviewEvidence>, CoreError> {
         Ok(Vec::new())
@@ -132,16 +129,12 @@ impl ToolExecutorRuntime {
         self.executor.as_ref()
     }
 
-    pub(crate) fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(self.reviewer.prepare(call)?.review)
-    }
-
-    pub(crate) fn prepare_with_facts(
+    pub(crate) async fn prepare_with_facts(
         &self,
         call: &ToolCall,
         facts: &ToolExecutionFacts,
     ) -> Result<ActionReviewRequest, CoreError> {
-        let prepared = self.reviewer.prepare_with_facts(call, facts)?;
+        let prepared = self.reviewer.prepare_with_facts(call, facts).await?;
         let Some(identity) = facts.execution_identity() else {
             return Ok(prepared.review);
         };
@@ -182,34 +175,6 @@ impl ToolExecutorRuntime {
 
     pub(crate) fn evidence(&self, call: &ToolCall) -> Result<Vec<ReviewEvidence>, CoreError> {
         self.reviewer.evidence(call)
-    }
-
-    pub(crate) fn execute(
-        &self,
-        binding: &ToolBinding,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let identity = facts.execution_identity().ok_or_else(|| {
-            CoreError::Execution(
-                "ToolExecutor invocation requires durable Thread/Turn execution facts".into(),
-            )
-        })?;
-        ash_async_utils::block_on(self.execute_for_turn(
-            binding,
-            call,
-            authorization,
-            cancellation,
-            identity.session_id(),
-            identity.thread_id(),
-            identity.turn_id(),
-            facts.reviewed_action(),
-            None,
-            sink,
-        ))
     }
 
     pub(crate) async fn execute_with_interactions(

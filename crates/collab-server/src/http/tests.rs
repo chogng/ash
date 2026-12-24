@@ -799,6 +799,7 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
             name: "Team".into(),
             member_name: "Alice".into(),
         })
+        .await
         .unwrap()
         .snapshot;
     let mut editor = ChannelAccount::default();
@@ -810,12 +811,14 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
             name: "Bob".into(),
             role: ChannelRole::Editor,
         })
+        .await
         .unwrap();
     let joined = editor
         .connect(ChannelConnectParams::Join {
             server_url: invite.server_url,
             credential: invite.credential.clone(),
         })
+        .await
         .unwrap();
     state = joined.snapshot.clone();
     let edited = editor
@@ -827,9 +830,10 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
                 parent_id: None,
             },
         })
+        .await
         .unwrap();
     assert_eq!(
-        owner.read().unwrap().unwrap().snapshot.channels,
+        owner.read().await.unwrap().unwrap().snapshot.channels,
         edited.snapshot.channels
     );
     use ash_collab::channels::ChannelMessageAction;
@@ -845,24 +849,25 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
             bot: None,
         },
     };
-    let receipt = editor.messages(submission.clone()).unwrap();
+    let receipt = editor.messages(submission.clone()).await.unwrap();
     assert_eq!(receipt.messages[0].author, "Bob");
-    assert_eq!(editor.messages(submission.clone()).unwrap(), receipt);
+    assert_eq!(editor.messages(submission.clone()).await.unwrap(), receipt);
     assert_eq!(
         owner
             .messages(ChannelMessagesParams {
-                member_id: owner.read().unwrap().unwrap().snapshot.member_id,
+                member_id: owner.read().await.unwrap().unwrap().snapshot.member_id,
                 action: ChannelMessageAction::Latest,
                 ..submission.clone()
             })
+            .await
             .unwrap(),
         receipt
     );
     // A second window/process restores the profile account without exposing its credential.
     let mut restored = ChannelAccount::default();
     restored.set_secret_store(saved);
-    state = restored.read().unwrap().unwrap().snapshot;
-    let backup = owner.sign_in_key().unwrap();
+    state = restored.read().await.unwrap().unwrap().snapshot;
+    let backup = owner.sign_in_key().await.unwrap();
     let mut another_device = ChannelAccount::default();
     another_device.set_secret_store(Arc::new(ash_secrets::MemorySecretStore::default()));
     let recovered = another_device
@@ -870,6 +875,7 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
             server_url: backup.server_url,
             credential: backup.credential,
         })
+        .await
         .unwrap();
     assert_eq!(recovered.snapshot.member_id, state.member_id);
     state = owner
@@ -881,27 +887,32 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
                 role: ChannelRole::Viewer,
             },
         })
+        .await
         .unwrap()
         .snapshot;
-    assert_eq!(editor.messages(submission), Err(ChannelError::Denied));
+    assert_eq!(editor.messages(submission).await, Err(ChannelError::Denied));
     assert!(matches!(
-        editor.edit(ChannelEditParams {
-            space_id: state.id.clone(),
-            revision: state.revision,
-            change: ChannelChange::Create {
-                name: "denied".into(),
-                parent_id: None
-            }
-        }),
+        editor
+            .edit(ChannelEditParams {
+                space_id: state.id.clone(),
+                revision: state.revision,
+                change: ChannelChange::Create {
+                    name: "denied".into(),
+                    parent_id: None
+                }
+            })
+            .await,
         Err(ChannelError::Denied)
     ));
     assert!(matches!(
-        editor.invite(ChannelInviteParams {
-            space_id: state.id.clone(),
-            revision: state.revision,
-            name: "Mallory".into(),
-            role: ChannelRole::Owner
-        }),
+        editor
+            .invite(ChannelInviteParams {
+                space_id: state.id.clone(),
+                revision: state.revision,
+                name: "Mallory".into(),
+                role: ChannelRole::Owner
+            })
+            .await,
         Err(ChannelError::Denied)
     ));
     owner
@@ -912,8 +923,9 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
                 member_id: joined.snapshot.member_id,
             },
         })
+        .await
         .unwrap();
-    assert!(matches!(editor.read(), Err(ChannelError::Denied)));
+    assert!(matches!(editor.read().await, Err(ChannelError::Denied)));
     let authorization = format!("Bearer {}", invite.credential);
     assert_eq!(
         send(
@@ -944,8 +956,8 @@ async fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
         .status,
         403
     );
-    owner.disconnect().unwrap();
-    assert!(restored.read().unwrap().is_none());
+    owner.disconnect().await.unwrap();
+    assert!(restored.read().await.unwrap().is_none());
     shutdown.store(true, Ordering::Release);
     worker.join().unwrap();
     let store = ash_collab::channels::ChannelStore::open(directory.path().join("channels.sqlite"))
@@ -1029,6 +1041,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
             name: "Notes team".into(),
             member_name: "Alice".into(),
         })
+        .await
         .unwrap()
         .snapshot;
     let state = owner
@@ -1040,6 +1053,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
                 parent_id: None,
             },
         })
+        .await
         .unwrap()
         .snapshot;
     let invitation = owner
@@ -1049,6 +1063,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
             name: "Bob".into(),
             role: ChannelRole::Editor,
         })
+        .await
         .unwrap();
     let mut editor = ChannelAccount::default();
     editor.set_secret_store(Arc::new(ash_secrets::MemorySecretStore::default()));
@@ -1057,6 +1072,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
             server_url: invitation.server_url,
             credential: invitation.credential,
         })
+        .await
         .unwrap()
         .snapshot;
     let target = ChannelResourceParams {
@@ -1065,15 +1081,18 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
     };
     let owner_access = owner
         .resource(target.clone(), ChannelResourceKind::Notes)
+        .await
         .unwrap();
     let access = editor
         .resource(target.clone(), ChannelResourceKind::Notes)
+        .await
         .unwrap();
     assert_eq!(access.resource_id, owner_access.resource_id);
     assert_ne!(access.credential, owner_access.credential);
     assert_eq!(
         editor
             .resource(target.clone(), ChannelResourceKind::Notes)
+            .await
             .unwrap()
             .credential,
         access.credential
@@ -1165,7 +1184,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
         Value::Null,
         403,
     );
-    let state = owner.read().unwrap().unwrap().snapshot;
+    let state = owner.read().await.unwrap().unwrap().snapshot;
     let state = owner
         .edit(ChannelEditParams {
             space_id: state.id.clone(),
@@ -1175,6 +1194,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
                 role: ChannelRole::Viewer,
             },
         })
+        .await
         .unwrap()
         .snapshot;
     assert_eq!(
@@ -1196,6 +1216,7 @@ async fn channel_notes_share_one_durable_room_and_follow_live_channel_permission
                 member_id: joined.member_id,
             },
         })
+        .await
         .unwrap();
     request(
         "POST",

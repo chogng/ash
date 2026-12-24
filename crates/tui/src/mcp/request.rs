@@ -17,7 +17,10 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(client: &mut AppServerClient<T>, command: Command) -> Result<Event, String>
+pub(crate) async fn execute<T>(
+    client: &mut AppServerClient<T>,
+    command: Command,
+) -> Result<Event, String>
 where
     T: JsonRpcTransport,
 {
@@ -25,22 +28,25 @@ where
         Command::SetEnablement {
             server_id,
             enablement,
-        } => set_enablement(client, server_id, enablement),
+        } => set_enablement(client, server_id, enablement).await,
     }
     .map(Event::SettingsUpdated)
     .map_err(|error| error.to_string())
 }
 
-pub(crate) fn load_selection<T>(client: &mut AppServerClient<T>) -> Result<McpChoices, ClientError>
+pub(crate) async fn load_selection<T>(
+    client: &mut AppServerClient<T>,
+) -> Result<McpChoices, ClientError>
 where
     T: JsonRpcTransport,
 {
     client
         .read_config()
+        .await
         .map(|config| mcp_choices(&config.mcp_servers))
 }
 
-pub(crate) fn set_enablement<T>(
+pub(crate) async fn set_enablement<T>(
     client: &mut AppServerClient<T>,
     server_id: String,
     enablement: McpServerEnablementDto,
@@ -48,12 +54,14 @@ pub(crate) fn set_enablement<T>(
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config()?;
-    client.set_mcp_server_enablement(McpServerSetEnablementParams {
-        command_id: new_command_id("mcp-enablement"),
-        expected_revision: config.revision,
-        server_id,
-        enablement,
-    })?;
-    load_selection(client)
+    let config = client.read_config().await?;
+    client
+        .set_mcp_server_enablement(McpServerSetEnablementParams {
+            command_id: new_command_id("mcp-enablement"),
+            expected_revision: config.revision,
+            server_id,
+            enablement,
+        })
+        .await?;
+    load_selection(client).await
 }

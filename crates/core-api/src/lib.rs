@@ -68,7 +68,9 @@ pub use hooks::HookEventDecision;
 pub use hooks::HookEventRequest;
 pub use hooks::HookEventScope;
 pub use hooks::HookExecutionEvent;
+pub use hooks::HookExecutionGuard;
 pub use hooks::HookExecutionObserver;
+pub use hooks::HookRunCompletion;
 pub use hooks::HookRunEvidence;
 pub use hooks::HookRunObserver;
 pub use hooks::HookService;
@@ -121,28 +123,4 @@ pub use worktree::ThreadWorktreeBinder;
 pub use worktree::ThreadWorktreeBindingRequest;
 pub use worktree::WorktreeStart;
 
-/// Let Tokio move other tasks off this worker while a borrowed synchronous
-/// host callback runs. Legacy callers outside the worker pool run inline.
-pub fn run_sync_callback<T>(operation: impl FnOnce() -> T) -> T {
-    if tokio::runtime::Handle::try_current()
-        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
-    {
-        tokio::task::block_in_place(operation)
-    } else {
-        operation()
-    }
-}
-
-/// Isolate owned work against synchronous storage and model providers.
-/// Outside Tokio the synchronous compatibility entry point runs inline.
-pub async fn run_blocking_task<T: Send + 'static>(
-    operation: impl FnOnce() -> Result<T, CoreError> + Send + 'static,
-) -> Result<T, CoreError> {
-    if tokio::runtime::Handle::try_current().is_ok() {
-        tokio::task::spawn_blocking(operation)
-            .await
-            .map_err(|error| CoreError::Execution(error.to_string()))?
-    } else {
-        operation()
-    }
-}
+pub use ash_async_utils::runtime::blocking as run_sync_callback;

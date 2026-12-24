@@ -35,7 +35,7 @@ pub(super) struct ProviderRequestProcessor<'a> {
 }
 
 impl<'a> ProviderRequestProcessor<'a> {
-    pub(super) fn provider_subscription_reuse_set(
+    pub(super) async fn provider_subscription_reuse_set(
         &self,
         params: &Value,
     ) -> Result<Value, RpcError> {
@@ -49,10 +49,12 @@ impl<'a> ProviderRequestProcessor<'a> {
             .ok_or_else(provider_credentials_unavailable)?;
         match &params.renewal {
             Some(renewal) if params.enabled => {
-                runtime.set_kimi_desktop_renewal(&renewal.scope, renewal.enabled)
+                runtime
+                    .set_kimi_desktop_renewal(&renewal.scope, renewal.enabled)
+                    .await
             }
             Some(_) => return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
-            None => runtime.set_kimi_desktop_reuse(params.enabled),
+            None => runtime.set_kimi_desktop_reuse(params.enabled).await,
         }
         .map_err(|_| RpcError::new(-32030, AppServerErrorName::AccountOperationFailed))?;
         self.updates
@@ -60,7 +62,7 @@ impl<'a> ProviderRequestProcessor<'a> {
         result(&params)
     }
 
-    pub(super) fn provider_subscription_quota_read(
+    pub(super) async fn provider_subscription_quota_read(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -75,6 +77,7 @@ impl<'a> ProviderRequestProcessor<'a> {
             .ok_or_else(provider_credentials_unavailable)?;
         let quota = runtime
             .read_kimi_desktop_usage(cancellation)
+            .await
             .map_err(kimi_error)?;
         result(&ProviderSubscriptionQuotaReadResult {
             membership_status: match quota.membership_error {
@@ -142,7 +145,7 @@ impl<'a> ProviderRequestProcessor<'a> {
             .with_configs(config.values.connections.values())
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))
     }
-    pub(super) fn provider_probe(&self, params: Value) -> Result<Value, RpcError> {
+    pub(super) async fn provider_probe(&self, params: Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::provider::ProviderProbeParams;
         use ash_app_server_protocol::protocol::provider::ProviderProbeResult;
         let params: ProviderProbeParams = decode(&params)?;
@@ -151,11 +154,14 @@ impl<'a> ProviderRequestProcessor<'a> {
             .provider_runtime
             .as_ref()
             .ok_or_else(provider_credentials_unavailable)?;
-        let response = match runtime.probe_connection(
-            &config,
-            params.api_key.map(|key| key.into_bytes()),
-            params.model.as_deref(),
-        ) {
+        let response = match runtime
+            .probe_connection_async(
+                &config,
+                params.api_key.map(|key| key.into_bytes()),
+                params.model.as_deref(),
+            )
+            .await
+        {
             Ok(None) => ProviderProbeResult::Passed,
             Ok(Some(models)) => ProviderProbeResult::Models { models },
             Err(error) => ProviderProbeResult::Failed {
@@ -165,25 +171,31 @@ impl<'a> ProviderRequestProcessor<'a> {
         result(&response)
     }
 
-    pub(super) fn provider_list(&self) -> Result<Value, RpcError> {
+    pub(super) async fn provider_list(&self) -> Result<Value, RpcError> {
         let config = self
             .config
             .as_ref()
             .ok_or_else(provider_credentials_unavailable)?
             .read_snapshot()
             .map_err(|_| provider_credentials_unavailable())?;
-        let accounts = self
-            .login
-            .as_ref()
-            .map(|login| login.refresh())
-            .transpose()
-            .map_err(|_| provider_credentials_unavailable())?;
-        let selection = self
-            .provider_runtime
-            .as_ref()
-            .map(|runtime| runtime.resolve_connection_selection(&config.values.connections))
-            .transpose()
-            .map_err(|_| provider_credentials_unavailable())?;
+        let accounts = match &self.login {
+            Some(login) => Some(
+                login
+                    .refresh()
+                    .await
+                    .map_err(|_| provider_credentials_unavailable())?,
+            ),
+            None => None,
+        };
+        let selection = match &self.provider_runtime {
+            Some(runtime) => Some(
+                runtime
+                    .resolve_connection_selection(&config.values.connections)
+                    .await
+                    .map_err(|_| provider_credentials_unavailable())?,
+            ),
+            None => None,
+        };
         let providers = self
             .provider_credentials
             .as_ref()

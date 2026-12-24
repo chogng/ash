@@ -51,7 +51,7 @@ pub(super) trait McpRequestProcessorContext: Send + Sync {
         arguments: Value,
         id: ash_protocol::ToolCallId,
     ) -> Result<(ash_protocol::ToolCall, ash_protocol::ToolCallBinding), core_api::CoreError>;
-    fn read_tool_resource(
+    async fn read_tool_resource(
         &self,
         call: &ash_protocol::ToolCall,
         binding: &ash_protocol::ToolCallBinding,
@@ -428,6 +428,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         let resource = self
             .context
             .read_tool_resource(&call, binding, uri, cancellation)
+            .await
             .map_err(super::core_error)?;
         let app_csp = resource.app_csp;
         let resource_metadata = resource.resource_metadata;
@@ -479,7 +480,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         )
     }
 
-    pub(super) fn mcp_oauth_start(
+    pub(super) async fn mcp_oauth_start(
         &self,
         connection: &super::ConnectionState,
         params: &Value,
@@ -506,6 +507,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
                 target,
                 redirect_uri: params.redirect_uri,
             })
+            .await
             .map_err(mcp_oauth_start_error)?;
         if self
             .request_scheduler
@@ -521,7 +523,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn mcp_oauth_complete(
+    pub(super) async fn mcp_oauth_complete(
         &self,
         connection: &super::ConnectionState,
         params: Value,
@@ -555,6 +557,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
                 authorization_code: SecretValue::new(authorization_code.into_bytes()),
                 current_target,
             })
+            .await
             .map_err(mcp_oauth_callback_error)?;
         self.mcp_runtime
             .reconcile(server_id.clone(), McpServerRuntimeIntent::Connect);
@@ -575,13 +578,14 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         result(&())
     }
 
-    pub(super) fn mcp_oauth_logout(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_oauth_logout(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpOAuthMutationParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
         let target = self.mcp_oauth_target(&server_id)?;
         // Invalidate credentials first: even a transport awaiting reconciliation cannot refresh.
         self.mcp_oauth_service()?
             .logout(&target)
+            .await
             .map_err(mcp_oauth_operation_error)?;
         self.disconnect_mcp_before_revoke(&server_id)?;
         result(&McpOAuthMutationResult {
@@ -626,12 +630,13 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         Ok(())
     }
 
-    pub(super) fn mcp_oauth_refresh(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_oauth_refresh(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpOAuthMutationParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
         let target = self.mcp_oauth_target(&server_id)?;
         self.mcp_oauth_service()?
             .refresh(&target)
+            .await
             .map_err(mcp_oauth_operation_error)?;
         self.mcp_runtime
             .reconcile(server_id.clone(), McpServerRuntimeIntent::Connect);
@@ -640,13 +645,13 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn mcp_oauth_revoke(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_oauth_revoke(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpOAuthMutationParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
         let target = self.mcp_oauth_target(&server_id)?;
         // Retire the login and drain its transport before remote revocation. Catalog
         // replacement alone does not stop calls bound to the old tool generation.
-        let revoked = self.mcp_oauth_service()?.revoke(&target);
+        let revoked = self.mcp_oauth_service()?.revoke(&target).await;
         self.disconnect_mcp_before_revoke(&server_id)?;
         revoked.map_err(mcp_oauth_operation_error)?;
         result(&McpOAuthMutationResult {
@@ -695,7 +700,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         })
     }
 
-    pub(super) fn chat_provider(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn chat_provider(&self, params: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::mcp::McpChatProviderParams;
         use ash_app_server_protocol::protocol::mcp::McpChatProviderResult;
 
@@ -711,6 +716,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         let output_json = self
             .mcp_runtime
             .chat_provider(&request.server_id, request.catalog_generation, input)
+            .await
             .ok_or_else(|| RpcError::new(-32090, AppServerErrorName::McpRuntimeUnavailable))?;
         result(&McpChatProviderResult { output_json })
     }

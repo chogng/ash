@@ -47,6 +47,7 @@ async fn stopping_a_stalled_model_download_closes_the_connection_and_cleans_stag
                 send.send(event).unwrap();
             },
         )
+        .await
         .unwrap();
     let (mut connection, _) = tokio::time::timeout(Duration::from_secs(5), proxy.accept())
         .await
@@ -68,14 +69,10 @@ async fn stopping_a_stalled_model_download_closes_the_connection_and_cleans_stag
 
     let stopping = Arc::clone(&manager);
     assert_eq!(
-        tokio::time::timeout(
-            Duration::from_secs(2),
-            tokio::task::spawn_blocking(move || stopping.stop(1, "downloading")),
-        )
-        .await
-        .expect("stop must not wait for the download timeout")
-        .unwrap()
-        .unwrap(),
+        tokio::time::timeout(Duration::from_secs(2), stopping.stop(1, "downloading"),)
+            .await
+            .expect("stop must not wait for the download timeout")
+            .unwrap(),
         None
     );
     assert!(!manager.is_active());
@@ -107,7 +104,7 @@ async fn stopping_a_stalled_model_download_closes_the_connection_and_cleans_stag
     assert_eq!(lock.metadata().unwrap().len(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires ASH_TEST_DICTATION_MODEL_DIR and ASH_TEST_VOICE_HOST_PATH and a microphone"]
 async fn real_microphone_capture_and_local_session_release_the_device() {
     use std::time::Duration;
@@ -161,7 +158,7 @@ async fn real_microphone_capture_and_local_session_release_the_device() {
             break;
         }
     }
-    session.stop().unwrap();
+    session.stop().await.unwrap();
     let events = receive.try_iter().collect::<Vec<_>>();
     assert!(
         events
@@ -194,8 +191,9 @@ impl Recognizer for TestRecognizer {
     }
 }
 
+#[async_trait::async_trait]
 impl RecognitionSession for TestSession {
-    fn stop(&mut self) {
+    async fn stop(&mut self) {
         self.0.fetch_add(1, Ordering::SeqCst);
     }
 }
@@ -234,8 +232,8 @@ fn request() -> DictationRequest {
     })
 }
 
-#[test]
-fn cancel_discards_late_transcripts_and_releases_only_the_owner() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_discards_late_transcripts_and_releases_only_the_owner() {
     let (manager, sink, stops) = manager();
     let events = Arc::new(Mutex::new(Vec::new()));
     let received = Arc::clone(&events);
@@ -243,22 +241,29 @@ fn cancel_discards_late_transcripts_and_releases_only_the_owner() {
         .start(1, "cancelled".into(), request(), move |event| {
             received.lock().unwrap().push(event)
         })
+        .await
         .unwrap();
-    assert!(manager.cancel(2, "cancelled").is_err());
-    manager.cancel(1, "cancelled").unwrap();
+    assert!(manager.cancel(2, "cancelled").await.is_err());
+    manager.cancel(1, "cancelled").await.unwrap();
     sink.lock().unwrap().as_ref().unwrap()(DictationEvent::Transcript {
         text: "discarded".into(),
         is_final: true,
     });
     assert!(events.lock().unwrap().is_empty());
     assert_eq!(stops.load(Ordering::SeqCst), 1);
-    manager.start(2, "next".into(), request(), |_| {}).unwrap();
+    manager
+        .start(2, "next".into(), request(), |_| {})
+        .await
+        .unwrap();
 }
 
-#[test]
-fn cancellation_can_interrupt_a_worker_already_owned_by_stop() {
-    struct BlockingRecognizer(std::sync::mpsc::Sender<()>);
-    struct BlockingSession(async_utils::CancellationToken, std::sync::mpsc::Sender<()>);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_can_interrupt_a_worker_already_owned_by_stop() {
+    struct BlockingRecognizer(tokio::sync::mpsc::UnboundedSender<()>);
+    struct BlockingSession(
+        async_utils::CancellationToken,
+        tokio::sync::mpsc::UnboundedSender<()>,
+    );
     impl Recognizer for BlockingRecognizer {
         fn start(
             &self,
@@ -270,40 +275,38 @@ fn cancellation_can_interrupt_a_worker_already_owned_by_stop() {
             Ok(Box::new(BlockingSession(token, self.0.clone())))
         }
     }
+    #[async_trait::async_trait]
     impl RecognitionSession for BlockingSession {
-        fn stop(&mut self) {
+        async fn stop(&mut self) {
             self.1.send(()).unwrap();
-            let started = std::time::Instant::now();
-            while !self.0.is_cancelled() {
-                assert!(
-                    started.elapsed() < std::time::Duration::from_secs(3),
-                    "cancel did not reach upload"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
+            tokio::time::timeout(std::time::Duration::from_secs(3), self.0.cancelled())
+                .await
+                .expect("cancel did not reach upload");
         }
     }
-    let (send, receive) = std::sync::mpsc::channel();
+    let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
     let manager = Arc::new(DictationManager {
         recognizer: Box::new(BlockingRecognizer(send)),
         active: Mutex::new(None),
     });
     manager
         .start(1, "upload".into(), request(), |_| {})
+        .await
         .unwrap();
     let stopping = Arc::clone(&manager);
-    let stop = std::thread::spawn(move || stopping.stop(1, "upload"));
-    receive
-        .recv_timeout(std::time::Duration::from_secs(3))
+    let stop = tokio::spawn(async move { stopping.stop(1, "upload").await });
+    tokio::time::timeout(std::time::Duration::from_secs(3), receive.recv())
+        .await
+        .unwrap()
         .unwrap();
-    assert!(manager.cancel(2, "upload").is_err());
-    manager.cancel(1, "upload").unwrap();
-    assert_eq!(stop.join().unwrap().unwrap(), None);
+    assert!(manager.cancel(2, "upload").await.is_err());
+    manager.cancel(1, "upload").await.unwrap();
+    assert_eq!(stop.await.unwrap().unwrap(), None);
     assert!(!manager.is_active());
 }
 
-#[test]
-fn session_events_reach_the_owner_and_stop_releases_the_microphone() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_events_reach_the_owner_and_stop_releases_the_microphone() {
     let (manager, sink, stops) = manager();
     let received = Arc::new(Mutex::new(Vec::new()));
     let owner_events = Arc::clone(&received);
@@ -311,6 +314,7 @@ fn session_events_reach_the_owner_and_stop_releases_the_microphone() {
         .start(1, "first".into(), request(), move |event| {
             owner_events.lock().unwrap().push(event);
         })
+        .await
         .unwrap();
     sink.lock().unwrap().as_ref().unwrap()(DictationEvent::Transcript {
         text: "hello".into(),
@@ -326,86 +330,99 @@ fn session_events_reach_the_owner_and_stop_releases_the_microphone() {
     assert_eq!(
         manager
             .start(2, "second".into(), request(), |_| {})
+            .await
             .unwrap_err(),
         "The microphone is already in use for dictation"
     );
     assert_eq!(
-        manager.stop(2, "first").unwrap_err(),
+        manager.stop(2, "first").await.unwrap_err(),
         "Dictation session not found"
     );
-    manager.stop(1, "first").unwrap();
+    manager.stop(1, "first").await.unwrap();
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     manager
         .start(2, "second".into(), request(), |_| {})
+        .await
         .unwrap();
 }
 
-#[test]
-fn closing_a_connection_releases_only_its_own_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_connection_releases_only_its_own_session() {
     let (manager, _, stops) = manager();
     manager
         .start(1, "recording".into(), request(), |_| {})
+        .await
         .unwrap();
-    manager.close(2);
+    manager.close(2).await;
     assert_eq!(stops.load(Ordering::SeqCst), 0);
-    manager.close(1);
+    manager.close(1).await;
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     manager
         .start(2, "recording".into(), request(), |_| {})
+        .await
         .unwrap();
 }
 
-#[test]
-fn invalid_resource_id_never_starts_a_recognizer() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_resource_id_never_starts_a_recognizer() {
     let (manager, sink, _) = manager();
     assert_eq!(
         manager
             .start(1, "bad/id".into(), request(), |_| {})
+            .await
             .unwrap_err(),
         "Invalid dictation resource ID"
     );
     assert!(sink.lock().unwrap().is_none());
 }
 
-#[test]
-fn ended_recognition_releases_the_device_before_the_next_owner_starts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ended_recognition_releases_the_device_before_the_next_owner_starts() {
     let (manager, sink, stops) = manager();
-    manager.start(1, "first".into(), request(), |_| {}).unwrap();
+    manager
+        .start(1, "first".into(), request(), |_| {})
+        .await
+        .unwrap();
     sink.lock().unwrap().as_ref().unwrap()(DictationEvent::Ended { error: None });
     manager
         .start(2, "second".into(), request(), |_| {})
+        .await
         .unwrap();
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     assert_eq!(
-        manager.stop(1, "first").unwrap_err(),
+        manager.stop(1, "first").await.unwrap_err(),
         "Dictation session not found"
     );
-    manager.stop(2, "second").unwrap();
+    manager.stop(2, "second").await.unwrap();
     assert_eq!(stops.load(Ordering::SeqCst), 2);
 }
 
-#[test]
-fn stop_preserves_a_worker_failure_and_releases_the_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_preserves_a_worker_failure_and_releases_the_session() {
     let (manager, sink, stops) = manager();
-    manager.start(1, "first".into(), request(), |_| {}).unwrap();
+    manager
+        .start(1, "first".into(), request(), |_| {})
+        .await
+        .unwrap();
     sink.lock().unwrap().as_ref().unwrap()(DictationEvent::Ended {
         error: Some("model download disconnected".into()),
     });
     assert_eq!(
-        manager.stop(1, "first"),
+        manager.stop(1, "first").await,
         Err("model download disconnected".into())
     );
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     manager
         .start(1, "second".into(), request(), |_| {})
+        .await
         .unwrap();
-    manager.stop(1, "second").unwrap();
+    manager.stop(1, "second").await.unwrap();
 }
 
-#[test]
-fn streamed_audio_is_private_bounded_and_drained_before_stop_returns() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn streamed_audio_is_private_bounded_and_drained_before_stop_returns() {
     struct StreamRecognizer;
-    struct StreamSession(Option<thread::JoinHandle<()>>);
+    struct StreamSession(Option<tokio::task::JoinHandle<()>>);
     impl Recognizer for StreamRecognizer {
         fn start(
             &self,
@@ -415,9 +432,9 @@ fn streamed_audio_is_private_bounded_and_drained_before_stop_returns() {
             on_event: EventSink,
         ) -> Result<Box<dyn RecognitionSession>, String> {
             let mut audio = audio.expect("stream input");
-            Ok(Box::new(StreamSession(Some(thread::spawn(move || {
+            Ok(Box::new(StreamSession(Some(tokio::spawn(async move {
                 let mut samples = Vec::new();
-                while let Some(chunk) = audio.blocking_recv() {
+                while let Some(chunk) = audio.recv().await {
                     samples.extend(chunk);
                 }
                 on_event(DictationEvent::Transcript {
@@ -428,9 +445,10 @@ fn streamed_audio_is_private_bounded_and_drained_before_stop_returns() {
             })))))
         }
     }
+    #[async_trait::async_trait]
     impl RecognitionSession for StreamSession {
-        fn stop(&mut self) {
-            self.0.take().unwrap().join().unwrap();
+        async fn stop(&mut self) {
+            self.0.take().unwrap().await.unwrap();
         }
     }
     let manager = DictationManager {
@@ -439,16 +457,20 @@ fn streamed_audio_is_private_bounded_and_drained_before_stop_returns() {
     };
     manager
         .start_stream(7, "pcm".into(), request(), |_| {})
+        .await
         .unwrap();
     assert!(manager.push_audio(8, "pcm", vec![9]).is_err());
     manager.push_audio(7, "pcm", vec![1, 2]).unwrap();
     manager.push_audio(7, "pcm", vec![3]).unwrap();
-    assert_eq!(manager.stop(7, "pcm").unwrap(), Some("[1, 2, 3]".into()));
+    assert_eq!(
+        manager.stop(7, "pcm").await.unwrap(),
+        Some("[1, 2, 3]".into())
+    );
     assert!(manager.push_audio(7, "pcm", vec![4]).is_err());
 }
 
-#[test]
-fn a_stalled_pcm_consumer_has_a_bounded_queue() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stalled_pcm_consumer_has_a_bounded_queue() {
     struct StalledRecognizer(Arc<Mutex<Option<audio_input::AudioReceiver>>>);
     impl Recognizer for StalledRecognizer {
         fn start(
@@ -469,12 +491,13 @@ fn a_stalled_pcm_consumer_has_a_bounded_queue() {
     };
     manager
         .start_stream(7, "pcm".into(), request(), |_| {})
+        .await
         .unwrap();
     for _ in 0..2048 {
         manager.push_audio(7, "pcm", vec![1]).unwrap();
     }
     assert!(manager.push_audio(7, "pcm", vec![2]).is_err());
-    manager.cancel(7, "pcm").unwrap();
+    manager.cancel(7, "pcm").await.unwrap();
     assert!(!manager.is_active());
 }
 

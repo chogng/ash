@@ -30,5 +30,11 @@ fn main() {
         }
         return;
     }
-    std::process::exit(ash_cli::run(std::env::args_os()));
+    std::process::exit(run_cli());
+}
+
+// Process hardening and hook dispatch must run before Tokio starts workers.
+#[tokio::main]
+async fn run_cli() -> i32 {
+    ash_cli::run(std::env::args_os()).await
 }

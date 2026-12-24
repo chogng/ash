@@ -83,7 +83,7 @@ impl Source {
         .expect("static Computer Use definitions are valid")
     }
 
-    fn start(&self) -> Result<Provider, CoreError> {
+    async fn start(&self) -> Result<Provider, CoreError> {
         let installed;
         let executable = match self {
             Self::Bundled(executable) => executable,
@@ -92,6 +92,7 @@ impl Source {
                 network_policy,
             } => {
                 installed = desktop_capabilities::install(home, network_policy.clone(), PACKAGE)
+                    .await
                     .map_err(CoreError::Execution)?
                     .join("bin")
                     .join(BINARY);
@@ -100,11 +101,13 @@ impl Source {
         };
         let supervisor =
             ExtensionHostSupervisor::start_product_resource(executable, EXTENSION_ID, MAX_PAYLOAD)
+                .await
                 .map_err(|error| {
                     CoreError::Execution(format!("Cannot start Computer Use: {error}"))
                 })?;
         Ok(Provider {
             supervisor,
+            executor: tokio::runtime::Handle::current(),
             revoked: AtomicBool::new(false),
         })
     }
@@ -112,12 +115,16 @@ impl Source {
 
 struct Provider {
     supervisor: ExtensionHostSupervisor,
+    executor: tokio::runtime::Handle,
     revoked: AtomicBool,
 }
 
 impl Drop for Provider {
     fn drop(&mut self) {
-        let _ = self.supervisor.shutdown();
+        let supervisor = self.supervisor.clone();
+        self.executor.spawn(async move {
+            let _ = supervisor.shutdown().await;
+        });
     }
 }
 
@@ -153,6 +160,7 @@ impl Provider {
                 payload,
                 deadline_unix_millis: deadline,
             })
+            .await
             .map_err(provider_error)?;
         let result = handle.wait_while(active).await.map_err(provider_error)?;
         if !active() {
@@ -227,7 +235,7 @@ impl ComputerUseTools {
         }
         if let Command::Select { query } = command {
             self.release(&key);
-            let provider = Arc::new(core_api::run_sync_callback(|| self.source.start())?);
+            let provider = Arc::new(self.source.start().await?);
             let Response::Windows { windows } = provider
                 .request(Request::ListWindows { query }, allowed)
                 .await?
@@ -491,39 +499,15 @@ impl ToolService for ComputerUseTools {
         self.release(&(thread.clone(), turn.clone()));
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        parse(call)?;
-        policy::review(call)
-    }
-
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Policy(
-            "Computer Use requires a live Desktop turn".into(),
-        ))
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        interactions: Arc<dyn ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_async(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            interactions,
-            sink,
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            parse(call)?;
+            policy::review(call)
+        })
     }
 
     fn execute_async<'a>(

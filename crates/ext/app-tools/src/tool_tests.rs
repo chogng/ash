@@ -20,8 +20,8 @@ fn call(name: &str, arguments: Value) -> ToolCall {
     }
 }
 
-#[test]
-fn extension_tools_constrain_the_project_and_require_review_before_side_effects() {
+#[tokio::test]
+async fn extension_tools_constrain_the_project_and_require_review_before_side_effects() {
     let directory = std::env::current_dir().unwrap();
     let tools = AppToolService::new(Arc::new(Host));
     let check = json!({"directory":directory});
@@ -32,42 +32,67 @@ fn extension_tools_constrain_the_project_and_require_review_before_side_effects(
         ("ash_extension_create", create, true),
         ("ash_extension_run", run, true),
     ] {
-        let request = tools.prepare(&call(tool, args.clone())).unwrap();
+        let request = tools
+            .prepare_with_facts(
+                &call(tool, args.clone()),
+                &ash_core::ToolExecutionFacts::default(),
+            )
+            .await
+            .unwrap();
         let decision = AppToolPolicy
-            .decide(
+            .decide_async(
+                None,
                 &request,
                 &ash_async_utils::CancellationSource::new().token(),
             )
+            .await
             .unwrap();
         assert_eq!(matches!(decision, ExecutionDecision::AskUser(_)), approval);
         let mut injected = args;
         injected["command"] = json!("unexpected");
-        assert!(tools.prepare(&call(tool, injected)).is_err());
+        assert!(
+            tools
+                .prepare_with_facts(
+                    &call(tool, injected),
+                    &ash_core::ToolExecutionFacts::default()
+                )
+                .await
+                .is_err()
+        );
     }
     for name in ["../project", "a/b", "-a", "a--b", "a-", "a.b", "Ab"] {
         assert!(
             tools
-                .prepare(&call(
-                    "ash_extension_create",
-                    json!({"directory":directory,"name":name,"template":"rust"})
-                ))
+                .prepare_with_facts(
+                    &call(
+                        "ash_extension_create",
+                        json!({"directory":directory,"name":name,"template":"rust"})
+                    ),
+                    &ash_core::ToolExecutionFacts::default()
+                )
+                .await
                 .is_err()
         );
     }
     assert!(
         tools
-            .prepare(&call(
-                "ash_extension_check",
-                json!({"directory":"relative"})
-            ))
+            .prepare_with_facts(
+                &call("ash_extension_check", json!({"directory":"relative"})),
+                &ash_core::ToolExecutionFacts::default()
+            )
+            .await
             .is_err()
     );
     assert!(
         tools
-            .prepare(&call(
-                "ash_extension_run",
-                json!({"directory":directory,"target":"shell"})
-            ))
+            .prepare_with_facts(
+                &call(
+                    "ash_extension_run",
+                    json!({"directory":directory,"target":"shell"})
+                ),
+                &ash_core::ToolExecutionFacts::default()
+            )
+            .await
             .is_err()
     );
 }
@@ -110,28 +135,38 @@ fn parser_rejects_spoofed_identity_and_ambiguous_operations() {
     assert!(AppToolService::operation(&call("list_threads", json!({"connection_id":7}))).is_err());
 }
 
-#[test]
-fn creating_a_model_comparison_requires_approval_for_the_validated_scenario() {
+#[tokio::test]
+async fn creating_a_model_comparison_requires_approval_for_the_validated_scenario() {
     let selection = json!({"source_id":"directory","agent":"Review","model":{"provider":"fixture","model":"model-1"}});
     let mut arguments = json!({"prompt":"Review the patch","attempts":[selection,selection]});
     let tools = AppToolService::new(Arc::new(Host));
     let request = tools
-        .prepare(&call("create_model_comparison", arguments.clone()))
+        .prepare_with_facts(
+            &call("create_model_comparison", arguments.clone()),
+            &ash_core::ToolExecutionFacts::default(),
+        )
+        .await
         .unwrap();
     assert!(request.action().summary().contains("Review the patch"));
     assert!(matches!(
         AppToolPolicy
-            .decide(
+            .decide_async(
+                None,
                 &request,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
     arguments["attempts"][0]["approval_mode"] = json!("bypassPermissions");
     assert!(
         tools
-            .prepare(&call("create_model_comparison", arguments))
+            .prepare_with_facts(
+                &call("create_model_comparison", arguments),
+                &ash_core::ToolExecutionFacts::default()
+            )
+            .await
             .is_err()
     );
 }
@@ -161,8 +196,8 @@ fn section_reordering_keeps_uniqueness_at_the_boundary_without_an_unsupported_st
     }
 }
 
-#[test]
-fn automation_scope_can_select_reads_without_mutations() {
+#[tokio::test]
+async fn automation_scope_can_select_reads_without_mutations() {
     let tools = AppToolService::new(Arc::new(Host));
     let reads = ["automation_list", "automation_view", "automation_runs"];
     let writes = [
@@ -193,10 +228,18 @@ fn automation_scope_can_select_reads_without_mutations() {
         assert_eq!(selected.contains(&tool), reads.contains(&name));
     }
     let view = tools
-        .prepare(&call("automation_view", json!({"id":"plan"})))
+        .prepare_with_facts(
+            &call("automation_view", json!({"id":"plan"})),
+            &ash_core::ToolExecutionFacts::default(),
+        )
+        .await
         .unwrap();
     let run = tools
-        .prepare(&call("automation_run", json!({"id":"plan"})))
+        .prepare_with_facts(
+            &call("automation_run", json!({"id":"plan"})),
+            &ash_core::ToolExecutionFacts::default(),
+        )
+        .await
         .unwrap();
     assert_ne!(
         view.action().required_capabilities(),
@@ -210,10 +253,12 @@ fn automation_scope_can_select_reads_without_mutations() {
     );
     assert!(
         AppToolPolicy
-            .decide(
+            .decide_async(
+                None,
                 &swapped,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     for (name, args) in [
@@ -227,7 +272,13 @@ fn automation_scope_can_select_reads_without_mutations() {
         ),
         ("automation_stop", json!({"id":"plan"})),
     ] {
-        assert!(tools.prepare(&call(name, args)).is_err(), "{name}");
+        assert!(
+            tools
+                .prepare_with_facts(&call(name, args), &ash_core::ToolExecutionFacts::default())
+                .await
+                .is_err(),
+            "{name}"
+        );
     }
 }
 
@@ -270,16 +321,24 @@ fn automation_save_only_advertises_model_callable_conditions() {
     assert!(!definition.parameters.to_string().contains("$ref"));
 }
 
-#[test]
-fn managed_policy_does_not_accept_foreign_authority() {
+#[tokio::test]
+async fn managed_policy_does_not_accept_foreign_authority() {
     let tools = AppToolService::new(Arc::new(Host));
-    let request = tools.prepare(&call("list_threads", json!({}))).unwrap();
+    let request = tools
+        .prepare_with_facts(
+            &call("list_threads", json!({})),
+            &ash_core::ToolExecutionFacts::default(),
+        )
+        .await
+        .unwrap();
     assert!(matches!(
         AppToolPolicy
-            .decide(
+            .decide_async(
+                None,
                 &request,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .unwrap(),
         ExecutionDecision::RunUnsandboxed { .. }
     ));
@@ -291,16 +350,18 @@ fn managed_policy_does_not_accept_foreign_authority() {
     );
     assert!(
         AppToolPolicy
-            .decide(
+            .decide_async(
+                None,
                 &foreign,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn task_tools_validate_identity_revision_and_bounded_output() {
+#[tokio::test]
+async fn task_tools_validate_identity_revision_and_bounded_output() {
     let definitions = definitions();
     for name in [
         "tasks_list",
@@ -324,7 +385,11 @@ fn task_tools_validate_identity_revision_and_bounded_output() {
     assert!(AppToolService::operation(&call("tasks_run", arguments.clone())).is_ok());
     assert!(
         AppToolService::new(Arc::new(Host))
-            .prepare(&call("tasks_run", arguments))
+            .prepare_with_facts(
+                &call("tasks_run", arguments),
+                &ash_core::ToolExecutionFacts::default()
+            )
+            .await
             .is_err()
     );
     for (cursor, maximum) in [(0, 0), (0, 65537), (9007199254740992u64, 1)] {
@@ -345,8 +410,8 @@ fn task_tools_validate_identity_revision_and_bounded_output() {
     );
 }
 
-#[test]
-fn configured_task_execution_requires_reviewed_authority() {
+#[tokio::test]
+async fn configured_task_execution_requires_reviewed_authority() {
     let request = ActionReviewRequest::new(
         ResolvedAction::new(
             ActionDigest::from_canonical_bytes(b"exact task recipe"),
@@ -362,10 +427,12 @@ fn configured_task_execution_requires_reviewed_authority() {
     );
     assert!(matches!(
         AppToolPolicy
-            .decide(
+            .decide_async(
+                None,
                 &request,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));

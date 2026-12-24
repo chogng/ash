@@ -42,7 +42,10 @@ pub trait ToolDispatcher: Send + Sync {
 // In-process brokers may block on approval. The stdio host can dispatch directly.
 impl<T: ToolInvoker + 'static> ToolDispatcher for T {
     fn dispatch(self: Arc<Self>, call: NestedToolCall, reply: ToolReply) {
-        std::thread::spawn(move || reply.complete(self.invoke(call)));
+        self.invoke(
+            call,
+            ash_code_mode_protocol::ToolCompletion::new(move |result| reply.complete(result)),
+        );
     }
 
     fn notify(&self, notification: RuntimeNotification) -> Result<(), String> {

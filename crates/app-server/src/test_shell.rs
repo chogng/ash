@@ -98,92 +98,90 @@ impl ToolService for Shell {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(call.arguments.to_string()),
-                ActionKind::LocalProcess(ProcessInvocationKind::Shell),
-                "execute isolated history fixture command",
-                CapabilitySet::new([
-                    Capability::new(CapabilityKind::FileRead, "/"),
-                    Capability::new(CapabilityKind::FileWrite, "/"),
-                    Capability::new(CapabilityKind::ProcessSpawn, "fixture"),
-                ]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, "shell-command"),
-            SandboxCompatibility::Supported(policy()),
-            ActionPolicyRevision::new("history-fixture-v1"),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(call.arguments.to_string()),
+                    ActionKind::LocalProcess(ProcessInvocationKind::Shell),
+                    "execute isolated history fixture command",
+                    CapabilitySet::new([
+                        Capability::new(CapabilityKind::FileRead, "/"),
+                        Capability::new(CapabilityKind::FileWrite, "/"),
+                        Capability::new(CapabilityKind::ProcessSpawn, "fixture"),
+                    ]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, "shell-command"),
+                SandboxCompatibility::Supported(policy()),
+                ActionPolicyRevision::new("history-fixture-v1"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Policy(
-            "history fixture requires durable Thread identity".into(),
-        ))
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let identity = facts
-            .execution_identity()
-            .ok_or_else(|| CoreError::Policy("missing fixture caller".into()))?;
-        let scope = self
-            .grants
-            .thread_scope(identity.thread_id(), Permission::ExecuteCommands)
-            .map_err(|error| CoreError::Policy(error.to_string()))?
-            .ok_or_else(|| CoreError::Policy("missing fixture directory grant".into()))?;
-        let authorization = scope.primary();
-        let arguments: Arguments = serde_json::from_value(call.arguments.clone())
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let executor = ProcessExecutor::new(
-            authorization.dir().clone(),
-            FixtureProcessBackend,
-            ExecutionLimits {
-                timeout: Duration::from_secs(30),
-                max_output_bytes: 64 * 1024,
-            },
-        );
-        // These test-owned commands exercise history capture, grants and the real child lifecycle.
-        // Platform isolation is covered by provisioned sandbox tests, not this RPC fixture.
-        let outcome = authorization
-            .execute(
-                authorization.subject(),
-                authorization.dir(),
-                Permission::ExecuteCommands,
-                || {
-                    executor.execute(
-                        CommandRequest {
-                            program: arguments.program,
-                            arguments: arguments.arguments,
-                            working_directory: arguments.working_directory,
-                            input: CommandInput::Closed,
-                            environment: Default::default(),
-                        },
-                        CommandExecutionAuthority::Unrestricted,
-                        cancellation,
-                    )
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            let identity = facts
+                .execution_identity()
+                .ok_or_else(|| CoreError::Policy("missing fixture caller".into()))?;
+            let scope = self
+                .grants
+                .thread_scope(identity.thread_id(), Permission::ExecuteCommands)
+                .map_err(|error| CoreError::Policy(error.to_string()))?
+                .ok_or_else(|| CoreError::Policy("missing fixture directory grant".into()))?;
+            let authorization = scope.primary();
+            let arguments: Arguments = serde_json::from_value(call.arguments.clone())
+                .map_err(|error| CoreError::Policy(error.to_string()))?;
+            let executor = ProcessExecutor::new(
+                authorization.dir().clone(),
+                FixtureProcessBackend,
+                ExecutionLimits {
+                    timeout: Duration::from_secs(30),
+                    max_output_bytes: 64 * 1024,
                 },
-            )
-            .map_err(|error| CoreError::Policy(error.to_string()))?
-            .map_err(|error| CoreError::Execution(format!("{error:?}")))?;
-        match outcome {
+            );
+            // These test-owned commands exercise history capture, grants and the real child lifecycle.
+            // Platform isolation is covered by provisioned sandbox tests, not this RPC fixture.
+            let outcome = authorization
+                .execute(
+                    authorization.subject(),
+                    authorization.dir(),
+                    Permission::ExecuteCommands,
+                    || {
+                        executor.execute(
+                            CommandRequest {
+                                program: arguments.program,
+                                arguments: arguments.arguments,
+                                working_directory: arguments.working_directory,
+                                input: CommandInput::Closed,
+                                environment: Default::default(),
+                            },
+                            CommandExecutionAuthority::Unrestricted,
+                            cancellation,
+                        )
+                    },
+                )
+                .map_err(|error| CoreError::Policy(error.to_string()))?
+                .map_err(|error| CoreError::Execution(format!("{error:?}")))?;
+            match outcome {
             CommandExecutionOutcome::Completed(output) => Ok(ToolExecutionOutput::Success(serde_json::json!({
                 "exit_code":output.exit_code, "stdout":output.stdout, "stderr":output.stderr,
                 "stdout_truncated":output.stdout_truncated, "stderr_truncated":output.stderr_truncated,
             }).to_string())),
             CommandExecutionOutcome::SandboxDenied(denial) => Ok(ToolExecutionOutput::Failure(denial.reason().into())),
         }
+        })
     }
 }
 
@@ -215,12 +213,13 @@ impl ActionPolicyService for Policy {
     fn revision(&self) -> String {
         "history-fixture-v1".into()
     }
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunSandboxed(policy()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { Ok(ExecutionDecision::RunSandboxed(policy())) })
     }
 }
 

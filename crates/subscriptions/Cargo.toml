@@ -11,10 +11,12 @@ name = "ash_subscriptions"
 path = "src/lib.rs"
 
 [dependencies]
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["runtime"] }
 ash-login = { workspace = true }
 ash-protocol = { workspace = true }
+async-trait = { workspace = true }
 log = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true

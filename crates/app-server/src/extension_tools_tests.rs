@@ -95,8 +95,8 @@ fn ash_apps_rejects_unregistered_native_tool_ownership() {
     assert!(compose_extension_tools(&builder.build(), None).is_err());
 }
 
-#[test]
-fn read_only_extension_contributors_enter_the_shared_registry_and_policy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_extension_contributors_enter_the_shared_registry_and_policy() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.read_only_tool_contributor("test", Arc::new(Contributor));
     let registry = builder.build();
@@ -117,11 +117,16 @@ fn read_only_extension_contributors_enter_the_shared_registry_and_policy() {
         name: ash_protocol::ToolName::new("extension-read").unwrap(),
         arguments: json!({"key": "value"}),
     };
-    let review = combined.tools.prepare(&call).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert!(matches!(
         combined
             .policy
-            .decide(&review, &CancellationSource::new().token()),
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await,
         Ok(ExecutionDecision::RunUnsandboxed { .. })
     ));
 }
@@ -141,8 +146,8 @@ impl CapabilityToolContributor for ManagedReadContributor {
     }
 }
 
-#[test]
-fn managed_state_reads_receive_only_their_domain_read_permission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_state_reads_receive_only_their_domain_read_permission() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.capability_tool_contributor("managed-read", Arc::new(ManagedReadContributor));
     let port = compose_extension_tools(&builder.build(), None)
@@ -151,11 +156,15 @@ fn managed_state_reads_receive_only_their_domain_read_permission() {
     let combined = compose_test_tools(vec![port]).unwrap().unwrap();
     let review = combined
         .tools
-        .prepare(&ToolCall {
-            id: ToolCallId::new("managed-read").unwrap(),
-            name: ash_protocol::ToolName::new("extension-read").unwrap(),
-            arguments: json!({"key": "value"}),
-        })
+        .prepare_with_facts(
+            &ToolCall {
+                id: ToolCallId::new("managed-read").unwrap(),
+                name: ash_protocol::ToolName::new("extension-read").unwrap(),
+                arguments: json!({"key": "value"}),
+            },
+            &ash_core::ToolExecutionFacts::test_turn(),
+        )
+        .await
         .unwrap();
     assert_eq!(
         review.action().required_capabilities(),
@@ -167,7 +176,8 @@ fn managed_state_reads_receive_only_their_domain_read_permission() {
     assert!(matches!(
         combined
             .policy
-            .decide(&review, &CancellationSource::new().token()),
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await,
         Ok(ExecutionDecision::RunUnsandboxed { .. })
     ));
 }
@@ -201,8 +211,8 @@ impl CapabilityToolContributor for NetworkContributor {
     }
 }
 
-#[test]
-fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
     let mut builder = ExtensionRegistryBuilder::new();
     builder.capability_tool_contributor("network", Arc::new(NetworkContributor));
     let port = compose_extension_tools(&builder.build(), None)
@@ -215,7 +225,11 @@ fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
         arguments: json!({"q": "ash"}),
     };
 
-    let review = combined.tools.prepare(&call).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
 
     assert_eq!(
         review.action().kind(),
@@ -225,7 +239,8 @@ fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
     assert!(matches!(
         combined
             .policy
-            .decide(&review, &CancellationSource::new().token()),
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
 }

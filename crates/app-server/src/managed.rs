@@ -29,7 +29,6 @@ use std::io::Read;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -68,17 +67,21 @@ pub(crate) async fn run(
     // would replay old Turns and restart automation against history owned by the receiver.
     let registry = match receiver {
         Some(_) => None,
-        None => Some(Arc::new(ProfileAppServerRegistry::open_with_terminal_host(
-            ConnectionOptions::new(
-                &profile_root,
-                None,
-                GrantSource::HostConfiguration,
-                product_services,
-            ),
-            adapters,
-            Some(std::env::current_exe().map_err(|error| error.to_string())?),
-            build_info,
-        )?)),
+        None => Some(Arc::new(
+            ProfileAppServerRegistry::open_with_terminal_host(
+                crate::host_runtime::HostRuntime::current().map_err(|error| error.to_string())?,
+                ConnectionOptions::new(
+                    &profile_root,
+                    None,
+                    GrantSource::HostConfiguration,
+                    product_services,
+                ),
+                adapters,
+                Some(std::env::current_exe().map_err(|error| error.to_string())?),
+                build_info,
+            )
+            .await?,
+        )),
     };
 
     drop(profile_open);
@@ -116,8 +119,9 @@ pub(crate) async fn run(
     let execution = Arc::new(execution::ExecutionRegistry::default());
     let mut connection_workers = ConnectionWorkers {
         connections: Arc::clone(&active_connections),
-        workers: Vec::new(),
+        workers: tokio::task::JoinSet::new(),
     };
+    let result = async {
     let mut idle_since = None;
     let mut stopping_since = None;
     loop {
@@ -131,9 +135,13 @@ pub(crate) async fn run(
                 web_stopping.send_replace(true);
                 execution.stop()?;
             }
-            drop(symphony.take());
-            drop(automation.take());
-            drop(queue.take());
+            if let Some(symphony) = symphony.take() { symphony.shutdown().await; }
+            if let Some(automation) = automation.take() {
+                automation.shutdown().await;
+            }
+            if let Some(queue) = queue.take() {
+                queue.shutdown().await;
+            }
             let stopping_since = stopping_since.get_or_insert_with(Instant::now);
             if active_connections.is_empty()
                 && registry
@@ -148,7 +156,7 @@ pub(crate) async fn run(
                 // directory services drop. The daemon owns the process stop deadline.
                 return Ok(());
             }
-            thread::sleep(IDLE_POLL_INTERVAL);
+            tokio::time::sleep(IDLE_POLL_INTERVAL).await;
             continue;
         }
         if let Some(mut connection) = endpoint.poll_connection()? {
@@ -162,14 +170,14 @@ pub(crate) async fn run(
                 .take()
                 .map(|options| (options, web_stopping.subscribe()));
             let execution_registry = Arc::clone(&execution);
-            let worker = thread::Builder::new()
-                .name("ash-local-app-server-connection".into())
-                .spawn(move || {
+            let trace=connection.startup_trace.take();
+            connection_workers.workers.spawn(ash_app_server_daemon::startup_trace::StartupTrace::scope(trace, async move {
                     let _registration = registration;
-                    let _trace = ash_app_server_daemon::startup_trace::StartupTrace::enter(connection.startup_trace.take());
                     if let ConnectionRole::Execution { environment, .. } = connection.options.role() {
-                        if let Err(error) = execution_registry.serve(connection, &environment) {
-                            eprintln!("managed execution connection failed: {error}");
+                        match tokio::task::spawn_blocking(move || execution_registry.serve(connection,&environment)).await {
+                            Ok(Ok(()))=>{},
+                            Ok(Err(error))=>eprintln!("managed execution connection failed: {error}"),
+                            Err(error)=>eprintln!("managed execution worker failed: {error}"),
                         }
                         return;
                     }
@@ -178,7 +186,7 @@ pub(crate) async fn run(
                         return;
                     };
                     if let Some(target) = connection.options.ssh().cloned() {
-                        if let Err(error) = ssh::serve(connection, &target)
+                        if let Err(error) = tokio::task::spawn_blocking(move ||ssh::serve(connection, &target)).await.map_err(io::Error::other).and_then(|result|result)
                             && !is_peer_disconnect(&error)
                         {
                             eprintln!("managed SSH connection failed: {error}");
@@ -186,16 +194,17 @@ pub(crate) async fn run(
                         return;
                     }
                     #[cfg(windows)]
-                    let _retire = registry::RetireDisconnectedDirectories(Arc::clone(&web_registry));
+                    let retire = Arc::clone(&web_registry);
+                    let serve = async move {
                     if connection.options.role() == ConnectionRole::Workbench && web.is_none() {
-                        if let Err(error) = serve_workbench(&web_registry, connection)
+                        if let Err(error) = serve_workbench(&web_registry, connection).await
                             && !is_peer_disconnect(&error)
                         {
                             eprintln!("managed App Server connection failed: {error}");
                         }
                         return;
                     }
-                    let server = match web_registry.server_for(connection.options.clone()) {
+                    let server = match web_registry.server_for(connection.options.clone()).await {
                         Ok(server) => server,
                         Err(error) => {
                             eprintln!("managed App Server directory runtime failed: {error}");
@@ -203,7 +212,7 @@ pub(crate) async fn run(
                         }
                     };
                     if let Some((options, stopping)) = web {
-                        if let Err(error) = web::serve(server, web_registry, connection, options, stopping)
+                        if let Err(error) = web::serve(server, web_registry, connection, options, stopping).await
                             && !is_peer_disconnect(&error)
                         {
                             eprintln!("Managed Web listener failed: {error}");
@@ -217,20 +226,22 @@ pub(crate) async fn run(
                             connection.reader,
                             connection.writer,
                             gateway::RemoteLaunch::from_environment(),
-                        )
+                        ).await
                     } else if connection.options.role() == ConnectionRole::Remote {
-                        server.serve_remote_stream(connection.reader, connection.writer)
+                        server.serve_remote_stream(connection.reader, connection.writer).await
                     } else {
-                        server.serve_product_host_stream(connection.reader, connection.writer)
+                        server.serve_product_host_stream(connection.reader, connection.writer).await
                     };
                     if let Err(error) = served
                         && !is_peer_disconnect(&error)
                     {
                         eprintln!("managed App Server connection failed: {error}");
                     }
-                })
-                .map_err(|error| error.to_string())?;
-            connection_workers.workers.push(worker);
+                    };
+                    serve.await;
+                    #[cfg(windows)]
+                    retire.retire_disconnected().await;
+                }));
         } else {
             if endpoint.is_stopping() {
                 continue;
@@ -258,40 +269,56 @@ pub(crate) async fn run(
             endpoint.wait_for_activity(wait)?;
         }
     }
+    }.await;
+    web_stopping.send_replace(true);
+    connection_workers.shutdown().await;
+    if let Some(symphony) = symphony {
+        symphony.shutdown().await;
+    }
+    if let Some(automation) = automation {
+        automation.shutdown().await;
+    }
+    if let Some(queue) = queue {
+        queue.shutdown().await;
+    }
+    if let Some(registry) = registry {
+        registry.shutdown().await;
+    }
+    result
 }
 
-fn serve_workbench(
+async fn serve_workbench(
     registry: &ProfileAppServerRegistry,
     mut connection: ManagedConnection,
 ) -> io::Result<()> {
     let shutdown = connection.writer.shutdown_handle();
-    let server = thread::scope(|scope| {
-        let handshake = thread::Builder::new()
-            .name("ash-workbench-transport-hello".into())
-            .spawn_scoped(scope, || {
-                read_workbench_hello(&mut connection.reader, &mut connection.writer)
-            })?;
-        // Directory preparation keeps its existing connection thread and trace.
-        // A slow directory cannot hold the protocol identity response.
-        let server = registry.server_for(connection.options);
-        if server.is_err() {
-            // Wake the reader if startup fails before the client sends its first frame.
-            shutdown.close();
-        }
-        let first = handshake
-            .join()
-            .map_err(|_| io::Error::other("App Server handshake worker panicked"))?;
-        Ok::<_, io::Error>((server.map_err(io::Error::other)?, first?))
-    })?;
-    let (server, first) = server;
+    // Prepare the directory in parallel with the protocol identity response.
+    let options = connection.options.clone();
+    let handshake = tokio::task::spawn_blocking(move || {
+        let first = read_workbench_hello(&mut connection.reader, &mut connection.writer)?;
+        Ok::<_, io::Error>((connection, first))
+    });
+    let server = registry.server_for(options).await;
+    if server.is_err() {
+        shutdown.close();
+    }
+    let handshake = handshake.await.map_err(io::Error::other)?;
+    let server = server.map_err(io::Error::other)?;
+    let (connection, first) = handshake?;
     match first {
         WorkbenchFirstFrame::Hello(id) => {
-            server.serve_product_host_stream_after_hello(connection.reader, connection.writer, id)
+            server
+                .serve_product_host_stream_after_hello(connection.reader, connection.writer, id)
+                .await
         }
-        WorkbenchFirstFrame::Replay(first) => server.serve_product_host_stream(
-            Cursor::new(first).chain(connection.reader),
-            connection.writer,
-        ),
+        WorkbenchFirstFrame::Replay(first) => {
+            server
+                .serve_product_host_stream(
+                    Cursor::new(first).chain(connection.reader),
+                    connection.writer,
+                )
+                .await
+        }
     }
 }
 
@@ -327,7 +354,7 @@ async fn profile_needs_host(
     registry: &Option<Arc<ProfileAppServerRegistry>>,
 ) -> Result<bool, String> {
     match registry {
-        Some(registry) => Ok(registry.automation_needs_host()?
+        Some(registry) => Ok(registry.automation_needs_host().await?
             || registry.queue_needs_host().await?
             || registry.symphony_needs_host()?),
         None => Ok(false),
@@ -336,20 +363,26 @@ async fn profile_needs_host(
 
 struct ConnectionWorkers {
     connections: Arc<LocalConnections>,
-    workers: Vec<thread::JoinHandle<()>>,
+    workers: tokio::task::JoinSet<()>,
 }
 
 impl ConnectionWorkers {
+    async fn shutdown(mut self) {
+        self.connections.shutdown_all();
+        while let Some(result) = self.workers.join_next().await {
+            Self::report(result);
+        }
+    }
+
     fn reap(&mut self) {
-        let mut index = 0;
-        while index < self.workers.len() {
-            if self.workers[index].is_finished() {
-                if self.workers.swap_remove(index).join().is_err() {
-                    eprintln!("managed App Server connection worker panicked");
-                }
-            } else {
-                index += 1;
-            }
+        while let Some(result) = self.workers.try_join_next() {
+            Self::report(result);
+        }
+    }
+
+    fn report(result: Result<(), tokio::task::JoinError>) {
+        if let Err(error) = result {
+            log::warn!("managed App Server connection failed: {error}");
         }
     }
 }
@@ -357,11 +390,6 @@ impl ConnectionWorkers {
 impl Drop for ConnectionWorkers {
     fn drop(&mut self) {
         self.connections.shutdown_all();
-        for worker in self.workers.drain(..) {
-            if worker.join().is_err() {
-                eprintln!("managed App Server connection worker panicked");
-            }
-        }
     }
 }
 

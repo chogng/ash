@@ -13,16 +13,16 @@ use crate::QuotaLimit;
 pub const BUSINESS_URL: &str = "https://api.z.ai";
 
 /// Reads quota with the current Coding Plan request key.
-pub fn read_quota(
+pub async fn read_quota(
     transport: &dyn OperationClient,
     target: &ResolvedApiTarget,
     cancellation: &CancellationToken,
 ) -> Result<Vec<QuotaLimit>, RequestError> {
-    crate::coding_plan::read_quota(transport, target, cancellation)
+    crate::coding_plan::read_quota(transport, target, cancellation).await
 }
 
 /// Exchanges the login token for a business token and resolves model request credentials.
-pub fn issue_api_key(
+pub async fn issue_api_key(
     transport: &dyn OperationClient,
     oauth_access_token: &str,
     cancellation: &CancellationToken,
@@ -39,13 +39,15 @@ pub fn issue_api_key(
         ),
     );
     let http = crate::client::Client::new(transport, &target)?;
-    let response: BusinessResponse<LoginResponse> = http.post(
-        http.endpoint(["api", "auth", "z", "login"])?,
-        &LoginRequest {
-            token: oauth_access_token,
-        },
-        cancellation,
-    )?;
+    let response: BusinessResponse<LoginResponse> = http
+        .post(
+            http.endpoint(["api", "auth", "z", "login"])?,
+            &LoginRequest {
+                token: oauth_access_token,
+            },
+            cancellation,
+        )
+        .await?;
     let data = crate::coding_plan::data(response)?;
     if data.access_token.trim().is_empty() {
         return Err(RequestError::InvalidResponse);
@@ -62,5 +64,5 @@ pub fn issue_api_key(
             ::client::RequestIdentity::connection("zai", business_token.as_bytes()),
         ),
     );
-    crate::coding_plan::issue_api_key(transport, &business_target, true, cancellation)
+    crate::coding_plan::issue_api_key(transport, &business_target, true, cancellation).await
 }

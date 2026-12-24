@@ -21,7 +21,7 @@ fn command(user: &Path, dir: &Path) -> StdioAppServerCommand {
         .without_environment_variable("ASH_PROFILE_ROOT")
 }
 
-fn initialize(command: StdioAppServerCommand) {
+async fn initialize(command: StdioAppServerCommand) {
     let session = AppServerSession::start_stdio(
         command,
         ClientInfo {
@@ -30,32 +30,34 @@ fn initialize(command: StdioAppServerCommand) {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     assert!(
         session
             .client()
             .list_sessions()
+            .await
             .unwrap()
             .sessions
             .is_empty()
     );
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
 }
 
-#[test]
-fn remote_startup_uses_the_remote_users_home() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_startup_uses_the_remote_users_home() {
     let root = tempfile::tempdir().unwrap();
     let user = root.path().join("user");
     let dir = root.path().join("workspace");
     fs::create_dir(&user).unwrap();
     fs::create_dir(&dir).unwrap();
-    initialize(command(&user, &dir));
+    initialize(command(&user, &dir)).await;
     assert!(user.join(".ash").is_dir());
     assert!(!dir.join(".ash").exists());
 }
 
-#[test]
-fn startup_reports_legacy_data_and_accepts_its_explicit_selection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_reports_legacy_data_and_accepts_its_explicit_selection() {
     let root = tempfile::tempdir().unwrap();
     let user = root.path().join("user");
     let dir = root.path().join("workspace");
@@ -82,7 +84,7 @@ fn startup_reports_legacy_data_and_accepts_its_explicit_selection() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("Set ASH_HOME on the remote host"));
     assert!(!user.join(".ash").exists());
-    initialize(command(&user, &dir).with_environment_variable("ASH_HOME", &legacy));
+    initialize(command(&user, &dir).with_environment_variable("ASH_HOME", &legacy)).await;
     assert_eq!(
         fs::read(legacy.join("history-marker")).unwrap(),
         b"retained"

@@ -4,14 +4,11 @@ use agent_message_board::BoardBackend;
 use agent_message_board::BoardNotification;
 use agent_message_board::RemoteUnread;
 use agent_message_board_client::NotificationWatch;
-use ash_async_utils::CancellationToken;
 use ash_core::CreateThreadRequest;
 use ash_core::InMemoryThreadStore;
 use ash_core::StartTurnRequest;
 use ash_extension_api::ExtensionScope;
 use ash_extension_api::TurnInputContext;
-use ash_http_client::HttpBodySink;
-use ash_http_client::HttpClientError;
 use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use core_api::SequenceExpectation;
@@ -119,17 +116,26 @@ async fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_comple
         responses: Mutex<VecDeque<serde_json::Value>>,
     }
     impl HttpClient for Transport {
-        fn execute(
-            &self,
-            request: &HttpRequest,
-        ) -> std::result::Result<HttpResponse, HttpClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            let response = self.responses.lock().unwrap().pop_front().unwrap();
-            Ok(HttpResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&response).unwrap(),
-            ))
+        fn send_async<'a>(
+            &'a self,
+            request: &'a ash_http_client::HttpRequest,
+            _: &'a ash_http_client::CancellationToken,
+            sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+        ) -> ash_http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_http_client::HttpClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                self.requests.lock().unwrap().push(request.clone());
+                let response = self.responses.lock().unwrap().pop_front().unwrap();
+                Ok(HttpResponse::new(
+                    200,
+                    vec![],
+                    serde_json::to_vec(&response).unwrap(),
+                ))
+            })
         }
     }
     let host_token = "test-board-host-credential-at-least-32";
@@ -339,48 +345,51 @@ async fn a_recovered_turn_receives_remote_unread_updates_from_its_background_obs
     }
 
     impl HttpClient for Transport {
-        fn execute(
-            &self,
-            request: &HttpRequest,
-        ) -> std::result::Result<HttpResponse, HttpClientError> {
-            let body = if request.url().ends_with("/members") {
-                json!("registered-board-tree-credential-32")
-            } else {
-                assert!(request.url().ends_with("/call"));
-                if self.has_post.load(Ordering::Relaxed) {
-                    json!({"count":1,"through":1,"notices":[preview()]})
-                } else {
-                    json!({"count":0,"through":0,"notices":[]})
+        fn send_async<'a>(
+            &'a self,
+            request: &'a ash_http_client::HttpRequest,
+            _: &'a ash_http_client::CancellationToken,
+            sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+        ) -> ash_http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        let watch: NotificationWatch =
+                            serde_json::from_slice(request.body()).unwrap();
+                        let notice = BoardNotification {
+                            scope: watch.scope.clone(),
+                            recipient: watch.caller.clone(),
+                            turn_id: watch.turn_id.clone(),
+                            post: preview(),
+                        };
+                        let frame = format!(
+                            "event: ready\ndata: {{}}\n\nevent: notification\ndata: {}\n\n",
+                            serde_json::to_string(&notice).unwrap()
+                        );
+                        self.has_post.store(true, Ordering::Relaxed);
+                        sink.emit(frame.as_bytes())?;
+                        let _ = self.delivered.send(watch);
+                        Ok(HttpResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        let body = if request.url().ends_with("/members") {
+                            json!("registered-board-tree-credential-32")
+                        } else {
+                            assert!(request.url().ends_with("/call"));
+                            if self.has_post.load(Ordering::Relaxed) {
+                                json!({"count":1,"through":1,"notices":[preview()]})
+                            } else {
+                                json!({"count":0,"through":0,"notices":[]})
+                            }
+                        };
+                        Ok(HttpResponse::new(
+                            200,
+                            vec![],
+                            serde_json::to_vec(&body).unwrap(),
+                        ))
+                    }
                 }
-            };
-            Ok(HttpResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&body).unwrap(),
-            ))
-        }
-
-        fn execute_streaming_with_cancellation(
-            &self,
-            request: &HttpRequest,
-            _: &CancellationToken,
-            sink: &mut dyn HttpBodySink,
-        ) -> std::result::Result<HttpResponse, HttpClientError> {
-            let watch: NotificationWatch = serde_json::from_slice(request.body()).unwrap();
-            let notice = BoardNotification {
-                scope: watch.scope.clone(),
-                recipient: watch.caller.clone(),
-                turn_id: watch.turn_id.clone(),
-                post: preview(),
-            };
-            let frame = format!(
-                "event: ready\ndata: {{}}\n\nevent: notification\ndata: {}\n\n",
-                serde_json::to_string(&notice).unwrap()
-            );
-            self.has_post.store(true, Ordering::Relaxed);
-            sink.emit(frame.as_bytes())?;
-            let _ = self.delivered.send(watch);
-            Ok(HttpResponse::new(200, vec![], vec![]))
+            })
         }
     }
 

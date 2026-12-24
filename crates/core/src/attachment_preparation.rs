@@ -3,7 +3,7 @@ use ash_attachments::Attachments;
 use ash_protocol::ContentPart;
 use std::sync::Arc;
 
-pub(crate) fn prepare_tool_content(
+pub(crate) async fn prepare_tool_content(
     content: &mut [ContentPart],
     attachments: &Arc<Attachments>,
 ) -> Result<(), CoreError> {
@@ -25,7 +25,9 @@ pub(crate) fn prepare_tool_content(
                 {
                     attachments.import_data_url(url)
                 } else if url.starts_with("https://") || url.starts_with("http://") {
-                    attachments.import_remote_url(url)
+                    attachments
+                        .import_remote_url(url, &ash_async_utils::CancellationSource::new().token())
+                        .await
                 } else {
                     return Err(CoreError::InvalidInput(
                         "image input must use a data URL or an HTTP(S) URL".into(),

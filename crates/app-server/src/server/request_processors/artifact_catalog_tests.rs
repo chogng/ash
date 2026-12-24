@@ -34,7 +34,7 @@ fn registration() -> Value {
     }})
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors() {
     let directory = tempfile::tempdir().unwrap();
     let configured = ArtifactCatalogRequestProcessor::new(
@@ -85,10 +85,11 @@ async fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_catalog_notifications_require_initialized_local_product_hosts() {
     let directory = tempfile::tempdir().unwrap();
     let server = crate::tests::server()
+        .await
         .with_artifact_catalog(
             Arc::new(
                 SqliteArtifactCatalog::open(&directory.path().join("state.sqlite"))
@@ -98,16 +99,17 @@ async fn artifact_catalog_notifications_require_initialized_local_product_hosts(
             directory.path().join("documents"),
             None,
         )
+        .await
         .unwrap();
     let mut writer = server.product_host_connection();
-    crate::tests::initialize(&server, &mut writer);
+    crate::tests::initialize(&server, &mut writer).await;
     let mut denied = [
         server.open_connection(ConnectionAuthority::Client),
         server.open_connection(ConnectionAuthority::Browser),
         server.open_connection(ConnectionAuthority::RemoteHost),
     ];
     for connection in &mut denied {
-        crate::tests::initialize(&server, connection);
+        crate::tests::initialize(&server, connection).await;
         server.drain_notifications(connection);
     }
     let mut pending = server.product_host_connection();
@@ -117,7 +119,8 @@ async fn artifact_catalog_notifications_require_initialized_local_product_hosts(
         json!({
             "jsonrpc":"2.0", "id":2, "method":"artifactCatalog/register", "params":registration()
         }),
-    );
+    )
+    .await;
     assert!(response.get("result").is_some(), "{response}");
     let notifications = server
         .drain_notifications(&mut writer)
@@ -136,13 +139,13 @@ async fn artifact_catalog_notifications_require_initialized_local_product_hosts(
     }
     assert!(server.drain_notifications(&mut pending).is_empty());
     for connection in denied {
-        server.close_connection(connection);
+        server.close_connection(connection).await;
     }
-    server.close_connection(pending);
-    server.close_connection(writer);
+    server.close_connection(pending).await;
+    server.close_connection(writer).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     let directory = tempfile::tempdir().unwrap();
     let processor = ArtifactCatalogRequestProcessor::new(
@@ -206,7 +209,7 @@ async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_catalog_browser_only_sees_native_and_desktop_filters_imports_by_account() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -255,7 +258,7 @@ async fn artifact_catalog_browser_only_sees_native_and_desktop_filters_imports_b
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_catalog_recover_one_document_at_a_time_and_route_only_published_files() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
@@ -303,13 +306,15 @@ async fn artifact_catalog_recover_one_document_at_a_time_and_route_only_publishe
     // The first startup cannot publish anything. Keep the receipts for the next attempt.
     std::fs::write(&directory, "not a directory").unwrap();
     let server = crate::tests::server()
+        .await
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
+        .await
         .unwrap();
     assert!(store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap().is_empty());
     assert_eq!(history.pending_turn_completions(0).await.unwrap().len(), 2);
     let processor = &server.documents_processor;
     let mut observer = server.product_host_connection();
-    crate::tests::initialize(&server, &mut observer);
+    crate::tests::initialize(&server, &mut observer).await;
     server.drain_notifications(&mut observer);
 
     // The first file was edited after an interrupted publication; the second is blocked.
@@ -382,7 +387,7 @@ async fn artifact_catalog_recover_one_document_at_a_time_and_route_only_publishe
     assert_eq!(store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap().len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn document_publication_recovers_after_its_source_session_is_deleted() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
@@ -398,7 +403,9 @@ async fn document_publication_recovers_after_its_source_session_is_deleted() {
         .unwrap()
         .join("documents");
     let server = crate::tests::server()
+        .await
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
+        .await
         .unwrap();
     assert!(
         history
@@ -430,7 +437,7 @@ async fn document_publication_recovers_after_its_source_session_is_deleted() {
     drop(server);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ordinary_completions_are_acknowledged_without_accessing_the_document_directory() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
@@ -443,7 +450,9 @@ async fn ordinary_completions_are_acknowledged_without_accessing_the_document_di
         .join("documents");
     std::fs::write(&directory, "not a directory").unwrap();
     let server = crate::tests::server()
+        .await
         .with_artifact_catalog(store.clone(), directory.clone(), Some(history.clone()))
+        .await
         .unwrap();
     assert!(
         history
@@ -460,7 +469,7 @@ async fn ordinary_completions_are_acknowledged_without_accessing_the_document_di
     drop(server);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reading_the_artifact_catalog_does_not_create_pending_documents() {
     let profile = tempfile::tempdir().unwrap();
     let database = profile.path().join("state.sqlite");
@@ -470,7 +479,9 @@ async fn reading_the_artifact_catalog_does_not_create_pending_documents() {
         .unwrap()
         .join("documents");
     let server = crate::tests::server()
+        .await
         .with_artifact_catalog(store, directory.clone(), Some(history.clone()))
+        .await
         .unwrap();
     stage_turns(&database, Some("ash.creation.docs")).await;
     let listed = server

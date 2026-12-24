@@ -1,5 +1,6 @@
 use super::*;
 use protocol::UserInput;
+use std::time::Duration;
 
 #[tokio::test]
 async fn text_edits_and_cancel_are_revision_checked_and_preserve_frozen_input() {
@@ -853,13 +854,13 @@ async fn candidate_pages_advance_past_unready_heads_and_wrap_across_equal_keys()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runtime_delivers_a_ready_thread_behind_a_full_page_of_busy_threads() {
     use std::sync::Arc;
     use std::sync::mpsc;
 
     struct BusyThreads(mpsc::Sender<CommandId>);
-    #[async_trait::async_trait(?Send)]
+    #[async_trait::async_trait]
     impl crate::QueueExecutor for BusyThreads {
         fn accepts(&self, _: &QueuedMessage) -> bool {
             true
@@ -890,7 +891,12 @@ async fn runtime_delivers_a_ready_thread_behind_a_full_page_of_busy_threads() {
     let ready = input("ready");
     store.enqueue(&ready).await.unwrap();
     let (tx, rx) = mpsc::channel();
-    let runtime = crate::QueueRuntime::start(store.clone(), Arc::new(BusyThreads(tx))).unwrap();
+    let runtime = crate::QueueRuntime::start(
+        &tokio::runtime::Handle::current(),
+        store.clone(),
+        Arc::new(BusyThreads(tx)),
+    )
+    .unwrap();
     assert_eq!(
         rx.recv_timeout(Duration::from_secs(5)).unwrap(),
         ready.command_id
@@ -933,13 +939,13 @@ async fn promotion_on_another_connection_invalidates_a_previously_selected_head(
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_claim_does_not_block_another_thread_on_the_same_page() {
     use std::sync::Arc;
     use std::sync::mpsc;
 
     struct Ready(mpsc::Sender<String>);
-    #[async_trait::async_trait(?Send)]
+    #[async_trait::async_trait]
     impl crate::QueueExecutor for Ready {
         fn accepts(&self, _: &QueuedMessage) -> bool {
             true
@@ -983,7 +989,12 @@ async fn failed_claim_does_not_block_another_thread_on_the_same_page() {
     .await;
 
     let (tx, rx) = mpsc::channel();
-    let runtime = crate::QueueRuntime::start(store.clone(), Arc::new(Ready(tx))).unwrap();
+    let runtime = crate::QueueRuntime::start(
+        &tokio::runtime::Handle::current(),
+        store.clone(),
+        Arc::new(Ready(tx)),
+    )
+    .unwrap();
     let timeout = Duration::from_secs(5);
     assert!(
         rx.recv_timeout(timeout)
@@ -1013,11 +1024,13 @@ async fn enqueue_interrupts_the_empty_queue_wait_even_when_it_races_the_wait() {
     let store = QueueStore::open(&root.path().join("queue.db"))
         .await
         .unwrap();
-    let generation = store.wake_generation();
+    let changed = store.listen();
     assert!(!store.needs_host().await.unwrap());
     store.enqueue(&input("wake")).await.unwrap();
     let started = std::time::Instant::now();
-    store.wait(generation, Duration::from_secs(5));
+    tokio::time::timeout(Duration::from_secs(5), changed)
+        .await
+        .unwrap();
     assert!(started.elapsed() < Duration::from_secs(1));
     assert!(store.needs_host().await.unwrap());
 }

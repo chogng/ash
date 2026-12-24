@@ -137,7 +137,9 @@ impl LocalTuiSettings {
         Ok(settings)
     }
 
-    pub(crate) fn subscribe_changes(&self) -> std::sync::mpsc::Receiver<ash_config::ConfigChange> {
+    pub(crate) fn subscribe_changes(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<ash_config::ConfigChange> {
         self.store.subscribe_changes()
     }
 

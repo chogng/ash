@@ -200,8 +200,7 @@ fn remote_request(
         let initialize = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"task-delivery","version":env!("CARGO_PKG_VERSION")},
                 "capabilities":{"notifications":false}}});
-        let target = RemoteTarget::start(
-            scope,
+        let (target, worker) = RemoteTarget::prepare(
             profile,
             initialize.to_string().into(),
             0,
@@ -213,6 +212,7 @@ fn remote_request(
             Arc::new(Mutex::new(BTreeMap::new())),
             requirements,
         );
+        scope.spawn(worker);
         let deadline = Instant::now() + Duration::from_secs(120);
         let receive = |id: u64| -> Result<Value, String> {
             loop {
@@ -280,7 +280,7 @@ struct PendingRemoteRequests {
 type RemotePending = Arc<Mutex<BTreeMap<usize, PendingRemoteRequests>>>;
 
 /// One renderer connection can select local directory runtimes by the Session's durable root.
-pub(super) fn serve<R: BufRead, W: Write + Send>(
+pub(super) async fn serve<R: BufRead + Send + 'static, W: Write + Send + 'static>(
     registry: Arc<ProfileAppServerRegistry>,
     profile_server: Arc<AppServer>,
     reader: R,
@@ -312,68 +312,70 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
     });
     let mut reader = JsonlReader::new(reader, DEFAULT_MAX_MESSAGE_BYTES);
     let (outbound, incoming) = crate::server::message_queue::outbound_queue(256);
-    thread::scope(|scope| {
-        let requests = RequestDispatcher::start(scope)?;
-        let profile_connection = profile_server.agents_gateway_connection();
-        let wire_connection = profile_connection.clone();
-        let writer_telemetry = profile_server.telemetry.clone();
-        let writer_handle = scope.spawn(move || {
-            let mut writer = JsonlWriter::new(writer, DEFAULT_MAX_MESSAGE_BYTES);
-            while let Ok(message) = incoming.recv() {
-                message.write_to(&mut writer, &writer_telemetry, |raw| {
-                    wire_connection.wire_sent(raw)
-                })?;
-            }
-            Ok::<(), io::Error>(())
-        });
 
-        let ide_attachment = Arc::clone(&profile_connection.ide_attachment);
-        let profile_notifications = profile_server.connection_notifications(&profile_connection);
-        let profile_outbound = outbound.clone();
-        scope.spawn(move || {
-            while profile_notifications.wait() {
-                for notification in profile_notifications.drain_payloads() {
-                    if profile_outbound
-                        .send(tag_local_notification(notification, 0).into())
-                        .is_err()
-                    {
-                        return;
-                    }
+    let mut remote_workers = tokio::task::JoinSet::new();
+    let requests = RequestDispatcher::start(profile_server.executor())?;
+    let profile_connection = profile_server.agents_gateway_connection();
+    let wire_connection = profile_connection.clone();
+    let writer_telemetry = profile_server.telemetry.clone();
+    let writer_handle = tokio::task::spawn_blocking(move || {
+        let mut writer = JsonlWriter::new(writer, DEFAULT_MAX_MESSAGE_BYTES);
+        while let Ok(message) = incoming.recv() {
+            message.write_to(&mut writer, &writer_telemetry, |raw| {
+                wire_connection.wire_sent(raw)
+            })?;
+        }
+        Ok::<(), io::Error>(())
+    });
+
+    let ide_attachment = Arc::clone(&profile_connection.ide_attachment);
+    let profile_notifications = profile_server.connection_notifications(&profile_connection);
+    let profile_outbound = outbound.clone();
+    let notification_task = profile_server.executor().spawn(async move {
+        while profile_notifications.wait().await {
+            for notification in profile_notifications.drain_payloads() {
+                if profile_outbound
+                    .send_response(tag_local_notification(notification, 0).into())
+                    .await
+                    .is_err()
+                {
+                    return;
                 }
             }
-        });
-        let mut profile = Target {
-            server: profile_server,
-            connection: profile_connection,
-        };
-        let mut local = BTreeMap::<PathBuf, LocalTarget>::new();
-        let mut remote = BTreeMap::<RemoteKey, RemoteTarget>::new();
-        let remote_sessions: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::new()));
-        let catalogs: Catalogs = Arc::new(Mutex::new(BTreeMap::new()));
-        let remote_pending: RemotePending = Arc::new(Mutex::new(BTreeMap::new()));
-        let mut next_route_id = 1;
-        let mut next_catalog_id = 1;
-        let mut next_ignored_id = 1;
-        let mut catalog_subscribed = false;
-        let mut initialize_request: Option<IncomingRequest> = None;
-        let result = ash_async_utils::block_on(async {
-            while let Some(raw) = reader.read_message()? {
+        }
+    });
+    let mut profile = Target {
+        server: profile_server,
+        connection: profile_connection,
+    };
+    let mut local = BTreeMap::<PathBuf, LocalTarget>::new();
+    let mut remote = BTreeMap::<RemoteKey, RemoteTarget>::new();
+    let remote_sessions: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::new()));
+    let catalogs: Catalogs = Arc::new(Mutex::new(BTreeMap::new()));
+    let remote_pending: RemotePending = Arc::new(Mutex::new(BTreeMap::new()));
+    let mut next_route_id = 1;
+    let mut next_catalog_id = 1;
+    let mut next_ignored_id = 1;
+    let mut catalog_subscribed = false;
+    let mut initialize_request: Option<IncomingRequest> = None;
+    let result = async {
+            loop {
+            let (next_reader,Some(raw))=crate::server::read_connection_frame(reader).await? else {break};
+            reader=next_reader;
+            while let Some(result)=remote_workers.try_join_next(){result.map_err(io::Error::other)?;}
                 let mut raw = IncomingRequest::from(raw);
                 let mut request: Value = match serde_json::from_str(&raw) {
                     Ok(request) => request,
                     Err(_) => {
                         outbound
-                            .send(
+                            .send_response(
                                 (profile
                                     .server
-                                    .handle_json_with_delivery(
-                                        &mut profile.connection,
-                                        &raw,
-                                        std::convert::identity,
-                                    )
+                                    .handle_json(&mut profile.connection,
+                                        &raw)
                                     .await)
                                     .into(),
-                            )
+                            ).await
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         continue;
                     }
@@ -394,17 +396,14 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                     )
                 {
                     outbound
-                        .send(
+                        .send_response(
                             profile
                                 .server
-                                .handle_json_with_delivery(
-                                    &mut profile.connection,
-                                    &raw,
-                                    std::convert::identity,
-                                )
+                                .handle_json(&mut profile.connection,
+                                    &raw)
                                 .await
                                 .into(),
-                        )
+                        ).await
                         .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                     continue;
                 }
@@ -417,7 +416,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         if let Err(error) = target.send(response) {
                             // Host replies cannot be dropped. End their owning route and its
                             // pending requests, keeping this renderer's other routes available.
-                            target.fail(&error, &catalogs, &outbound);
+                            target.fail(&error, &catalogs, &outbound).await?;
                         }
                     } else {
                         if route_id == 0 {
@@ -442,12 +441,12 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                 if method == Some("initialize") {
                     let initialized = profile
                         .server
-                        .handle_json_with_delivery(&mut profile.connection, &raw, |response| {
+                        .handle_json_with_delivery(&mut profile.connection, &raw, async |response| {
                             let initialized = serde_json::from_str::<Value>(&response)
                                 .ok()
                                 .is_some_and(|message| message.get("result").is_some());
                             outbound
-                                .send(response.into())
+                                .send_response(response.into()).await
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                             Ok::<_, io::Error>(initialized)
                         })
@@ -471,21 +470,21 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         Arc::clone(&profile.server),
                         &profile.connection,
                         raw,
-                        move |response| {
+                        move |response| async move {
                             output
-                                .send(response.into())
+                                .send_response(response.into()).await
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
                         },
-                    )?;
+                    ).await?;
                     continue;
                 }
                 if matches!(method, Some("session/list" | "session/catalog/subscribe")) {
                     catalog_subscribed |= method == Some("session/catalog/subscribe");
-                    let profiles = match registry.remote_profiles() {
+                    let profiles = match registry.remote_profiles().await {
                         Ok(profiles) => profiles,
                         Err(error) => {
                             outbound
-                                .send(routing_error(id, &error).into())
+                                .send_response(routing_error(id, &error).into()).await
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                             continue;
                         }
@@ -503,12 +502,12 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                             Arc::clone(&profile.server),
                             &profile.connection,
                             raw,
-                            move |response| {
+                            move |response| async move {
                                 output
-                                    .send(response.into())
+                                    .send_response(response.into()).await
                                     .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
                             },
-                        )?;
+                        ).await?;
                         continue;
                     }
                     // Every host seeks below the same (status timestamp, Session ID) pair.
@@ -539,14 +538,16 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         Arc::clone(&profile.server),
                         &profile.connection,
                         raw,
-                        move |response| {
+                        move |response| async move {
                             let response = serde_json::from_str(&response).map_err(|error| {
                                 io::Error::new(io::ErrorKind::InvalidData, error)
                             })?;
-                            complete_catalog(&local_catalogs, batch_id, response, &local_output);
+                            if let Some(merged) = complete_catalog(&local_catalogs, batch_id, response) {
+ local_output.send_response(merged.into()).await?;
+}
                             Ok(())
                         },
-                    )?;
+                    ).await?;
                     for remote_profile in profiles {
                         let key = remote_profile.key();
                         if remote.get(&key).is_some_and(|target| !target.is_alive()) {
@@ -564,7 +565,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                     ),
                                     &catalogs,
                                     &outbound,
-                                );
+                                ).await?;
                                 continue;
                             }
                             let initialize = initialize_request.as_ref().ok_or_else(|| {
@@ -573,8 +574,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                     "Catalog request before initialize",
                                 )
                             })?;
-                            let target = RemoteTarget::start(
-                                scope,
+                            let (target,worker) = RemoteTarget::prepare(
                                 remote_profile,
                                 initialize.clone(),
                                 next_route_id,
@@ -586,6 +586,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                 Arc::clone(&remote_pending),
                                 ash_app_server_protocol::protocol::initialize::REQUIRED_SESSION_CAPABILITIES,
                             );
+                            remote_workers.spawn_blocking(worker);
                             next_route_id += 1;
                             remote.insert(key.clone(), target);
                         }
@@ -594,7 +595,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                             .expect("inserted SSH target")
                             .send(forwarded.clone())
                         {
-                            reject_remote_request(&forwarded, &error, &catalogs, &outbound);
+                            reject_remote_request(&forwarded, &error, &catalogs, &outbound).await?;
                         }
                     }
                     continue;
@@ -606,7 +607,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         forwarded["id"] = serde_json::json!(ignored_request_id(next_ignored_id));
                         next_ignored_id += 1;
                         if let Err(error) = target.send(forwarded) {
-                            target.fail(&error, &catalogs, &outbound);
+                            target.fail(&error, &catalogs, &outbound).await?;
                         }
                     }
                     let output = outbound.clone();
@@ -614,12 +615,12 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         Arc::clone(&profile.server),
                         &profile.connection,
                         raw,
-                        move |response| {
+                        move |response| async move {
                             output
-                                .send(response.into())
+                                .send_response(response.into()).await
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
                         },
-                    )?;
+                    ).await?;
                     continue;
                 }
                 // Handles retain the creating connection, including Profile route zero.
@@ -632,7 +633,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         .and_then(|value| kind.decode(value))
                     else {
                         outbound
-                            .send(kind.owner_error(id).into())
+                            .send_response(kind.owner_error(id).into()).await
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         continue;
                     };
@@ -657,7 +658,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         }
                         .expect("valid PDF resource routing response");
                         outbound
-                            .send(response.into())
+                            .send_response(response.into()).await
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         continue;
                     }
@@ -670,12 +671,12 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                             Arc::clone(&profile.server),
                             &profile.connection,
                             raw,
-                            move |response| {
+                            move |response| async move {
                                 output
-                                    .send(tag_route_response(response, 0).into())
+                                    .send_response(tag_route_response(response, 0).into()).await
                                     .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
                             },
-                        )?;
+                        ).await?;
                         continue;
                     }
                     let sent = if let Some(target) =
@@ -688,13 +689,13 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         target.send(request.clone())
                     } else {
                         outbound
-                            .send(kind.owner_error(id).into())
+                            .send_response(kind.owner_error(id).into()).await
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         continue;
                     };
                     if let Err(error) = sent {
                         outbound
-                            .send(local_request_error(id, &error).into())
+                            .send_response(local_request_error(id, &error).into()).await
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                     }
                     continue;
@@ -704,7 +705,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         Ok(target) => target,
                         Err(error) => {
                             outbound
-                                .send(routing_error(id, &error).into())
+                                .send_response(routing_error(id, &error).into()).await
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                             continue;
                         }
@@ -727,20 +728,20 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         if local.get(&root).is_some_and(|target| !target.touch()) {
                             let mut target = local.remove(&root).expect("existing local target");
                             target.close();
-                            target.join()?;
-                            target.dispose();
+                            target.join().await?;
+                            target.dispose().await;
                         }
                         if !local.contains_key(&root) {
                             for (_, mut retired) in
                                 local.extract_if(.., |_, route| route.is_closed())
                             {
                                 retired.close();
-                                retired.join()?;
-                                retired.dispose();
+                                retired.join().await?;
+                                retired.dispose().await;
                             }
                             if local.len() == MAX_LOCAL_TARGETS {
                                 outbound
-                                    .send(
+                                    .send_response(
                                         local_request_error(
                                             id,
                                             &io::Error::new(
@@ -749,7 +750,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                             ),
                                         )
                                         .into(),
-                                    )
+                                    ).await
                                     .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                                 continue;
                             }
@@ -760,7 +761,6 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                 )
                             })?;
                             let target = LocalTarget::start(
-                                scope,
                                 Arc::clone(&registry),
                                 Target {
                                     server: Arc::clone(&profile.server),
@@ -782,7 +782,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                             .send(raw, &request)
                         {
                             outbound
-                                .send(local_request_error(id, &error).into())
+                                .send_response(local_request_error(id, &error).into()).await
                                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                         }
                         continue;
@@ -794,7 +794,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         if method == Some("session/create") {
                             if let Err(error) = registry.admit_session_creation(&execution) {
                                 outbound
-                                    .send(routing_error(id, &error).into())
+                                    .send_response(routing_error(id, &error).into()).await
                                     .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                                 continue;
                             }
@@ -827,14 +827,14 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                     ),
                                     &catalogs,
                                     &outbound,
-                                );
+                                ).await?;
                                 continue;
                             }
                             let remote_profile = match registry.remote_endpoint(&execution) {
                                 Ok(profile) => profile,
                                 Err(error) => {
                                     outbound
-                                        .send(routing_error(id, &error).into())
+                                        .send_response(routing_error(id, &error).into()).await
                                         .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
                                     continue;
                                 }
@@ -845,8 +845,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                     "Session request before initialize",
                                 )
                             })?;
-                            let target = RemoteTarget::start(
-                                scope,
+                            let (target,worker) = RemoteTarget::prepare(
                                 remote_profile,
                                 initialize.clone(),
                                 next_route_id,
@@ -858,12 +857,13 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                 Arc::clone(&remote_pending),
                                 ash_app_server_protocol::protocol::initialize::REQUIRED_SESSION_CAPABILITIES,
                             );
+                            remote_workers.spawn_blocking(worker);
                             next_route_id += 1;
                             if catalog_subscribed {
                                 let subscription = serde_json::json!({ "jsonrpc": "2.0", "id": ignored_request_id(next_ignored_id), "method": "session/catalog/subscribe", "params": {} });
                                 next_ignored_id += 1;
                                 if let Err(error) = target.send(subscription) {
-                                    target.fail(&error, &catalogs, &outbound);
+                                    target.fail(&error, &catalogs, &outbound).await?;
                                 }
                             }
                             remote.insert(key.clone(), target);
@@ -875,7 +875,7 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                                 serde_json::json!({"type":"local","root":key.root()});
                         }
                         if let Err(error) = target.send(forwarded.clone()) {
-                            reject_remote_request(&forwarded, &error, &catalogs, &outbound);
+                            reject_remote_request(&forwarded, &error, &catalogs, &outbound).await?;
                         }
                         continue;
                     }
@@ -886,46 +886,53 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                     Arc::clone(&target.server),
                     &target.connection,
                     raw,
-                    move |response| {
+                    move |response| async move {
                         output
-                            .send(tag_route_response(response, 0).into())
+                            .send_response(tag_route_response(response, 0).into()).await
                             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
                     },
-                )?;
+                ).await?;
             }
             Ok::<(), io::Error>(())
-        });
-        profile
-            .server
-            .cancel_connection_requests(&profile.connection);
-        for target in local.values_mut() {
-            target.close();
+        }.await;
+    profile
+        .server
+        .cancel_connection_requests(&profile.connection);
+    for target in local.values_mut() {
+        target.close();
+    }
+    // Close remote children before joining work: an incomplete SSH handshake or a blocked
+    // pipe must not outlive the renderer that owns it.
+    for target in remote.values() {
+        target.close();
+    }
+    let mut local_result = Ok(());
+    for target in local.values_mut() {
+        if let Err(error) = target.join().await {
+            local_result = Err(error);
         }
-        // Close remote children before joining work: an incomplete SSH handshake or a blocked
-        // pipe must not outlive the renderer that owns it.
-        for target in remote.values() {
-            target.close();
+    }
+    let request_result = requests.finish().await;
+    profile.server.close_connection(profile.connection).await;
+    let notification_result = notification_task.await.map_err(io::Error::other);
+    for target in local.into_values() {
+        target.dispose().await;
+    }
+    drop(remote);
+    while let Some(result) = remote_workers.join_next().await {
+        if let Err(error) = result {
+            local_result = Err(io::Error::other(error));
         }
-        let mut local_result = Ok(());
-        for target in local.values_mut() {
-            if let Err(error) = target.join() {
-                local_result = Err(error);
-            }
-        }
-        let request_result = requests.finish();
-        profile.server.close_connection(profile.connection);
-        for target in local.into_values() {
-            target.dispose();
-        }
-        drop(remote);
-        drop(outbound);
-        result?;
-        request_result?;
-        local_result?;
-        writer_handle
-            .join()
-            .map_err(|_| io::Error::other("Profile writer panicked"))?
-    })
+    }
+    drop(outbound);
+    let writer_result = writer_handle
+        .await
+        .map_err(|_| io::Error::other("Profile writer panicked"))?;
+    result?;
+    request_result?;
+    local_result?;
+    notification_result?;
+    writer_result
 }
 
 /// Qualify only binary resource contracts, not unrelated call/dictation resource IDs.
@@ -1166,7 +1173,11 @@ fn read_remote_messages(
         }
         if let Some(id) = message.get("id").and_then(Value::as_u64) {
             if let Some(batch_id) = catalog_batch_id(id) {
-                complete_catalog(&catalogs, batch_id, message, &outbound);
+                if let Some(merged) = complete_catalog(&catalogs, batch_id, message)
+                    && outbound.send(merged.into()).is_err()
+                {
+                    break;
+                }
                 continue;
             }
             if id >= u64::MAX / 2 {
@@ -1193,15 +1204,8 @@ fn read_remote_messages(
     alive.store(false, std::sync::atomic::Ordering::Release);
 }
 
-fn reject_remote_request(
-    request: &Value,
-    failure: &io::Error,
-    catalogs: &Catalogs,
-    outbound: &OutboundSender,
-) {
-    let Some(id) = request.get("id").cloned() else {
-        return;
-    };
+fn rejection(request: &Value, failure: &io::Error, catalogs: &Catalogs) -> Option<String> {
+    let id = request.get("id")?.clone();
     let mut error = if failure.kind() == io::ErrorKind::WouldBlock {
         AppServerError::new(-32000, AppServerErrorName::ServerOverloaded)
     } else {
@@ -1214,17 +1218,24 @@ fn reject_remote_request(
         error,
     ))
     .expect("valid routing error");
-    if let Some(id_number) = id.as_u64() {
-        if let Some(batch_id) = catalog_batch_id(id_number) {
-            let failure: Value = serde_json::from_str(&response).expect("valid routing error");
-            complete_catalog(catalogs, batch_id, failure, outbound);
-            return;
-        }
-        if id_number >= u64::MAX / 2 {
-            return;
-        }
-        let _ = outbound.send(response.into());
+    let number = id.as_u64()?;
+    if let Some(batch_id) = catalog_batch_id(number) {
+        let failure: Value = serde_json::from_str(&response).expect("valid routing error");
+        return complete_catalog(catalogs, batch_id, failure);
     }
+    (number < u64::MAX / 2).then_some(response)
+}
+
+async fn reject_remote_request(
+    request: &Value,
+    failure: &io::Error,
+    catalogs: &Catalogs,
+    outbound: &OutboundSender,
+) -> io::Result<()> {
+    if let Some(response) = rejection(request, failure, catalogs) {
+        outbound.send_response(response.into()).await?;
+    }
+    Ok(())
 }
 
 fn catalog_request_id(batch_id: usize) -> u64 {
@@ -1246,17 +1257,23 @@ fn fail_remote_requests(
     catalogs: &Catalogs,
     outbound: &OutboundSender,
 ) {
-    let outstanding = {
-        let mut pending = pending.lock().unwrap();
-        let Some(route) = pending.get_mut(&route_id) else {
-            return;
-        };
-        route.closed = true;
-        std::mem::take(&mut route.ids)
-    };
-    for (id, _) in outstanding {
-        reject_remote_request(&serde_json::json!({"id":id}), failure, catalogs, outbound);
+    for (id, _) in close_route(route_id, pending) {
+        if let Some(response) = rejection(&serde_json::json!({"id":id}), failure, catalogs)
+            && outbound.send(response.into()).is_err()
+        {
+            break;
+        }
     }
+}
+
+// Closing a route and claiming its pending IDs must be atomic with response delivery.
+fn close_route(route_id: usize, pending: &RemotePending) -> Vec<(Value, RequestLane)> {
+    let mut pending = pending.lock().unwrap();
+    let Some(route) = pending.get_mut(&route_id) else {
+        return Vec::new();
+    };
+    route.closed = true;
+    std::mem::take(&mut route.ids)
 }
 
 fn annotate_remote_sessions(value: &mut Value, key: &RemoteKey, sessions: &RemoteSessionIndex) {
@@ -1334,18 +1351,11 @@ fn catalog_key(session: &Value) -> (u64, &str) {
     )
 }
 
-fn complete_catalog(
-    catalogs: &Catalogs,
-    batch_id: usize,
-    remote: Value,
-    outbound: &OutboundSender,
-) {
+fn complete_catalog(catalogs: &Catalogs, batch_id: usize, remote: Value) -> Option<String> {
     let mut catalogs = catalogs
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(pending) = catalogs.get_mut(&batch_id) else {
-        return;
-    };
+    let pending = catalogs.get_mut(&batch_id)?;
     if let Some(error) = remote.get("error") {
         pending
             .response
@@ -1375,28 +1385,29 @@ fn complete_catalog(
         }
     }
     pending.remaining -= 1;
-    if pending.remaining == 0 {
-        let completed = catalogs
-            .remove(&batch_id)
-            .expect("completed catalog exists");
-        drop(catalogs);
-        let mut response = completed.response;
-        if let Some(limit) = completed.page_limit
-            && let Some(rows) = response
-                .pointer_mut("/result/sessions")
-                .and_then(Value::as_array_mut)
-        {
-            rows.sort_unstable_by(|a, b| catalog_key(b).cmp(&catalog_key(a)));
-            let has_more = completed.has_more || rows.len() > limit;
-            rows.truncate(limit);
-            if has_more && let Some(last) = rows.last() {
-                let (time, id) = catalog_key(last);
-                let cursor = serde_json::json!({"statusChangedAtUnixMs":time,"sessionId":id});
-                response["result"]["nextCursor"] = cursor;
-            }
-        }
-        let _ = outbound.send(response.to_string().into());
+    if pending.remaining != 0 {
+        return None;
     }
+    let completed = catalogs
+        .remove(&batch_id)
+        .expect("completed catalog exists");
+    drop(catalogs);
+    let mut response = completed.response;
+    if let Some(limit) = completed.page_limit
+        && let Some(rows) = response
+            .pointer_mut("/result/sessions")
+            .and_then(Value::as_array_mut)
+    {
+        rows.sort_unstable_by(|a, b| catalog_key(b).cmp(&catalog_key(a)));
+        let has_more = completed.has_more || rows.len() > limit;
+        rows.truncate(limit);
+        if has_more && let Some(last) = rows.last() {
+            let (time, id) = catalog_key(last);
+            let cursor = serde_json::json!({"statusChangedAtUnixMs":time,"sessionId":id});
+            response["result"]["nextCursor"] = cursor;
+        }
+    }
+    Some(response.to_string())
 }
 
 // Local notifications are still structured here. Only host calls and Git

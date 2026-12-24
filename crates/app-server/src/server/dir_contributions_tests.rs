@@ -15,8 +15,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tempfile::TempDir;
 
-#[test]
-fn instruction_permission_does_not_authorize_repository_environment_capture() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn instruction_permission_does_not_authorize_repository_environment_capture() {
     let root = TempDir::new().unwrap();
     assert!(
         std::process::Command::new("git")
@@ -34,8 +34,10 @@ fn instruction_permission_does_not_authorize_repository_environment_capture() {
         None,
         RepositoryInspection::Omit,
     )
+    .await
     .unwrap();
-    let snapshot = instruction_snapshot(contributions.as_ref(), "instruction-only-environment");
+    let snapshot =
+        instruction_snapshot(contributions.as_ref(), "instruction-only-environment").await;
     assert!(
         snapshot
             .instructions()
@@ -55,8 +57,8 @@ fn instruction_permission_does_not_authorize_repository_environment_capture() {
     );
 }
 
-#[test]
-fn draft_instruction_sources_exclude_other_sessions_and_revoked_environment_grants() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn draft_instruction_sources_exclude_other_sessions_and_revoked_environment_grants() {
     let root = TempDir::new().unwrap();
     let extra = TempDir::new().unwrap();
     write_instruction(root.path(), "root", "on-demand", "Root rule");
@@ -76,6 +78,7 @@ fn draft_instruction_sources_exclude_other_sessions_and_revoked_environment_gran
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let session = SessionId::new("other-session").unwrap();
     let session_grant = Grant::for_session_tree(
@@ -103,8 +106,8 @@ fn draft_instruction_sources_exclude_other_sessions_and_revoked_environment_gran
     assert!(contributions.directory_instruction_sources(None).is_empty());
 }
 
-#[test]
-fn global_instructions_are_injected_but_other_load_policies_are_not() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_instructions_are_injected_but_other_load_policies_are_not() {
     let dir = TempDir::new().unwrap();
     write_instruction(
         dir.path(),
@@ -124,8 +127,8 @@ fn global_instructions_are_injected_but_other_load_policies_are_not() {
     )
     .unwrap();
 
-    let customizations = customizations(dir.path());
-    let harness = instruction_snapshot(customizations.as_ref(), "session-global");
+    let customizations = customizations(dir.path()).await;
+    let harness = instruction_snapshot(customizations.as_ref(), "session-global").await;
 
     assert_eq!(customizations.instruction_snapshot().entries().len(), 2);
     let injected = harness.instructions().directory_instructions().unwrap();
@@ -135,8 +138,8 @@ fn global_instructions_are_injected_but_other_load_policies_are_not() {
     assert!(injected.contains("Shared root instructions"));
 }
 
-#[test]
-fn user_instructions_are_present_with_authorized_directory_instructions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_instructions_are_present_with_authorized_directory_instructions() {
     let home_root = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     fs::create_dir(home_root.path().join("instructions")).unwrap();
@@ -164,9 +167,10 @@ fn user_instructions_are_present_with_authorized_directory_instructions() {
         Some(home),
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
 
-    let harness = instruction_snapshot(contributions.as_ref(), "session-home");
+    let harness = instruction_snapshot(contributions.as_ref(), "session-home").await;
     let user = harness.instructions().user_instructions().unwrap();
     let directory = harness.instructions().directory_instructions().unwrap();
     assert!(user.find("Personal shared guidance.") < user.find("Personal Ash guidance."));
@@ -179,8 +183,8 @@ fn user_instructions_are_present_with_authorized_directory_instructions() {
     assert_eq!(directory.matches("Workspace shared guidance.").count(), 1);
 }
 
-#[test]
-fn contextual_instructions_match_only_confirmed_files_in_their_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn contextual_instructions_match_only_confirmed_files_in_their_scope() {
     let home_root = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     let unrelated = TempDir::new().unwrap();
@@ -214,9 +218,10 @@ fn contextual_instructions_match_only_confirmed_files_in_their_scope() {
         Some(home),
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
 
-    let none = instruction_snapshot_with_paths(contributions.as_ref(), "session-match", &[]);
+    let none = instruction_snapshot_with_paths(contributions.as_ref(), "session-match", &[]).await;
     assert!(
         !none
             .instructions()
@@ -233,7 +238,7 @@ fn contextual_instructions_match_only_confirmed_files_in_their_scope() {
     );
 
     let outside =
-        instruction_snapshot_with_paths(contributions.as_ref(), "session-match", &[outside]);
+        instruction_snapshot_with_paths(contributions.as_ref(), "session-match", &[outside]).await;
     assert!(
         !outside
             .instructions()
@@ -250,7 +255,7 @@ fn contextual_instructions_match_only_confirmed_files_in_their_scope() {
     );
 
     let matched =
-        instruction_snapshot_with_paths(contributions.as_ref(), "session-match", &[selected]);
+        instruction_snapshot_with_paths(contributions.as_ref(), "session-match", &[selected]).await;
     assert!(
         matched
             .instructions()
@@ -270,8 +275,8 @@ fn contextual_instructions_match_only_confirmed_files_in_their_scope() {
     );
 }
 
-#[test]
-fn root_agent_can_explicitly_reference_on_demand_user_instruction() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn root_agent_can_explicitly_reference_on_demand_user_instruction() {
     let home_root = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     fs::create_dir(home_root.path().join("instructions")).unwrap();
@@ -297,6 +302,7 @@ fn root_agent_can_explicitly_reference_on_demand_user_instruction() {
         Some(home),
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let roles = contributions.agent_snapshot();
     let id = match roles.entries()[0].source() {
@@ -329,8 +335,8 @@ fn root_agent_can_explicitly_reference_on_demand_user_instruction() {
     );
 }
 
-#[test]
-fn cwd_without_load_instructions_does_not_load_contributions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cwd_without_load_instructions_does_not_load_contributions() {
     let dir = TempDir::new().unwrap();
     write_instruction(dir.path(), "global", "global", "Must not be loaded.");
     fs::write(
@@ -352,24 +358,26 @@ fn cwd_without_load_instructions_does_not_load_contributions() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
 
     assert!(contributions.instruction_snapshot().entries().is_empty());
     assert!(contributions.agent_snapshot().entries().is_empty());
     assert!(
         instruction_snapshot(contributions.as_ref(), "session-without-authorization")
+            .await
             .instructions()
             .directory_instructions()
             .is_none()
     );
 }
 
-#[test]
-fn file_changes_refresh_instruction_and_agent_snapshots() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_changes_refresh_instruction_and_agent_snapshots() {
     let dir = TempDir::new().unwrap();
     write_instruction(dir.path(), "global", "global", "First version.");
     write_agent(dir.path(), "reviewer", "Reviews code", "Review carefully.");
-    let customizations = customizations(dir.path());
+    let customizations = customizations(dir.path()).await;
     let instruction_generation = customizations.instruction_snapshot().generation();
     let agent_generation = customizations.agent_snapshot().generation();
 
@@ -396,12 +404,14 @@ fn file_changes_refresh_instruction_and_agent_snapshots() {
     assert!(customizations.agent_snapshot().generation() > agent_generation);
     assert!(
         instruction_snapshot(customizations.as_ref(), "session-refresh")
+            .await
             .instructions()
             .directory_instructions()
             .unwrap()
             .contains("Second version.")
     );
     let content = instruction_snapshot(customizations.as_ref(), "session-refresh")
+        .await
         .instructions()
         .directory_instructions()
         .unwrap()
@@ -414,8 +424,8 @@ fn file_changes_refresh_instruction_and_agent_snapshots() {
     );
 }
 
-#[test]
-fn dirs_are_rendered_only_for_the_matching_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dirs_are_rendered_only_for_the_matching_session() {
     let cwd = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     let access = Arc::new(crate::dir_grants::DirGrants::default());
@@ -435,13 +445,15 @@ fn dirs_are_rendered_only_for_the_matching_session() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
 
     let first_environment = instruction_snapshot(customizations.as_ref(), first.as_str())
+        .await
         .environment()
         .unwrap()
         .render();
-    let second_snapshot = instruction_snapshot(customizations.as_ref(), second.as_str());
+    let second_snapshot = instruction_snapshot(customizations.as_ref(), second.as_str()).await;
 
     let dir_path = dunce::canonicalize(dir.path())
         .unwrap()
@@ -462,6 +474,7 @@ fn dirs_are_rendered_only_for_the_matching_session() {
     access.clear_session(&first);
     assert!(
         !instruction_snapshot(customizations.as_ref(), first.as_str())
+            .await
             .environment()
             .unwrap()
             .render()
@@ -469,8 +482,8 @@ fn dirs_are_rendered_only_for_the_matching_session() {
     );
 }
 
-#[test]
-fn directory_copy_environment_excludes_the_repository_holding_the_profile() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_copy_environment_excludes_the_repository_holding_the_profile() {
     let source = TempDir::new().unwrap();
     let outer = TempDir::new().unwrap();
     assert!(
@@ -494,10 +507,11 @@ fn directory_copy_environment_excludes_the_repository_holding_the_profile() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
-    let snapshot = || instruction_snapshot(&contributions, "copy-session");
+    let snapshot = async || instruction_snapshot(&contributions, "copy-session").await;
     grants.bind_managed_thread_dir(thread.clone(), dir.clone(), ManagedDirKind::Directory);
-    let context = snapshot();
+    let context = snapshot().await;
     let environment = context.environment().unwrap();
     assert_eq!(environment.host().cwd(), dir.canonical_path());
     assert_eq!(
@@ -510,6 +524,7 @@ fn directory_copy_environment_excludes_the_repository_holding_the_profile() {
     grants.bind_managed_thread_dir(thread, dir, ManagedDirKind::Git);
     assert!(
         snapshot()
+            .await
             .environment()
             .unwrap()
             .render()
@@ -517,8 +532,8 @@ fn directory_copy_environment_excludes_the_repository_holding_the_profile() {
     );
 }
 
-#[test]
-fn thread_environment_matches_execution_authority_without_changing_session_roots() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_environment_matches_execution_authority_without_changing_session_roots() {
     let source = TempDir::new().unwrap();
     let managed = TempDir::new().unwrap();
     let extra = TempDir::new().unwrap();
@@ -571,6 +586,7 @@ fn thread_environment_matches_execution_authority_without_changing_session_roots
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let turn_id = TurnId::new("thread-environment-turn").unwrap();
     let snapshot = HarnessContextProvider::snapshot(
@@ -584,6 +600,7 @@ fn thread_environment_matches_execution_authority_without_changing_session_roots
             read_paths: &[],
         },
     )
+    .await
     .unwrap();
     let environment = snapshot.environment().unwrap();
     assert_eq!(environment.host().cwd(), managed_dir.canonical_path());
@@ -615,6 +632,7 @@ fn thread_environment_matches_execution_authority_without_changing_session_roots
             read_paths: &[],
         },
     )
+    .await
     .unwrap();
     assert_eq!(
         thread_snapshot.environment().unwrap().host().cwd(),
@@ -622,8 +640,8 @@ fn thread_environment_matches_execution_authority_without_changing_session_roots
     );
 }
 
-#[test]
-fn thread_environment_preserves_child_isolation_rebinding_and_snapshot_lifetime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_environment_preserves_child_isolation_rebinding_and_snapshot_lifetime() {
     let source = TempDir::new().unwrap();
     let parent_root = TempDir::new().unwrap();
     let child_root = TempDir::new().unwrap();
@@ -644,9 +662,10 @@ fn thread_environment_preserves_child_isolation_rebinding_and_snapshot_lifetime(
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let turn = TurnId::new("thread-environment-family-turn").unwrap();
-    let snapshot = |thread| {
+    let snapshot = async |thread| {
         HarnessContextProvider::snapshot(
             contributions.as_ref(),
             &HarnessContextRequest {
@@ -658,24 +677,25 @@ fn thread_environment_preserves_child_isolation_rebinding_and_snapshot_lifetime(
                 read_paths: &[],
             },
         )
+        .await
         .unwrap()
     };
-    let previous = snapshot(&parent);
+    let previous = snapshot(&parent).await;
     assert_eq!(
         previous.environment().unwrap().host().cwd(),
         parent_dir.canonical_path()
     );
     assert_eq!(
-        snapshot(&child).environment().unwrap().host().cwd(),
+        snapshot(&child).await.environment().unwrap().host().cwd(),
         child_dir.canonical_path()
     );
     grants.bind_thread_dir(parent.clone(), next_dir.clone());
     assert_eq!(
-        snapshot(&parent).environment().unwrap().host().cwd(),
+        snapshot(&parent).await.environment().unwrap().host().cwd(),
         next_dir.canonical_path()
     );
     assert_eq!(
-        snapshot(&child).environment().unwrap().host().cwd(),
+        snapshot(&child).await.environment().unwrap().host().cwd(),
         child_dir.canonical_path()
     );
     assert_eq!(
@@ -684,22 +704,22 @@ fn thread_environment_preserves_child_isolation_rebinding_and_snapshot_lifetime(
     );
     grants.bind_thread_dir(parent.clone(), parent_dir.clone());
     assert_eq!(
-        snapshot(&parent).environment().unwrap().host().cwd(),
+        snapshot(&parent).await.environment().unwrap().host().cwd(),
         parent_dir.canonical_path()
     );
     grants.unbind_thread_dir(&parent);
     assert_eq!(
-        snapshot(&parent).environment().unwrap().host().cwd(),
+        snapshot(&parent).await.environment().unwrap().host().cwd(),
         Dir::open_local(source.path()).unwrap().canonical_path()
     );
     assert_eq!(
-        snapshot(&child).environment().unwrap().host().cwd(),
+        snapshot(&child).await.environment().unwrap().host().cwd(),
         child_dir.canonical_path()
     );
 }
 
-#[test]
-fn thread_environment_without_binding_keeps_session_move_and_inspection_permissions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_environment_without_binding_keeps_session_move_and_inspection_permissions() {
     let source = TempDir::new().unwrap();
     let selected = TempDir::new().unwrap();
     assert!(
@@ -725,15 +745,17 @@ fn thread_environment_without_binding_keeps_session_move_and_inspection_permissi
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let environment = contributions
         .environment_for_directory(
             Dir::open_local(selected.path()).unwrap().canonical_path(),
             RepositoryInspection::Omit,
         )
+        .await
         .unwrap();
     contributions.move_session(session.clone(), environment);
-    let snapshot = |session| {
+    let snapshot = async |session| {
         HarnessContextProvider::snapshot(
             contributions.as_ref(),
             &HarnessContextRequest {
@@ -744,9 +766,10 @@ fn thread_environment_without_binding_keeps_session_move_and_inspection_permissi
                 read_paths: &[],
             },
         )
+        .await
         .unwrap()
     };
-    let moved = snapshot(&session);
+    let moved = snapshot(&session).await;
     let environment = moved.environment().unwrap();
     assert_eq!(
         environment.host().cwd(),
@@ -763,7 +786,7 @@ fn thread_environment_without_binding_keeps_session_move_and_inspection_permissi
             .contains("<is_git_repo>false</is_git_repo>")
     );
     assert_eq!(
-        snapshot(&other).environment().unwrap().host().cwd(),
+        snapshot(&other).await.environment().unwrap().host().cwd(),
         Dir::open_local(source.path()).unwrap().canonical_path()
     );
     let global = HarnessContextProvider::snapshot(
@@ -773,6 +796,7 @@ fn thread_environment_without_binding_keeps_session_move_and_inspection_permissi
             read_paths: &[],
         },
     )
+    .await
     .unwrap();
     assert_eq!(
         global.environment().unwrap().host().cwd(),
@@ -780,8 +804,8 @@ fn thread_environment_without_binding_keeps_session_move_and_inspection_permissi
     );
 }
 
-#[test]
-fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
     let cwd = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     write_instruction(dir.path(), "extra", "global", "Directory guidance.");
@@ -816,6 +840,7 @@ fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let authorizations = access
         .snapshot_for(&first, ash_file_access::Permission::LoadInstructions)
@@ -827,6 +852,7 @@ fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
 
     assert!(
         instruction_snapshot(customizations.as_ref(), first.as_str())
+            .await
             .instructions()
             .directory_instructions()
             .unwrap()
@@ -834,6 +860,7 @@ fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
     );
     assert!(
         instruction_snapshot(customizations.as_ref(), second.as_str())
+            .await
             .instructions()
             .directory_instructions()
             .is_none()
@@ -857,6 +884,7 @@ fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
     );
     assert!(
         instruction_snapshot(customizations.as_ref(), first.as_str())
+            .await
             .instructions()
             .directory_instructions()
             .unwrap()
@@ -874,13 +902,14 @@ fn authorized_dir_contributions_are_session_scoped_refreshable_and_revocable() {
     customizations.reconcile_session(&first, Vec::new());
     assert!(
         instruction_snapshot(customizations.as_ref(), first.as_str())
+            .await
             .instructions()
             .directory_instructions()
             .is_none()
     );
 }
 
-fn customizations(dir: &Path) -> Arc<DirContributions> {
+async fn customizations(dir: &Path) -> Arc<DirContributions> {
     DirContributions::discover(
         dir,
         Arc::new(crate::dir_grants::DirGrants::default()),
@@ -888,6 +917,7 @@ fn customizations(dir: &Path) -> Arc<DirContributions> {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap()
 }
 
@@ -901,14 +931,14 @@ fn load_instructions_authorization(dir: &Path) -> Authorization {
     .unwrap()
 }
 
-fn instruction_snapshot(
+async fn instruction_snapshot(
     customizations: &DirContributions,
     session_id: &str,
 ) -> Arc<HarnessContext> {
-    instruction_snapshot_with_paths(customizations, session_id, &[])
+    instruction_snapshot_with_paths(customizations, session_id, &[]).await
 }
 
-fn instruction_snapshot_with_paths(
+async fn instruction_snapshot_with_paths(
     customizations: &DirContributions,
     session_id: &str,
     read_paths: &[PathBuf],
@@ -927,6 +957,7 @@ fn instruction_snapshot_with_paths(
             read_paths,
         },
     )
+    .await
     .unwrap()
 }
 
@@ -950,8 +981,8 @@ fn write_agent(dir: &Path, name: &str, description: &str, body: &str) {
     .unwrap();
 }
 
-#[test]
-fn revoked_environment_grant_removes_cached_harness_instructions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoked_environment_grant_removes_cached_harness_instructions() {
     let dir = TempDir::new().unwrap();
     write_instruction(dir.path(), "global", "global", "Revocable guidance.");
     let grant = Grant::for_environment(
@@ -970,9 +1001,11 @@ fn revoked_environment_grant_removes_cached_harness_instructions() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     assert!(
         instruction_snapshot(contributions.as_ref(), "session")
+            .await
             .instructions()
             .directory_instructions()
             .is_some()
@@ -980,6 +1013,7 @@ fn revoked_environment_grant_removes_cached_harness_instructions() {
     grant.revoke();
     assert!(
         instruction_snapshot(contributions.as_ref(), "session")
+            .await
             .instructions()
             .directory_instructions()
             .is_none()
@@ -987,8 +1021,8 @@ fn revoked_environment_grant_removes_cached_harness_instructions() {
     assert!(contributions.instruction_snapshot().entries().is_empty());
 }
 
-#[test]
-fn a_valid_authorization_for_another_directory_cannot_load_contributions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_valid_authorization_for_another_directory_cannot_load_contributions() {
     let authorized = TempDir::new().unwrap();
     let other = TempDir::new().unwrap();
     write_instruction(other.path(), "global", "global", "Must not be loaded.");
@@ -1008,18 +1042,19 @@ fn a_valid_authorization_for_another_directory_cannot_load_contributions() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     assert!(contributions.instruction_snapshot().entries().is_empty());
 }
 
-#[test]
-fn new_file_preflight_loads_rules_before_retry_and_refreshes_deleted_selection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_file_preflight_loads_rules_before_retry_and_refreshes_deleted_selection() {
     let dir = TempDir::new().unwrap();
     let rules = dir.path().join(".ash/instructions");
     fs::create_dir_all(&rules).unwrap();
     fs::write(rules.join("rust.md"), "---\nname: rust\ndescription: Rust conventions\nload: contextual\npatterns: ['**/*.rs']\n---\nRust body").unwrap();
     write_instruction(dir.path(), "review", "on-demand", "Review body");
-    let contributions = customizations(dir.path());
+    let contributions = customizations(dir.path()).await;
     let session_id = SessionId::new("session").unwrap();
     let thread_id = ThreadId::new("thread").unwrap();
     let turn_id = TurnId::new("turn").unwrap();
@@ -1043,7 +1078,7 @@ fn new_file_preflight_loads_rules_before_retry_and_refreshes_deleted_selection()
     assert!(!dir.path().join("new").exists());
     let paths = [rules.join("rust.md"), rules.join("review.md")];
     request.read_paths = &paths;
-    let snapshot = contributions.snapshot(&request).unwrap();
+    let snapshot = contributions.snapshot(&request).await.unwrap();
     let content = snapshot.instructions().directory_instructions().unwrap();
     assert!(content.contains("Rust body"));
     assert!(content.contains("Review body"));
@@ -1054,6 +1089,7 @@ fn new_file_preflight_loads_rules_before_retry_and_refreshes_deleted_selection()
     assert!(
         !contributions
             .snapshot(&request)
+            .await
             .unwrap()
             .instructions()
             .directory_instructions()
@@ -1062,8 +1098,8 @@ fn new_file_preflight_loads_rules_before_retry_and_refreshes_deleted_selection()
     );
 }
 
-#[test]
-fn patch_preflight_checks_every_target_without_leaking_outside_rules() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn patch_preflight_checks_every_target_without_leaking_outside_rules() {
     let dir = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
     let rules = dir.path().join(".ash/instructions");
@@ -1073,7 +1109,7 @@ fn patch_preflight_checks_every_target_without_leaking_outside_rules() {
         "---\nload: contextual\npatterns: ['**/*.rs']\n---\nRust body",
     )
     .unwrap();
-    let contributions = customizations(dir.path());
+    let contributions = customizations(dir.path()).await;
     let session_id = SessionId::new("session").unwrap();
     let thread_id = ThreadId::new("thread").unwrap();
     let turn_id = TurnId::new("turn").unwrap();
@@ -1105,8 +1141,8 @@ fn patch_preflight_checks_every_target_without_leaking_outside_rules() {
     }
 }
 
-#[test]
-fn instruction_reader_exposes_only_catalog_files_and_rechecks_revocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn instruction_reader_exposes_only_catalog_files_and_rechecks_revocation() {
     let dir = TempDir::new().unwrap();
     let home = TempDir::new().unwrap();
     fs::create_dir(home.path().join("instructions")).unwrap();
@@ -1135,38 +1171,52 @@ fn instruction_reader_exposes_only_catalog_files_and_rechecks_revocation() {
         ))),
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let session = SessionId::new("reader").unwrap();
     assert_eq!(
         contributions
             .read_instruction(&session, &home.path().join("instructions/review.md"))
+            .await
             .as_deref(),
         Some("Personal review rule")
     );
     assert!(
         contributions
             .read_instruction(&session, &home.path().join("secret.txt"))
+            .await
             .is_none()
     );
     let project = dir.path().join(".ash/instructions/project.md");
-    assert!(contributions.read_instruction(&session, &project).is_some());
+    assert!(
+        contributions
+            .read_instruction(&session, &project)
+            .await
+            .is_some()
+    );
     grant.revoke();
-    assert!(contributions.read_instruction(&session, &project).is_none());
+    assert!(
+        contributions
+            .read_instruction(&session, &project)
+            .await
+            .is_none()
+    );
 }
 
-#[test]
-fn invalid_directory_config_preserves_hooks_until_a_valid_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_directory_config_preserves_hooks_until_a_valid_refresh() {
     struct Policy;
     impl core_api::ActionPolicyService for Policy {
         fn revision(&self) -> String {
             "directory-hook-test".into()
         }
-        fn decide(
-            &self,
-            _: &ash_action_policy::ActionReviewRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ash_action_policy::ExecutionDecision, core_api::CoreError> {
-            unreachable!("registration test does not execute hooks")
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ash_action_policy::ActionReviewRequest,
+            _: &'a ash_async_utils::CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+            Box::pin(async move { unreachable!("registration test does not execute hooks") })
         }
     }
     let cwd = TempDir::new().unwrap();
@@ -1196,12 +1246,14 @@ fn invalid_directory_config_preserves_hooks_until_a_valid_refresh() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     let hooks = Arc::new(ash_hooks::DeclarativeHookRuntime::new(
         ash_config::HooksConfig::default(),
         Arc::new(Policy),
     ));
-    contributions.bind_hooks(Arc::clone(&hooks));
+    let background = crate::host_runtime::BackgroundTasks::new(&tokio::runtime::Handle::current());
+    contributions.bind_hooks(background.handle(), Arc::clone(&hooks));
     let id = format!("dir:{}:hook:review", root.id());
     fs::create_dir(directory.path().join(".ash")).unwrap();
     let config = directory.path().join(".ash/hooks.toml");
@@ -1296,8 +1348,8 @@ program = "test-hook"
     assert!(!hooks.has_enabled_event(ash_protocol::HookEvent::BeforeTool));
 }
 
-#[test]
-fn live_agent_watcher_discovers_creation_edits_and_recreation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_agent_watcher_discovers_creation_edits_and_recreation() {
     let cwd = TempDir::new().unwrap();
     let directory = TempDir::new().unwrap();
     let root = Dir::open_local(directory.path()).unwrap();
@@ -1324,6 +1376,7 @@ fn live_agent_watcher_discovers_creation_edits_and_recreation() {
         None,
         RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     contributions.reconcile_session(
         &session,
@@ -1335,6 +1388,7 @@ fn live_agent_watcher_discovers_creation_edits_and_recreation() {
             .to_vec(),
     );
     let watcher = crate::server::fs_watcher::FileSystemWatcher::start_for_session_directory(
+        &tokio::runtime::Handle::current(),
         root,
         Arc::new(crate::server::update_broker::UpdateBroker::default()),
         session.clone(),

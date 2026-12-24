@@ -117,12 +117,13 @@ impl McpInvocationAuthority {
 
 struct OAuthInvocationFence(Arc<ash_rmcp_client::HttpCredentialScope>);
 
+#[async_trait::async_trait]
 impl RuntimeInvocationFence for OAuthInvocationFence {
     fn authorizes(&self) -> bool {
         !self.0.is_closed()
     }
 
-    fn acquire(&self) -> Option<Box<dyn crate::connector::RuntimeInvocationLease>> {
+    async fn acquire(&self) -> Option<Box<dyn crate::connector::RuntimeInvocationLease>> {
         self.0
             .acquire()
             .map(|lease| Box::new(lease) as Box<dyn crate::connector::RuntimeInvocationLease>)
@@ -150,11 +151,12 @@ pub struct McpToolComposition {
 }
 
 /// Resolves enabled MCP declarations into one live tool service and its exact approval policy.
-pub fn compose_mcp_tools(
+pub async fn compose_mcp_tools(
     config: &ResolvedConfig,
     generation: ConfigGeneration,
 ) -> Result<Option<McpToolComposition>, McpToolCompositionError> {
-    let (definitions, authorities) = materialize_servers(config, None, &BTreeMap::new(), None)?;
+    let (definitions, authorities) =
+        materialize_servers(config, None, &BTreeMap::new(), None).await?;
     if definitions.is_empty() {
         return Ok(None);
     }
@@ -162,16 +164,19 @@ pub fn compose_mcp_tools(
         .get()
         .checked_add(1)
         .ok_or_else(|| McpToolCompositionError("MCP catalog generation overflow".into()))?;
-    start_mcp_tools(definitions, authorities, catalog_generation, None).map(Some)
+    start_mcp_tools(definitions, authorities, catalog_generation, None)
+        .await
+        .map(Some)
 }
 
 /// Resolves enabled MCP declarations and publishes tool-list invalidations to the host.
-pub fn compose_mcp_tools_with_updates(
+pub async fn compose_mcp_tools_with_updates(
     config: &ResolvedConfig,
     generation: ConfigGeneration,
     updates: McpCatalogUpdates,
 ) -> Result<Option<McpToolComposition>, McpToolCompositionError> {
-    let (definitions, authorities) = materialize_servers(config, None, &BTreeMap::new(), None)?;
+    let (definitions, authorities) =
+        materialize_servers(config, None, &BTreeMap::new(), None).await?;
     if definitions.is_empty() {
         return Ok(None);
     }
@@ -186,11 +191,12 @@ pub fn compose_mcp_tools_with_updates(
         None,
         Some(updates),
     )
+    .await
     .map(Some)
 }
 
 /// Resolves enabled MCP declarations at one host-owned reconcile generation.
-pub fn compose_mcp_tools_at_generation_with_updates(
+pub async fn compose_mcp_tools_at_generation_with_updates(
     config: &ResolvedConfig,
     catalog_generation: u64,
     updates: McpCatalogUpdates,
@@ -200,7 +206,8 @@ pub fn compose_mcp_tools_at_generation_with_updates(
             "MCP catalog generation must be non-zero".into(),
         ));
     }
-    let (definitions, authorities) = materialize_servers(config, None, &BTreeMap::new(), None)?;
+    let (definitions, authorities) =
+        materialize_servers(config, None, &BTreeMap::new(), None).await?;
     if definitions.is_empty() {
         return Ok(None);
     }
@@ -211,11 +218,12 @@ pub fn compose_mcp_tools_at_generation_with_updates(
         None,
         Some(updates),
     )
+    .await
     .map(Some)
 }
 
 /// Resolves enabled MCP declarations plus process-local lifecycle overrides.
-pub fn compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
+pub async fn compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
     config: &ResolvedConfig,
     catalog_generation: u64,
     runtime_intents: &BTreeMap<McpServerId, McpServerRuntimeIntent>,
@@ -226,7 +234,8 @@ pub fn compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
             "MCP catalog generation must be non-zero".into(),
         ));
     }
-    let (definitions, authorities) = materialize_servers(config, None, runtime_intents, None)?;
+    let (definitions, authorities) =
+        materialize_servers(config, None, runtime_intents, None).await?;
     if definitions.is_empty() {
         return Ok(None);
     }
@@ -237,6 +246,7 @@ pub fn compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
         None,
         Some(updates),
     )
+    .await
     .map(Some)
 }
 
@@ -245,7 +255,7 @@ pub fn compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
 /// `catalog_generation` is owned by the host reconcile loop and must advance whenever either its
 /// Config or Connector inputs change. The runtime provider is the Plugin activation boundary that
 /// materializes each referenced MCP declaration with its connection-time credential.
-pub fn compose_mcp_tools_with_connectors(
+pub async fn compose_mcp_tools_with_connectors(
     config: &ResolvedConfig,
     catalog_generation: u64,
     connector_authority: ConnectorAuthority,
@@ -258,7 +268,7 @@ pub fn compose_mcp_tools_with_connectors(
         ));
     }
     let (mut definitions, mut authorities) =
-        materialize_servers(config, Some(secrets.as_ref()), &BTreeMap::new(), None)?;
+        materialize_servers(config, Some(secrets.as_ref()), &BTreeMap::new(), None).await?;
     materialize_standalone_plugin_servers(
         provider.as_ref(),
         Vec::new(),
@@ -279,11 +289,13 @@ pub fn compose_mcp_tools_with_connectors(
     if definitions.is_empty() {
         return Ok(None);
     }
-    start_mcp_tools(definitions, authorities, catalog_generation, None).map(Some)
+    start_mcp_tools(definitions, authorities, catalog_generation, None)
+        .await
+        .map(Some)
 }
 
 /// Composes Config and ready Connector MCP servers with host-visible catalog invalidations.
-pub fn compose_mcp_tools_with_connectors_and_updates(
+pub async fn compose_mcp_tools_with_connectors_and_updates(
     config: &ResolvedConfig,
     catalog_generation: u64,
     connector_authority: ConnectorAuthority,
@@ -297,7 +309,7 @@ pub fn compose_mcp_tools_with_connectors_and_updates(
         ));
     }
     let (mut definitions, mut authorities) =
-        materialize_servers(config, Some(secrets.as_ref()), &BTreeMap::new(), None)?;
+        materialize_servers(config, Some(secrets.as_ref()), &BTreeMap::new(), None).await?;
     materialize_standalone_plugin_servers(
         provider.as_ref(),
         Vec::new(),
@@ -325,11 +337,12 @@ pub fn compose_mcp_tools_with_connectors_and_updates(
         None,
         Some(updates),
     )
+    .await
     .map(Some)
 }
 
 /// Resolves Config, Plugin and ready Connector MCP servers with process-local lifecycle overrides.
-pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
+pub async fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
     config: &ResolvedConfig,
     catalog_generation: u64,
     runtime_intents: &BTreeMap<McpServerId, McpServerRuntimeIntent>,
@@ -349,7 +362,8 @@ pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
         Some(secrets.as_ref()),
         runtime_intents,
         Some(&authentication.oauth),
-    )?;
+    )
+    .await?;
     materialize_standalone_plugin_servers(
         provider.as_ref(),
         authentication.account_servers,
@@ -377,6 +391,7 @@ pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
         None,
         Some(updates),
     )
+    .await
     .map(Some)
 }
 
@@ -422,16 +437,16 @@ fn materialize_standalone_plugin_servers(
     Ok(())
 }
 
-fn start_mcp_tools(
+async fn start_mcp_tools(
     definitions: Vec<McpServerDefinition>,
     authorities: BTreeMap<McpServerId, McpInvocationAuthority>,
     catalog_generation: u64,
     factory: Option<Arc<dyn McpSessionFactory>>,
 ) -> Result<McpToolComposition, McpToolCompositionError> {
-    start_mcp_tools_with_updates(definitions, authorities, catalog_generation, factory, None)
+    start_mcp_tools_with_updates(definitions, authorities, catalog_generation, factory, None).await
 }
 
-fn start_mcp_tools_with_updates(
+async fn start_mcp_tools_with_updates(
     definitions: Vec<McpServerDefinition>,
     authorities: BTreeMap<McpServerId, McpInvocationAuthority>,
     catalog_generation: u64,
@@ -470,8 +485,8 @@ fn start_mcp_tools_with_updates(
             .with_form_elicitation();
     }
     let owner = match factory {
-        Some(factory) => McpRuntimeOwner::start_with_factory(definitions, options, factory),
-        None => McpRuntimeOwner::start(definitions, options),
+        Some(factory) => McpRuntimeOwner::start_with_factory(definitions, options, factory).await,
+        None => McpRuntimeOwner::start(definitions, options).await,
     }
     .map_err(McpToolCompositionError::runtime)?;
     let owner = Arc::new(owner);
@@ -521,7 +536,7 @@ fn start_mcp_tools_with_updates(
     })
 }
 
-fn materialize_servers(
+async fn materialize_servers(
     config: &ResolvedConfig,
     secrets: Option<&dyn SecretStore>,
     runtime_intents: &BTreeMap<McpServerId, McpServerRuntimeIntent>,
@@ -597,6 +612,7 @@ fn materialize_servers(
                             .map_err(|error| McpToolCompositionError(error.to_string()))?;
                         let credentials = oauth
                             .authorization(target)
+                            .await
                             .map_err(|error| McpToolCompositionError(error.to_string()))?;
                         runtime_fence = credentials.scope().map(|scope| {
                             Arc::new(OAuthInvocationFence(scope)) as Arc<dyn RuntimeInvocationFence>
@@ -817,6 +833,7 @@ fn invocation_capabilities(
     CapabilitySet::new(capabilities)
 }
 
+#[async_trait::async_trait]
 impl ToolService for McpToolService {
     fn activity(&self, call: &ToolCall) -> Option<ash_protocol::ToolActivity> {
         self.prepared_call(call)
@@ -898,7 +915,7 @@ impl ToolService for McpToolService {
         }))
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         call: &ToolCall,
         uri: &str,
@@ -910,15 +927,15 @@ impl ToolService for McpToolService {
         let authority = self.authorities.get(server).ok_or_else(|| {
             CoreError::Policy(format!("MCP server authority is unavailable: {server}"))
         })?;
-        let _lease = authority
-            .runtime_fence
-            .as_ref()
-            .map(|fence| {
+        let _lease = match &authority.runtime_fence {
+            Some(fence) => Some(
                 fence
                     .acquire()
-                    .ok_or_else(|| CoreError::Policy("MCP authority was retired".into()))
-            })
-            .transpose()?;
+                    .await
+                    .ok_or_else(|| CoreError::Policy("MCP authority was retired".into()))?,
+            ),
+            None => None,
+        };
         let _connector = authority.connector_lease()?;
         let resource = self
             .owner
@@ -927,6 +944,7 @@ impl ToolService for McpToolService {
                 uri.to_owned(),
                 cancellation.clone(),
             )
+            .await
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         self.review_request(call)?;
         Ok(resource)
@@ -974,43 +992,12 @@ impl ToolService for McpToolService {
             .unwrap_or_default()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        self.review_request(call)
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_with_optional_interactions(
-            call,
-            authorization,
-            cancellation,
-            None,
-            None,
-            None,
-        ))
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ash_core::ToolExecutionFacts,
-        interactions: Arc<dyn ash_core::ToolInteractionService>,
-        sink: &mut dyn ash_core::ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_async(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            interactions,
-            sink,
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move { self.review_request(call) })
     }
 
     fn execute_async<'a>(
@@ -1035,7 +1022,7 @@ impl ToolService for McpToolService {
 
 impl PluginTool {
     /// Dispatch against a host-created snapshot after the original target was reviewed.
-    pub fn execute_file(
+    pub async fn execute_file(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -1052,19 +1039,18 @@ impl PluginTool {
                 "File tool does not match staged access".into(),
             ));
         }
-        ash_async_utils::block_on(
-            self.service
-                .upgrade()
-                .ok_or_else(|| CoreError::Policy("File tool retired".into()))?
-                .execute_with_optional_interactions(
-                    call,
-                    authorization,
-                    cancellation,
-                    None,
-                    None,
-                    Some((input, output)),
-                ),
-        )
+        self.service
+            .upgrade()
+            .ok_or_else(|| CoreError::Policy("File tool retired".into()))?
+            .execute_with_optional_interactions(
+                call,
+                authorization,
+                cancellation,
+                None,
+                None,
+                Some((input, output)),
+            )
+            .await
     }
 }
 
@@ -1154,7 +1140,7 @@ impl McpToolService {
             .get(server)
             .ok_or_else(|| CoreError::Policy("MCP invocation authority is unavailable".into()))?;
         let _runtime_lease = match authority.runtime_fence.as_ref() {
-            Some(fence) => Some(fence.acquire().ok_or_else(|| {
+            Some(fence) => Some(fence.acquire().await.ok_or_else(|| {
                 CoreError::Policy(format!(
                     "MCP invocation authority was retired before dispatch: {server}"
                 ))
@@ -1265,39 +1251,42 @@ impl ActionPolicyService for McpApprovalPolicy {
         MCP_POLICY_REVISION.into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let source = request.provenance().source_id();
-        let plugin_tool = self.plugin_tools.get(source);
-        let server = plugin_tool.map_or(source, |tool| tool.server.as_str());
-        if request.action_policy_revision().as_str() != MCP_POLICY_REVISION
-            || request.provenance().source() != &ActionSource::McpServer
-            || self.capabilities.get(server) != Some(request.action().required_capabilities())
-            || request.action().kind() != &ActionKind::ExternalServiceMutation
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-        {
-            return Err(CoreError::Policy(
-                "MCP policy rejected an action outside its exact review contract".into(),
-            ));
-        }
-        if let Some(tool) = plugin_tool {
-            return Ok(tool.decide(request));
-        }
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            request.action().required_capabilities().clone(),
-            "MCP tools execute outside the local sandbox and require one-time approval",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let source = request.provenance().source_id();
+            let plugin_tool = self.plugin_tools.get(source);
+            let server = plugin_tool.map_or(source, |tool| tool.server.as_str());
+            if request.action_policy_revision().as_str() != MCP_POLICY_REVISION
+                || request.provenance().source() != &ActionSource::McpServer
+                || self.capabilities.get(server) != Some(request.action().required_capabilities())
+                || request.action().kind() != &ActionKind::ExternalServiceMutation
+                || !matches!(request.phase(), ActionReviewPhase::Initial)
+                || !matches!(
+                    request.sandbox(),
+                    SandboxCompatibility::NotApplicable { .. }
+                )
+            {
+                return Err(CoreError::Policy(
+                    "MCP policy rejected an action outside its exact review contract".into(),
+                ));
+            }
+            if let Some(tool) = plugin_tool {
+                return Ok(tool.decide(request));
+            }
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "MCP tools execute outside the local sandbox and require one-time approval",
+            )))
+        })
     }
 }
 

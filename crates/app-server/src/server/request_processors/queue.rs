@@ -33,7 +33,7 @@ pub(super) trait QueueRequestProcessorContext: Send + Sync {
         &self,
         session_id: &ash_protocol::SessionId,
     ) -> Result<(), core_api::CoreError>;
-    fn normalize_input(
+    async fn normalize_input(
         &self,
         owner: Option<u64>,
         session_id: &ash_protocol::SessionId,
@@ -193,11 +193,10 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             QueueEditAction::Replace { input } => {
                 super::operations::check_local_attachments(connection, &input)?;
                 let existing = message_for_edit().await?;
-                let mut input = self.context.normalize_input(
-                    Some(connection.connection_id),
-                    &session_id,
-                    input,
-                )?;
+                let mut input = self
+                    .context
+                    .normalize_input(Some(connection.connection_id), &session_id, input)
+                    .await?;
                 if ash_protocol::ArtifactIntent::from_input(&input)
                     != ash_protocol::ArtifactIntent::from_input(&existing.request.input)
                 {
@@ -322,11 +321,14 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let mut input = self.context.normalize_input(
-            Some(connection.connection_id),
-            &params.session_id,
-            params.input,
-        )?;
+        let mut input = self
+            .context
+            .normalize_input(
+                Some(connection.connection_id),
+                &params.session_id,
+                params.input,
+            )
+            .await?;
         let scope = connection.reference_read_scope();
         self.check_reference_sources(scope, &input).await?;
         let interpretation = params.command_interpretation.unwrap_or_default();

@@ -297,24 +297,27 @@ struct FollowUpModel {
 
 #[cfg(feature = "in-process-tests")]
 impl ash_client::OperationClient for FollowUpModel {
-    fn execute(
-        &self,
-        _: &ash_client::ClientRequest,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        panic!("fixture expects streaming requests");
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ash_client::ClientRequest,
-        sink: &mut dyn ash_client::OperationStreamSink,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        self.requests
-            .lock()
-            .unwrap()
-            .push(String::from_utf8_lossy(request.body()).into_owned());
-        sink.emit(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Fixture answer.\"}]}]}}\n\n")?;
-        Ok(ash_client::ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.requests
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(request.body()).into_owned());
+                    sink.emit(b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Fixture answer.\"}]}]}}\n\n")?;
+                    Ok(ash_client::ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("fixture expects streaming requests");
+                }
+            }
+        })
     }
 }
 
@@ -537,12 +540,21 @@ fn fork_command_preserves_selection_and_starts_only_when_prompted() {
 struct OfflineModel;
 #[cfg(feature = "in-process-tests")]
 impl ash_client::OperationClient for OfflineModel {
-    fn execute(
-        &self,
-        _: &ash_client::ClientRequest,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        Err(ash_client::ClientError::Transport(
-            "offline test model".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Err(ash_client::ClientError::Transport(
+                "offline test model".into(),
+            ))
+        })
     }
 }

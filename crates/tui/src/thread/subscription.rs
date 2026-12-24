@@ -61,7 +61,7 @@ pub(crate) enum ThreadSwitch {
 }
 
 impl ThreadSubscription {
-    pub(crate) fn start<T>(
+    pub(crate) async fn start<T>(
         client: &mut AppServerClient<T>,
         session_id: &SessionId,
         thread_id: &ThreadId,
@@ -69,15 +69,17 @@ impl ThreadSubscription {
     where
         T: JsonRpcTransport,
     {
-        let result = client.subscribe_session_thread(SessionThreadSubscribeParams {
-            session_id: session_id.clone(),
-            thread_id: thread_id.clone(),
-            after_sequence: 0,
-            history: Some(ThreadSnapshotHistory::Latest {
-                preview_tool_results: None,
-                turn_limit: HISTORY_PAGE_TURNS,
-            }),
-        })?;
+        let result = client
+            .subscribe_session_thread(SessionThreadSubscribeParams {
+                session_id: session_id.clone(),
+                thread_id: thread_id.clone(),
+                after_sequence: 0,
+                history: Some(ThreadSnapshotHistory::Latest {
+                    preview_tool_results: None,
+                    turn_limit: HISTORY_PAGE_TURNS,
+                }),
+            })
+            .await?;
         validate_thread_scope(&result.thread, session_id, thread_id)?;
         validate_transcript_scope(&result.transcript, session_id, thread_id)?;
         validate_update_scopes(&result.updates, session_id, thread_id)?;
@@ -87,14 +89,16 @@ impl ThreadSubscription {
             .iter()
             .any(|update| update.durable_sequence > result.thread.sequence)
         {
-            let read = client.read_session_thread(SessionThreadReadParams {
-                session_id: session_id.clone(),
-                thread_id: thread_id.clone(),
-                history: Some(ThreadSnapshotHistory::Latest {
-                    preview_tool_results: None,
-                    turn_limit: HISTORY_PAGE_TURNS,
-                }),
-            })?;
+            let read = client
+                .read_session_thread(SessionThreadReadParams {
+                    session_id: session_id.clone(),
+                    thread_id: thread_id.clone(),
+                    history: Some(ThreadSnapshotHistory::Latest {
+                        preview_tool_results: None,
+                        turn_limit: HISTORY_PAGE_TURNS,
+                    }),
+                })
+                .await?;
             validate_transcript_scope(&read.transcript, session_id, thread_id)?;
             let boundary = require_history_boundary(read.history)?;
             (read.thread, read.transcript, boundary)
@@ -119,7 +123,8 @@ impl ThreadSubscription {
                 ));
             }
             let page =
-                super::request::read_older_thread_history(client, session_id, thread_id, before)?;
+                super::request::read_older_thread_history(client, session_id, thread_id, before)
+                    .await?;
             subscription.apply_history_page(&page.thread, page.boundary);
             pages.push((page.thread.turns, page.transcript.entries));
         }
@@ -138,7 +143,7 @@ impl ThreadSubscription {
         Ok((subscription, snapshot, transcript))
     }
 
-    pub(crate) fn switch<T>(
+    pub(crate) async fn switch<T>(
         &mut self,
         client: &mut AppServerClient<T>,
         session_id: &SessionId,
@@ -148,11 +153,13 @@ impl ThreadSubscription {
         T: JsonRpcTransport,
     {
         if self.session_id == *session_id && self.thread_id == *thread_id {
-            let result = client.read_session_thread(SessionThreadReadParams {
-                session_id: session_id.clone(),
-                thread_id: thread_id.clone(),
-                history: Some(self.history()),
-            })?;
+            let result = client
+                .read_session_thread(SessionThreadReadParams {
+                    session_id: session_id.clone(),
+                    thread_id: thread_id.clone(),
+                    history: Some(self.history()),
+                })
+                .await?;
             let snapshot = result.thread;
             let transcript = result.transcript;
             validate_transcript_scope(&transcript, session_id, thread_id)?;
@@ -172,12 +179,14 @@ impl ThreadSubscription {
 
         let previous_session_id = self.session_id.clone();
         let previous_thread_id = self.thread_id.clone();
-        let (next, snapshot, transcript) = Self::start(client, session_id, thread_id)?;
+        let (next, snapshot, transcript) = Self::start(client, session_id, thread_id).await?;
         *self = next;
-        let cleanup = client.unsubscribe_session_thread(SessionThreadUnsubscribeParams {
-            session_id: previous_session_id,
-            thread_id: previous_thread_id,
-        });
+        let cleanup = client
+            .unsubscribe_session_thread(SessionThreadUnsubscribeParams {
+                session_id: previous_session_id,
+                thread_id: previous_thread_id,
+            })
+            .await;
         match cleanup {
             Ok(()) => Ok(ThreadSwitch::Complete {
                 snapshot,

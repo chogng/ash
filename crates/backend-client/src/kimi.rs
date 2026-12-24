@@ -30,24 +30,36 @@ impl<'a> Client<'a> {
         })
     }
 
-    pub fn read_account(&self, cancellation: &CancellationToken) -> Result<Account, RequestError> {
-        let account: Account = self.http.get(
-            self.http.endpoint(["me"])?,
-            &[HttpHeader::new("Accept", "application/json")],
-            cancellation,
-        )?;
+    pub async fn read_account(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Account, RequestError> {
+        let account: Account = self
+            .http
+            .get(
+                self.http.endpoint(["me"])?,
+                &[HttpHeader::new("Accept", "application/json")],
+                cancellation,
+            )
+            .await?;
         if account.user_id.trim().is_empty() {
             return Err(RequestError::InvalidResponse);
         }
         Ok(account)
     }
 
-    pub fn read_usage(&self, cancellation: &CancellationToken) -> Result<Usage, RequestError> {
-        let usage: Usage = self.http.get(
-            self.http.endpoint(["usages"])?,
-            &[HttpHeader::new("Accept", "application/json")],
-            cancellation,
-        )?;
+    pub async fn read_usage(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Usage, RequestError> {
+        let usage: Usage = self
+            .http
+            .get(
+                self.http.endpoint(["usages"])?,
+                &[HttpHeader::new("Accept", "application/json")],
+                cancellation,
+            )
+            .await?;
         for window in [
             &usage.usages.limit_5h,
             &usage.usages.limit_7d,
@@ -64,15 +76,18 @@ impl<'a> Client<'a> {
         Ok(usage)
     }
 
-    pub fn read_subscription(
+    pub async fn read_subscription(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Option<String>, RequestError> {
-        let response: SubscriptionResponse = self.http.post(
-            self.http.endpoint(["GetSubscription"])?,
-            &serde_json::json!({}),
-            cancellation,
-        )?;
+        let response: SubscriptionResponse = self
+            .http
+            .post(
+                self.http.endpoint(["GetSubscription"])?,
+                &serde_json::json!({}),
+                cancellation,
+            )
+            .await?;
         Ok(response
             .subscription
             .filter(|subscription| subscription.active != Some(false))
@@ -83,15 +98,18 @@ impl<'a> Client<'a> {
             }))
     }
 
-    pub fn read_subscription_stats(
+    pub async fn read_subscription_stats(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Option<MonthlyBalance>, RequestError> {
-        let stats: SubscriptionStats = self.http.post(
-            self.http.endpoint(["GetSubscriptionStats"])?,
-            &serde_json::json!({}),
-            cancellation,
-        )?;
+        let stats: SubscriptionStats = self
+            .http
+            .post(
+                self.http.endpoint(["GetSubscriptionStats"])?,
+                &serde_json::json!({}),
+                cancellation,
+            )
+            .await?;
         if let Some(balance) = &stats.subscription_balance
             && [
                 Some(balance.amount_used_ratio),
@@ -106,15 +124,18 @@ impl<'a> Client<'a> {
         Ok(stats.subscription_balance)
     }
 
-    pub fn read_desktop_usage(
+    pub async fn read_desktop_usage(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Option<QuotaWindow>, RequestError> {
-        let usage: DesktopUsage = self.http.get(
-            self.http.endpoint(["usages"])?,
-            &[HttpHeader::new("Accept", "application/json")],
-            cancellation,
-        )?;
+        let usage: DesktopUsage = self
+            .http
+            .get(
+                self.http.endpoint(["usages"])?,
+                &[HttpHeader::new("Accept", "application/json")],
+                cancellation,
+            )
+            .await?;
         let Some(quota) = usage.total_quota else {
             return Ok(None);
         };

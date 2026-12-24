@@ -249,12 +249,12 @@ impl GitHub {
         let cancellation = source.token();
         provider.call(authorization, request, &cancellation).await
     }
-    pub fn for_account(
+    pub async fn for_account(
         credentials: Arc<dyn GitHubCredentialProvider>,
         provider: Arc<dyn GitHubProvider>,
         cancellation: CancellationToken,
     ) -> std::result::Result<Self, ash_login::LoginError> {
-        let authorization = credentials.authorization()?;
+        let authorization = credentials.authorization().await?;
         Ok(Self {
             provider,
             cancellation,
@@ -263,13 +263,13 @@ impl GitHub {
         })
     }
 
-    pub fn for_selected_account(
+    pub async fn for_selected_account(
         credentials: Arc<dyn GitHubCredentialProvider>,
         provider: Arc<dyn GitHubProvider>,
         cancellation: CancellationToken,
         account_id: &str,
     ) -> std::result::Result<Self, ash_login::LoginError> {
-        let authorization = credentials.authorization_for(account_id)?;
+        let authorization = credentials.authorization_for(account_id).await?;
         Ok(Self {
             credentials,
             provider,
@@ -283,14 +283,17 @@ impl GitHub {
     }
 
     /// Rejects cache hits after grant revocation or capability disablement.
-    pub fn validate_authorization(&self) -> std::result::Result<(), ash_login::LoginError> {
+    pub async fn validate_authorization(&self) -> std::result::Result<(), ash_login::LoginError> {
         self.provider.check_available().map_err(|_| {
             ash_login::LoginError::new(
                 ash_login::LoginErrorKind::Unavailable,
                 "GitHub API extension unavailable",
             )
         })?;
-        self.credentials.token(&self.authorization).map(|_| ())
+        self.credentials
+            .token(&self.authorization)
+            .await
+            .map(|_| ())
     }
 
     pub async fn commit(&self, repository: &Repository, sha: &str) -> Result<Commit> {

@@ -37,15 +37,22 @@ struct StatusTestEmbedding {
     outcome: Result<(), &'static str>,
 }
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for StatusTestEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         let _ = self.started.send(());
-        let (released, changed) = &*self.gate;
-        let guard = released.lock().unwrap();
-        drop(changed.wait_while(guard, |released| !*released).unwrap());
+        {
+            let (released, changed) = &*self.gate;
+            let guard = released.lock().unwrap();
+            drop(changed.wait_while(guard, |released| !*released).unwrap());
+        }
         self.outcome
             .map_err(|message| SemanticModelError::InvalidResponse(message.into()))?;
-        SemanticTestEmbedding.embed(request)
+        SemanticTestEmbedding.embed(request, cancellation).await
     }
 }
 
@@ -62,8 +69,13 @@ impl Drop for ReleaseStatusEmbedding {
 
 struct SemanticTestEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for SemanticTestEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -130,7 +142,7 @@ impl SemanticModelProvider for SemanticTestProvider {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -140,10 +152,12 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
     )
     .unwrap();
     let server = server()
+        .await
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -164,7 +178,8 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert_eq!(initialize["result"]["capabilities"]["codebase"], true);
 
     let mut status = call(
@@ -173,7 +188,8 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
         2,
         "codebase/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     for request_id in 100..200 {
         if status["result"]["sourceState"] != "indexing" {
             break;
@@ -185,7 +201,8 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
             request_id,
             "codebase/status",
             serde_json::json!({}),
-        );
+        )
+        .await;
     }
     assert_eq!(status["result"]["sourceState"], "ready");
     assert_eq!(
@@ -201,7 +218,8 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
         3,
         "codebase/search",
         serde_json::json!({"query": "dir_side_chunking", "maxResults": 10}),
-    );
+    )
+    .await;
     assert_eq!(search["result"]["hits"][0]["path"], "lib.rs");
     assert_eq!(search["result"]["hits"][0]["language"], "rust");
     assert!(
@@ -223,7 +241,8 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
         4,
         "codebase/retrieve",
         serde_json::json!({"query": "dir_side_chunking", "maxResults": 10}),
-    );
+    )
+    .await;
     assert_eq!(retrieval["result"]["hits"][0]["path"], "lib.rs");
     assert!(retrieval["result"]["hits"][0].get("origins").is_none());
     assert_eq!(retrieval["result"]["degradations"], serde_json::json!([]));
@@ -234,7 +253,8 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
         5,
         "codebase/search",
         serde_json::json!({"query": "dir_side_chunking", "maxResults": 101}),
-    );
+    )
+    .await;
     assert_eq!(invalid_limit["error"]["message"], "InvalidParams");
 
     let invalid_empty_params = call(
@@ -243,11 +263,12 @@ async fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
         6,
         "codebase/status",
         serde_json::json!({"unexpected": true}),
-    );
+    )
+    .await;
     assert_eq!(invalid_empty_params["error"]["message"], "InvalidParams");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -285,6 +306,7 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         ..ResolvedConfig::default()
     };
     let server = server()
+        .await
         .with_config_store(config)
         .with_state_runtime(Arc::clone(&index_storage))
         .with_environment_config(&resolved)
@@ -292,6 +314,7 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -311,7 +334,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let enabled = call(
         &server,
         &mut connection,
@@ -322,7 +346,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             "expectedRevision": 0,
             "grepBackend": "tgrep"
         }),
-    );
+    )
+    .await;
     assert_eq!(enabled["result"]["revision"], 0);
 
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -334,7 +359,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             status_request_id,
             "grep/index/status",
             serde_json::json!({}),
-        );
+        )
+        .await;
         assert_eq!(status["result"]["enabled"], true, "{status}");
         if status["result"]["ready"] == true {
             assert_eq!(status["result"]["active"], true, "{status}");
@@ -351,7 +377,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         4,
         "grep/index/rebuild",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         rebuilt["result"]["active"], true,
         "unexpected rebuild response: {rebuilt}"
@@ -373,7 +400,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         10,
         "codebase/search",
         serde_json::json!({"query": "grep_rpc_mark", "maxResults": 10}),
-    );
+    )
+    .await;
     assert_eq!(
         codebase["result"]["hits"].as_array().unwrap().len(),
         1,
@@ -385,7 +413,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         12,
         "codebase/retrieve",
         serde_json::json!({"query": "grep_rpc_mark", "maxResults": 10}),
-    );
+    )
+    .await;
     assert_eq!(
         retrieval["result"]["hits"].as_array().unwrap().len(),
         1,
@@ -400,7 +429,7 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             "query": "grep_rpc_mark", "patternKind": "literal", "caseSensitivity": "sensitive", "freshness": "indexed",
             "includePatterns": ["*.rs"], "excludePatterns": [], "maxResults": 200
         }),
-    );
+    ).await;
     let search_id = started["result"]["searchId"].as_str().unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut read_id = 100;
@@ -411,7 +440,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             read_id,
             "grep/search/read",
             serde_json::json!({"searchId": search_id, "afterMatch": 0, "maxMatches": 100}),
-        );
+        )
+        .await;
         read_id += 1;
         assert!(page.get("error").is_none(), "{page}");
         if page["result"]["completed"] == true {
@@ -440,7 +470,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         13,
         "grep/search/cancel",
         serde_json::json!({"searchId": search_id}),
-    );
+    )
+    .await;
 
     let deleted = call(
         &server,
@@ -451,7 +482,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
             "commandId": "disable-delete-tgrep",
             "expectedRevision": 0
         }),
-    );
+    )
+    .await;
     assert_eq!(deleted["result"]["config"]["revision"], 1);
     assert_eq!(deleted["result"]["deletion"], "cleared");
     assert!(!index_directory.exists());
@@ -462,7 +494,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         6,
         "grep/index/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(disabled["result"]["enabled"], false);
     assert_eq!(disabled["result"]["active"], false);
     let codebase = call(
@@ -471,7 +504,8 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
         14,
         "codebase/search",
         serde_json::json!({"query": "grep_rpc_mark", "maxResults": 10}),
-    );
+    )
+    .await;
     assert_eq!(
         codebase["result"]["hits"].as_array().unwrap().len(),
         1,
@@ -483,7 +517,7 @@ async fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activation() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -502,11 +536,13 @@ async fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activatio
         Arc::new(SemanticTestEmbedding),
     );
     let server = server()
+        .await
         .with_codebase_models(models)
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -532,7 +568,8 @@ async fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activatio
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
 
     let retrieval = call(
         &server,
@@ -540,14 +577,15 @@ async fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activatio
         2,
         "codebase/retrieve",
         serde_json::json!({"query": "conceptual execution flow", "maxResults": 10}),
-    );
+    )
+    .await;
 
     assert_eq!(retrieval["result"]["hits"][0]["path"], "semantic.rs");
     assert!(retrieval["result"]["hits"][0].get("origins").is_none());
     assert_eq!(retrieval["result"]["degradations"], serde_json::json!([]));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codebase_model_config_rebinds_after_provider_changes() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -563,12 +601,14 @@ async fn codebase_model_config_rebinds_after_provider_changes() {
     });
     let provider_trait: Arc<dyn SemanticModelProvider> = provider.clone();
     let server = server()
+        .await
         .with_config_store(config)
         .with_semantic_model_provider(provider_trait)
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -588,7 +628,8 @@ async fn codebase_model_config_rebinds_after_provider_changes() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
 
     let configured_provider = call(
         &server,
@@ -605,7 +646,8 @@ async fn codebase_model_config_rebinds_after_provider_changes() {
                 "modelContext": {}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(configured_provider["result"]["revision"], 1);
     let configured_models = call(
         &server,
@@ -623,7 +665,8 @@ async fn codebase_model_config_rebinds_after_provider_changes() {
                 "rerankModel": null
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(configured_models["result"]["revision"], 2);
     server
         .codebase_semantic_service()
@@ -648,7 +691,8 @@ async fn codebase_model_config_rebinds_after_provider_changes() {
                 "modelContext": {}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(changed_provider["result"]["revision"], 3);
     assert!(server.codebase_semantic_service().is_some());
     assert_eq!(provider.embedding_runtime_count.load(Ordering::Relaxed), 2);
@@ -658,14 +702,15 @@ async fn codebase_model_config_rebinds_after_provider_changes() {
         5,
         "config/read",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         snapshot["result"]["codebase"]["models"]["embeddingModel"]["model"],
         "embed-v1"
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -676,12 +721,14 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     });
     let provider_trait: Arc<dyn SemanticModelProvider> = provider.clone();
     let server = server()
+        .await
         .with_config_store(config)
         .with_semantic_model_provider(provider_trait)
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -697,7 +744,8 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     call(
         &server,
         &mut connection,
@@ -713,7 +761,8 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
                 "modelContext": {}
             }
         }),
-    );
+    )
+    .await;
     let rejected = call(
         &server,
         &mut connection,
@@ -733,7 +782,8 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(rejected["result"]["revision"], 2);
     let snapshot = call(
         &server,
@@ -741,7 +791,8 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
         4,
         "config/read",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(snapshot["result"]["revision"], 2);
     assert_eq!(
         snapshot["result"]["codebase"]["models"]["rerankModel"]["model"],
@@ -756,7 +807,8 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
         5,
         "codebase/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(status["result"]["sourceState"], "ready");
     assert_eq!(
         status["result"]["embedding"],
@@ -764,7 +816,7 @@ async fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failure() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -781,11 +833,13 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
         embedding,
     );
     let server = server()
+        .await
         .with_codebase_models(models)
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     let release = ReleaseStatusEmbedding(gate);
     server
@@ -802,7 +856,8 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
         serde_json::json!({
             "clientInfo": {"name": "status-test", "version": "1"}, "capabilities": {}
         }),
-    );
+    )
+    .await;
 
     let indexing = call(
         &server,
@@ -810,7 +865,8 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
         2,
         "codebase/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(indexing["result"]["sourceState"], "ready");
     assert_eq!(indexing["result"]["embedding"]["type"], "active");
     assert_eq!(indexing["result"]["embedding"]["state"], "indexing");
@@ -830,13 +886,15 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
         serde_json::json!({
             "query": "lexical_marker", "maxResults": 10
         }),
-    );
+    )
+    .await;
     assert_eq!(search["result"]["hits"][0]["path"], "lib.rs");
     assert_eq!(search["result"]["status"]["sourceState"], "ready");
 
     drop(release);
     let mut next_request_id = 100;
-    let failed = wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "failed");
+    let failed =
+        wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "failed").await;
     assert_eq!(failed["result"]["sourceState"], "ready");
     assert_eq!(
         failed["result"]["embedding"]["lastErrorCode"],
@@ -851,7 +909,8 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
         serde_json::json!({
             "query": "lexical_marker", "maxResults": 10
         }),
-    );
+    )
+    .await;
     assert_eq!(search["result"]["hits"][0]["path"], "lib.rs");
     assert_eq!(search["result"]["status"]["embedding"]["state"], "failed");
     let retrieval = call(
@@ -860,7 +919,8 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
         5,
         "codebase/retrieve",
         serde_json::json!({"query": "lexical_marker", "maxResults": 10}),
-    );
+    )
+    .await;
     assert_eq!(retrieval["result"]["hits"][0]["path"], "lib.rs");
     assert_eq!(retrieval["result"]["status"]["sourceState"], "ready");
     assert_eq!(
@@ -871,7 +931,7 @@ async fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failur
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -885,11 +945,13 @@ async fn rpc_codebase_status_reports_vector_publication_and_source_generation_dr
         Arc::new(SemanticTestEmbedding),
     );
     let server = server()
+        .await
         .with_codebase_models(models)
         .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
+        .await
         .unwrap();
     server
         .switch_local_dir_root(dir.path().to_path_buf())
@@ -904,9 +966,11 @@ async fn rpc_codebase_status_reports_vector_publication_and_source_generation_dr
         serde_json::json!({
             "clientInfo": {"name": "publication-test", "version": "1"}, "capabilities": {}
         }),
-    );
+    )
+    .await;
     let mut next_request_id = 100;
-    let ready = wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "ready");
+    let ready =
+        wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "ready").await;
     assert_eq!(ready["result"]["sourceState"], "ready");
     assert_eq!(
         ready["result"]["embedding"]["publishedGeneration"],
@@ -926,7 +990,8 @@ async fn rpc_codebase_status_reports_vector_publication_and_source_generation_dr
         2,
         "codebase/status",
         serde_json::json!({}),
-    );
+    )
+    .await;
     assert_eq!(stale["result"]["sourceState"], "ready");
     assert_eq!(stale["result"]["embedding"]["state"], "stale");
     assert_ne!(
@@ -936,7 +1001,7 @@ async fn rpc_codebase_status_reports_vector_publication_and_source_generation_dr
 
     server.codebase_semantic_job().unwrap().schedule().await;
     let refreshed =
-        wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "ready");
+        wait_for_embedding_state(&server, &mut connection, &mut next_request_id, "ready").await;
     assert_eq!(
         refreshed["result"]["embedding"]["publishedGeneration"],
         refreshed["result"]["generation"]
@@ -947,7 +1012,7 @@ async fn rpc_codebase_status_reports_vector_publication_and_source_generation_dr
     );
 }
 
-fn wait_for_embedding_state(
+async fn wait_for_embedding_state(
     server: &AppServer,
     connection: &mut super::super::ConnectionState,
     next_request_id: &mut u64,
@@ -963,7 +1028,8 @@ fn wait_for_embedding_state(
             request_id,
             "codebase/status",
             serde_json::json!({}),
-        );
+        )
+        .await;
         if status["result"]["embedding"]["state"] == expected {
             return status;
         }
@@ -975,7 +1041,7 @@ fn wait_for_embedding_state(
     }
 }
 
-fn server() -> AppServer {
+async fn server() -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -984,10 +1050,12 @@ fn server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut super::super::ConnectionState,
     id: u64,
@@ -995,16 +1063,18 @@ fn call(
     params: serde_json::Value,
 ) -> serde_json::Value {
     serde_json::from_str(
-        &server.handle_json(
-            connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "method": method,
-                "params": params
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": method,
+                    "params": params
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap()
 }

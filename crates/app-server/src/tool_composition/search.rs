@@ -109,7 +109,7 @@ impl ToolSearchOptions {
         Ok(self)
     }
 
-    pub(crate) fn with_mode(
+    pub(crate) async fn with_mode(
         self,
         mode: ToolSearchModeConfig,
     ) -> Result<Self, ToolCompositionError> {
@@ -135,7 +135,7 @@ impl ToolSearchOptions {
                             .into(),
                     )
                 })?;
-                Self::probe_embedding(embedding.as_ref())?;
+                Self::probe_embedding(embedding.as_ref()).await?;
                 Ok(Self {
                     state: ToolSearchOptionState::Hybrid { embedding },
                 })
@@ -156,14 +156,20 @@ impl ToolSearchOptions {
         }
     }
 
-    fn probe_embedding(embedding: &dyn EmbeddingInvoker) -> Result<(), ToolCompositionError> {
+    async fn probe_embedding(embedding: &dyn EmbeddingInvoker) -> Result<(), ToolCompositionError> {
         let request = EmbeddingRequest::new(vec![TOOL_SEARCH_EMBEDDING_PROBE_TEXT.into()])
             .map_err(|error| ToolCompositionError(error.to_string()))?;
-        let response = embedding.embed(&request).map_err(|error| {
-            ToolCompositionError(format!(
-                "hybrid embedding tool-search readiness probe failed: {error}"
-            ))
-        })?;
+        let response = embedding
+            .embed(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
+            .map_err(|error| {
+                ToolCompositionError(format!(
+                    "hybrid embedding tool-search readiness probe failed: {error}"
+                ))
+            })?;
         if response.vectors().len() != 1 {
             return Err(ToolCompositionError(format!(
                 "hybrid embedding tool-search readiness probe returned {} vectors instead of 1",
@@ -425,33 +431,14 @@ impl ToolService for ToolSearchRuntime {
         })
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        self.prepare_review(call)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move { self.prepare_review(call) })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_selected(call, authorization, cancellation, &[]))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_selected(
-            call,
-            authorization,
-            cancellation,
-            &self.excluded(facts),
-        ))
-    }
     fn execute_async<'a>(
         &'a self,
         call: &'a ToolCall,
@@ -465,17 +452,6 @@ impl ToolService for ToolSearchRuntime {
             self.execute_selected(call, authorization, cancellation, &self.excluded(facts))
                 .await
         })
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
     }
 }
 

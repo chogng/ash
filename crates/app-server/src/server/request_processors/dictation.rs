@@ -93,7 +93,7 @@ impl<'a> DictationRequestProcessor<'a> {
             .ok_or_else(|| dictation_error("Ash home is unavailable".into()))
     }
 
-    pub(super) fn dictation_cleanup(
+    pub(super) async fn dictation_cleanup(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -114,7 +114,7 @@ impl<'a> DictationRequestProcessor<'a> {
             .model
             .as_ref()
             .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
-        let snapshot = model.snapshot(selection).map_err(core_error)?;
+        let snapshot = model.snapshot(selection).await.map_err(core_error)?;
         let (runtime, selection) = match &snapshot {
             Some(runtime) => (runtime.as_ref(), ModelSelection::ConfiguredDefault),
             None => (model, selection),
@@ -132,7 +132,8 @@ impl<'a> DictationRequestProcessor<'a> {
         request.parallel_tool_calls = false;
         request.max_output_tokens = Some(8192);
         let response = runtime
-            .invoke(selection, &request, cancellation)
+            .execute_async(selection, &request, cancellation, None)
+            .await
             .map_err(core_error)?;
         let text = response.text();
         let text = text.trim();
@@ -149,7 +150,7 @@ impl<'a> DictationRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn dictation_options(
+    pub(super) async fn dictation_options(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -167,9 +168,11 @@ impl<'a> DictationRequestProcessor<'a> {
                 self.network_policy.clone(),
                 MediaExecutable::AudioHost,
             )
+            .await
             .map_err(dictation_error)?;
             self.dictation
                 .input_devices(&audio_host)
+                .await
                 .map_err(dictation_error)?
                 .into_iter()
                 .map(|device| DictationInputDevice {
@@ -228,6 +231,7 @@ impl<'a> DictationRequestProcessor<'a> {
                 self.network_policy.clone(),
                 MediaExecutable::AudioHost,
             )
+            .await
             .map_err(dictation_error)?
         };
         let request = match params.backend {
@@ -237,6 +241,7 @@ impl<'a> DictationRequestProcessor<'a> {
                 })?;
                 let dictation = runtime
                     .codex_dictation()
+                    .await
                     .map_err(|error| dictation_error(error.to_string()))?;
                 let network = ash_http_client::OutboundNetworkSnapshot::with_policy(
                     ash_http_client::HttpClientConfig::new(),
@@ -376,18 +381,26 @@ impl<'a> DictationRequestProcessor<'a> {
             )),
         };
         match params.audio_input {
-            Some(DictationAudioInput::Pcm16) => self.dictation.start_stream(
-                connection.connection_id,
-                params.resource_id,
-                request,
-                on_event,
-            ),
-            None => self.dictation.start(
-                connection.connection_id,
-                params.resource_id,
-                request,
-                on_event,
-            ),
+            Some(DictationAudioInput::Pcm16) => {
+                self.dictation
+                    .start_stream(
+                        connection.connection_id,
+                        params.resource_id,
+                        request,
+                        on_event,
+                    )
+                    .await
+            }
+            None => {
+                self.dictation
+                    .start(
+                        connection.connection_id,
+                        params.resource_id,
+                        request,
+                        on_event,
+                    )
+                    .await
+            }
         }
         .map_err(dictation_error)?;
         result(&())
@@ -421,7 +434,7 @@ impl<'a> DictationRequestProcessor<'a> {
         result(&())
     }
 
-    pub(super) fn dictation_stop(
+    pub(super) async fn dictation_stop(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -430,11 +443,12 @@ impl<'a> DictationRequestProcessor<'a> {
         let text = self
             .dictation
             .stop(connection.connection_id, &params.resource_id)
+            .await
             .map_err(dictation_error)?;
         result(&DictationStopResult { text })
     }
 
-    pub(super) fn dictation_cancel(
+    pub(super) async fn dictation_cancel(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -442,6 +456,7 @@ impl<'a> DictationRequestProcessor<'a> {
         let params: DictationResourceParams = decode(params)?;
         self.dictation
             .cancel(connection.connection_id, &params.resource_id)
+            .await
             .map_err(dictation_error)?;
         result(&())
     }
@@ -494,7 +509,7 @@ impl<'a> DictationRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn dictation_model_cancel(
+    pub(super) async fn dictation_model_cancel(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -503,6 +518,7 @@ impl<'a> DictationRequestProcessor<'a> {
         let params: DictationModelParams = decode(params)?;
         self.dictation_models
             .cancel_model(&params.model_id)
+            .await
             .map_err(dictation_error)?;
         result(&())
     }
@@ -523,6 +539,7 @@ impl<'a> DictationRequestProcessor<'a> {
         let root = self.dictation_model_root()?;
         self.dictation_models
             .remove(&root, &params.model_id)
+            .await
             .map_err(dictation_error)?;
         self.dictation.forget_local_model(&root, &params.model_id);
         self.updates
@@ -530,7 +547,7 @@ impl<'a> DictationRequestProcessor<'a> {
         result(&())
     }
 
-    pub(super) fn dictation_model_start(
+    pub(super) async fn dictation_model_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -582,11 +599,12 @@ impl<'a> DictationRequestProcessor<'a> {
                     }
                 },
             )
+            .await
             .map_err(dictation_error)?;
         result(&())
     }
 
-    pub(super) fn dictation_model_stop(
+    pub(super) async fn dictation_model_stop(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -597,6 +615,7 @@ impl<'a> DictationRequestProcessor<'a> {
             .map_err(dictation_error)?;
         self.dictation_models
             .stop(connection.connection_id, &params.resource_id)
+            .await
             .map_err(dictation_error)?;
         result(&())
     }

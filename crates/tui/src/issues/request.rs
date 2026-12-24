@@ -13,7 +13,7 @@ use ash_app_server_protocol::protocol::issues::IssueReadParams;
 use ash_app_server_protocol::protocol::issues::IssueRepository;
 use std::path::Path;
 
-pub(crate) fn execute(
+pub(crate) async fn execute(
     client: &mut AppServerRequestHandle,
     command: Command,
 ) -> Result<Event, String> {
@@ -55,6 +55,7 @@ pub(crate) fn execute(
                         }
                     },
                 })
+                .await
                 .map_err(|error| error.to_string())
                 .and_then(|result| {
                     let seconds = i64::try_from(result.fetched_at)
@@ -101,6 +102,7 @@ pub(crate) fn execute(
                     repository: repository_dto(repository),
                     number,
                 })
+                .await
                 .map(|result| {
                     let mut text = format!(
                         "#{} {}\n{}\nAssignees: {}\nLabels: {}\n\n{}",
@@ -124,14 +126,15 @@ pub(crate) fn execute(
     })
 }
 
-pub(crate) fn start(
+pub(crate) async fn start(
     mut client: AppServerRequestHandle,
     current: Option<Conversation>,
     command: Command,
     root: &Path,
 ) -> Result<ConversationCompletion, String> {
-    let session_id = start_session(&mut client, command, root)?;
+    let session_id = start_session(&mut client, command, root).await?;
     let conversation = ActiveConversation::open(&mut client, session_id.as_str(), None)
+        .await
         .map_err(|error| error.to_string())?;
     let change = crate::sessions::ConversationChange {
         notice: format!("Opened issue session {session_id}"),
@@ -142,7 +145,8 @@ pub(crate) fn start(
         conversation,
         current.map(|c| c.subscription),
         change,
-    )?;
+    )
+    .await?;
     Ok(completion)
 }
 
@@ -154,7 +158,7 @@ fn repository_dto(repository: Repository) -> IssueRepository {
     }
 }
 
-fn start_session<T: ash_app_server_client::JsonRpcTransport>(
+async fn start_session<T: ash_app_server_client::JsonRpcTransport>(
     client: &mut ash_app_server_client::AppServerClient<T>,
     command: Command,
     root: &Path,
@@ -209,6 +213,7 @@ fn start_session<T: ash_app_server_client::JsonRpcTransport>(
                 },
             },
         )
+        .await
         .map_err(|error| error.to_string())?;
     let session_id = created.session.session_id;
     let root = created
@@ -237,7 +242,7 @@ fn start_session<T: ash_app_server_client::JsonRpcTransport>(
             approval_mode: Some(ash_protocol::ApprovalMode::default()), model: None, model_routing: None, reasoning_effort: None, tool_mode: None,
             input: vec![ash_app_server_protocol::protocol::turn::InputItem::Text { text: format!("Resolve these selected Issues using your Issue coordination role. Verify the result of each implementation task.\n{references}") }],
         }),
-    }).map_err(|error| error.to_string())?;
+    }).await.map_err(|error| error.to_string())?;
     if !matches!(
         started,
         ash_app_server_protocol::protocol::session::SessionRequestResult::Turn(_)

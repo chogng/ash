@@ -1,6 +1,5 @@
 use super::*;
 use crate::ChatGptOAuth;
-use ash_client::ClientError;
 use ash_client::ClientResponse;
 use ash_login::AccountStatus;
 use ash_login::InteractiveLoginDriver;
@@ -28,25 +27,37 @@ impl Client {
 }
 
 impl OperationClient for Client {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push((
-            request.url().into(),
-            serde_json::from_slice(request.body()).unwrap_or_default(),
-        ));
-        if let Some(action) = self.during_request.lock().unwrap().take() {
-            action();
-        }
-        let (status, body) = self
-            .responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("unexpected authentication request");
-        Ok(ClientResponse::new(
-            status,
-            Vec::new(),
-            serde_json::to_vec(&body).unwrap(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push((
+                request.url().into(),
+                serde_json::from_slice(request.body()).unwrap_or_default(),
+            ));
+            if let Some(action) = self.during_request.lock().unwrap().take() {
+                action();
+            }
+            let (status, body) = self
+                .responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected authentication request");
+            Ok(ClientResponse::new(
+                status,
+                Vec::new(),
+                serde_json::to_vec(&body).unwrap(),
+            ))
+        })
     }
 }
 
@@ -77,8 +88,8 @@ fn runtime(home: &Path, client: Arc<Client>, mode: ChatGptAuthManagement) -> Arc
     )
 }
 
-#[test]
-fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     let old = document(&access(1, "old"));
@@ -95,11 +106,11 @@ fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
         .unwrap();
     runtime.block_on(async {
         let concurrent = auth.clone();
-        let other = tokio::spawn(async move { concurrent.api_target_async().await });
-        auth.api_target_async().await.unwrap();
+        let other = tokio::spawn(async move { concurrent.api_target().await });
+        auth.api_target().await.unwrap();
         other.await.unwrap().unwrap();
     });
-    auth.api_target().unwrap();
+    auth.api_target().await.unwrap();
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["tokens"]["id_token"], old["tokens"]["id_token"]);
     assert_eq!(saved["tokens"]["account_id"], "account-1");
@@ -115,13 +126,13 @@ fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
         )]
     );
     assert_eq!(
-        auth.read_account().unwrap().unwrap().status,
+        auth.read_account().await.unwrap().unwrap().status,
         AccountStatus::Ready
     );
 }
 
-#[test]
-fn expiration_window_and_unknown_expiry_age_match_codex() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expiration_window_and_unknown_expiry_age_match_codex() {
     let now = crate::credential::now_epoch_seconds();
     for (token, last, refreshes) in [
         (
@@ -164,6 +175,7 @@ fn expiration_window_and_unknown_expiry_age_match_codex() {
         )]);
         runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash)
             .api_target()
+            .await
             .unwrap();
         assert_eq!(
             client.requests.lock().unwrap().len(),
@@ -172,8 +184,8 @@ fn expiration_window_and_unknown_expiry_age_match_codex() {
     }
 }
 
-#[test]
-fn two_managers_share_one_refresh_and_codex_handoff_stops_new_refreshes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_managers_share_one_refresh_and_codex_handoff_stops_new_refreshes() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     std::fs::write(
@@ -187,20 +199,20 @@ fn two_managers_share_one_refresh_and_codex_handoff_stops_new_refreshes() {
     )]);
     let first = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
     let second = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-    let barrier = Arc::new(std::sync::Barrier::new(3));
+    let barrier = Arc::new(tokio::sync::Barrier::new(3));
     let workers: Vec<_> = [first, second]
         .into_iter()
         .map(|auth| {
             let barrier = barrier.clone();
-            std::thread::spawn(move || {
-                barrier.wait();
-                auth.api_target().unwrap();
+            tokio::spawn(async move {
+                barrier.wait().await;
+                auth.api_target().await.unwrap();
             })
         })
         .collect();
-    barrier.wait();
+    barrier.wait().await;
     for worker in workers {
-        worker.join().unwrap();
+        worker.await.unwrap();
     }
     assert_eq!(client.requests.lock().unwrap().len(), 1);
     let old = serde_json::to_vec(&document(&access(1, "expired-after-handoff"))).unwrap();
@@ -208,14 +220,15 @@ fn two_managers_share_one_refresh_and_codex_handoff_stops_new_refreshes() {
     assert!(
         runtime(home.path(), client.clone(), ChatGptAuthManagement::Codex)
             .api_target()
+            .await
             .is_err()
     );
     assert_eq!(client.requests.lock().unwrap().len(), 1);
     assert_eq!(std::fs::read(path).unwrap(), old);
 }
 
-#[test]
-fn temporary_failure_keeps_valid_access_and_permanent_failure_allows_new_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn temporary_failure_keeps_valid_access_and_permanent_failure_allows_new_login() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     let initial = serde_json::to_vec(&document(&access(
@@ -239,24 +252,27 @@ fn temporary_failure_keeps_valid_access_and_permanent_failure_allows_new_login()
         (200, fresh["tokens"].clone()),
     ]);
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-    auth.api_target().unwrap();
+    auth.api_target().await.unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), initial);
     std::fs::write(
         &path,
         serde_json::to_vec(&document(&access(1, "expired"))).unwrap(),
     )
     .unwrap();
-    assert!(auth.api_target().is_err());
-    assert!(auth.api_target().is_err());
+    assert!(auth.api_target().await.is_err());
+    assert!(auth.api_target().await.is_err());
     assert_eq!(client.requests.lock().unwrap().len(), 2);
     assert_eq!(
-        auth.read_account().unwrap().unwrap().status,
+        auth.read_account().await.unwrap().unwrap().status,
         AccountStatus::ReauthenticationRequired
     );
-    let service = Arc::new(LoginService::new(auth.clone()).unwrap());
+    let service = Arc::new(LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&service).unwrap();
     assert!(matches!(
-        service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap(),
+        service
+            .begin(LoginMethod::OpenAiChatGptDeviceCode)
+            .await
+            .unwrap(),
         ash_login::BeginLogin::DeviceCode { .. }
     ));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -270,12 +286,12 @@ fn temporary_failure_keeps_valid_access_and_permanent_failure_allows_new_login()
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    auth.api_target().unwrap();
+    auth.api_target().await.unwrap();
     assert_eq!(client.requests.lock().unwrap().len(), 5);
 }
 
-#[test]
-fn refresh_does_not_overwrite_an_external_update() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_does_not_overwrite_an_external_update() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     std::fs::write(
@@ -294,14 +310,14 @@ fn refresh_does_not_overwrite_an_external_update() {
         std::fs::write(write_path, bytes).unwrap();
     }));
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-    assert!(auth.api_target().is_err());
+    assert!(auth.api_target().await.is_err());
     assert_eq!(std::fs::read(path).unwrap(), external);
-    auth.api_target().unwrap();
+    auth.api_target().await.unwrap();
     assert_eq!(client.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn refresh_rejects_another_user_in_the_same_workspace_without_committing_tokens() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_rejects_another_user_in_the_same_workspace_without_committing_tokens() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     let original = serde_json::to_vec(&document(&access(1, "old"))).unwrap();
@@ -316,13 +332,13 @@ fn refresh_rejects_another_user_in_the_same_workspace_without_committing_tokens(
         }),
     )]);
     let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-    assert!(auth.api_target().is_err());
+    assert!(auth.api_target().await.is_err());
     assert_eq!(std::fs::read(path).unwrap(), original);
     assert_eq!(client.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn incomplete_identity_cannot_authorize_a_request_or_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incomplete_identity_cannot_authorize_a_request_or_refresh() {
     for user in [serde_json::Value::Null, serde_json::json!(" ")] {
         let home = tempfile::tempdir().unwrap();
         let mut value = document(&access(1, "expired"));
@@ -337,9 +353,9 @@ fn incomplete_identity_cannot_authorize_a_request_or_refresh() {
         .unwrap();
         let client = Client::new([]);
         let auth = runtime(home.path(), client.clone(), ChatGptAuthManagement::Ash);
-        assert!(auth.api_target().is_err());
+        assert!(auth.api_target().await.is_err());
         assert_eq!(
-            auth.read_account().unwrap().unwrap().status,
+            auth.read_account().await.unwrap().unwrap().status,
             AccountStatus::ReauthenticationRequired
         );
         assert!(client.requests.lock().unwrap().is_empty());
@@ -366,8 +382,8 @@ fn discovery_uses_executable_files_and_observes_installation_changes() {
     assert!(!executable_in(root.path(), 4));
 }
 
-#[test]
-fn recovery_reloads_new_tokens_and_never_changes_accounts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recovery_reloads_new_tokens_and_never_changes_accounts() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     std::fs::write(
@@ -376,7 +392,7 @@ fn recovery_reloads_new_tokens_and_never_changes_accounts() {
     )
     .unwrap();
     let store = CodexAuthStore::new(home.path().into());
-    let original = store.load().unwrap().unwrap();
+    let original = store.load().await.unwrap().unwrap();
     let manager = AuthMaintenance::new(ChatGptAuthManagement::Ash);
     let client = Client::new([]);
     std::fs::write(
@@ -393,6 +409,7 @@ fn recovery_reloads_new_tokens_and_never_changes_accounts() {
                 revision: original.storage_revision,
             },
         )
+        .await
         .unwrap()
         .unwrap();
     assert_ne!(adopted.access_token, original.access_token);
@@ -409,6 +426,7 @@ fn recovery_reloads_new_tokens_and_never_changes_accounts() {
                     revision: original.storage_revision
                 }
             )
+            .await
             .is_err()
     );
     assert!(client.requests.lock().unwrap().is_empty());
@@ -448,9 +466,9 @@ fn terminal_refresh_errors_are_classified_without_returning_provider_details() {
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Requires official Codex CLI; checks only synthetic refreshed credentials, no model"]
-fn codex_cli_accepts_refreshed_credentials() {
+async fn codex_cli_accepts_refreshed_credentials() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     std::fs::write(
@@ -464,6 +482,7 @@ fn codex_cli_accepts_refreshed_credentials() {
     )]);
     runtime(home.path(), client, ChatGptAuthManagement::Ash)
         .api_target()
+        .await
         .unwrap();
     let before = std::fs::read(&path).unwrap();
     let output = std::process::Command::new("codex")
@@ -479,8 +498,8 @@ fn codex_cli_accepts_refreshed_credentials() {
     assert!(std::fs::read(path).unwrap() == before);
 }
 
-#[test]
-fn managed_logout_clears_auth_but_codex_owned_disconnect_preserves_it() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_logout_clears_auth_but_codex_owned_disconnect_preserves_it() {
     for mode in [ChatGptAuthManagement::Ash, ChatGptAuthManagement::Codex] {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("auth.json");
@@ -488,9 +507,9 @@ fn managed_logout_clears_auth_but_codex_owned_disconnect_preserves_it() {
         std::fs::write(&path, &original).unwrap();
         let client = Client::new([]);
         let auth = runtime(home.path(), client.clone(), mode);
-        let account = auth.read_account().unwrap().unwrap().account;
-        auth.logout(&account).unwrap();
-        assert!(auth.read_account().unwrap().is_none());
+        let account = auth.read_account().await.unwrap().unwrap().account;
+        auth.logout(&account).await.unwrap();
+        assert!(auth.read_account().await.unwrap().is_none());
         assert!(client.requests.lock().unwrap().is_empty());
         if mode == ChatGptAuthManagement::Ash {
             assert!(!path.exists());

@@ -28,19 +28,31 @@ impl response_debug_context::ResponseDiagnosticSink for CapturedDiagnostics {
     }
 }
 
-#[test]
-fn catalog_diagnostics_retain_response_evidence_after_error_mapping() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_diagnostics_retain_response_evidence_after_error_mapping() {
     struct Rejected;
     impl OperationClient for Rejected {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Ok(ClientResponse::new(
-                401,
-                vec![
-                    ash_http_client::HttpHeader::new("x-oai-request-id", "catalog-rejected"),
-                    ash_http_client::HttpHeader::new("set-cookie", "secret-cookie"),
-                ],
-                b"secret-body".to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Ok(ClientResponse::new(
+                    401,
+                    vec![
+                        ash_http_client::HttpHeader::new("x-oai-request-id", "catalog-rejected"),
+                        ash_http_client::HttpHeader::new("set-cookie", "secret-cookie"),
+                    ],
+                    b"secret-body".to_vec(),
+                ))
+            })
         }
     }
     let diagnostics = Arc::new(CapturedDiagnostics::default());
@@ -50,6 +62,7 @@ fn catalog_diagnostics_retain_response_evidence_after_error_mapping() {
         .catalog_binding(&ModelProviderConfig::new(
             ProviderId::new("openai").unwrap(),
         ))
+        .await
         .unwrap()
         .unwrap();
     let result = tokio::runtime::Builder::new_current_thread()
@@ -89,12 +102,24 @@ fn catalog_diagnostics_retain_response_evidence_after_error_mapping() {
     assert!(!serde_json::to_string(record).unwrap().contains("secret"));
 }
 
-#[test]
-fn cancelled_catalog_operation_retains_its_sanitized_failure() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_catalog_operation_retains_its_sanitized_failure() {
     struct Cancelled;
     impl OperationClient for Cancelled {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Err(ClientError::Cancelled("private cancellation detail".into()))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Err(ClientError::Cancelled("private cancellation detail".into()))
+            })
         }
     }
     let diagnostics = Arc::new(CapturedDiagnostics::default());
@@ -104,6 +129,7 @@ fn cancelled_catalog_operation_retains_its_sanitized_failure() {
         .catalog_binding(&ModelProviderConfig::new(
             ProviderId::new("openai").unwrap(),
         ))
+        .await
         .unwrap()
         .unwrap();
     let result = tokio::runtime::Builder::new_current_thread()
@@ -132,14 +158,11 @@ fn cancelled_catalog_operation_retains_its_sanitized_failure() {
     );
 }
 
-#[test]
-fn dropping_catalog_future_records_abandonment_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_catalog_future_records_abandonment_once() {
     use std::future::Future;
     struct Pending;
     impl OperationClient for Pending {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            panic!("catalog must use async transport")
-        }
         fn execute_async<'a>(
             &'a self,
             _: &'a ClientRequest,
@@ -156,6 +179,7 @@ fn dropping_catalog_future_records_abandonment_once() {
         .catalog_binding(&ModelProviderConfig::new(
             ProviderId::new("openai").unwrap(),
         ))
+        .await
         .unwrap()
         .unwrap();
     let manager = provider.models_manager();
@@ -183,32 +207,44 @@ struct CatalogClient {
 }
 
 impl ash_client::OperationClient for CatalogClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        *self.request.lock().unwrap() = Some(request.clone());
-        let body = if request.url().ends_with("/api/tags") {
-            br#"{"models":[{"name":"llama3.1:8b"},{"name":"nomic-embed-text"}]}"#.to_vec()
-        } else if request
-            .body()
-            .windows("nomic-embed-text".len())
-            .any(|value| value == b"nomic-embed-text")
-        {
-            br#"{"capabilities":["embedding"]}"#.to_vec()
-        } else {
-            br#"{"capabilities":["completion","tools"]}"#.to_vec()
-        };
-        Ok(ClientResponse::new(200, Vec::new(), body))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            *self.request.lock().unwrap() = Some(request.clone());
+            let body = if request.url().ends_with("/api/tags") {
+                br#"{"models":[{"name":"llama3.1:8b"},{"name":"nomic-embed-text"}]}"#.to_vec()
+            } else if request
+                .body()
+                .windows("nomic-embed-text".len())
+                .any(|value| value == b"nomic-embed-text")
+            {
+                br#"{"capabilities":["embedding"]}"#.to_vec()
+            } else {
+                br#"{"capabilities":["completion","tools"]}"#.to_vec()
+            };
+            Ok(ClientResponse::new(200, Vec::new(), body))
+        })
     }
 }
 
-#[test]
-fn ollama_catalog_uses_shared_client_and_adds_installed_models() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ollama_catalog_uses_shared_client_and_adds_installed_models() {
     let client = Arc::new(CatalogClient {
         request: Mutex::new(None),
     });
     let runtime =
         crate::ModelProviderRuntime::with_client(ProviderConfigRegistry::builtin(), client.clone());
     let config = ModelProviderConfig::new(ProviderId::new("ollama").unwrap());
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
 
     tokio::runtime::Builder::new_current_thread()
         .build()
@@ -241,25 +277,25 @@ fn ollama_catalog_uses_shared_client_and_adds_installed_models() {
     );
 }
 
-#[test]
-fn providers_without_dynamic_discovery_return_no_binding() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn providers_without_dynamic_discovery_return_no_binding() {
     let runtime = crate::ModelProviderRuntime::builtin_with_client(Arc::new(CatalogClient {
         request: Mutex::new(None),
     }));
     let config = ModelProviderConfig::new(ProviderId::new("google").unwrap());
 
-    assert!(runtime.catalog_binding(&config).unwrap().is_none());
+    assert!(runtime.catalog_binding(&config).await.unwrap().is_none());
 }
 
-#[test]
-fn coding_plans_use_the_shared_catalog_without_a_second_discovery_list() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn coding_plans_use_the_shared_catalog_without_a_second_discovery_list() {
     let runtime = crate::ModelProviderRuntime::builtin_with_client(Arc::new(CatalogClient {
         request: Mutex::new(None),
     }));
     for id in ["bigmodel-coding-plan", "zai-coding-plan"] {
         let config =
             ModelProviderConfig::for_connection(ash_protocol::ModelConnectionId::new(id).unwrap());
-        assert!(runtime.catalog_binding(&config).unwrap().is_none());
+        assert!(runtime.catalog_binding(&config).await.unwrap().is_none());
         let manager = runtime.models_manager_for_config(&config).unwrap();
         let model = ash_protocol::ModelRef::new(
             config.provider.clone(),
@@ -273,8 +309,8 @@ fn coding_plans_use_the_shared_catalog_without_a_second_discovery_list() {
     }
 }
 
-#[test]
-fn api_and_coding_plan_connections_have_separate_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn api_and_coding_plan_connections_have_separate_credentials() {
     let secrets = Arc::new(ash_secrets::MemorySecretStore::default());
     let client = Arc::new(CatalogClient {
         request: Mutex::new(None),
@@ -293,7 +329,7 @@ fn api_and_coding_plan_connections_have_separate_credentials() {
     );
     config.base_url = Some(model_provider_info::ZAI_CODING_PLAN_BASE_URL.into());
     assert!(
-        runtime.catalog_binding(&config).unwrap().is_none(),
+        runtime.catalog_binding(&config).await.unwrap().is_none(),
         "Coding Plans do not invent a discovery source"
     );
 
@@ -306,7 +342,7 @@ fn api_and_coding_plan_connections_have_separate_credentials() {
             b"api-key".to_vec(),
         )
         .unwrap();
-    assert!(runtime.catalog_binding(&config).unwrap().is_none());
+    assert!(runtime.catalog_binding(&config).await.unwrap().is_none());
     assert!(matches!(
         credentials
             .set_api_key(
@@ -331,7 +367,7 @@ fn api_and_coding_plan_connections_have_separate_credentials() {
             ),
         )
         .unwrap();
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager();
     tokio::runtime::Builder::new_current_thread()
         .build()
@@ -348,7 +384,7 @@ fn api_and_coding_plan_connections_have_separate_credentials() {
     let config =
         ModelProviderConfig::for_connection(ash_protocol::ModelConnectionId::new("zai").unwrap());
     assert!(
-        runtime.catalog_binding(&config).unwrap().is_none(),
+        runtime.catalog_binding(&config).await.unwrap().is_none(),
         "a stored API key with the default endpoint stays in API mode"
     );
 
@@ -356,19 +392,31 @@ fn api_and_coding_plan_connections_have_separate_credentials() {
         ModelProviderConfig::for_connection(ash_protocol::ModelConnectionId::new("zai").unwrap());
     config.base_url = Some("https://api.z.ai/api/paas/v4".into());
     assert!(
-        runtime.catalog_binding(&config).unwrap().is_none(),
+        runtime.catalog_binding(&config).await.unwrap().is_none(),
         "a stored API key with a custom endpoint stays in API mode"
     );
 }
 
-#[test]
-fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
     struct Client {
         responses: Mutex<std::collections::VecDeque<ClientResponse>>,
     }
     impl OperationClient for Client {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Ok(self.responses.lock().unwrap().pop_front().unwrap())
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Ok(self.responses.lock().unwrap().pop_front().unwrap())
+            })
         }
     }
     let client = Arc::new(Client {
@@ -388,6 +436,7 @@ fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
         .catalog_binding(&ModelProviderConfig::new(
             ProviderId::new("openai").unwrap(),
         ))
+        .await
         .unwrap()
         .unwrap();
     let executor = tokio::runtime::Builder::new_current_thread()
@@ -427,8 +476,8 @@ fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
     assert!(!error.contains("sensitive-response-body"));
 }
 
-#[test]
-fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() {
     use model_provider_info::CustomProviderConfig;
     use model_provider_info::CustomProviderProtocol;
     struct Client {
@@ -436,9 +485,21 @@ fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() {
         body: Vec<u8>,
     }
     impl OperationClient for Client {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            Ok(ClientResponse::new(200, vec![], self.body.clone()))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                self.requests.lock().unwrap().push(request.clone());
+                Ok(ClientResponse::new(200, vec![], self.body.clone()))
+            })
         }
     }
     let secrets = Arc::new(ash_secrets::MemorySecretStore::default());
@@ -472,7 +533,7 @@ fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() {
         client.clone(),
         secrets,
     );
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     assert!(client.requests.lock().unwrap().is_empty());
     let manager = runtime.models_manager().with_registry(registry);
     tokio::runtime::Builder::new_current_thread()
@@ -508,7 +569,7 @@ fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() {
             b"rotated-key".to_vec(),
         )
         .unwrap();
-    let changed_key = runtime.catalog_binding(&config).unwrap().unwrap();
+    let changed_key = runtime.catalog_binding(&config).await.unwrap().unwrap();
     assert_ne!(binding.scope(), changed_key.scope());
     config.custom.as_mut().unwrap().model_aliases.insert(
         ModelId::new("local-id").unwrap(),
@@ -516,28 +577,50 @@ fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() {
     );
     assert_eq!(
         changed_key.scope(),
-        runtime.catalog_binding(&config).unwrap().unwrap().scope()
+        runtime
+            .catalog_binding(&config)
+            .await
+            .unwrap()
+            .unwrap()
+            .scope()
     );
     config.custom.as_mut().unwrap().protocol = CustomProviderProtocol::ChatCompletions;
-    let changed_protocol = runtime.catalog_binding(&config).unwrap().unwrap();
+    let changed_protocol = runtime.catalog_binding(&config).await.unwrap().unwrap();
     assert_ne!(changed_key.scope(), changed_protocol.scope());
     config.base_url = Some("https://other.test/v1".into());
     assert_ne!(
         changed_protocol.scope(),
-        runtime.catalog_binding(&config).unwrap().unwrap().scope()
+        runtime
+            .catalog_binding(&config)
+            .await
+            .unwrap()
+            .unwrap()
+            .scope()
     );
 }
 
-#[test]
-fn model_discovery_classifies_http_failures_without_exposing_response_bodies() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_discovery_classifies_http_failures_without_exposing_response_bodies() {
     struct Client(u16);
     impl OperationClient for Client {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Ok(ClientResponse::new(
-                self.0,
-                vec![],
-                b"secret-response".to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Ok(ClientResponse::new(
+                    self.0,
+                    vec![],
+                    b"secret-response".to_vec(),
+                ))
+            })
         }
     }
     let executor = tokio::runtime::Builder::new_current_thread()
@@ -560,6 +643,7 @@ fn model_discovery_classifies_http_failures_without_exposing_response_bodies() {
                 .catalog_binding(&ModelProviderConfig::new(
                     ProviderId::new(provider).unwrap(),
                 ))
+                .await
                 .unwrap()
                 .unwrap();
             let error = executor
@@ -578,12 +662,24 @@ fn model_discovery_classifies_http_failures_without_exposing_response_bodies() {
     }
 }
 
-#[test]
-fn model_discovery_classifies_client_failures_without_exposing_details() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_discovery_classifies_client_failures_without_exposing_details() {
     struct Client(ClientError);
     impl OperationClient for Client {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Err(self.0.clone())
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Err(self.0.clone())
+            })
         }
     }
     let executor = tokio::runtime::Builder::new_current_thread()
@@ -616,6 +712,7 @@ fn model_discovery_classifies_client_failures_without_exposing_details() {
             .catalog_binding(&ModelProviderConfig::new(
                 ProviderId::new("openai").unwrap(),
             ))
+            .await
             .unwrap()
             .unwrap();
         let error = executor
@@ -633,37 +730,53 @@ fn model_discovery_classifies_client_failures_without_exposing_details() {
     }
 }
 
-#[test]
-fn anthropic_catalog_reads_all_pages_and_retains_the_last_complete_observation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthropic_catalog_reads_all_pages_and_retains_the_last_complete_observation() {
     struct Pages {
         calls: std::sync::atomic::AtomicUsize,
     }
     impl OperationClient for Pages {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert!(request.headers().iter().any(
-                |header| header.name() == "anthropic-version" && header.value() == "2023-06-01"
-            ));
-            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            match call {
-                0 | 2 => {
-                    assert_eq!(request.url(), "https://example.test/v1/models");
-                    Ok(ClientResponse::new(200, vec![], br#"{"data":[{"id":"first","display_name":"First model"}],"has_more":true,"last_id":"first"}"#.to_vec()))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
                 }
-                1 => {
-                    assert_eq!(
-                        request.url(),
-                        "https://example.test/v1/models?after_id=first"
-                    );
-                    Ok(ClientResponse::new(
-                        200,
-                        vec![],
-                        br#"{"data":[{"id":"second"}],"has_more":false,"last_id":"second"}"#
-                            .to_vec(),
-                    ))
+                assert!(
+                    request
+                        .headers()
+                        .iter()
+                        .any(|header| header.name() == "anthropic-version"
+                            && header.value() == "2023-06-01")
+                );
+                let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                match call {
+                    0 | 2 => {
+                        assert_eq!(request.url(), "https://example.test/v1/models");
+                        Ok(ClientResponse::new(200, vec![], br#"{"data":[{"id":"first","display_name":"First model"}],"has_more":true,"last_id":"first"}"#.to_vec()))
+                    }
+                    1 => {
+                        assert_eq!(
+                            request.url(),
+                            "https://example.test/v1/models?after_id=first"
+                        );
+                        Ok(ClientResponse::new(
+                            200,
+                            vec![],
+                            br#"{"data":[{"id":"second"}],"has_more":false,"last_id":"second"}"#
+                                .to_vec(),
+                        ))
+                    }
+                    3 => Ok(ClientResponse::new(403, vec![], b"private body".to_vec())),
+                    _ => panic!("unexpected catalog request"),
                 }
-                3 => Ok(ClientResponse::new(403, vec![], b"private body".to_vec())),
-                _ => panic!("unexpected catalog request"),
-            }
+            })
         }
     }
     let client = Arc::new(Pages {
@@ -672,7 +785,7 @@ fn anthropic_catalog_reads_all_pages_and_retains_the_last_complete_observation()
     let runtime = crate::ModelProviderRuntime::builtin_with_client(client.clone());
     let mut config = ModelProviderConfig::new(ProviderId::new("anthropic").unwrap());
     config.base_url = Some("https://example.test".into());
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager();
     let executor = tokio::runtime::Runtime::new().unwrap();
     executor
@@ -712,17 +825,29 @@ fn anthropic_catalog_reads_all_pages_and_retains_the_last_complete_observation()
     assert_eq!(client.calls.load(std::sync::atomic::Ordering::SeqCst), 4);
 }
 
-#[test]
-fn openai_catalog_consumes_and_withdraws_connection_scoped_shutdown_dates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_catalog_consumes_and_withdraws_connection_scoped_shutdown_dates() {
     struct Catalog(Mutex<std::collections::VecDeque<serde_json::Value>>);
     impl OperationClient for Catalog {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            let entry = self.0.lock().unwrap().pop_front().unwrap();
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&serde_json::json!({"data": [entry]})).unwrap(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                let entry = self.0.lock().unwrap().pop_front().unwrap();
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    serde_json::to_vec(&serde_json::json!({"data": [entry]})).unwrap(),
+                ))
+            })
         }
     }
     let client = Arc::new(Catalog(Mutex::new(std::collections::VecDeque::from([
@@ -733,7 +858,7 @@ fn openai_catalog_consumes_and_withdraws_connection_scoped_shutdown_dates() {
     ]))));
     let runtime = crate::ModelProviderRuntime::builtin_with_client(client);
     let config = ModelProviderConfig::new(ProviderId::new("openai").unwrap());
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager();
     let executor = tokio::runtime::Runtime::new().unwrap();
     for expected in [Some("2027-01-31"), Some("2027-01-31"), None] {

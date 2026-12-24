@@ -46,9 +46,9 @@ pub struct Recognition {
     pub text: String,
     pub endpoint: bool,
 }
-pub struct Recognizer(ExtensionHostSupervisor);
+pub struct Recognizer(ExtensionHostSupervisor, tokio::runtime::Handle);
 impl Recognizer {
-    pub fn open(
+    pub async fn open(
         executable: &Path,
         encoder: &Path,
         decoder: &Path,
@@ -66,19 +66,23 @@ impl Recognizer {
             EXTENSION_ID,
             MAX_PAYLOAD_BYTES,
         )
+        .await
         .map_err(|error| error.to_string())?;
-        let recognizer = Self(worker);
-        match recognizer.request(Request::OpenRecognizer {
-            encoder: encoder.into(),
-            decoder: decoder.into(),
-            tokens: tokens.into(),
-            mode,
-        })? {
+        let recognizer = Self(worker, tokio::runtime::Handle::current());
+        match recognizer
+            .request(Request::OpenRecognizer {
+                encoder: encoder.into(),
+                decoder: decoder.into(),
+                tokens: tokens.into(),
+                mode,
+            })
+            .await?
+        {
             Response::Done => Ok(recognizer),
             Response::Recognition { .. } => Err("invalid media capability response".into()),
         }
     }
-    fn request(&self, request: Request) -> Result<Response, String> {
+    async fn request(&self, request: Request) -> Result<Response, String> {
         let handle = self
             .0
             .begin_data_channel(
@@ -86,32 +90,34 @@ impl Recognizer {
                 serde_json::to_value(request).map_err(|error| error.to_string())?,
                 Duration::from_secs(30),
             )
+            .await
             .map_err(|error| error.to_string())?;
-        let response = handle.wait().map_err(|error| error.to_string())?;
+        let response = handle.wait().await.map_err(|error| error.to_string())?;
         serde_json::from_value::<Result<Response, String>>(response.payload)
             .map_err(|error| error.to_string())?
     }
-    pub fn accept_audio(&self, samples: &[i16]) -> Result<Recognition, String> {
+    pub async fn accept_audio(&self, samples: &[i16]) -> Result<Recognition, String> {
         self.recognize(RecognitionInput::Audio(samples.into()))
+            .await
     }
-    pub fn finish(&self) -> Result<Recognition, String> {
-        self.recognize(RecognitionInput::Finish)
+    pub async fn finish(&self) -> Result<Recognition, String> {
+        self.recognize(RecognitionInput::Finish).await
     }
-    fn recognize(&self, input: RecognitionInput) -> Result<Recognition, String> {
-        match self.request(Request::Recognize { input })? {
+    async fn recognize(&self, input: RecognitionInput) -> Result<Recognition, String> {
+        match self.request(Request::Recognize { input }).await? {
             Response::Recognition { text, endpoint } => Ok(Recognition { text, endpoint }),
             Response::Done => Err("invalid media capability response".into()),
         }
     }
-    pub fn reset(&self) -> Result<(), String> {
-        match self.request(Request::ResetRecognizer)? {
+    pub async fn reset(&self) -> Result<(), String> {
+        match self.request(Request::ResetRecognizer).await? {
             Response::Done => Ok(()),
             Response::Recognition { .. } => Err("invalid media capability response".into()),
         }
     }
 
-    pub(crate) fn restart_stream(&self) -> Result<(), String> {
-        match self.request(Request::RestartStream)? {
+    pub(crate) async fn restart_stream(&self) -> Result<(), String> {
+        match self.request(Request::RestartStream).await? {
             Response::Done => Ok(()),
             Response::Recognition { .. } => Err("invalid media capability response".into()),
         }
@@ -123,12 +129,15 @@ impl Recognizer {
 }
 impl Drop for Recognizer {
     fn drop(&mut self) {
-        let _ = self.0.shutdown();
+        let worker = self.0.clone();
+        self.1.spawn(async move {
+            let _ = worker.shutdown().await;
+        });
     }
 }
 
 /// Resolve only when loading inference, after model validation and background cancellation.
-pub(crate) fn executable(
+pub(crate) async fn executable(
     home: &Path,
     network: &http_client::OutboundNetworkSnapshot,
 ) -> Result<PathBuf, String> {
@@ -152,5 +161,6 @@ pub(crate) fn executable(
         &http_client::ReqwestHttpClient::with_network(network.clone())
             .map_err(|error| error.to_string())?,
     )
+    .await
     .map_err(|error| error.to_string())
 }

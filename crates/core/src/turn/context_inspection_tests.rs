@@ -4,16 +4,20 @@ use core_api::ContextInspectionRequest;
 use core_api::ContextInspectionScope;
 
 struct InspectionModel;
+#[async_trait::async_trait]
 impl ModelService for InspectionModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        panic!("context inspection must not invoke a model");
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            panic!("context inspection must not invoke a model");
+        })
     }
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         Ok(ContextBudget::core_managed(
             ContextTokenCount::new(100_000),
             ContextTokenCount::new(2_000),

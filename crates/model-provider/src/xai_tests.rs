@@ -1,11 +1,9 @@
 use super::*;
 use ash_api::InputItem;
 use ash_api::OutputItem;
-use ash_client::ClientError;
 use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
-use ash_client::OperationStreamSink;
 use ash_secrets::MemorySecretStore;
 use ash_secrets::SecretKey;
 use ash_secrets::SecretStore;
@@ -20,18 +18,30 @@ use std::sync::Mutex;
 async fn xai_api_key_discovers_language_models_and_persists_the_scoped_catalog() {
     struct ApiCatalog;
     impl OperationClient for ApiCatalog {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), "https://api.x.ai/v1/language-models");
-            assert!(request.headers().iter().any(|header| {
-                header.name().eq_ignore_ascii_case("authorization")
-                    && header.value() == "Bearer fixture-api-key"
-            }));
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                br#"{"models":[{"id":"grok-live","context_length":131072},{"id":"grok-new"}]}"#
-                    .to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                assert_eq!(request.url(), "https://api.x.ai/v1/language-models");
+                assert!(request.headers().iter().any(|header| {
+                    header.name().eq_ignore_ascii_case("authorization")
+                        && header.value() == "Bearer fixture-api-key"
+                }));
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    br#"{"models":[{"id":"grok-live","context_length":131072},{"id":"grok-new"}]}"#
+                        .to_vec(),
+                ))
+            })
         }
     }
     let profile = tempfile::tempdir().unwrap();
@@ -49,7 +59,7 @@ async fn xai_api_key_discovers_language_models_and_persists_the_scoped_catalog()
     )
     .with_catalog_cache(profile.path().join("cache/models"));
     let config = ModelProviderConfig::new(ProviderId::new("xai").unwrap());
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let catalog = runtime
         .models_manager_for_config(&config)
         .unwrap()
@@ -113,7 +123,7 @@ async fn live_grok_auth_is_read_only_and_uses_the_ash_model_pipeline() {
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let client = Arc::new(ash_client::AshClient::new(Arc::new(
-        ash_http_client::UreqHttpClient::new().unwrap(),
+        ash_http_client::ReqwestHttpClient::with_config(Default::default()).unwrap(),
     )));
     let auth =
         supergrok::SuperGrokOAuth::with_client(secrets, client.clone(), dir.path().join("lock"));
@@ -121,7 +131,7 @@ async fn live_grok_auth_is_read_only_and_uses_the_ash_model_pipeline() {
     let config = ModelProviderConfig::for_connection(
         ash_protocol::ModelConnectionId::new("xai-subscription").unwrap(),
     );
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let catalog = runtime
         .models_manager_for_config(&config)
         .unwrap()
@@ -144,6 +154,7 @@ async fn live_grok_auth_is_read_only_and_uses_the_ash_model_pipeline() {
             &config,
             &ModelRef::new(config.provider.clone(), ModelId::new("grok-4.6").unwrap()),
         )
+        .await
         .expect("grok-4.6 must be available in the account catalog");
     let mut request = ash_api::ModelRequest::text(
         "Return this exact string without punctuation or extra text: ASH_AUTH_OK",
@@ -153,10 +164,13 @@ async fn live_grok_auth_is_read_only_and_uses_the_ash_model_pipeline() {
         effort: ash_protocol::ReasoningEffort::Low,
         summary: false,
     });
-    let result = model.invoke_with_cancellation(
-        &request,
-        &ash_async_utils::CancellationSource::new().token(),
-    );
+    let result = model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await;
     assert!(
         before == fingerprint(),
         "Grok auth.json must remain unchanged"
@@ -192,51 +206,57 @@ struct Proxy {
 }
 
 impl OperationClient for Proxy {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        if request.url() == "https://auth.x.ai/oauth2/token" {
-            return Ok(ClientResponse::new(200, vec![], br#"{"access_token":"fresh-token","refresh_token":"fresh-refresh","expires_in":3600,"token_type":"Bearer"}"#.to_vec()));
-        }
-        assert_eq!(
-            request.url(),
-            "https://cli-chat-proxy.grok.com/v1/models-v2"
-        );
-        Ok(ClientResponse::new(200, Vec::new(), serde_json::to_vec(&json!({"data":[
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.requests.lock().unwrap().push(request.clone());
+                    assert_eq!(
+                        request.url(),
+                        "https://cli-chat-proxy.grok.com/v1/responses"
+                    );
+                    if self.partial.load(std::sync::atomic::Ordering::Relaxed) {
+                        sink.emit(
+                b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n",
+            )?;
+                    }
+                    let status = self
+                        .statuses
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .unwrap_or(*self.status.lock().unwrap());
+                    if status != 0 && status != 200 {
+                        return Ok(ClientResponse::new(status, Vec::new(), Vec::new()));
+                    }
+                    let response = json!({"type":"response.completed","response":{"status":"completed","output":[
+                        {"type":"reasoning","id":"r-1","summary":[],"encrypted_content":"opaque"},
+                        {"type":"message","content":[{"type":"output_text","text":"hello"}]}
+                    ]}});
+                    sink.emit(format!("data: {response}\n\n").as_bytes())?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    self.requests.lock().unwrap().push(request.clone());
+                    if request.url() == "https://auth.x.ai/oauth2/token" {
+                        return Ok(ClientResponse::new(200, vec![], br#"{"access_token":"fresh-token","refresh_token":"fresh-refresh","expires_in":3600,"token_type":"Bearer"}"#.to_vec()));
+                    }
+                    assert_eq!(
+                        request.url(),
+                        "https://cli-chat-proxy.grok.com/v1/models-v2"
+                    );
+                    Ok(ClientResponse::new(200, Vec::new(), serde_json::to_vec(&json!({"data":[
             {"model":"grok-a","apiBackend":"responses","contextWindow":500000,"reasoningEfforts":[{"value":"high"}]},
             {"model":"grok-b","apiBackend":"responses","contextWindow":500000}
         ]})).unwrap()))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        assert_eq!(
-            request.url(),
-            "https://cli-chat-proxy.grok.com/v1/responses"
-        );
-        if self.partial.load(std::sync::atomic::Ordering::Relaxed) {
-            sink.emit(
-                b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n",
-            )?;
-        }
-        let status = self
-            .statuses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or(*self.status.lock().unwrap());
-        if status != 0 && status != 200 {
-            return Ok(ClientResponse::new(status, Vec::new(), Vec::new()));
-        }
-        let response = json!({"type":"response.completed","response":{"status":"completed","output":[
-            {"type":"reasoning","id":"r-1","summary":[],"encrypted_content":"opaque"},
-            {"type":"message","content":[{"type":"output_text","text":"hello"}]}
-        ]}});
-        sink.emit(format!("data: {response}\n\n").as_bytes())?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+            }
+        })
     }
 }
 
@@ -275,7 +295,7 @@ async fn xai_subscription_uses_live_catalog_replays_scoped_reasoning_and_observe
     let config = ModelProviderConfig::for_connection(
         ash_protocol::ModelConnectionId::new("xai-subscription").unwrap(),
     );
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     runtime
         .models_manager_for_config(&config)
         .unwrap()
@@ -283,10 +303,13 @@ async fn xai_subscription_uses_live_catalog_replays_scoped_reasoning_and_observe
         .await
         .unwrap();
     let model_ref = |id| ModelRef::new(config.provider.clone(), ModelId::new(id).unwrap());
-    let model = runtime.build_model(&config, &model_ref("grok-a")).unwrap();
+    let model = runtime
+        .build_model(&config, &model_ref("grok-a"))
+        .await
+        .unwrap();
     let mut request = ash_api::ModelRequest::text("hello");
     let token = ash_async_utils::CancellationSource::new().token();
-    let response = model.invoke_with_cancellation(&request, &token).unwrap();
+    let response = model.execute_async(&request, &token, None).await.unwrap();
     let state = response
         .output
         .iter()
@@ -297,7 +320,7 @@ async fn xai_subscription_uses_live_catalog_replays_scoped_reasoning_and_observe
         .unwrap();
     assert!(!state.scope.is_empty());
     request.input.insert(0, InputItem::Reasoning(state.clone()));
-    model.invoke_with_cancellation(&request, &token).unwrap();
+    model.execute_async(&request, &token, None).await.unwrap();
     let requests = proxy.requests.lock().unwrap();
     let body: serde_json::Value = serde_json::from_slice(requests.last().unwrap().body()).unwrap();
     assert_eq!(body["input"][0], state.item);
@@ -305,8 +328,10 @@ async fn xai_subscription_uses_live_catalog_replays_scoped_reasoning_and_observe
     drop(requests);
     runtime
         .build_model(&config, &model_ref("grok-b"))
+        .await
         .unwrap()
-        .invoke_with_cancellation(&request, &token)
+        .execute_async(&request, &token, None)
+        .await
         .unwrap();
     let requests = proxy.requests.lock().unwrap();
     let body: serde_json::Value = serde_json::from_slice(requests.last().unwrap().body()).unwrap();
@@ -314,20 +339,20 @@ async fn xai_subscription_uses_live_catalog_replays_scoped_reasoning_and_observe
     drop(requests);
     *proxy.status.lock().unwrap() = 403;
     assert!(matches!(
-        model.invoke_with_cancellation(&request, &token),
+        model.execute_async(&request, &token, None).await,
         Err(ModelProviderError::Api(ApiError::HttpStatus(403)))
     ));
     assert_eq!(proxy.requests.lock().unwrap().len(), 5);
     secrets
         .delete(&SecretKey::new("provider/xai/current/oauth").unwrap())
         .unwrap();
-    assert!(model.invoke_with_cancellation(&request, &token).is_err());
+    assert!(model.execute_async(&request, &token, None).await.is_err());
     assert_eq!(proxy.requests.lock().unwrap().len(), 5);
-    assert!(runtime.catalog_binding(&config).unwrap().is_none());
+    assert!(runtime.catalog_binding(&config).await.unwrap().is_none());
     store_account(&secrets, "account-b");
-    let new_binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let new_binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     assert_ne!(binding.scope(), new_binding.scope());
-    assert!(model.invoke_with_cancellation(&request, &token).is_err());
+    assert!(model.execute_async(&request, &token, None).await.is_err());
     assert_eq!(proxy.requests.lock().unwrap().len(), 5);
 }
 
@@ -356,7 +381,7 @@ async fn xai_subscription_retries_only_one_http_401_before_any_stream_output() {
         let config = ModelProviderConfig::for_connection(
             ash_protocol::ModelConnectionId::new("xai-subscription").unwrap(),
         );
-        let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+        let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
         runtime
             .models_manager_for_config(&config)
             .unwrap()
@@ -368,8 +393,15 @@ async fn xai_subscription_retries_only_one_http_401_before_any_stream_output() {
                 &config,
                 &ModelRef::new(config.provider.clone(), ModelId::new("grok-a").unwrap()),
             )
+            .await
             .unwrap();
-        let result = model.invoke(&ash_api::ModelRequest::text("hi"));
+        let result = model
+            .execute_async(
+                &ash_api::ModelRequest::text("hi"),
+                &ash_async_utils::CancellationSource::new().token(),
+                None,
+            )
+            .await;
         assert_eq!(
             result.is_ok(),
             succeeds,
@@ -391,7 +423,7 @@ async fn xai_subscription_retries_only_one_http_401_before_any_stream_output() {
             expected_refreshes
         );
         if statuses == [401, 401] {
-            assert!(auth.api_target().is_err());
+            assert!(auth.api_target().await.is_err());
         }
     }
 }

@@ -76,29 +76,30 @@ pub struct ConnectorOAuthCredentialReplacement {
 ///
 /// Implementations own provider endpoints, client identity, scopes, token response parsing,
 /// refresh/revoke semantics, and account lookup. Errors must be sanitized.
+#[async_trait::async_trait]
 pub trait ConnectorOAuthProvider: Send + Sync {
     /// Release any pending dynamic client registration without contacting the provider.
     fn cancel(&self, _code_challenge: &str) {}
 
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         connector: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
     ) -> Result<String, ConnectorOAuthError>;
 
-    fn exchange(
+    async fn exchange(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthExchangeRequest<'_>,
     ) -> Result<ConnectorOAuthCredential, ConnectorOAuthError>;
 
-    fn refresh(
+    async fn refresh(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
     ) -> Result<ConnectorOAuthCredentialReplacement, ConnectorOAuthError>;
 
-    fn revoke(
+    async fn revoke(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthRevokeRequest,
@@ -200,7 +201,7 @@ impl ConnectorOAuthService {
             .is_some_and(|entry| self.supports_definition(entry.definition()))
     }
 
-    pub fn start(
+    pub async fn start(
         &self,
         request: ConnectorOAuthStartRequest,
     ) -> Result<ConnectorOAuthAuthorization, ConnectorOAuthError> {
@@ -219,14 +220,16 @@ impl ConnectorOAuthService {
         let state = random_base64url()?;
         let verifier = random_base64url()?;
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let authorization_url = provider.authorization_url(
-            &definition,
-            ConnectorOAuthChallenge {
-                state: &state,
-                code_challenge: &challenge,
-                redirect_uri: &request.redirect_uri,
-            },
-        )?;
+        let authorization_url = provider
+            .authorization_url(
+                &definition,
+                ConnectorOAuthChallenge {
+                    state: &state,
+                    code_challenge: &challenge,
+                    redirect_uri: &request.redirect_uri,
+                },
+            )
+            .await?;
         let registration = PendingRegistration {
             provider: Arc::clone(provider),
             challenge: challenge.clone(),
@@ -266,7 +269,7 @@ impl ConnectorOAuthService {
         })
     }
 
-    pub fn complete(
+    pub async fn complete(
         &self,
         request: ConnectorOAuthCompleteRequest,
     ) -> Result<ConnectorCommandResult, ConnectorOAuthError> {
@@ -319,15 +322,18 @@ impl ConnectorOAuthService {
                 return Err(provider_unavailable());
             }
         };
-        let credential = match provider.exchange(
-            &definition,
-            ConnectorOAuthExchangeRequest {
-                issuer: request.issuer.as_deref(),
-                authorization_code: request.authorization_code,
-                pkce_verifier: &attempt.verifier,
-                redirect_uri: &attempt.redirect_uri,
-            },
-        ) {
+        let credential = match provider
+            .exchange(
+                &definition,
+                ConnectorOAuthExchangeRequest {
+                    issuer: request.issuer.as_deref(),
+                    authorization_code: request.authorization_code,
+                    pkce_verifier: &attempt.verifier,
+                    redirect_uri: &attempt.redirect_uri,
+                },
+            )
+            .await
+        {
             Ok(credential) => credential,
             Err(error) => {
                 self.fail_attempt(&attempt);
@@ -381,7 +387,7 @@ impl ConnectorOAuthService {
     }
 
     /// Refreshes one credential under the exact live connection lease.
-    pub fn refresh(&self, connector_id: &ConnectorId) -> Result<(), ConnectorOAuthError> {
+    pub async fn refresh(&self, connector_id: &ConnectorId) -> Result<(), ConnectorOAuthError> {
         let snapshot = self.credentials.authority().snapshot();
         let entry = snapshot
             .entry(connector_id)
@@ -396,9 +402,10 @@ impl ConnectorOAuthService {
                 connector_id,
                 connection_generation,
                 &definition,
-                |credential| {
+                async |credential| {
                     let replacement = provider
-                        .refresh(&definition, ConnectorOAuthRefreshRequest { credential })?;
+                        .refresh(&definition, ConnectorOAuthRefreshRequest { credential })
+                        .await?;
                     self.credentials.replace_connected_oauth_credential(
                         connector_id,
                         connection_generation,
@@ -408,6 +415,7 @@ impl ConnectorOAuthService {
                     Ok::<(), ConnectorOAuthError>(())
                 },
             )
+            .await
             .ok_or_else(|| {
                 oauth_error(
                     ConnectorOAuthErrorKind::InvalidRequest,
@@ -421,7 +429,7 @@ impl ConnectorOAuthService {
     /// A remote failure leaves the exact local connection ready so the user can retry. Once
     /// revocation succeeds, the ordinary disconnect fence drains in-flight calls and removes the
     /// credential from the local secret store.
-    pub fn revoke_and_disconnect(
+    pub async fn revoke_and_disconnect(
         &self,
         command_id: ConnectorCommandId,
         expected_generation: ConnectorSnapshotGeneration,
@@ -447,10 +455,13 @@ impl ConnectorOAuthService {
                 &connector_id,
                 connection_generation,
                 &definition,
-                |credential| {
-                    provider.revoke(&definition, ConnectorOAuthRevokeRequest { credential })
+                async |credential| {
+                    provider
+                        .revoke(&definition, ConnectorOAuthRevokeRequest { credential })
+                        .await
                 },
             )
+            .await
             .ok_or_else(|| {
                 oauth_error(
                     ConnectorOAuthErrorKind::InvalidRequest,

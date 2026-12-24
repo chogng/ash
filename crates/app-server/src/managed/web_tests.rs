@@ -37,9 +37,12 @@ async fn workspace_control_fixture() -> (
         GrantSource::HostConfiguration,
         None,
     );
-    let registry =
-        Arc::new(ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS).unwrap());
-    let server = registry.open_web_workspace(&options).unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
+    let server = registry.open_web_workspace(&options).await.unwrap();
     let id = server.browser_workspace_id(&root).await.unwrap();
     let session = Mutex::new(WebWorkspaceSession {
         current: WebWorkspaceState {
@@ -64,13 +67,13 @@ fn update_body(root: &Path, second: &Path, transaction: &str) -> String {
     serde_json::json!({ "operation": "apply", "transaction": transaction, "configuration": url::Url::from_file_path(root.join("team.ash-workspace")).unwrap(), "folders": [{ "path": root, "name": "First" }, { "path": second, "name": "Second" }], "approved": true }).to_string()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_workspace_control_requires_host_approval_and_rolls_back_without_touching_desktop()
 {
     let (temporary, registry, options, server, session) = workspace_control_fixture().await;
     let root = options.dir_root().unwrap();
     let second = dunce::canonicalize(temporary.path().join("second")).unwrap();
-    let cached = registry.server_for(options.clone()).unwrap();
+    let cached = registry.server_for(options.clone()).await.unwrap();
     cached.browser_workspace_id(root).await.unwrap();
     assert!(cached.resolve_file_path(root).await.is_ok());
     assert!(!Arc::ptr_eq(&cached, &server));
@@ -168,7 +171,7 @@ async fn browser_workspace_control_requires_host_approval_and_rolls_back_without
     server.close_web_workspace();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_workspace_close_during_host_approval_rejects_the_late_result() {
     let (temporary, _registry, options, server, session) = workspace_control_fixture().await;
     let body = update_body(
@@ -192,21 +195,32 @@ async fn browser_workspace_close_during_host_approval_rejects_the_late_result() 
     );
 }
 
-fn workspace_rpc(server: &AppServer, method: &str, params: serde_json::Value) -> serde_json::Value {
+async fn workspace_rpc(
+    server: &AppServer,
+    method: &str,
+    params: serde_json::Value,
+) -> serde_json::Value {
     let mut connection = server.connection();
     let initialize = serde_json::json!({"jsonrpc":"2.0", "id":1,"method":"initialize","params":{"clientInfo":{"name":"web-native-test","version":"1"}}});
-    let initialized: serde_json::Value =
-        serde_json::from_str(&server.handle_json(&mut connection, &initialize.to_string()))
-            .unwrap();
+    let initialized: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(&mut connection, &initialize.to_string())
+            .await,
+    )
+    .unwrap();
     assert!(initialized.get("error").is_none(), "{initialized}");
     let request = serde_json::json!({"jsonrpc":"2.0","id":2,"method":method,"params":params});
-    let result =
-        serde_json::from_str(&server.handle_json(&mut connection, &request.to_string())).unwrap();
-    server.close_connection(connection);
+    let result = serde_json::from_str(
+        &server
+            .handle_json(&mut connection, &request.to_string())
+            .await,
+    )
+    .unwrap();
+    server.close_connection(connection).await;
     result
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_web_approval_grants_session_file_writes_without_persisting_trust() {
     let (temporary, registry, options, server, session) = workspace_control_fixture().await;
     let second = dunce::canonicalize(temporary.path().join("second")).unwrap();
@@ -237,7 +251,8 @@ async fn native_web_approval_grants_session_file_writes_without_persisting_trust
         &server,
         "fs/writeFile",
         serde_json::json!({"dirId":dir_id,"path":"saved.txt","content":"native approval"}),
-    );
+    )
+    .await;
     assert!(write.get("error").is_none(), "{write}");
     assert_eq!(
         std::fs::read(second.join("saved.txt")).unwrap(),
@@ -258,6 +273,7 @@ async fn native_web_approval_grants_session_file_writes_without_persisting_trust
             GrantSource::UserConfig,
             None,
         ))
+        .await
         .unwrap();
     assert!(
         workspace_rpc(
@@ -265,6 +281,7 @@ async fn native_web_approval_grants_session_file_writes_without_persisting_trust
             "fs/writeFile",
             serde_json::json!({"path":"desktop.txt","content":"no session grant"})
         )
+        .await
         .get("error")
         .is_some()
     );
@@ -275,12 +292,13 @@ async fn native_web_approval_grants_session_file_writes_without_persisting_trust
             "fs/writeFile",
             serde_json::json!({"dirId":dir_id,"path":"closed.txt","content":"closed"})
         )
+        .await
         .get("error")
         .is_some()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_web_open_installs_only_the_approved_proof_before_startup() {
     let (temporary, registry, options, server, _session) = workspace_control_fixture().await;
     let second = dunce::canonicalize(temporary.path().join("second")).unwrap();
@@ -301,9 +319,10 @@ async fn native_web_open_installs_only_the_approved_proof_before_startup() {
         .revision;
     let opened = registry
         .open_native_web_workspace(&selected, grant, revision)
+        .await
         .unwrap();
     let id = opened.browser_workspace_id(&second).await.unwrap();
-    let permissions = workspace_rpc(&opened, "env/dir/read", serde_json::json!({"dirId":id}));
+    let permissions = workspace_rpc(&opened, "env/dir/read", serde_json::json!({"dirId":id})).await;
     assert!(
         permissions["result"]["permissions"]
             .as_array()
@@ -320,7 +339,8 @@ async fn native_web_open_installs_only_the_approved_proof_before_startup() {
         &opened,
         "fs/writeFile",
         serde_json::json!({"dirId":id,"path":"opened.txt","content":"native open"}),
-    );
+    )
+    .await;
     assert!(saved.get("error").is_none(), "{saved}");
     assert_eq!(
         std::fs::read(second.join("opened.txt")).unwrap(),
@@ -367,12 +387,14 @@ async fn native_web_open_installs_only_the_approved_proof_before_startup() {
         .unwrap();
     let opened = registry
         .open_native_web_workspace(&selected, stale, revision)
+        .await
         .unwrap();
     let saved = workspace_rpc(
         &opened,
         "fs/writeFile",
         serde_json::json!({"path":"stale-open.txt","content":"must not revive consent"}),
-    );
+    )
+    .await;
     assert!(saved.get("error").is_some(), "{saved}");
     assert!(!second.join("stale-open.txt").exists());
     opened.close_web_workspace();

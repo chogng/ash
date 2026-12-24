@@ -20,6 +20,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 pub(super) struct ThreadRecaps {
+    background: crate::host_runtime::BackgroundHandle,
     config: Arc<ash_config::ConfigStore>,
     threads: Arc<ThreadController>,
     model: Arc<dyn ModelService>,
@@ -33,6 +34,7 @@ impl AppServer {
             return;
         };
         let recaps = Arc::new(ThreadRecaps {
+            background: self.background.handle().clone(),
             config: Arc::clone(config),
             threads: Arc::clone(&self.threads),
             model: Arc::clone(&self.model),
@@ -46,17 +48,14 @@ impl AppServer {
 impl ThreadRecaps {
     pub(super) async fn manual(&self, thread_id: &ThreadId) -> Result<String, CoreError> {
         let source = CancellationSource::new();
-        let timeout = super::request_dispatch::runtime()
-            .map_err(|error| CoreError::Execution(error.to_string()))?
-            .spawn({
-                let source = source.clone();
-                async move {
-                    tokio::time::sleep(Duration::from_secs(25)).await;
-                    source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
-                }
-            });
-        let result = self.generate(thread_id, false, &source.token()).await;
-        timeout.abort();
+        let result = self
+            .background
+            .with_deadline(
+                &source,
+                Duration::from_secs(25),
+                self.generate(thread_id, false, &source.token()),
+            )
+            .await;
         result?.ok_or_else(|| {
             CoreError::InvalidInput(
                 "A recap requires a completed reply, no active task, and an available recap model."
@@ -102,12 +101,15 @@ impl ThreadRecaps {
         else {
             return Ok(None);
         };
-        let Some(selected) = LightweightTask::ThreadRecap.resolve(
-            &config.values,
-            self.catalog.as_ref(),
-            self.model.as_ref(),
-            &request.conversation_model,
-        ) else {
+        let Some(selected) = LightweightTask::ThreadRecap
+            .resolve(
+                &config.values,
+                self.catalog.as_ref(),
+                self.model.as_ref(),
+                &request.conversation_model,
+            )
+            .await
+        else {
             return Ok(None);
         };
         if let Some(update) = request
@@ -248,44 +250,48 @@ impl RecapPresence {
         if watch.views.values().any(|focused| *focused) {
             return;
         }
-        let Ok(executor) = super::request_dispatch::runtime() else {
+        let Some(background) = watch
+            .worker
+            .upgrade()
+            .map(|worker| worker.background.clone())
+        else {
             return;
         };
-        let source = CancellationSource::new();
-        let token = source.token();
-        watch.job = Some(source.clone());
         let worker = watch.worker.clone();
-        let presence = Arc::clone(self);
+        let presence = Arc::downgrade(self);
         let thread = thread.clone();
         // Both losing the last focused view and finishing a Turn restart the same idle deadline.
         let deadline = Instant::now() + Duration::from_secs(30 * 60);
-        executor.spawn(async move {
-            tokio::select! {
-                _ = token.cancelled() => return,
-                _ = tokio::time::sleep_until(deadline.into()) => {}
-            }
-            static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-            if let Some(worker) = worker.upgrade()
-                && let Ok(Ok(slot)) =
+        watch.job = Some(background.spawn(|source| async move {
+            let token = source.token();
+            let generation = async {
+                tokio::time::sleep_until(deadline.into()).await;
+                static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+                let Ok(Ok(_slot)) =
                     tokio::time::timeout(Duration::from_secs(20), SLOTS.acquire()).await
-                && !token.is_cancelled()
-            {
-                let work_thread = thread.clone();
-                let work_token = token.clone();
-                let mut task = tokio::spawn(async move {
-                    let _slot = slot;
-                    if let Err(error) = worker.generate(&work_thread, true, &work_token).await {
-                        log::debug!("automatic conversation recap failed: {error}");
+                else {
+                    return;
+                };
+                let Some(worker) = worker.upgrade() else {
+                    return;
+                };
+                let work = worker.generate(&thread, true, &token);
+                match tokio::time::timeout(Duration::from_secs(25), work).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => log::debug!("automatic conversation recap failed: {error}"),
+                    Err(_) => {
+                        source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
                     }
-                });
-                if tokio::time::timeout(Duration::from_secs(25), &mut task)
-                    .await
-                    .is_err()
-                {
-                    source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
-                    task.abort();
                 }
+            };
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => {},
+                _ = generation => {}
             }
+            let Some(presence) = presence.upgrade() else {
+                return;
+            };
             let mut watches = presence
                 .watches
                 .lock()
@@ -301,7 +307,7 @@ impl RecapPresence {
                     watches.remove(&thread);
                 }
             }
-        });
+        }));
     }
 }
 

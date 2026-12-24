@@ -134,8 +134,9 @@ struct WindowModel {
     measured_checkpoint_tokens: Option<u32>,
 }
 
+#[async_trait::async_trait]
 impl ModelService for WindowModel {
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         Ok(ContextBudget::core_managed(
             ContextTokenCount::new(7_000),
             ContextTokenCount::new(500),
@@ -144,62 +145,68 @@ impl ModelService for WindowModel {
         ))
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.requests.lock().unwrap().push(request.clone());
-        let checkpoint = request
-            .instructions
-            .as_deref()
-            .is_some_and(|body| body.contains("durable context checkpoint"))
-            || request_contains(
-                request,
-                "Pause task execution and write a continuation record",
-            );
-        if checkpoint {
-            if let Some(cancellation) = &self.cancel_checkpoint {
-                cancellation.cancel();
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request.clone());
+            let checkpoint = request
+                .instructions
+                .as_deref()
+                .is_some_and(|body| body.contains("durable context checkpoint"))
+                || request_contains(
+                    request,
+                    "Pause task execution and write a continuation record",
+                );
+            if checkpoint {
+                if let Some(cancellation) = &self.cancel_checkpoint {
+                    cancellation.cancel();
+                }
+                return Ok(text_response(
+                    "Commands already completed. Keep the user correction. Continue the remaining work.",
+                ));
             }
-            return Ok(text_response(
-                "Commands already completed. Keep the user correction. Continue the remaining work.",
-            ));
-        }
-        let step = self.ordinary.fetch_add(1, Ordering::SeqCst);
-        if step == 8 {
-            return Ok(text_response("task complete"));
-        }
-        Ok(ModelResponse {
-            output: vec![ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new(format!("work-{step}")).unwrap(),
-                name: ToolName::new("weather").unwrap(),
-                arguments: json!({"city":"Paris","source": "observed detail ".repeat(220)}),
-            })],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::ToolUse,
+            let step = self.ordinary.fetch_add(1, Ordering::SeqCst);
+            if step == 8 {
+                return Ok(text_response("task complete"));
+            }
+            Ok(ModelResponse {
+                output: vec![ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new(format!("work-{step}")).unwrap(),
+                    name: ToolName::new("weather").unwrap(),
+                    arguments: json!({"city":"Paris","source": "observed detail ".repeat(220)}),
+                })],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::ToolUse,
+            })
         })
     }
 
-    fn measure_input(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        if request_contains(request, "Pause task execution")
-            && let Some(tokens) = self.measured_checkpoint_tokens
-        {
-            return Ok(ContextTokenMeasurementOutcome::Measured(
-                ContextTokenMeasurement::exact(
-                    ContextTokenCount::new(tokens),
-                    ContextTokenMeasurementSource::provider_preflight("window-model-v1").unwrap(),
-                ),
-            ));
-        }
-        Ok(ContextTokenMeasurementOutcome::Unavailable)
+    fn measure_input_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            if request_contains(request, "Pause task execution")
+                && let Some(tokens) = self.measured_checkpoint_tokens
+            {
+                return Ok(ContextTokenMeasurementOutcome::Measured(
+                    ContextTokenMeasurement::exact(
+                        ContextTokenCount::new(tokens),
+                        ContextTokenMeasurementSource::provider_preflight("window-model-v1")
+                            .unwrap(),
+                    ),
+                ));
+            }
+            Ok(ContextTokenMeasurementOutcome::Unavailable)
+        })
     }
 }
 

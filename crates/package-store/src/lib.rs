@@ -16,6 +16,10 @@ pub use store::validate_package_identity;
 #[cfg(feature = "installation")]
 mod installation;
 #[cfg(feature = "installation")]
+pub use installation::CapabilityAcquisition;
+#[cfg(feature = "installation")]
+pub use installation::CapabilityDownload;
+#[cfg(feature = "installation")]
 pub use installation::CapabilityInstallError;
 #[cfg(feature = "installation")]
 pub use installation::CapabilitySource;

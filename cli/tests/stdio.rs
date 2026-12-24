@@ -37,8 +37,8 @@ use ash_remote::SshTarget;
 #[cfg(unix)]
 use ash_remote_connections::SshAppServerConnectionOptions;
 
-#[test]
-fn ash_code_cli_serves_the_remote_stdio_contract() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_code_cli_serves_the_remote_stdio_contract() {
     let root = test_root("stdio");
     let dir = root.join("dir");
     let profile = root.join("profile");
@@ -60,22 +60,24 @@ fn ash_code_cli_serves_the_remote_stdio_contract() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     assert!(session.process_id().is_some());
     #[cfg(unix)]
     let transport_pid = session.process_id().unwrap();
     #[cfg(unix)]
     let server_processes = lifecycle::stdio_processes(&root);
-    let events = session.take_events().unwrap();
+    let mut events = session.take_events().unwrap();
     let mut client = session.client();
 
-    assert!(client.list_sessions().unwrap().sessions.is_empty());
+    assert!(client.list_sessions().await.unwrap().sessions.is_empty());
 
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match events
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .await
             .unwrap()
         {
             AppServerEvent::Notification(_) => {}
@@ -145,8 +147,8 @@ fn ash_code_cli_app_server_handoff_preserves_pid_and_signal() {
     assert_eq!(output.status.signal(), Some(15));
 }
 
-#[test]
-fn ash_code_app_server_without_dir_does_not_inherit_its_current_directory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_code_app_server_without_dir_does_not_inherit_its_current_directory() {
     let root = test_root("empty-dir");
     let profile = root.join("profile");
     let command = StdioAppServerCommand::new(env!("CARGO_BIN_EXE_ash"))
@@ -165,6 +167,7 @@ fn ash_code_app_server_without_dir_does_not_inherit_its_current_directory() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     #[cfg(unix)]
     let transport_pid = session.process_id().unwrap();
@@ -173,21 +176,21 @@ fn ash_code_app_server_without_dir_does_not_inherit_its_current_directory() {
     let mut client = session.client();
 
     assert_eq!(
-        client.git_status().unwrap_err(),
+        client.git_status().await.unwrap_err(),
         ClientError::Server {
             code: -32060,
             message: "GitWorkspaceUnavailable".into(),
         }
     );
 
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     #[cfg(unix)]
     lifecycle::assert_stdio_closed(&root, transport_pid, &server_processes);
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn dropping_cli_stdio_session_releases_the_backend_profile() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_cli_stdio_session_releases_the_backend_profile() {
     let root = test_root("drop-stdio");
     let command = StdioAppServerCommand::new(env!("CARGO_BIN_EXE_ash"))
         .with_argument("app-server")
@@ -205,18 +208,19 @@ fn dropping_cli_stdio_session_releases_the_backend_profile() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     #[cfg(unix)]
     let transport_pid = session.process_id().unwrap();
     #[cfg(unix)]
     let server_processes = lifecycle::stdio_processes(&root);
     let mut client = session.client();
-    assert!(client.list_sessions().unwrap().sessions.is_empty());
+    assert!(client.list_sessions().await.unwrap().sessions.is_empty());
 
     drop(session);
 
     assert!(matches!(
-        client.list_sessions(),
+        client.list_sessions().await,
         Err(ClientError::Transport(_))
     ));
     #[cfg(unix)]
@@ -225,8 +229,8 @@ fn dropping_cli_stdio_session_releases_the_backend_profile() {
 }
 
 #[cfg(unix)]
-#[test]
-fn remote_runtime_preserves_a_terminal_between_real_connections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_runtime_preserves_a_terminal_between_real_connections() {
     let root = test_root("shared-backend");
     let dir = root.join("dir");
     let profile = root.join("profile");
@@ -248,6 +252,7 @@ fn remote_runtime_preserves_a_terminal_between_real_connections() {
 
     let first_session =
         AppServerSession::start_stdio(command(), client_info(), ClientCapabilities::default())
+            .await
             .unwrap();
     let mut first_client = first_session.client();
     let first_pid = first_session.process_id().unwrap();
@@ -265,14 +270,16 @@ fn remote_runtime_preserves_a_terminal_between_real_connections() {
             cwd: None,
             execution: None,
         })
+        .await
         .unwrap();
     let first_lease = created.reconnect.unwrap();
-    first_session.shutdown().unwrap();
+    first_session.shutdown().await.unwrap();
     lifecycle::assert_process_exited(first_pid);
     backend.assert_running();
 
     let second_session =
         AppServerSession::start_stdio(command(), client_info(), ClientCapabilities::default())
+            .await
             .unwrap();
     let mut second_client = second_session.client();
     let second_pid = second_session.process_id().unwrap();
@@ -286,6 +293,7 @@ fn remote_runtime_preserves_a_terminal_between_real_connections() {
             rows: 30,
             cols: 100,
         })
+        .await
         .expect("terminal did not survive the CLI connection");
 
     assert_ne!(
@@ -297,16 +305,17 @@ fn remote_runtime_preserves_a_terminal_between_real_connections() {
             dir_id: None,
             terminal_id: created.terminal_id,
         })
+        .await
         .unwrap();
-    second_session.shutdown().unwrap();
+    second_session.shutdown().await.unwrap();
     lifecycle::assert_process_exited(second_pid);
     backend.stop();
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(unix)]
-#[test]
-fn shared_ssh_options_reach_the_real_ash_remote_server_entrypoint() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_ssh_options_reach_the_real_ash_remote_server_entrypoint() {
     let root = test_root("ssh-transport");
     let dir = root.join("dir");
     let profile_root = root.join("profile");
@@ -346,13 +355,14 @@ fn shared_ssh_options_reach_the_real_ash_remote_server_entrypoint() {
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap();
     let mut client = session.client();
     let transport_pid = session.process_id().unwrap();
 
-    assert!(client.list_sessions().unwrap().sessions.is_empty());
+    assert!(client.list_sessions().await.unwrap().sessions.is_empty());
 
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     lifecycle::assert_process_exited(transport_pid);
     backend.assert_running();
     backend.stop();
@@ -360,15 +370,15 @@ fn shared_ssh_options_reach_the_real_ash_remote_server_entrypoint() {
 }
 
 #[cfg(unix)]
-#[test]
-fn openssh_shutdown_reaps_transport_and_remote_runtime() {
-    verify_openssh_close(SshClose::Shutdown);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openssh_shutdown_reaps_transport_and_remote_runtime() {
+    verify_openssh_close(SshClose::Shutdown).await;
 }
 
 #[cfg(unix)]
-#[test]
-fn openssh_drop_reaps_transport_and_remote_runtime() {
-    verify_openssh_close(SshClose::Drop);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openssh_drop_reaps_transport_and_remote_runtime() {
+    verify_openssh_close(SshClose::Drop).await;
 }
 
 #[cfg(unix)]
@@ -378,7 +388,7 @@ enum SshClose {
 }
 
 #[cfg(unix)]
-fn verify_openssh_close(close: SshClose) {
+async fn verify_openssh_close(close: SshClose) {
     let root = test_root("openssh-close");
     let dir = root.join("dir");
     fs::create_dir_all(&dir).unwrap();
@@ -411,6 +421,7 @@ fn verify_openssh_close(close: SshClose) {
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap();
     let transport_pid = session.process_id().unwrap();
     let remote_pid = fs::read_to_string(root.join("remote.pid"))
@@ -419,13 +430,13 @@ fn verify_openssh_close(close: SshClose) {
         .unwrap();
     let connection_processes = ssh.connection_processes();
     let mut client = session.client();
-    assert!(client.list_sessions().unwrap().sessions.is_empty());
+    assert!(client.list_sessions().await.unwrap().sessions.is_empty());
     match close {
-        SshClose::Shutdown => session.shutdown().unwrap(),
+        SshClose::Shutdown => session.shutdown().await.unwrap(),
         SshClose::Drop => drop(session),
     }
     assert!(matches!(
-        client.list_sessions(),
+        client.list_sessions().await,
         Err(ClientError::Transport(_))
     ));
     lifecycle::assert_process_exited(transport_pid);

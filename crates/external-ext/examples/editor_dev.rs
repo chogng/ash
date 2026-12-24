@@ -43,15 +43,11 @@ impl ActivationAuthority for LocalAuthority {
     }
 }
 
-// Shutdown also runs on an invocation or input error; no orphan is left on early return.
-struct Running(ExtensionHostSupervisor);
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.shutdown();
-    }
-}
-
-fn start(root: &PathBuf, binary: &str, id: &str) -> Result<Running, Box<dyn Error>> {
+async fn start(
+    root: &PathBuf,
+    binary: &str,
+    id: &str,
+) -> Result<ExtensionHostSupervisor, Box<dyn Error>> {
     let executable = root.join(binary).canonicalize()?;
     if !executable.starts_with(root) || !executable.is_file() {
         return Err("Executable escapes development project".into());
@@ -87,33 +83,38 @@ fn start(root: &PathBuf, binary: &str, id: &str) -> Result<Running, Box<dyn Erro
         },
         RestartPolicy::default(),
     )?;
-    let running = Running(host);
-    running.0.start()?;
-    status(&running);
-    Ok(running)
+    host.start().await?;
+    status(&host);
+    Ok(host)
 }
 
-fn status(running: &Running) {
-    let snapshot = running.0.snapshot();
+fn status(running: &ExtensionHostSupervisor) {
+    let snapshot = running.snapshot();
     println!(
         "{}",
         json!({"event":"status", "status":format!("{:?}", snapshot.status), "packageDigest":snapshot.package.package_digest, "registrations":snapshot.registrations, "stderr":snapshot.stderr, "output":format!("{:?}", snapshot.output_events)})
     );
 }
 
-fn describe(running: &Running, root: &PathBuf, language: &str) -> Result<(), Box<dyn Error>> {
+async fn describe(
+    running: &ExtensionHostSupervisor,
+    root: &PathBuf,
+    language: &str,
+) -> Result<(), Box<dyn Error>> {
     let deadline = SystemTime::now()
         .duration_since(UNIX_EPOCH)?
         .checked_add(Duration::from_secs(10))
         .ok_or("Invalid deadline")?
         .as_millis();
-    let result = running.0.invoke(ExtensionInvocation {
-        registration_id: "editor.client.v1".into(),
-        operation: "receiveData".into(),
-        payload: json!({"operation":"describe", "language":language}),
-        deadline_unix_millis: NonZeroU64::new(u64::try_from(deadline)?)
-            .ok_or("Invalid deadline")?,
-    })?;
+    let result = running
+        .invoke(ExtensionInvocation {
+            registration_id: "editor.client.v1".into(),
+            operation: "receiveData".into(),
+            payload: json!({"operation":"describe", "language":language}),
+            deadline_unix_millis: NonZeroU64::new(u64::try_from(deadline)?)
+                .ok_or("Invalid deadline")?,
+        })
+        .await?;
     let client: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("dist/client.json"))?)?;
     if result.payload["clientDigest"] != client["sourceDigest"]
@@ -131,7 +132,8 @@ fn describe(running: &Running, root: &PathBuf, language: &str) -> Result<(), Box
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     if arguments.len() != 4 || arguments[0] != "--allow-local-code" {
         return Err("Usage: editor_dev --allow-local-code <project> <relative-executable> <extension-id>; runs trusted local code without OS isolation".into());
@@ -171,34 +173,41 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         let _ = send.send(None);
     });
-    let mut running = start(&root, binary, id)?;
-    describe(&running, &root, "en")?;
-    while !interrupted.load(Ordering::Relaxed) {
-        let line = match receive.recv_timeout(Duration::from_millis(50)) {
-            Ok(Some(line)) => line,
-            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-        };
-        let words: Vec<_> = line.split_whitespace().collect();
-        let result = match words.as_slice() {
-            ["status"] => {
-                status(&running);
-                Ok(())
+    let mut running = start(&root, binary, id).await?;
+    let result = async {
+        describe(&running, &root, "en").await?;
+        while !interrupted.load(Ordering::Relaxed) {
+            let line = match receive.recv_timeout(Duration::from_millis(50)) {
+                Ok(Some(line)) => line,
+                Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            };
+            let words: Vec<_> = line.split_whitespace().collect();
+            let result = match words.as_slice() {
+                ["status"] => {
+                    status(&running);
+                    Ok(())
+                }
+                ["describe", language] => describe(&running, &root, language).await,
+                ["reload"] => {
+                    running.shutdown().await?;
+                    running = start(&root, binary, id).await?;
+                    describe(&running, &root, "en").await
+                }
+                ["quit"] => break,
+                _ => Err("Commands: status | describe <language> | reload | quit".into()),
+            };
+            if let Err(error) = result {
+                println!("{}", json!({"event":"error", "message":error.to_string()}));
             }
-            ["describe", language] => describe(&running, &root, language),
-            ["reload"] => {
-                running.0.shutdown()?;
-                running = start(&root, binary, id)?;
-                describe(&running, &root, "en")
-            }
-            ["quit"] => break,
-            _ => Err("Commands: status | describe <language> | reload | quit".into()),
-        };
-        if let Err(error) = result {
-            println!("{}", json!({"event":"error", "message":error.to_string()}));
         }
+        Ok::<_, Box<dyn Error>>(())
     }
-    running.0.shutdown()?;
+    .await;
+    let stopped = running.shutdown().await;
+    result?;
+    stopped?;
+
     println!("{}", json!({"event":"stopped"}));
     Ok(())
 }

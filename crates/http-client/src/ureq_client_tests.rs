@@ -1,3 +1,4 @@
+use crate::BlockingHttpClient;
 use crate::CertificateBundle;
 use crate::ClientIdentity;
 use crate::ClientIdentityPolicy;
@@ -32,8 +33,8 @@ use std::time::Instant;
 
 const WAIT: Duration = Duration::from_secs(5);
 
-#[test]
-fn p521_signed_certificates_work_in_both_http_transports() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn p521_signed_certificates_work_in_both_http_transports() {
     // The fixture's RSA server key is signed by a P-521/SHA-512 CA. Trusting
     // that CA must also enable its signature algorithm in each transport.
     for reqwest in [false, true] {
@@ -43,15 +44,15 @@ fn p521_signed_certificates_work_in_both_http_transports() {
             .with_tls_policy(TlsPolicy::CustomOnly(
                 CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap(),
             ));
-        let client: Box<dyn HttpClient> = if reqwest {
-            Box::new(
+        let client: Transport = if reqwest {
+            Transport::Async(
                 ReqwestHttpClient::with_network(
                     crate::OutboundNetworkSnapshot::new(config).unwrap(),
                 )
                 .unwrap(),
             )
         } else {
-            Box::new(UreqHttpClient::with_config(config).unwrap())
+            Transport::Native(UreqHttpClient::with_config(config).unwrap())
         };
         let request = HttpRequest::new(
             HttpMethod::Get,
@@ -60,7 +61,7 @@ fn p521_signed_certificates_work_in_both_http_transports() {
             Vec::new(),
         )
         .unwrap();
-        let response = client.execute(&request).unwrap();
+        let response = client.execute(&request).await.unwrap();
         assert_eq!(response.status(), 200);
         assert_eq!(response.body(), b"ok");
         assert_eq!(server.request().line, "GET /p521 HTTP/1.1");
@@ -259,8 +260,8 @@ fn redirects_do_not_forward_credentials_to_another_origin() {
     server.assert_no_more_requests();
 }
 
-#[test]
-fn redirect_selects_the_destination_proxy_route_without_forwarding_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn redirect_selects_the_destination_proxy_route_without_forwarding_credentials() {
     for reqwest in [false, true] {
         let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
         let proxy_address = proxy.local_addr().unwrap();
@@ -311,15 +312,15 @@ fn redirect_selects_the_destination_proxy_route_without_forwarding_credentials()
                 Timeout::Disabled,
                 Timeout::After(WAIT),
             ));
-        let client: Box<dyn HttpClient> = if reqwest {
-            Box::new(
+        let client: Transport = if reqwest {
+            Transport::Async(
                 ReqwestHttpClient::with_network(
                     crate::OutboundNetworkSnapshot::new(config).unwrap(),
                 )
                 .unwrap(),
             )
         } else {
-            Box::new(UreqHttpClient::with_config(config).unwrap())
+            Transport::Native(UreqHttpClient::with_config(config).unwrap())
         };
         let request = HttpRequest::new(
             HttpMethod::Get,
@@ -331,7 +332,7 @@ fn redirect_selects_the_destination_proxy_route_without_forwarding_credentials()
             Vec::new(),
         )
         .unwrap();
-        let result = client.execute(&request);
+        let result = client.execute(&request).await;
         let proxy_request = proxy_worker.join().unwrap();
         assert_eq!(result.unwrap().body(), b"ok");
         assert!(proxy_request.starts_with("GET http://destination.invalid/asset HTTP/1.1\r\n"));
@@ -465,8 +466,8 @@ fn truncated_https_body_is_a_transport_error_without_replay_or_body_disclosure()
     server.assert_no_more_requests();
 }
 
-#[test]
-fn credential_bound_custom_headers_reject_redirects_even_when_network_follows() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credential_bound_custom_headers_reject_redirects_even_when_network_follows() {
     let ca = CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap();
     let config = HttpClientConfig::new()
         .with_proxy_policy(ProxyPolicy::Direct)
@@ -474,14 +475,14 @@ fn credential_bound_custom_headers_reject_redirects_even_when_network_follows() 
         .with_redirect_policy(RedirectPolicy::Follow {
             max_hops: NonZeroU8::new(3).unwrap(),
         });
-    let transports: [(&str, Box<dyn HttpClient>); 2] = [
+    let transports: [(&str, Transport); 2] = [
         (
             "ureq",
-            Box::new(UreqHttpClient::with_config(config.clone()).unwrap()),
+            Transport::Native(UreqHttpClient::with_config(config.clone()).unwrap()),
         ),
         (
             "reqwest",
-            Box::new(
+            Transport::Async(
                 ReqwestHttpClient::with_network(
                     crate::OutboundNetworkSnapshot::new(config).unwrap(),
                 )
@@ -506,9 +507,11 @@ fn credential_bound_custom_headers_reject_redirects_even_when_network_follows() 
                 .unwrap()
                 .without_redirects();
                 let response = if streaming {
-                    transport.execute_streaming(&request, &mut RejectBodySink)
+                    transport
+                        .execute_streaming(&request, &mut RejectBodySink)
+                        .await
                 } else {
-                    transport.execute(&request)
+                    transport.execute(&request).await
                 }
                 .unwrap();
                 assert_eq!(
@@ -529,7 +532,10 @@ fn credential_bound_custom_headers_reject_redirects_even_when_network_follows() 
                     vec![],
                 )
                 .unwrap();
-                assert_eq!(transport.execute(&allowed).unwrap().body(), b"destination");
+                assert_eq!(
+                    transport.execute(&allowed).await.unwrap().body(),
+                    b"destination"
+                );
                 assert_eq!(server.request().line, "GET /resource HTTP/1.1");
                 assert_eq!(destination.request().line, "GET /private HTTP/1.1");
                 server.assert_no_more_requests();
@@ -547,8 +553,8 @@ impl HttpBodySink for RejectBodySink {
     }
 }
 
-#[test]
-fn redirected_get_drops_proxy_credentials_and_discarded_body_headers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn redirected_get_drops_proxy_credentials_and_discarded_body_headers() {
     let roots = CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap();
     let config = HttpClientConfig::new()
         .with_proxy_policy(ProxyPolicy::Direct)
@@ -556,9 +562,9 @@ fn redirected_get_drops_proxy_credentials_and_discarded_body_headers() {
         .with_redirect_policy(RedirectPolicy::Follow {
             max_hops: NonZeroU8::new(3).unwrap(),
         });
-    let transports: [Box<dyn HttpClient>; 2] = [
-        Box::new(UreqHttpClient::with_config(config.clone()).unwrap()),
-        Box::new(
+    let transports: [Transport; 2] = [
+        Transport::Native(UreqHttpClient::with_config(config.clone()).unwrap()),
+        Transport::Async(
             ReqwestHttpClient::with_network(crate::OutboundNetworkSnapshot::new(config).unwrap())
                 .unwrap(),
         ),
@@ -581,12 +587,15 @@ fn redirected_get_drops_proxy_credentials_and_discarded_body_headers() {
                 .unwrap();
                 if streaming {
                     let mut sink = CollectedBody::default();
-                    let response = transport.execute_streaming(&request, &mut sink).unwrap();
+                    let response = transport
+                        .execute_streaming(&request, &mut sink)
+                        .await
+                        .unwrap();
                     assert_eq!(response.status(), 200);
                     assert!(response.body().is_empty());
                     assert_eq!(sink.0, b"ok");
                 } else {
-                    assert_eq!(transport.execute(&request).unwrap().body(), b"ok");
+                    assert_eq!(transport.execute(&request).await.unwrap().body(), b"ok");
                 }
                 let initial = server.request();
                 assert_eq!(initial.line, "POST /start HTTP/1.1");
@@ -621,8 +630,8 @@ impl HttpBodySink for CollectedBody {
     }
 }
 
-#[test]
-fn response_limits_return_typed_failures_in_both_transports() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn response_limits_return_typed_failures_in_both_transports() {
     let roots = CertificateBundle::from_der(vec![CA_DER.to_vec()]).unwrap();
     let config = HttpClientConfig::new()
         .with_proxy_policy(ProxyPolicy::Direct)
@@ -633,14 +642,14 @@ fn response_limits_return_typed_failures_in_both_transports() {
         .with_streaming_response_body_limit(
             crate::ResponseBodyLimit::new(std::num::NonZeroUsize::new(5).unwrap()).unwrap(),
         );
-    let transports: [(&str, Box<dyn HttpClient>); 2] = [
+    let transports: [(&str, Transport); 2] = [
         (
             "ureq",
-            Box::new(UreqHttpClient::with_config(config.clone()).unwrap()),
+            Transport::Native(UreqHttpClient::with_config(config.clone()).unwrap()),
         ),
         (
             "reqwest",
-            Box::new(
+            Transport::Async(
                 ReqwestHttpClient::with_network(
                     crate::OutboundNetworkSnapshot::new(config).unwrap(),
                 )
@@ -664,9 +673,9 @@ fn response_limits_return_typed_failures_in_both_transports() {
                     .unwrap();
                     let mut sink = CollectedBody::default();
                     let result = if streaming {
-                        transport.execute_streaming(&request, &mut sink)
+                        transport.execute_streaming(&request, &mut sink).await
                     } else {
-                        transport.execute(&request)
+                        transport.execute(&request).await
                     };
                     if length > limit {
                         assert_eq!(
@@ -694,8 +703,8 @@ fn response_limits_return_typed_failures_in_both_transports() {
     }
 }
 
-#[test]
-fn proxy_redirect_to_a_bypassed_target_does_not_forward_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn proxy_redirect_to_a_bypassed_target_does_not_forward_credentials() {
     for reqwest in [false, true] {
         let destination = Server::reply(http_test_support::response(200, "ok"));
         let redirect = format!(
@@ -748,15 +757,15 @@ fn proxy_redirect_to_a_bypassed_target_does_not_forward_credentials() {
                 Timeout::Disabled,
                 Timeout::After(WAIT),
             ));
-        let client: Box<dyn HttpClient> = if reqwest {
-            Box::new(
+        let client: Transport = if reqwest {
+            Transport::Async(
                 ReqwestHttpClient::with_network(
                     crate::OutboundNetworkSnapshot::new(config).unwrap(),
                 )
                 .unwrap(),
             )
         } else {
-            Box::new(UreqHttpClient::with_config(config).unwrap())
+            Transport::Native(UreqHttpClient::with_config(config).unwrap())
         };
         let request = HttpRequest::new(
             HttpMethod::Get,
@@ -769,7 +778,7 @@ fn proxy_redirect_to_a_bypassed_target_does_not_forward_credentials() {
             vec![],
         )
         .unwrap();
-        let result = client.execute(&request);
+        let result = client.execute(&request).await;
         let initial = worker.join().unwrap();
         assert_eq!(result.unwrap().body(), b"ok");
         assert!(initial.starts_with("GET http://source.invalid/start HTTP/1.1\r\n"));
@@ -787,5 +796,31 @@ fn proxy_redirect_to_a_bypassed_target_does_not_forward_credentials() {
             );
         }
         destination.assert_no_more_requests();
+    }
+}
+
+pub(super) enum Transport {
+    Native(UreqHttpClient),
+    Async(ReqwestHttpClient),
+}
+impl Transport {
+    pub(super) async fn execute(
+        &self,
+        request: &HttpRequest,
+    ) -> Result<crate::HttpResponse, HttpClientError> {
+        match self {
+            Self::Native(client) => client.execute(request),
+            Self::Async(client) => client.execute(request).await,
+        }
+    }
+    async fn execute_streaming(
+        &self,
+        request: &HttpRequest,
+        sink: &mut (dyn HttpBodySink + Send),
+    ) -> Result<crate::HttpResponse, HttpClientError> {
+        match self {
+            Self::Native(client) => client.execute_streaming(request, sink),
+            Self::Async(client) => client.execute_streaming(request, sink).await,
+        }
     }
 }

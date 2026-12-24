@@ -51,8 +51,8 @@ use super::compose_test_tools;
 use super::compose_test_tools_at_generation;
 use super::compose_tool_generation;
 
-#[test]
-fn registered_canvas_actions_use_the_browser_host_policy_without_a_browser_name_prefix() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn registered_canvas_actions_use_the_browser_host_policy_without_a_browser_name_prefix() {
     let policy = super::ToolPolicyRouter {
         environment: None,
         dynamic: None,
@@ -84,10 +84,13 @@ fn registered_canvas_actions_use_the_browser_host_policy_without_a_browser_name_
         ActionPolicyRevision::new(crate::browser_tool::BROWSER_POLICY_REVISION),
     );
     assert!(matches!(
-        policy.decide(
-            &request,
-            &ash_async_utils::CancellationSource::new().token()
-        ),
+        policy
+            .decide_async(
+                None,
+                &request,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await,
         Ok(ExecutionDecision::AskUser(_))
     ));
 }
@@ -230,32 +233,41 @@ impl ToolService for FakeTools {
         self.activity.clone()
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(self.source_id),
-                ActionKind::ExternalServiceMutation,
-                self.source_id,
-                CapabilitySet::new([Capability::new(
-                    CapabilityKind::ExternalMutation,
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(self.source_id),
+                    ActionKind::ExternalServiceMutation,
                     self.source_id,
-                )]),
-            ),
-            ActionProvenance::new(self.source.clone(), self.source_id),
-            SandboxCompatibility::NotApplicable {
-                reason: "test".into(),
-            },
-            ActionPolicyRevision::new("test"),
-        ))
+                    CapabilitySet::new([Capability::new(
+                        CapabilityKind::ExternalMutation,
+                        self.source_id,
+                    )]),
+                ),
+                ActionProvenance::new(self.source.clone(), self.source_id),
+                SandboxCompatibility::NotApplicable {
+                    reason: "test".into(),
+                },
+                ActionPolicyRevision::new("test"),
+            ))
+        })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Success(self.source_id.into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move { Ok(ToolExecutionOutput::Success(self.source_id.into())) })
     }
 }
 
@@ -398,8 +410,8 @@ fn one_tool_can_override_its_source_default_exposure() {
     );
 }
 
-#[test]
-fn large_mcp_catalog_uses_a_fixed_search_and_call_surface() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn large_mcp_catalog_uses_a_fixed_search_and_call_surface() {
     let mut local = FakeTools::new("read_file", ActionSource::BuiltInTool, "local");
     local
         .definitions
@@ -448,21 +460,34 @@ fn large_mcp_catalog_uses_a_fixed_search_and_call_surface() {
             "query": "external capability number 17"
         }),
     };
-    let review = combined.tools.prepare(&search_call).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&search_call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let ExecutionDecision::RunUnsandboxed { grant_id } = combined
         .policy
-        .decide(&review, &ash_async_utils::CancellationSource::new().token())
+        .decide_async(
+            None,
+            &review,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
         .unwrap()
     else {
         panic!("tool search must receive the internal read-only grant");
     };
     let ToolExecutionOutput::Success(output) = combined
         .tools
-        .execute(
+        .execute_async(
             &search_call,
             &ToolAuthorization::UnsandboxedGrant { grant_id },
             &ash_async_utils::CancellationSource::new().token(),
+            &ash_core::ToolExecutionFacts::test_turn(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
         )
+        .await
         .unwrap()
     else {
         panic!("tool search must return a successful result");
@@ -488,11 +513,11 @@ fn large_mcp_catalog_uses_a_fixed_search_and_call_surface() {
             .all(|tool| tool["name"] != "agent_lookup")
     );
     assert_eq!(
-        execute_search(&combined, "^agent_lookup$", "regex"),
+        execute_search(&combined, "^agent_lookup$", "regex").await,
         ["agent_lookup"]
     );
     assert_eq!(
-        execute_search(&combined, "^external_17$", "regex"),
+        execute_search(&combined, "^external_17$", "regex").await,
         ["external_17"]
     );
 }
@@ -508,8 +533,13 @@ struct TestEmbedding {
     calls: Arc<AtomicUsize>,
 }
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for TestEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         if matches!(self.behavior, TestEmbeddingBehavior::Fail)
             || matches!(self.behavior, TestEmbeddingBehavior::FailAfterProbe) && call > 0
@@ -560,7 +590,7 @@ fn external_catalog() -> Vec<ToolSource> {
     vec![port]
 }
 
-fn try_execute_search(
+async fn try_execute_search(
     combined: &ToolGeneration,
     query: &str,
     strategy: &str,
@@ -574,19 +604,34 @@ fn try_execute_search(
             "strategy": strategy
         }),
     };
-    let review = combined.tools.prepare(&call).unwrap();
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let ExecutionDecision::RunUnsandboxed { grant_id } = combined
         .policy
-        .decide(&review, &ash_async_utils::CancellationSource::new().token())
+        .decide_async(
+            None,
+            &review,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
         .unwrap()
     else {
         panic!("tool search must receive a grant");
     };
-    let output = combined.tools.execute(
-        &call,
-        &ToolAuthorization::UnsandboxedGrant { grant_id },
-        &ash_async_utils::CancellationSource::new().token(),
-    )?;
+    let output = combined
+        .tools
+        .execute_async(
+            &call,
+            &ToolAuthorization::UnsandboxedGrant { grant_id },
+            &ash_async_utils::CancellationSource::new().token(),
+            &ash_core::ToolExecutionFacts::test_turn(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
+        )
+        .await?;
     let ToolExecutionOutput::Success(output) = output else {
         return Err(CoreError::Execution(
             "tool search returned failure output".into(),
@@ -602,12 +647,12 @@ fn try_execute_search(
     )
 }
 
-fn execute_search(combined: &ToolGeneration, query: &str, strategy: &str) -> Vec<String> {
-    try_execute_search(combined, query, strategy).unwrap()
+async fn execute_search(combined: &ToolGeneration, query: &str, strategy: &str) -> Vec<String> {
+    try_execute_search(combined, query, strategy).await.unwrap()
 }
 
-#[test]
-fn lexical_mode_never_invokes_an_available_embedding_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lexical_mode_never_invokes_an_available_embedding_model() {
     let calls = Arc::new(AtomicUsize::new(0));
     let embedding = Arc::new(TestEmbedding {
         behavior: TestEmbeddingBehavior::RankExternalSeventeen,
@@ -623,14 +668,14 @@ fn lexical_mode_never_invokes_an_available_embedding_model() {
     .unwrap();
 
     assert_eq!(
-        execute_search(&combined, "external capability number 17", "bm25"),
+        execute_search(&combined, "external capability number 17", "bm25").await,
         vec!["external_17"]
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
-#[test]
-fn hybrid_mode_adds_embedding_recall_to_the_lexical_ranking() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hybrid_mode_adds_embedding_recall_to_the_lexical_ranking() {
     let calls = Arc::new(AtomicUsize::new(0));
     let embedding = Arc::new(TestEmbedding {
         behavior: TestEmbeddingBehavior::RankExternalSeventeen,
@@ -640,6 +685,7 @@ fn hybrid_mode_adds_embedding_recall_to_the_lexical_ranking() {
         .with_embedding(embedding)
         .unwrap()
         .with_mode(ToolSearchModeConfig::HybridEmbedding)
+        .await
         .unwrap();
     let combined = compose_tool_generation(
         external_catalog(),
@@ -650,16 +696,17 @@ fn hybrid_mode_adds_embedding_recall_to_the_lexical_ranking() {
     .unwrap();
 
     assert_eq!(
-        execute_search(&combined, "arrange appointment", "bm25"),
+        execute_search(&combined, "arrange appointment", "bm25").await,
         vec!["external_17"]
     );
     assert!(calls.load(Ordering::SeqCst) >= 3);
 }
 
-#[test]
-fn hybrid_mode_gate_rejects_a_missing_or_unavailable_embedding_adapter() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hybrid_mode_gate_rejects_a_missing_or_unavailable_embedding_adapter() {
     let missing = ToolSearchOptions::new()
         .with_mode(ToolSearchModeConfig::HybridEmbedding)
+        .await
         .err()
         .unwrap();
     assert!(
@@ -677,6 +724,7 @@ fn hybrid_mode_gate_rejects_a_missing_or_unavailable_embedding_adapter() {
         .with_embedding(embedding)
         .unwrap()
         .with_mode(ToolSearchModeConfig::HybridEmbedding)
+        .await
         .err()
         .unwrap();
 
@@ -684,28 +732,19 @@ fn hybrid_mode_gate_rejects_a_missing_or_unavailable_embedding_adapter() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
     struct CancellingEmbedding {
         source: Arc<ash_async_utils::CancellationSource>,
         cancel_documents: bool,
     }
 
+    #[async_trait::async_trait]
     impl EmbeddingInvoker for CancellingEmbedding {
-        fn embed(
+        async fn embed(
             &self,
             request: &EmbeddingRequest,
-        ) -> Result<EmbeddingResponse, SemanticModelError> {
-            EmbeddingResponse::new(vec![
-                EmbeddingVector::new(vec![1.0])?;
-                request.inputs().len()
-            ])
-        }
-
-        fn embed_with_cancellation(
-            &self,
-            request: &EmbeddingRequest,
-            cancellation: &CancellationToken,
+            cancellation: &ash_async_utils::CancellationToken,
         ) -> Result<EmbeddingResponse, SemanticModelError> {
             if (request.inputs().len() > 1) == self.cancel_documents {
                 self.source.cancel();
@@ -713,7 +752,11 @@ fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
             cancellation
                 .check()
                 .map_err(|signal| SemanticModelError::Cancelled(signal.reason().to_string()))?;
-            self.embed(request)
+
+            EmbeddingResponse::new(vec![
+                EmbeddingVector::new(vec![1.0])?;
+                request.inputs().len()
+            ])
         }
     }
 
@@ -726,6 +769,7 @@ fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
             }))
             .unwrap()
             .with_mode(ToolSearchModeConfig::HybridEmbedding)
+            .await
             .unwrap();
         let combined = compose_tool_generation(
             external_catalog(),
@@ -740,25 +784,38 @@ fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
             arguments: serde_json::json!({"query":"external_17","limit":1,"strategy":"bm25"}),
         };
         let cancellation = source.token();
-        let request = combined.tools.prepare(&call).unwrap();
-        let ExecutionDecision::RunUnsandboxed { grant_id } =
-            combined.policy.decide(&request, &cancellation).unwrap()
+        let request = combined
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
+        let ExecutionDecision::RunUnsandboxed { grant_id } = combined
+            .policy
+            .decide_async(None, &request, &cancellation)
+            .await
+            .unwrap()
         else {
             panic!("search requires the registry grant");
         };
         assert!(matches!(
-            combined.tools.execute(
-                &call,
-                &ToolAuthorization::UnsandboxedGrant { grant_id },
-                &cancellation
-            ),
+            combined
+                .tools
+                .execute_async(
+                    &call,
+                    &ToolAuthorization::UnsandboxedGrant { grant_id },
+                    &cancellation,
+                    &ash_core::ToolExecutionFacts::test_turn(),
+                    std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                    &mut ash_core::test_support::TestToolPort
+                )
+                .await,
             Err(CoreError::Cancelled(_))
         ));
     }
 }
 
-#[test]
-fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
     let calls = Arc::new(AtomicUsize::new(0));
     let embedding = Arc::new(TestEmbedding {
         behavior: TestEmbeddingBehavior::FailAfterProbe,
@@ -768,6 +825,7 @@ fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
         .with_embedding(embedding)
         .unwrap()
         .with_mode(ToolSearchModeConfig::HybridEmbedding)
+        .await
         .unwrap();
     let combined = compose_tool_generation(
         external_catalog(),
@@ -777,7 +835,9 @@ fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
     .unwrap()
     .unwrap();
 
-    let error = try_execute_search(&combined, "external capability number 17", "bm25").unwrap_err();
+    let error = try_execute_search(&combined, "external capability number 17", "bm25")
+        .await
+        .unwrap_err();
     assert!(
         error
             .to_string()
@@ -786,8 +846,8 @@ fn enabled_hybrid_mode_reports_runtime_embedding_failure_without_fallback() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
-#[test]
-fn unavailable_persisted_hybrid_mode_does_not_silently_fallback_to_bm25() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unavailable_persisted_hybrid_mode_does_not_silently_fallback_to_bm25() {
     let combined = compose_tool_generation(
         external_catalog(),
         ash_tools::ToolRegistryGeneration::new(1),
@@ -797,6 +857,7 @@ fn unavailable_persisted_hybrid_mode_does_not_silently_fallback_to_bm25() {
     .unwrap();
 
     let error = try_execute_search(&combined, "external capability number 17", "bm25")
+        .await
         .expect_err("enabled hybrid mode must fail closed when its model is unavailable");
     assert!(
         error
@@ -804,15 +865,15 @@ fn unavailable_persisted_hybrid_mode_does_not_silently_fallback_to_bm25() {
             .contains("configured embedding model is offline")
     );
     assert_eq!(
-        execute_search(&combined, "external_17", "regex"),
+        execute_search(&combined, "external_17", "regex").await,
         vec!["external_17"]
     );
 }
 
 struct AskPolicy;
 
-#[test]
-fn app_hidden_routes_preserve_the_model_catalog_and_reject_retired_origins() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_hidden_routes_preserve_the_model_catalog_and_reject_retired_origins() {
     let compose = |generation| {
         let mut service =
             FakeTools::catalog("external", 20, ActionSource::McpServer, "user:mcp:test");
@@ -847,20 +908,32 @@ fn app_hidden_routes_preserve_the_model_catalog_and_reject_retired_origins() {
         name: ToolName::new("search_tools").unwrap(),
         arguments: serde_json::json!({"query":"external_7"}),
     };
-    let review = tools.prepare(&search).unwrap();
+    let review = tools
+        .prepare_with_facts(&search, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     let ExecutionDecision::RunUnsandboxed { grant_id } = ports
         .policy()
-        .decide(&review, &ash_async_utils::CancellationSource::new().token())
+        .decide_async(
+            None,
+            &review,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
         .unwrap()
     else {
         panic!("read-only catalog search");
     };
     let ToolExecutionOutput::Success(output) = tools
-        .execute(
+        .execute_async(
             &search,
             &ToolAuthorization::UnsandboxedGrant { grant_id },
             &ash_async_utils::CancellationSource::new().token(),
+            &ash_core::ToolExecutionFacts::test_turn(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
         )
+        .await
         .unwrap()
     else {
         panic!("catalog result");
@@ -919,16 +992,19 @@ impl ActionPolicyService for AskPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            request.action().required_capabilities().clone(),
-            "test",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "test",
+            )))
+        })
     }
 }
 
@@ -947,29 +1023,38 @@ impl ToolService for SandboxThenSuccessTools {
         vec![self.definition.clone()]
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        fake_review(ActionSource::BuiltInTool, self.result)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move { fake_review(ActionSource::BuiltInTool, self.result) })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Ok(ToolExecutionOutput::SandboxDenied(
-                SandboxDenialOutput::safe_to_retry(
-                    "test denial",
-                    ProcessExecutionOutput::from_captured_streams(
-                        ProcessExitStatus::Code(1),
-                        "",
-                        "denied",
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ash_core::ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ash_core::ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Ok(ToolExecutionOutput::SandboxDenied(
+                    SandboxDenialOutput::safe_to_retry(
+                        "test denial",
+                        ProcessExecutionOutput::from_captured_streams(
+                            ProcessExitStatus::Code(1),
+                            "",
+                            "denied",
+                        ),
                     ),
-                ),
-            ));
-        }
-        Ok(ToolExecutionOutput::Success(self.result.into()))
+                ));
+            }
+            Ok(ToolExecutionOutput::Success(self.result.into()))
+        })
     }
 }
 
@@ -978,28 +1063,24 @@ impl ToolService for FactsAwareTools {
         vec![self.definition.clone()]
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        fake_review(ActionSource::BuiltInTool, "facts-aware")
+    fn prepare_with_facts<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move { fake_review(ActionSource::BuiltInTool, "facts-aware") })
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Success("facts-dropped".into()))
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-        _: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Ok(ToolExecutionOutput::Success("facts-preserved".into()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a ToolExecutionFacts,
+        _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(async move { Ok(ToolExecutionOutput::Success("facts-preserved".into())) })
     }
 }
 
@@ -1068,8 +1149,8 @@ fn fixed_router_finishes_a_shared_service_once_for_all_its_names() {
     );
 }
 
-#[test]
-fn local_services_finish_only_the_calls_they_own_after_reload() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_services_finish_only_the_calls_they_own_after_reload() {
     let (finished, events) = std::sync::mpsc::channel();
     let (unused, unused_events) = std::sync::mpsc::channel();
     let compose = |generation, owner| {
@@ -1092,7 +1173,7 @@ fn local_services_finish_only_the_calls_they_own_after_reload() {
     };
     let ports = ReloadableTools::new(compose(1, &finished));
     let tools = scoped_tools(&ports, "thread", "turn");
-    let prepare = |name: &str| {
+    let prepare = async |name: &str| {
         let call = ToolCall {
             id: ash_protocol::ToolCallId::new(name).unwrap(),
             name: ToolName::new(name).unwrap(),
@@ -1102,14 +1183,15 @@ fn local_services_finish_only_the_calls_they_own_after_reload() {
             .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
             .unwrap();
         tools
-            .prepare(&call)
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
             .unwrap()
             .tool_call_scope()
             .unwrap()
             .clone()
     };
-    let completed = prepare("local_action_0");
-    let pending = prepare("local_action_1");
+    let completed = prepare("local_action_0").await;
+    let pending = prepare("local_action_1").await;
     ports.replace(compose(2, &unused));
     let owner = ports.tools();
     owner.finish_call(&completed);
@@ -1126,8 +1208,8 @@ fn local_services_finish_only_the_calls_they_own_after_reload() {
     assert!(unused_events.try_recv().is_err());
 }
 
-#[test]
-fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
     let (finished, events) = std::sync::mpsc::channel();
     let service = Arc::new(
         FakeTools::catalog("desktop", 4, ActionSource::BuiltInTool, "desktop").recording(&finished),
@@ -1153,7 +1235,7 @@ fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
     let ports = ReloadableTools::new(compose(1));
     let owner = ports.tools();
     let tools = scoped_tools(&ports, "thread", "turn");
-    let prepare = |id: &str, name: &str| {
+    let prepare = async |id: &str, name: &str| {
         let call = ToolCall {
             id: ash_protocol::ToolCallId::new(id).unwrap(),
             name: ToolName::new(name).unwrap(),
@@ -1163,14 +1245,15 @@ fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
             .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
             .unwrap();
         tools
-            .prepare(&call)
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
             .unwrap()
             .tool_call_scope()
             .unwrap()
             .clone()
     };
     let retired = Arc::downgrade(&ports.current_generation());
-    let completed = prepare("select", "desktop_0");
+    let completed = prepare("select", "desktop_0").await;
     ports.replace(compose(2));
     owner.finish_call(&completed);
     owner.finish_call(&completed);
@@ -1179,7 +1262,7 @@ fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
         events.try_iter().collect::<Vec<_>>(),
         [Finished::Call(completed)]
     );
-    let observed = prepare("observe", "desktop_1");
+    let observed = prepare("observe", "desktop_1").await;
     owner.finish_call(&observed);
     let (replacement, replacement_events) = std::sync::mpsc::channel();
     let next = FakeTools::catalog("desktop", 4, ActionSource::BuiltInTool, "desktop")
@@ -1194,7 +1277,7 @@ fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
     let retired_service = Arc::downgrade(&service);
     drop(service);
     assert!(retired_service.upgrade().is_some());
-    let pending = prepare("select-again", "desktop_0");
+    let pending = prepare("select-again", "desktop_0").await;
     ports.replace(None);
     owner.finish_turn(&pending.thread_id, &pending.turn_id);
     owner.finish_turn(&pending.thread_id, &pending.turn_id);
@@ -1216,8 +1299,8 @@ fn turn_cleanup_follows_the_bound_services_across_catalog_replacement() {
     assert!(other_events.try_recv().is_err());
 }
 
-#[test]
-fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
     struct GenerationPolicy(&'static str);
 
     impl ActionPolicyService for GenerationPolicy {
@@ -1225,13 +1308,16 @@ fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
             "test".into()
         }
 
-        fn decide(
-            &self,
-            _: &ActionReviewRequest,
-            _: &CancellationToken,
-        ) -> Result<ExecutionDecision, CoreError> {
-            Ok(ExecutionDecision::RunUnsandboxed {
-                grant_id: GrantId::new(self.0),
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+            Box::pin(async move {
+                Ok(ExecutionDecision::RunUnsandboxed {
+                    grant_id: GrantId::new(self.0),
+                })
             })
         }
     }
@@ -1264,14 +1350,20 @@ fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
         .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
         .unwrap()
         .unwrap();
-    let older_review = older.prepare(&call).unwrap();
+    let older_review = older
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     ports.replace(compose(2, "new-policy"));
     let newer = scoped_tools(&ports, "newer-thread", "same-turn-id");
     let newer_binding = newer
         .bind_call(&call, ash_protocol::ToolCallCaller::Direct)
         .unwrap()
         .unwrap();
-    let newer_review = newer.prepare(&call).unwrap();
+    let newer_review = newer
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
 
     assert_eq!(
         older_review.action().digest(),
@@ -1281,25 +1373,37 @@ fn concurrent_turns_keep_distinct_policies_for_the_same_action_and_call_id() {
     assert_eq!(newer_binding.registry_generation, 2);
     let policy = ports.policy();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let grant = |review| {
-        let ExecutionDecision::RunUnsandboxed { grant_id } =
-            policy.decide(review, &cancellation.token()).unwrap()
+    let grant = async |review| {
+        let ExecutionDecision::RunUnsandboxed { grant_id } = policy
+            .decide_async(None, review, &cancellation.token())
+            .await
+            .unwrap()
         else {
             panic!("expected the bound generation's grant");
         };
         grant_id
     };
-    assert_eq!(grant(&older_review), GrantId::new("old-policy"));
-    assert_eq!(grant(&newer_review), GrantId::new("new-policy"));
+    assert_eq!(grant(&older_review).await, GrantId::new("old-policy"));
+    assert_eq!(grant(&newer_review).await, GrantId::new("new-policy"));
     newer.finish_call(newer_review.tool_call_scope().unwrap());
-    assert!(policy.decide(&newer_review, &cancellation.token()).is_err());
-    assert_eq!(grant(&older_review), GrantId::new("old-policy"));
+    assert!(
+        policy
+            .decide_async(None, &newer_review, &cancellation.token())
+            .await
+            .is_err()
+    );
+    assert_eq!(grant(&older_review).await, GrantId::new("old-policy"));
     let scope = older_review.tool_call_scope().unwrap();
     older.finish_turn(&scope.thread_id, &scope.turn_id);
-    assert!(policy.decide(&older_review, &cancellation.token()).is_err());
+    assert!(
+        policy
+            .decide_async(None, &older_review, &cancellation.token())
+            .await
+            .is_err()
+    );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
     use std::sync::Mutex;
     use std::sync::Weak;
@@ -1316,23 +1420,26 @@ async fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
             "test".into()
         }
 
-        fn decide(
-            &self,
-            _: &ActionReviewRequest,
-            _: &CancellationToken,
-        ) -> Result<ExecutionDecision, CoreError> {
-            self.prepared.send(()).unwrap();
-            self.reloaded
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
-            Ok(ExecutionDecision::Block(
-                ash_action_policy::BlockReason::DeterministicRule {
-                    source: None,
-                    reason: "blocked by the fixture".into(),
-                },
-            ))
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+            Box::pin(async move {
+                self.prepared.send(()).unwrap();
+                self.reloaded
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                Ok(ExecutionDecision::Block(
+                    ash_action_policy::BlockReason::DeterministicRule {
+                        source: None,
+                        reason: "blocked by the fixture".into(),
+                    },
+                ))
+            })
         }
     }
 
@@ -1341,12 +1448,13 @@ async fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
         checked: mpsc::Sender<bool>,
     }
 
+    #[async_trait::async_trait]
     impl core_api::HookService for CheckDeniedGeneration {
         fn has_enabled_event(&self, event: ash_protocol::HookEvent) -> bool {
             event == ash_protocol::HookEvent::PermissionDenied
         }
 
-        fn event(
+        async fn event(
             &self,
             request: &core_api::HookEventRequest,
             cancellation: &CancellationToken,
@@ -1354,44 +1462,47 @@ async fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
             if request.event == ash_protocol::HookEvent::PermissionDenied {
                 self.checked.send(self.retired.upgrade().is_none()).unwrap();
             }
-            ash_core::NoHooks.event(request, cancellation)
+            ash_core::NoHooks.event(request, cancellation).await
         }
 
-        fn before_tool(
+        async fn before_tool(
             &self,
             request: &core_api::BeforeToolHookRequest,
             cancellation: &CancellationToken,
         ) -> Result<core_api::BeforeToolHookDecision, CoreError> {
-            ash_core::NoHooks.before_tool(request, cancellation)
+            ash_core::NoHooks.before_tool(request, cancellation).await
         }
 
-        fn after_tool(
+        async fn after_tool(
             &self,
             request: &core_api::AfterToolHookRequest,
             cancellation: &CancellationToken,
         ) -> Result<(), CoreError> {
-            ash_core::NoHooks.after_tool(request, cancellation)
+            ash_core::NoHooks.after_tool(request, cancellation).await
         }
 
-        fn turn_completed(
+        async fn turn_completed(
             &self,
             request: &core_api::TurnCompletedHookRequest,
             cancellation: &CancellationToken,
         ) -> Result<(), CoreError> {
-            ash_core::NoHooks.turn_completed(request, cancellation)
+            ash_core::NoHooks
+                .turn_completed(request, cancellation)
+                .await
         }
     }
 
     struct UnusedModel;
 
     impl core_api::ModelService for UnusedModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            _: &ash_protocol::ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, CoreError> {
-            panic!("a host-resolved tool turn does not invoke the model")
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            _: &'a ash_protocol::ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { panic!("a host-resolved tool turn does not invoke the model") })
         }
     }
 
@@ -1472,8 +1583,8 @@ async fn policy_denial_releases_the_old_generation_before_the_turn_ends() {
     assert!(checking.recv_timeout(Duration::from_secs(5)).unwrap());
 }
 
-#[test]
-fn routes_tool_and_policy_by_frozen_definition_and_provenance() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn routes_tool_and_policy_by_frozen_definition_and_provenance() {
     let combined = compose_test_tools(vec![
         ToolSource::local(
             Arc::new(FakeTools::new(
@@ -1502,12 +1613,21 @@ fn routes_tool_and_policy_by_frozen_definition_and_provenance() {
         arguments: serde_json::json!({}),
     };
 
-    let review = combined.tools.prepare(&call).expect("route tool");
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .expect("route tool");
     assert_eq!(review.provenance().source(), &ActionSource::McpServer);
     assert!(matches!(
         combined
             .policy
-            .decide(&review, &ash_async_utils::CancellationSource::new().token())
+            .decide_async(
+                None,
+                &review,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
             .expect("route policy"),
         ExecutionDecision::AskUser(_)
     ));
@@ -1600,8 +1720,8 @@ fn rejects_duplicate_model_tool_names() {
     assert!(result.is_err());
 }
 
-#[test]
-fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
     let initial = compose_test_tools(vec![
         ToolSource::local(
             Arc::new(FakeTools::new(
@@ -1623,7 +1743,8 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
     };
 
     tools
-        .prepare(&prepared)
+        .prepare_with_facts(&prepared, &ash_core::ToolExecutionFacts::test_turn())
+        .await
         .expect("prepare initial generation");
     let replacement = compose_test_tools(vec![
         ToolSource::local(
@@ -1641,13 +1762,17 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
 
     assert_eq!(
         tools
-            .execute(
+            .execute_async(
                 &prepared,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: GrantId::new("test")
                 },
                 &ash_async_utils::CancellationSource::new().token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .unwrap(),
         ToolExecutionOutput::Success("initial".into())
     );
@@ -1657,25 +1782,30 @@ fn reload_switches_future_calls_but_preserves_prepared_call_generation() {
         arguments: serde_json::json!({}),
     };
     tools
-        .prepare(&future)
+        .prepare_with_facts(&future, &ash_core::ToolExecutionFacts::test_turn())
+        .await
         .expect("prepare replacement generation");
     assert_eq!(
         tools
-            .execute(
+            .execute_async(
                 &future,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: GrantId::new("test")
                 },
                 &ash_async_utils::CancellationSource::new().token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .unwrap(),
         ToolExecutionOutput::Success("replacement".into())
     );
 }
 
-#[test]
-fn turn_scope_uses_the_bound_service_and_rejects_a_concurrent_catalog_change() {
-    let server = crate::tests::server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turn_scope_uses_the_bound_service_and_rejects_a_concurrent_catalog_change() {
+    let server = crate::tests::server().await;
     let mut profile = core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap();
     let runtime = ReloadableTools::new(None);
     let disabled = std::collections::BTreeSet::from(["user:mcp:archived".to_owned()]);
@@ -1745,8 +1875,8 @@ fn capability_catalog_tracks_the_current_tool_generation() {
     assert!(!catalog[0].source_chain.is_empty());
 }
 
-#[test]
-fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
     let initial = compose_test_tools(vec![
         ToolSource::local(
             Arc::new(FakeTools::new(
@@ -1789,24 +1919,31 @@ fn reload_after_durable_binding_but_before_prepare_keeps_original_generation() {
     tools
         .validate_call_binding(&call, Some(&binding))
         .expect("in-flight binding must retain the original generation");
-    let review = tools.prepare(&call).unwrap();
+    let review = tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert_eq!(review.provenance().source_id(), "initial");
     assert_eq!(
         tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: GrantId::new("test"),
                 },
                 &ash_async_utils::CancellationSource::new().token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .unwrap(),
         ToolExecutionOutput::Success("initial".into())
     );
 }
 
-#[test]
-fn model_catalog_snapshot_binds_response_to_the_generation_visible_to_the_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_catalog_snapshot_binds_response_to_the_generation_visible_to_the_model() {
     let initial = compose_test_tools(vec![
         ToolSource::local(
             Arc::new(FakeTools::new(
@@ -1853,17 +1990,24 @@ fn model_catalog_snapshot_binds_response_to_the_generation_visible_to_the_model(
     tools
         .validate_call_binding(&call, Some(&binding))
         .expect("frozen model binding remains live");
-    let review = tools.prepare(&call).unwrap();
+    let review = tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert_eq!(review.provenance().source_id(), "initial");
     assert_eq!(
         tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: GrantId::new("test"),
                 },
                 &ash_async_utils::CancellationSource::new().token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .unwrap(),
         ToolExecutionOutput::Success("initial".into())
     );
@@ -1917,8 +2061,8 @@ fn durable_binding_from_another_process_incarnation_fails_closed() {
     assert!(error.to_string().contains("registry incarnation"));
 }
 
-#[test]
-fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
     let definition = ToolDefinition {
         name: ToolName::new("sandboxed-tool").unwrap(),
         description: "sandboxed tool".into(),
@@ -1944,17 +2088,24 @@ fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
         name: definition.name,
         arguments: serde_json::json!({}),
     };
-    tools.prepare(&call).unwrap();
+    tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
     assert!(matches!(
         tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::Sandboxed(ash_sandboxing::SandboxPolicy::new(
                     ash_sandboxing::FileSystemAccess::ReadOnly,
                     ash_sandboxing::NetworkAccess::Denied,
                 )),
                 &ash_async_utils::CancellationSource::new().token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .unwrap(),
         ToolExecutionOutput::SandboxDenied(_)
     ));
@@ -1980,20 +2131,24 @@ fn sandbox_retry_keeps_the_prepared_generation_across_reload() {
 
     assert_eq!(
         tools
-            .execute(
+            .execute_async(
                 &call,
                 &ToolAuthorization::UnsandboxedGrant {
                     grant_id: GrantId::new("retry"),
                 },
                 &ash_async_utils::CancellationSource::new().token(),
+                &ash_core::ToolExecutionFacts::test_turn(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
             )
+            .await
             .unwrap(),
         ToolExecutionOutput::Success("initial".into())
     );
 }
 
-#[test]
-fn reloadable_tools_and_router_preserve_durable_execution_facts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reloadable_tools_and_router_preserve_durable_execution_facts() {
     let definition = ToolDefinition {
         name: ToolName::new("facts-aware").unwrap(),
         description: "facts aware".into(),
@@ -2015,18 +2170,23 @@ fn reloadable_tools_and_router_preserve_durable_execution_facts() {
         name: ToolName::new("facts-aware").unwrap(),
         arguments: serde_json::json!({}),
     };
-    tools.prepare(&call).unwrap();
+    tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
 
     let output = tools
-        .execute_streaming_with_facts(
+        .execute_async(
             &call,
             &ToolAuthorization::UnsandboxedGrant {
                 grant_id: GrantId::new("test"),
             },
             &ash_async_utils::CancellationSource::new().token(),
             &ToolExecutionFacts::default(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
             &mut TestSink,
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -2086,7 +2246,7 @@ fn code_mode_catalog_excludes_direct_model_only_tools_after_reloadable_compositi
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_changes() {
     use ash_async_utils::CancellationSource;
     use ash_core::CreateThreadRequest;
@@ -2121,13 +2281,16 @@ async fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_chan
             "catalog-test-policy".into()
         }
 
-        fn decide(
-            &self,
-            _: &ActionReviewRequest,
-            _: &CancellationToken,
-        ) -> Result<ExecutionDecision, CoreError> {
-            Ok(ExecutionDecision::RunUnsandboxed {
-                grant_id: GrantId::new("catalog-test"),
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+            Box::pin(async move {
+                Ok(ExecutionDecision::RunUnsandboxed {
+                    grant_id: GrantId::new("catalog-test"),
+                })
             })
         }
     }
@@ -2137,21 +2300,23 @@ async fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_chan
     }
 
     impl ModelService for CatalogModel {
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            request: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            let mut requests = self.requests.lock().unwrap();
-            let index = requests.len();
-            requests.push(request.clone());
-            let (output, stop_reason) = if index % 2 == 0 {
-                (
-                    vec![ResponseItem::ToolCall(ToolCall {
-                        id: ToolCallId::new(format!("catalog-cell-{index}")).unwrap(),
-                        name: ToolName::new("exec").unwrap(),
-                        arguments: json!({"source": r#"
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            request: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let mut requests = self.requests.lock().unwrap();
+                let index = requests.len();
+                requests.push(request.clone());
+                let (output, stop_reason) = if index % 2 == 0 {
+                    (
+                        vec![ResponseItem::ToolCall(ToolCall {
+                            id: ToolCallId::new(format!("catalog-cell-{index}")).unwrap(),
+                            name: ToolName::new("exec").unwrap(),
+                            arguments: json!({"source": r#"
                             const entries = ALL_TOOLS
                                 .filter(entry => entry.toolName.startsWith('catalog_'))
                                 .sort((left, right) => left.toolName.localeCompare(right.toolName));
@@ -2168,20 +2333,21 @@ async fn code_mode_only_keeps_model_tools_stable_across_third_party_catalog_chan
                             }
                             text(results);
                         "#}),
-                    })],
-                    StopReason::ToolUse,
-                )
-            } else {
-                (
-                    vec![ResponseItem::Text("done".into())],
-                    StopReason::Completed,
-                )
-            };
-            Ok(ModelResponse {
-                output,
-                usage: None,
-                billing: None,
-                stop_reason,
+                        })],
+                        StopReason::ToolUse,
+                    )
+                } else {
+                    (
+                        vec![ResponseItem::Text("done".into())],
+                        StopReason::Completed,
+                    )
+                };
+                Ok(ModelResponse {
+                    output,
+                    usage: None,
+                    billing: None,
+                    stop_reason,
+                })
             })
         }
     }
@@ -2458,8 +2624,8 @@ fn large_mcp_catalog_preserves_selectable_members_and_rejects_ambiguous_names() 
     );
 }
 
-#[test]
-fn configured_hooks_route_to_the_local_policy_revision_and_other_user_actions_are_rejected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configured_hooks_route_to_the_local_policy_revision_and_other_user_actions_are_rejected() {
     let combined = compose_test_tools(vec![
         ToolSource::local(
             Arc::new(FakeTools::new(
@@ -2479,7 +2645,12 @@ fn configured_hooks_route_to_the_local_policy_revision_and_other_user_actions_ar
     assert!(matches!(
         combined
             .policy
-            .decide(&review, &ash_async_utils::CancellationSource::new().token())
+            .decide_async(
+                None,
+                &review,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
@@ -2487,10 +2658,12 @@ fn configured_hooks_route_to_the_local_policy_revision_and_other_user_actions_ar
     assert!(
         combined
             .policy
-            .decide(
+            .decide_async(
+                None,
                 &unknown,
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
 }
@@ -2567,8 +2740,8 @@ fn capability_scope_combines_named_sets_and_exact_tools_without_category_grants(
     assert!(!code.iter().any(|name| name.as_str() == "third_party_read"));
 }
 
-#[test]
-fn artifact_picker_and_admission_share_host_authorized_membership() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn artifact_picker_and_admission_share_host_authorized_membership() {
     use ash_protocol::ArtifactIntent;
     use ash_protocol::ArtifactKind;
     use ash_protocol::ArtifactOrigin;
@@ -2626,7 +2799,7 @@ fn artifact_picker_and_admission_share_host_authorized_membership() {
         desktop: true,
         version: 1,
     };
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let check = |intent: Option<ArtifactIntent>, expected: &[&str]| {
         let scope = super::ArtifactScope {
             intent: intent.as_ref(),

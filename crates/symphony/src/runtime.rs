@@ -8,18 +8,19 @@ use crate::SyncInput;
 use crate::Workflow;
 use crate::store::SchedulerSnapshot;
 use crate::store::active;
-use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
+use ash_async_utils::runtime::Worker;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
 
 /// The profile host supplies tracker IO and Core execution; the scheduler owns dispatch policy.
 /// Repeated delivery must reconcile the frozen attempt's durable command before starting work.
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 pub trait Executor: Send + Sync + 'static {
     async fn poll(
         &self,
@@ -43,32 +44,23 @@ pub trait Executor: Send + Sync + 'static {
     fn report_error(&self, error: &str);
 }
 
-/// One profile scheduler, independent of renderer connections. Drop cancels IO and joins workers.
+/// A profile scheduler runs until its host requests shutdown.
 pub struct Runtime {
-    cancellation: CancellationSource,
-    worker: Option<JoinHandle<()>>,
+    worker: Worker,
 }
 
 impl Runtime {
-    pub fn start(store: Arc<Store>, executor: Arc<dyn Executor>) -> Result<Self, std::io::Error> {
-        let cancellation = CancellationSource::new();
-        let token = cancellation.token();
-        let worker = std::thread::Builder::new()
-            .name("ash-symphony".into())
-            .spawn(move || Scheduler::new(store, executor, token).run())?;
-        Ok(Self {
-            cancellation,
-            worker: Some(worker),
-        })
+    pub fn start(
+        runtime: &Handle,
+        store: Arc<Store>,
+        executor: Arc<dyn Executor>,
+    ) -> Result<Self, std::io::Error> {
+        let worker = Worker::spawn(runtime, |stop| Scheduler::new(store, executor, stop).run())?;
+        Ok(Self { worker })
     }
-}
 
-impl Drop for Runtime {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+    pub async fn shutdown(self) {
+        self.worker.shutdown().await;
     }
 }
 
@@ -91,37 +83,30 @@ impl<T: Send + 'static> Workers<T> {
         self.handles.is_empty()
     }
 
-    fn try_start<F: Future<Output = T>>(
-        &mut self,
-        id: &str,
-        name: &str,
-        task: impl FnOnce() -> F + Send + 'static,
-    ) -> std::io::Result<()> {
-        if self.handles.len() >= self.limit || self.handles.contains_key(id) {
-            return Ok(());
+    fn try_start(&mut self, id: &str, task: impl Future<Output = T> + Send + 'static) {
+        if self.handles.len() < self.limit && !self.handles.contains_key(id) {
+            self.handles.insert(id.to_owned(), tokio::spawn(task));
         }
-        let handle = std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || ash_async_utils::block_on(task()))?;
-        self.handles.insert(id.to_owned(), handle);
-        Ok(())
     }
 
-    fn finished(&mut self, executor: &dyn Executor) -> impl Iterator<Item = T> {
-        self.handles
-            .extract_if(.., |_, worker| worker.is_finished())
-            .filter_map(move |(id, worker)| match worker.join() {
-                Ok(result) => Some(result),
-                Err(_) => {
-                    executor.report_error(&format!("Symphony worker panicked for {id}"));
-                    None
-                }
-            })
+    async fn finished(&mut self, executor: &dyn Executor) -> Vec<T> {
+        let ready: Vec<_> = self
+            .handles
+            .extract_if(.., |_, task| task.is_finished())
+            .collect();
+        let mut results = Vec::with_capacity(ready.len());
+        for (id, task) in ready {
+            match task.await {
+                Ok(result) => results.push(result),
+                Err(error) => executor.report_error(&format!("Symphony task {id} failed: {error}")),
+            }
+        }
+        results
     }
 
-    fn join(self) {
-        for worker in self.handles.into_values() {
-            let _ = worker.join();
+    async fn join(self) {
+        for task in self.handles.into_values() {
+            let _ = task.await;
         }
     }
 }
@@ -153,43 +138,32 @@ impl Scheduler {
         }
     }
 
-    fn run(mut self) {
+    async fn run(mut self) {
         while !self.cancellation.is_cancelled() {
             // Register before reading the schedule so a concurrent submission
             // cannot slip between the due check and the wait.
             let changed = self.store.changed.listen();
-            let idle = match self.tick(now()) {
+            let idle = match self.tick(now()).await {
                 Ok(delay) => delay,
                 Err(error) => {
                     self.executor.report_error(&error.to_string());
                     None
                 }
             };
-            let deadline = std::time::Instant::now() + idle.unwrap_or(Duration::from_millis(250));
-            let wake = async {
-                match idle {
-                    Some(_) => changed.await,
-                    // Do not let the coordinator's own commits spin an active tick.
-                    None => std::future::pending().await,
-                }
-            };
-            if ash_async_utils::block_on(ash_async_utils::wait_until(
-                wake,
-                deadline,
-                &self.cancellation,
-            ))
-            .is_err()
-            {
-                break;
+            // Do not let this tick's own commits spin the active scheduler.
+            tokio::select! {
+                _ = self.cancellation.cancelled() => break,
+                _ = changed, if idle.is_some() => {},
+                _ = tokio::time::sleep(idle.unwrap_or(Duration::from_millis(250))) => {},
             }
         }
         // Runtime cancels IO before joining the coordinator.
-        self.executions.join();
-        self.polls.join();
-        self.reviews.join();
+        self.executions.join().await;
+        self.polls.join().await;
+        self.reviews.join().await;
     }
 
-    fn tick(&mut self, now: u64) -> Result<Option<Duration>, crate::Error> {
+    async fn tick(&mut self, now: u64) -> Result<Option<Duration>, crate::Error> {
         // In-flight work must be reconciled even if a control paused the workflow.
         if self.polls.is_empty()
             && self.reviews.is_empty()
@@ -201,7 +175,7 @@ impl Scheduler {
         }
         let before = self.store.scheduler_snapshot()?;
         let refreshed;
-        let inputs = if self.reconcile(now) {
+        let inputs = if self.reconcile(now).await {
             // Poll timestamps and paused workflows with active jobs may have changed.
             refreshed = self.store.scheduler_snapshot()?;
             &refreshed
@@ -221,9 +195,9 @@ impl Scheduler {
         Ok(None)
     }
 
-    fn reconcile(&mut self, now: u64) -> bool {
+    async fn reconcile(&mut self, now: u64) -> bool {
         let mut completed = false;
-        for (workflow, result) in self.polls.finished(self.executor.as_ref()) {
+        for (workflow, result) in self.polls.finished(self.executor.as_ref()).await {
             completed = true;
             let saved = match result {
                 Ok(issues) => self.store.apply_sync(&workflow, issues, now),
@@ -242,7 +216,7 @@ impl Scheduler {
                 self.executor.report_error(&message);
             }
         }
-        for (job, result) in self.reviews.finished(self.executor.as_ref()) {
+        for (job, result) in self.reviews.finished(self.executor.as_ref()).await {
             completed = true;
             let review = result.unwrap_or_else(|error| {
                 self.executor.report_error(&error);
@@ -252,7 +226,7 @@ impl Scheduler {
                 self.executor.report_error(&error.to_string());
             }
         }
-        for (job, result) in self.executions.finished(self.executor.as_ref()) {
+        for (job, result) in self.executions.finished(self.executor.as_ref()).await {
             completed = true;
             let saved = match result {
                 Ok(observation) => self.store.observe(&job, observation, now),
@@ -285,21 +259,10 @@ impl Scheduler {
             let input = inputs.sync_input(plan);
             let executor = Arc::clone(&self.executor);
             let token = self.cancellation.clone();
-            if let Err(error) = self.polls.try_start(
-                &plan.workflow.id,
-                "ash-symphony-tracker",
-                move || async move {
-                    let result = executor.poll(&workflow, &input, &token).await;
-                    (workflow, result)
-                },
-            ) && let Err(error) = self.store.poll_error(
-                &plan.workflow.id,
-                &plan.workflow.digest,
-                error.to_string().into(),
-                now,
-            ) {
-                self.executor.report_error(&error.to_string());
-            }
+            self.polls.try_start(&plan.workflow.id, async move {
+                let result = executor.poll(&workflow, &input, &token).await;
+                (workflow, result)
+            });
         }
     }
 
@@ -317,15 +280,10 @@ impl Scheduler {
                 let executor = Arc::clone(&self.executor);
                 let token = self.cancellation.clone();
                 let workflow = plan.workflow.clone();
-                if let Err(error) =
-                    self.reviews
-                        .try_start(&id, "ash-symphony-review", move || async move {
-                            let result = executor.review(&job, &workflow, &token).await;
-                            (job, result)
-                        })
-                {
-                    self.executor.report_error(&error.to_string());
-                }
+                self.reviews.try_start(&id, async move {
+                    let result = executor.review(&job, &workflow, &token).await;
+                    (job, result)
+                });
                 continue;
             }
             if (!active(job.status) && !job.cleanup_pending) || self.retry_at.contains_key(&id) {
@@ -333,25 +291,20 @@ impl Scheduler {
             }
             let executor = Arc::clone(&self.executor);
             let token = self.cancellation.clone();
-            if let Err(error) =
-                self.executions
-                    .try_start(&id, "ash-symphony-execution", move || async move {
-                        let result = if active(job.status) {
-                            executor.advance(&job, &token).await
-                        } else {
-                            executor.cleanup(&job, &token).await.map(|()| Observation {
-                                status: job.status,
-                                session_id: job.session_id.clone(),
-                                thread_id: job.thread_id.clone(),
-                                turn_id: job.turn_id.clone(),
-                                error: None,
-                            })
-                        };
-                        (job, result)
+            self.executions.try_start(&id, async move {
+                let result = if active(job.status) {
+                    executor.advance(&job, &token).await
+                } else {
+                    executor.cleanup(&job, &token).await.map(|()| Observation {
+                        status: job.status,
+                        session_id: job.session_id.clone(),
+                        thread_id: job.thread_id.clone(),
+                        turn_id: job.turn_id.clone(),
+                        error: None,
                     })
-            {
-                self.executor.report_error(&error.to_string());
-            }
+                };
+                (job, result)
+            });
         }
     }
 }

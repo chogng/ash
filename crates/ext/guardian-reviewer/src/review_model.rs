@@ -41,21 +41,12 @@ impl std::error::Error for ReviewModelError {}
 /// enforce the response budget while collecting provider output; the classifier checks it again
 /// before parsing.
 pub trait ReviewModel: Send + Sync {
-    fn complete(
-        &self,
-        request: &ReviewModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<String, ReviewModelError>;
-
-    /// Native transports return a future that can be dropped on cancellation.
-    /// The classifier isolates synchronous transports on a blocking worker.
+    /// The classifier drops this future on cancellation.
     fn complete_async<'a>(
         &'a self,
-        _request: &'a ReviewModelRequest,
-        _cancellation: &'a CancellationToken,
-    ) -> Option<ReviewFuture<'a>> {
-        None
-    }
+        request: &'a ReviewModelRequest,
+        cancellation: &'a CancellationToken,
+    ) -> ReviewFuture<'a>;
 }
 
 pub type ReviewFuture<'a> =

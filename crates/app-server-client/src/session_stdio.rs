@@ -1,32 +1,26 @@
+use super::ShutdownError;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::io::BufReader;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::ChildStdin;
-use std::process::ChildStdout;
-use std::process::Command;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::sync::mpsc::Receiver;
-use std::sync::mpsc::SyncSender;
-use std::thread;
+use tokio::io::BufReader;
+use tokio::process::ChildStdin;
+use tokio::process::ChildStdout;
+use tokio::process::Command;
+use tokio::sync::mpsc;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 use ash_app_server_protocol::protocol::common::ClientCapabilities;
 use ash_app_server_protocol::protocol::common::ClientInfo;
-use ash_app_server_protocol::protocol::initialize::InitializeParams;
-use ash_app_server_protocol::protocol::initialize::REQUIRED_SESSION_CAPABILITIES;
-use ash_app_server_protocol::protocol::initialize::ensure_protocol_compatible;
 use ash_app_server_protocol::rpc::JsonRpcId;
 use ash_app_server_protocol::rpc::JsonRpcRequest;
 use ash_app_server_protocol::rpc::JsonRpcResponse;
 use ash_app_server_transport::DEFAULT_MAX_MESSAGE_BYTES;
-use ash_app_server_transport::JsonlReader;
-use ash_app_server_transport::JsonlWriter;
+use ash_app_server_transport::read_json_line;
+use ash_app_server_transport::write_json_line;
 use serde_json::Value;
 
 use super::AppServerEvent;
@@ -40,7 +34,7 @@ use super::REQUEST_QUEUE_CAPACITY;
 use super::SessionTransport;
 use super::send_event;
 
-type PendingRequests = Arc<Mutex<BTreeMap<u64, SyncSender<Result<String, ClientError>>>>>;
+type PendingRequests = Mutex<BTreeMap<u64, oneshot::Sender<Result<String, ClientError>>>>;
 
 /// Product composition command used to start an App Server over stdin/stdout.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -119,7 +113,7 @@ impl StdioAppServerCommand {
     }
 }
 
-pub(super) fn start(
+pub(super) async fn start(
     command: StdioAppServerCommand,
     client_info: ClientInfo,
     capabilities: ClientCapabilities,
@@ -128,6 +122,7 @@ pub(super) fn start(
     process_command
         .args(command.arguments())
         .envs(command.environment().iter().cloned())
+        .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
@@ -144,238 +139,122 @@ pub(super) fn start(
     let stdout = process.stdout.take().ok_or_else(|| {
         ClientError::Transport("App Server process stdout was unavailable".into())
     })?;
-    let (commands, requests) = mpsc::sync_channel(REQUEST_QUEUE_CAPACITY);
-    let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let closing = Arc::new(AtomicBool::new(false));
-    let pending = Arc::new(Mutex::new(BTreeMap::new()));
-
-    let writer_pending = Arc::clone(&pending);
-    let writer = match thread::Builder::new()
-        .name("ash-app-server-stdio-writer".into())
-        .spawn(move || write_requests(stdin, requests, writer_pending))
-    {
-        Ok(writer) => writer,
-        Err(error) => {
-            // The failed spawn drops its closure, including stdin, before we reap.
-            let _ = process.wait();
-            return Err(ClientError::Transport(error.to_string()));
+    let (commands, requests) = mpsc::channel(REQUEST_QUEUE_CAPACITY);
+    let (sender, receiver) = mpsc::channel(EVENT_QUEUE_CAPACITY);
+    let closing = CancellationToken::new();
+    let stop = closing.clone();
+    let process_id = process.id();
+    let driver = tokio::spawn(async move {
+        let pending = PendingRequests::default();
+        // Dropping the writer sends EOF even if other request handles still exist.
+        let reason = tokio::select! {
+            biased;
+            _=stop.cancelled()=>ConnectionCloseReason::Shutdown,
+            result=write_requests(stdin,requests,&pending)=>result,
+            result=read_output(stdout,&pending,&sender)=>result,
+        };
+        let waiting = std::mem::take(&mut *pending.lock().unwrap());
+        for (_, response) in waiting {
+            let _ = response.send(Err(ClientError::Transport(
+                "App Server session is closed".into(),
+            )));
         }
-    };
-
-    let reader_pending = Arc::clone(&pending);
-    let reader_commands = commands.clone();
-    let reader_closing = Arc::clone(&closing);
-    let event_pump = match thread::Builder::new()
-        .name("ash-app-server-stdio-reader".into())
-        .spawn(move || {
-            read_output(
-                stdout,
-                reader_pending,
-                event_sender,
-                reader_commands,
-                reader_closing,
-            )
-        }) {
-        Ok(reader) => reader,
-        Err(error) => {
-            let _ = commands.send(DriverCommand::Shutdown);
-            let _ = writer.join();
-            let _ = process.wait();
-            return Err(ClientError::Transport(error.to_string()));
-        }
-    };
-
-    let client = super::AppServerClient::new(SessionTransport {
-        in_process: false,
-        commands: commands.clone(),
+        let (_, status) = tokio::join!(
+            send_event(&sender, AppServerEvent::ConnectionClosed(reason), &stop),
+            process.wait()
+        );
+        status
+            .map(|_| ())
+            .map_err(|error| ShutdownError::ProcessWait(error.to_string()))
     });
-    // Register process and driver ownership before initialization so every rejection
-    // follows the same EOF, process wait, and thread join path as a ready session.
-    let mut session = AppServerSession {
-        client,
-        events: Some(AppServerEvents {
-            receiver: event_receiver,
+    AppServerSession {
+        client: super::AppServerClient::new(SessionTransport {
+            in_process: false,
+            commands,
         }),
-        commands,
-        #[cfg(feature = "in-process")]
-        notifications: None,
+        events: Some(AppServerEvents { receiver }),
         closing,
-        driver: Some(writer),
-        event_pump: Some(event_pump),
-        process: Some(process),
-    };
-    let initialized = session.client.initialize(InitializeParams {
-        client_info,
-        capabilities,
-    });
-    let initialization = initialized.and_then(|initialized| {
-        ensure_protocol_compatible(&initialized, REQUIRED_SESSION_CAPABILITIES)
-            .map_err(|error| ClientError::Protocol(error.to_string()))
-    });
-    if let Err(error) = initialization {
-        session
-            .close_and_join()
-            .map_err(|cleanup| ClientError::Transport(format!("{error}; {cleanup}")))?;
-        return Err(error);
+        driver: Some(driver),
+        process_id,
     }
-    Ok(session)
+    .initialize(client_info, capabilities)
+    .await
 }
 
-fn write_requests(stdin: ChildStdin, requests: Receiver<DriverCommand>, pending: PendingRequests) {
-    let mut writer = JsonlWriter::new(stdin, DEFAULT_MAX_MESSAGE_BYTES);
-    while let Ok(command) = requests.recv() {
-        let DriverCommand::Request { request, response } = command else {
-            break;
-        };
-        let request_id = match request_id(&request) {
-            Ok(request_id) => request_id,
+async fn write_requests(
+    mut stdin: ChildStdin,
+    mut requests: mpsc::Receiver<DriverCommand>,
+    pending: &PendingRequests,
+) -> ConnectionCloseReason {
+    while let Some(DriverCommand { request, response }) = requests.recv().await {
+        if response.is_closed() {
+            continue;
+        }
+        let id = match request_id(&request) {
+            Ok(id) => id,
             Err(error) => {
                 let _ = response.send(Err(error));
                 continue;
             }
         };
-        let inserted = pending
-            .lock()
-            .map(|mut pending| pending.insert(request_id, response).is_none())
-            .unwrap_or(false);
-        if !inserted {
-            fail_pending(
-                &pending,
-                ClientError::Transport("App Server pending request state was unavailable".into()),
+        if pending.lock().unwrap().insert(id, response).is_some() {
+            return ConnectionCloseReason::ProtocolFailure(
+                "Duplicate pending App Server request".into(),
             );
-            return;
         }
-        if let Err(error) = writer.write_message(&request) {
-            if let Some(response) = pending
-                .lock()
-                .ok()
-                .and_then(|mut pending| pending.remove(&request_id))
-            {
+        if let Err(error) = write_json_line(&mut stdin, &request, DEFAULT_MAX_MESSAGE_BYTES).await {
+            if let Some(response) = pending.lock().unwrap().remove(&id) {
                 let _ = response.send(Err(ClientError::Transport(error.to_string())));
             }
-            fail_pending(
-                &pending,
-                ClientError::Transport("App Server process input closed".into()),
-            );
-            return;
+            return ConnectionCloseReason::DriverStopped;
         }
     }
-    fail_pending(
-        &pending,
-        ClientError::Transport("App Server session is closed".into()),
-    );
+    ConnectionCloseReason::Shutdown
 }
 
-fn read_output(
+async fn read_output(
     stdout: ChildStdout,
-    pending: PendingRequests,
-    events: SyncSender<AppServerEvent>,
-    commands: SyncSender<DriverCommand>,
-    closing: Arc<AtomicBool>,
-) {
-    #[cfg(windows)]
-    let stdout = ash_utils_pty::CancellablePipeReader::new(stdout, Arc::clone(&closing));
-    let mut reader = JsonlReader::new(BufReader::new(stdout), DEFAULT_MAX_MESSAGE_BYTES);
+    pending: &PendingRequests,
+    events: &mpsc::Sender<AppServerEvent>,
+) -> ConnectionCloseReason {
+    let mut reader = BufReader::new(stdout);
     loop {
-        let raw = match reader.read_message() {
+        let raw = match read_json_line(&mut reader, DEFAULT_MAX_MESSAGE_BYTES).await {
             Ok(Some(raw)) => raw,
-            Ok(None) => {
-                close_stream(
-                    &pending,
-                    &events,
-                    &commands,
-                    &closing,
-                    ConnectionEnd::Closed,
-                );
-                return;
-            }
-            Err(error) => {
-                close_stream(
-                    &pending,
-                    &events,
-                    &commands,
-                    &closing,
-                    ConnectionEnd::Protocol(error.to_string()),
-                );
-                return;
-            }
+            Ok(None) => return ConnectionCloseReason::DriverStopped,
+            Err(error) => return ConnectionCloseReason::ProtocolFailure(error.to_string()),
         };
         let value: Value = match serde_json::from_str(&raw) {
             Ok(value) => value,
-            Err(error) => {
-                close_stream(
-                    &pending,
-                    &events,
-                    &commands,
-                    &closing,
-                    ConnectionEnd::Protocol(error.to_string()),
-                );
-                return;
-            }
+            Err(error) => return ConnectionCloseReason::ProtocolFailure(error.to_string()),
         };
         if value.get("method").is_some() {
             if value.get("id").is_some() {
-                close_stream(
-                    &pending,
-                    &events,
-                    &commands,
-                    &closing,
-                    ConnectionEnd::Protocol("App Server sent an unsupported client request".into()),
+                return ConnectionCloseReason::ProtocolFailure(
+                    "App Server sent an unsupported client request".into(),
                 );
-                return;
             }
-            match super::notification::decode(&raw) {
-                Ok(notification) => {
-                    if !send_event(
-                        &events,
-                        AppServerEvent::Notification(notification),
-                        &closing,
-                    ) {
-                        let _ = commands.try_send(DriverCommand::Shutdown);
-                        return;
-                    }
-                }
-                Err(error) => {
-                    close_stream(
-                        &pending,
-                        &events,
-                        &commands,
-                        &closing,
-                        ConnectionEnd::Protocol(error.to_string()),
-                    );
-                    return;
-                }
+            let notification = match super::notification::decode(&raw) {
+                Ok(value) => value,
+                Err(error) => return ConnectionCloseReason::ProtocolFailure(error.to_string()),
+            };
+            if events
+                .send(AppServerEvent::Notification(notification))
+                .await
+                .is_err()
+            {
+                return ConnectionCloseReason::DriverStopped;
             }
             continue;
         }
-        let request_id = match response_id(&raw) {
-            Ok(request_id) => request_id,
-            Err(error) => {
-                close_stream(
-                    &pending,
-                    &events,
-                    &commands,
-                    &closing,
-                    ConnectionEnd::Protocol(error.to_string()),
-                );
-                return;
-            }
+        let id = match response_id(&raw) {
+            Ok(id) => id,
+            Err(error) => return ConnectionCloseReason::ProtocolFailure(error.to_string()),
         };
-        let response = pending
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.remove(&request_id));
-        let Some(response) = response else {
-            close_stream(
-                &pending,
-                &events,
-                &commands,
-                &closing,
-                ConnectionEnd::Protocol(
-                    "App Server response did not match a pending request".into(),
-                ),
+        let Some(response) = pending.lock().unwrap().remove(&id) else {
+            return ConnectionCloseReason::ProtocolFailure(
+                "App Server response did not match a pending request".into(),
             );
-            return;
         };
         let _ = response.send(Ok(raw));
     }
@@ -406,41 +285,6 @@ fn response_id(raw: &str) -> Result<u64, ClientError> {
             ClientError::Protocol("App Server response ID must be a positive integer".into()),
         ),
     }
-}
-
-fn close_stream(
-    pending: &PendingRequests,
-    events: &SyncSender<AppServerEvent>,
-    commands: &SyncSender<DriverCommand>,
-    closing: &AtomicBool,
-    end: ConnectionEnd,
-) {
-    let reason = match end {
-        ConnectionEnd::Closed if closing.load(Ordering::Acquire) => ConnectionCloseReason::Shutdown,
-        ConnectionEnd::Closed => ConnectionCloseReason::DriverStopped,
-        ConnectionEnd::Protocol(message) => ConnectionCloseReason::ProtocolFailure(message),
-    };
-    fail_pending(
-        pending,
-        ClientError::Transport("App Server process output closed".into()),
-    );
-    let _ = commands.try_send(DriverCommand::Shutdown);
-    let _ = send_event(events, AppServerEvent::ConnectionClosed(reason), closing);
-}
-
-fn fail_pending(pending: &PendingRequests, error: ClientError) {
-    let pending = pending
-        .lock()
-        .map(|mut pending| std::mem::take(&mut *pending))
-        .unwrap_or_default();
-    for (_, response) in pending {
-        let _ = response.send(Err(error.clone()));
-    }
-}
-
-enum ConnectionEnd {
-    Closed,
-    Protocol(String),
 }
 
 #[cfg(test)]

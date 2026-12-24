@@ -100,15 +100,17 @@ impl Service {
         }))
     }
 
-    fn operation(
+    async fn operation(
         &self,
         call: &ToolCall,
-        facts: Option<&ToolExecutionFacts>,
+        facts: &ToolExecutionFacts,
     ) -> Result<PluginFileOperation, CoreError> {
         let permission = permission(&self.runtime, &call.name)
             .ok_or_else(|| CoreError::Policy("unbound file operation".into()))?;
-        let provider = self.runtime.tools.prepare(call)?;
-        self.files.prepare_file(call, facts, permission, &provider)
+        let provider = self.runtime.tools.prepare_with_facts(call, facts).await?;
+        self.files
+            .prepare_file(call, facts, permission, &provider)
+            .await
     }
 }
 
@@ -117,50 +119,60 @@ impl ActionPolicyService for Service {
         self.runtime.policy.revision()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        let name = request.provenance().source_id();
-        if !self
-            .definitions
-            .iter()
-            .any(|definition| definition.name.as_str() == name)
-        {
-            return self.runtime.policy.decide(request, cancellation);
-        }
-        let tool = &self.runtime.plugin_tools[name];
-        if !tool.is_current() {
-            return Err(CoreError::Policy("File plugin is no longer active".into()));
-        }
-        let local = self.local_policy.decide(request, cancellation)?;
-        if matches!(
-            local,
-            ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
-        ) {
-            return Ok(local);
-        }
-        let plugin = tool.binding.decide(name, request);
-        if let ExecutionDecision::RunUnsandboxed { .. } = plugin {
-            // A stored plugin grant cannot authorize rewriting a document.
-            if let ExecutionDecision::AskUser(approval) = local {
-                return Ok(ExecutionDecision::AskUser(
-                    approval.require_explicit_confirmation(),
-                ));
+    fn decide_async<'a>(
+        &'a self,
+        context: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            let name = request.provenance().source_id();
+            if !self
+                .definitions
+                .iter()
+                .any(|definition| definition.name.as_str() == name)
+            {
+                return self
+                    .runtime
+                    .policy
+                    .decide_async(context, request, cancellation)
+                    .await;
             }
-            if request.file_write().is_some() {
-                return Ok(ExecutionDecision::AskUser(
-                    ApprovalRequest::new(
-                        request.action().digest().clone(),
-                        request.action().required_capabilities().clone(),
-                        "Confirm the change to the saved file",
-                    )
-                    .require_explicit_confirmation(),
-                ));
+            let tool = &self.runtime.plugin_tools[name];
+            if !tool.is_current() {
+                return Err(CoreError::Policy("File plugin is no longer active".into()));
             }
-        }
-        Ok(plugin)
+            let local = self
+                .local_policy
+                .decide_async(context, request, cancellation)
+                .await?;
+            if matches!(
+                local,
+                ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
+            ) {
+                return Ok(local);
+            }
+            let plugin = tool.binding.decide(name, request);
+            if let ExecutionDecision::RunUnsandboxed { .. } = plugin {
+                // A stored plugin grant cannot authorize rewriting a document.
+                if let ExecutionDecision::AskUser(approval) = local {
+                    return Ok(ExecutionDecision::AskUser(
+                        approval.require_explicit_confirmation(),
+                    ));
+                }
+                if request.file_write().is_some() {
+                    return Ok(ExecutionDecision::AskUser(
+                        ApprovalRequest::new(
+                            request.action().digest().clone(),
+                            request.action().required_capabilities().clone(),
+                            "Confirm the change to the saved file",
+                        )
+                        .require_explicit_confirmation(),
+                    ));
+                }
+            }
+            Ok(plugin)
+        })
     }
 }
 
@@ -181,49 +193,37 @@ impl ToolService for Service {
         }
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Ok(self.operation(call, None)?.review)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move { Ok(self.operation(call, facts).await?.review) })
     }
 
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        Ok(self.operation(call, Some(facts))?.review)
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        cancellation: &'a CancellationToken,
+        facts: &'a ToolExecutionFacts,
+        _: Arc<dyn ash_core::ToolInteractionService>,
+        _: &'a mut dyn ToolOutputSink,
+    ) -> ash_core::ToolServiceFuture<'a> {
+        Box::pin(self.execute_reviewed(call, authorization, cancellation, facts))
     }
+}
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Policy(
-            "File operations require a reviewed file target".into(),
-        ))
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
-    }
-
-    fn execute_with_facts(
+impl Service {
+    async fn execute_reviewed(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
         facts: &ToolExecutionFacts,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        let reviewed_target = || {
-            let target = self.operation(call, Some(facts))?;
+        let reviewed_target = async || {
+            let target = self.operation(call, facts).await?;
             if facts.reviewed_action()
                 != Some((target.review.action().digest(), target.review.file_write()))
                 || target.write.is_some()
@@ -235,72 +235,74 @@ impl ToolService for Service {
             }
             Ok(target)
         };
-        let target = reviewed_target()?;
+        let target = reviewed_target().await?;
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let read = target.read;
-        let stage = staging_directory().map_err(execution_error)?;
-        let input = stage.path().join("input");
-        let mut snapshots = Vec::new();
-        let mut remaining = MAX_FILE_BYTES;
         let creating = target.source_files.is_some();
         let sources = target
             .source_files
             .as_deref()
             .unwrap_or_else(|| std::slice::from_ref(&read));
-        for (index, source) in sources.iter().enumerate() {
-            cancellation
-                .check()
-                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-            let files = LocalFileSystem::from_authorization(source.authorization.clone());
-            let snapshot = files
-                .read_file_snapshot(&source.relative, remaining)
-                .map_err(execution_error)?;
-            let (args, slot) = if creating {
-                (
-                    &call.arguments["source_files"][index],
-                    stage.path().join(format!("input-{index}")),
-                )
-            } else {
-                (&call.arguments, input.clone())
-            };
-            check_revision(
-                &args["expected_sha256"],
-                &snapshot.content().revision,
-                target.write.is_some(),
-            )?;
-            let bytes = &snapshot.content().bytes;
-            remaining = remaining
-                .checked_sub(bytes.len())
-                .ok_or_else(|| CoreError::InvalidInput("File inputs exceed 64 MiB".into()))?;
-            std::fs::write(slot, bytes).map_err(execution_error)?;
-            snapshots.push((files, snapshot));
-        }
+        let (stage, input, snapshots) = crate::host_runtime::blocking(|| {
+            let stage = staging_directory().map_err(execution_error)?;
+            let input = stage.path().join("input");
+            let mut snapshots = Vec::new();
+            let mut remaining = MAX_FILE_BYTES;
+            for (index, source) in sources.iter().enumerate() {
+                cancellation
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+                let files = LocalFileSystem::from_authorization(source.authorization.clone());
+                let snapshot = files
+                    .read_file_snapshot(&source.relative, remaining)
+                    .map_err(execution_error)?;
+                let (args, slot) = if creating {
+                    (
+                        &call.arguments["source_files"][index],
+                        stage.path().join(format!("input-{index}")),
+                    )
+                } else {
+                    (&call.arguments, input.clone())
+                };
+                check_revision(
+                    &args["expected_sha256"],
+                    &snapshot.content().revision,
+                    target.write.is_some(),
+                )?;
+                let bytes = &snapshot.content().bytes;
+                remaining = remaining
+                    .checked_sub(bytes.len())
+                    .ok_or_else(|| CoreError::InvalidInput("File inputs exceed 64 MiB".into()))?;
+                std::fs::write(slot, bytes).map_err(execution_error)?;
+                snapshots.push((files, snapshot));
+            }
+            Ok::<_, CoreError>((stage, input, snapshots))
+        })?;
         let output = target.write.as_ref().map(|_| stage.path().join("output"));
-        let result = self.runtime.plugin_tools[call.name.as_str()].execute_file(
-            call,
-            authorization,
-            cancellation,
-            &input,
-            output.as_deref(),
-        )?;
+        let result = self.runtime.plugin_tools[call.name.as_str()]
+            .execute_file(call, authorization, cancellation, &input, output.as_deref())
+            .await?;
         if !matches!(
             result,
             ToolExecutionOutput::SuccessContent(_) | ToolExecutionOutput::Success(_)
         ) {
             return Ok(result);
         }
-        let modified = output
-            .as_ref()
-            .map(|_| staged_output(stage.path()))
-            .transpose()?;
-        for (source, (files, snapshot)) in sources.iter().zip(&snapshots) {
-            files
-                .validate_file_snapshot(&source.relative, snapshot)
-                .map_err(execution_error)?;
-        }
-        reviewed_target()?;
+        let modified = crate::host_runtime::blocking(|| {
+            let modified = output
+                .as_ref()
+                .map(|_| staged_output(stage.path()))
+                .transpose()?;
+            for (source, (files, snapshot)) in sources.iter().zip(&snapshots) {
+                files
+                    .validate_file_snapshot(&source.relative, snapshot)
+                    .map_err(execution_error)?;
+            }
+            Ok::<_, CoreError>(modified)
+        })?;
+        reviewed_target().await?;
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
@@ -313,15 +315,17 @@ impl ToolService for Service {
             } else {
                 FileWriteCondition::ExpectedRevision(snapshots[0].1.content().revision.clone())
             };
-            LocalFileSystem::from_authorizations(read.authorization, [write.authorization])
-                .map_err(|error| CoreError::Policy(error.to_string()))?
-                .write_file_with_condition(
-                    &write.relative,
-                    &output.content().bytes,
-                    MAX_FILE_BYTES,
-                    &condition,
-                )
-                .map_err(execution_error)?;
+            crate::host_runtime::blocking(|| {
+                LocalFileSystem::from_authorizations(read.authorization, [write.authorization])
+                    .map_err(|error| CoreError::Policy(error.to_string()))?
+                    .write_file_with_condition(
+                        &write.relative,
+                        &output.content().bytes,
+                        MAX_FILE_BYTES,
+                        &condition,
+                    )
+            })
+            .map_err(execution_error)?;
         }
         Ok(result)
     }

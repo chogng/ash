@@ -66,20 +66,20 @@ impl fmt::Display for ConnectionError {
 
 pub(crate) trait ExecConnection {
     /// Identifies a model with a confirmed unavailable connection before opening a Thread.
-    fn unavailable_model_connection(
+    async fn unavailable_model_connection(
         &mut self,
         model: Option<ash_protocol::ModelRef>,
     ) -> Option<ash_protocol::ModelRef>;
 
-    fn create_session(
+    async fn create_session(
         &mut self,
         command_id: CommandId,
         title: String,
     ) -> Result<Session, ConnectionError>;
 
-    fn read_session(&mut self, session_id: SessionId) -> Result<Session, ConnectionError>;
+    async fn read_session(&mut self, session_id: SessionId) -> Result<Session, ConnectionError>;
 
-    fn fork_thread(
+    async fn fork_thread(
         &mut self,
         command_id: CommandId,
         session_id: SessionId,
@@ -87,26 +87,26 @@ pub(crate) trait ExecConnection {
         title: String,
     ) -> Result<ThreadId, ConnectionError>;
 
-    fn read_thread(
+    async fn read_thread(
         &mut self,
         session_id: SessionId,
         thread_id: ThreadId,
     ) -> Result<Thread, ConnectionError>;
 
-    fn subscribe_thread(
+    async fn subscribe_thread(
         &mut self,
         session_id: SessionId,
         thread_id: ThreadId,
         after_sequence: u64,
     ) -> Result<ThreadSubscription, ConnectionError>;
 
-    fn unsubscribe_thread(
+    async fn unsubscribe_thread(
         &mut self,
         session_id: SessionId,
         thread_id: ThreadId,
     ) -> Result<(), ConnectionError>;
 
-    fn start_turn(
+    async fn start_turn(
         &mut self,
         command_id: CommandId,
         session_id: SessionId,
@@ -117,7 +117,7 @@ pub(crate) trait ExecConnection {
         input: Vec<InputItem>,
     ) -> Result<TurnStartResult, ConnectionError>;
 
-    fn interrupt_turn(
+    async fn interrupt_turn(
         &mut self,
         command_id: CommandId,
         session_id: SessionId,
@@ -126,9 +126,9 @@ pub(crate) trait ExecConnection {
         expected_sequence: u64,
     ) -> Result<(), ConnectionError>;
 
-    fn poll_event(&mut self, timeout: Duration) -> Result<ConnectionEvent, ConnectionError>;
+    async fn poll_event(&mut self, timeout: Duration) -> Result<ConnectionEvent, ConnectionError>;
 
-    fn close(&mut self) -> Result<(), ConnectionError>;
+    async fn close(&mut self) -> Result<(), ConnectionError>;
 }
 
 pub(crate) struct ServerConnection {
@@ -139,7 +139,7 @@ pub(crate) struct ServerConnection {
 }
 
 impl ServerConnection {
-    pub fn start_stdio(
+    pub async fn start_stdio(
         command: StdioAppServerCommand,
         client_info: ClientInfo,
         execution_root: PathBuf,
@@ -152,11 +152,12 @@ impl ServerConnection {
                 ..ClientCapabilities::default()
             },
         )
+        .await
         .map_err(|error| ConnectionError::new(error.to_string()))?;
-        Self::from_session(session, execution_root)
+        Self::from_session(session, execution_root).await
     }
 
-    fn from_session(
+    async fn from_session(
         mut session: AppServerSession,
         execution_root: PathBuf,
     ) -> Result<Self, ConnectionError> {
@@ -164,7 +165,7 @@ impl ServerConnection {
         let events = match session.take_events() {
             Ok(events) => events,
             Err(error) => {
-                let _ = session.shutdown();
+                let _ = session.shutdown().await;
                 return Err(ConnectionError::new(error.to_string()));
             }
         };
@@ -176,7 +177,7 @@ impl ServerConnection {
         })
     }
 
-    fn request_thread(
+    async fn request_thread(
         &mut self,
         params: SessionRequestParams,
         operation: &'static str,
@@ -184,6 +185,7 @@ impl ServerConnection {
         match self
             .client
             .request_session(params)
+            .await
             .map_err(|error| ConnectionError::new(error.to_string()))?
         {
             SessionRequestResult::Thread(result) => Ok(result.thread_id),
@@ -195,7 +197,7 @@ impl ServerConnection {
 }
 
 impl ExecConnection for ServerConnection {
-    fn unavailable_model_connection(
+    async fn unavailable_model_connection(
         &mut self,
         model: Option<ash_protocol::ModelRef>,
     ) -> Option<ash_protocol::ModelRef> {
@@ -204,6 +206,7 @@ impl ExecConnection for ServerConnection {
             .model_availability(ModelAvailabilityParams {
                 model: model.clone(),
             })
+            .await
             .ok()?;
         let (model, status) = match model {
             Some(model) => (Some(model), availability.selected),
@@ -222,7 +225,7 @@ impl ExecConnection for ServerConnection {
         }
     }
 
-    fn create_session(
+    async fn create_session(
         &mut self,
         command_id: CommandId,
         title: String,
@@ -242,18 +245,20 @@ impl ExecConnection for ServerConnection {
                     root: self.execution_root.clone(),
                 }),
             })
+            .await
             .map(|result| result.session)
             .map_err(|error| ConnectionError::new(error.to_string()))
     }
 
-    fn read_session(&mut self, session_id: SessionId) -> Result<Session, ConnectionError> {
+    async fn read_session(&mut self, session_id: SessionId) -> Result<Session, ConnectionError> {
         self.client
             .read_session(SessionReadParams { session_id })
+            .await
             .map(|result| result.session)
             .map_err(|error| ConnectionError::new(error.to_string()))
     }
 
-    fn fork_thread(
+    async fn fork_thread(
         &mut self,
         command_id: CommandId,
         session_id: SessionId,
@@ -271,9 +276,10 @@ impl ExecConnection for ServerConnection {
             },
             "ForkThread",
         )
+        .await
     }
 
-    fn read_thread(
+    async fn read_thread(
         &mut self,
         session_id: SessionId,
         thread_id: ThreadId,
@@ -284,11 +290,12 @@ impl ExecConnection for ServerConnection {
                 thread_id,
                 history: None,
             })
+            .await
             .map(|result| result.thread)
             .map_err(|error| ConnectionError::new(error.to_string()))
     }
 
-    fn subscribe_thread(
+    async fn subscribe_thread(
         &mut self,
         session_id: SessionId,
         thread_id: ThreadId,
@@ -301,6 +308,7 @@ impl ExecConnection for ServerConnection {
                 after_sequence,
                 history: None,
             })
+            .await
             .map(|result| ThreadSubscription {
                 thread: result.thread,
                 updates: result.updates,
@@ -308,7 +316,7 @@ impl ExecConnection for ServerConnection {
             .map_err(|error| ConnectionError::new(error.to_string()))
     }
 
-    fn unsubscribe_thread(
+    async fn unsubscribe_thread(
         &mut self,
         session_id: SessionId,
         thread_id: ThreadId,
@@ -318,10 +326,11 @@ impl ExecConnection for ServerConnection {
                 session_id,
                 thread_id,
             })
+            .await
             .map_err(|error| ConnectionError::new(error.to_string()))
     }
 
-    fn start_turn(
+    async fn start_turn(
         &mut self,
         command_id: CommandId,
         session_id: SessionId,
@@ -349,6 +358,7 @@ impl ExecConnection for ServerConnection {
                     input,
                 }),
             })
+            .await
             .map_err(|error| ConnectionError::new(error.to_string()))?
         {
             SessionRequestResult::Turn(result) => Ok(result),
@@ -358,7 +368,7 @@ impl ExecConnection for ServerConnection {
         }
     }
 
-    fn interrupt_turn(
+    async fn interrupt_turn(
         &mut self,
         command_id: CommandId,
         session_id: SessionId,
@@ -377,6 +387,7 @@ impl ExecConnection for ServerConnection {
                     turn_id,
                 },
             })
+            .await
             .map_err(|error| ConnectionError::new(error.to_string()))?
         {
             SessionRequestResult::TurnInterrupt(_) => Ok(()),
@@ -386,8 +397,8 @@ impl ExecConnection for ServerConnection {
         }
     }
 
-    fn poll_event(&mut self, timeout: Duration) -> Result<ConnectionEvent, ConnectionError> {
-        match self.events.recv_timeout(timeout) {
+    async fn poll_event(&mut self, timeout: Duration) -> Result<ConnectionEvent, ConnectionError> {
+        match self.events.recv_timeout(timeout).await {
             Ok(AppServerEvent::Notification(ServerNotification::SessionThreadUpdate(update))) => {
                 Ok(ConnectionEvent::ThreadUpdated(update))
             }
@@ -402,10 +413,11 @@ impl ExecConnection for ServerConnection {
         }
     }
 
-    fn close(&mut self) -> Result<(), ConnectionError> {
+    async fn close(&mut self) -> Result<(), ConnectionError> {
         match self.session.take() {
             Some(session) => session
                 .shutdown()
+                .await
                 .map_err(|error| ConnectionError::new(error.to_string())),
             None => Ok(()),
         }

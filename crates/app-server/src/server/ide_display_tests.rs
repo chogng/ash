@@ -9,9 +9,9 @@ use ash_protocol::TurnId;
 use core_api::TurnReceipt;
 use std::sync::Arc;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_initiator() {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let workspace = tempfile::tempdir().unwrap();
     let root = ash_file_access::Dir::open_local(workspace.path())
         .unwrap()
@@ -66,6 +66,7 @@ async fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_th
                 sequence: 1,
             })
         })
+        .await
         .unwrap();
     server
         .client_host
@@ -94,12 +95,7 @@ async fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_th
         };
         let listener = first_queue.listener();
         let respond = async {
-            let listener = tokio::task::spawn_blocking(move || {
-                assert!(listener.wait());
-                listener
-            })
-            .await
-            .unwrap();
+            assert!(listener.wait().await);
             let request = listener.drain().remove(0);
             assert_eq!(request["method"], "ide/hostRequest");
             assert_eq!(request["params"]["type"], "openReview");

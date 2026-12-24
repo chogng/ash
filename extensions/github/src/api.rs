@@ -281,14 +281,7 @@ async fn execute(
     let source = token.child_source();
     let _cancel_on_drop = source.cancel_on_drop();
     let cancellation = source.token();
-    let attempt = async {
-        if let Some(client) = http.async_client() {
-            client.send_async(&request, &cancellation, None).await
-        } else {
-            let token = cancellation.clone();
-            blocking::unblock(move || http.execute_with_cancellation(&request, &token)).await
-        }
-    };
+    let attempt = async { http.send_async(&request, &cancellation, None).await };
     let mut attempt = std::pin::pin!(attempt);
     let response = match ash_async_utils::wait_until(
         attempt.as_mut(),

@@ -23,7 +23,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
-use std::thread;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 #[cfg(feature = "cloud")]
@@ -118,7 +117,7 @@ pub enum LocalSpeechEvent {
 /// Owns capture on the user's machine, independently of the selected App Server.
 pub struct LocalSpeechSession {
     stop: Option<oneshot::Sender<()>>,
-    worker: Option<thread::JoinHandle<()>>,
+    worker: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl LocalSpeechSession {
@@ -129,26 +128,13 @@ impl LocalSpeechSession {
     ) -> Result<Self, String> {
         let (stop, mut stopped) = oneshot::channel();
         let on_event: Arc<dyn Fn(LocalSpeechEvent) + Send + Sync> = Arc::new(on_event);
-        let worker = thread::Builder::new()
-            .name("ash-local-speech".into())
-            .spawn(move || {
-                let result = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())
-                    .and_then(|runtime| {
-                        runtime.block_on(local::run_session(
-                            request,
-                            &mut stopped,
-                            mode,
-                            Arc::clone(&on_event),
-                        ))
-                    });
-                on_event(LocalSpeechEvent::Ended {
-                    error: result.err(),
-                });
-            })
-            .map_err(|error| error.to_string())?;
+        let worker = tokio::spawn(async move {
+            let result =
+                local::run_session(request, &mut stopped, mode, Arc::clone(&on_event)).await;
+            on_event(LocalSpeechEvent::Ended {
+                error: result.err(),
+            });
+        });
         Ok(Self {
             stop: Some(stop),
             worker: Some(worker),
@@ -156,14 +142,15 @@ impl LocalSpeechSession {
     }
 
     /// Stops capture and waits until its final utterance and completion events are delivered.
-    pub fn stop(&mut self) -> Result<(), String> {
+    pub async fn stop(&mut self) -> Result<(), String> {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
-        if let Some(worker) = self.worker.take() {
+        if let Some(worker) = &mut self.worker {
             worker
-                .join()
+                .await
                 .map_err(|_| "Local speech worker failed".to_owned())?;
+            self.worker.take();
         }
         Ok(())
     }
@@ -171,7 +158,9 @@ impl LocalSpeechSession {
 
 impl Drop for LocalSpeechSession {
     fn drop(&mut self) {
-        let _ = self.stop();
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
     }
 }
 
@@ -199,8 +188,9 @@ trait Recognizer: Send + Sync {
 }
 
 /// The active recognition session releases capture and finishes delivery before `stop` returns.
+#[async_trait::async_trait]
 trait RecognitionSession: Send {
-    fn stop(&mut self);
+    async fn stop(&mut self);
 }
 
 #[derive(Default)]
@@ -215,7 +205,7 @@ enum CaptureMode {
 
 struct WorkerSession {
     stop: Option<oneshot::Sender<()>>,
-    worker: Option<thread::JoinHandle<()>>,
+    worker: Option<tokio::task::JoinHandle<()>>,
     capture_mode: CaptureMode,
     cancellation: async_utils::CancellationToken,
 }
@@ -237,54 +227,45 @@ impl Recognizer for SessionRecognizer {
         let worker_cancellation = cancellation.clone();
         let local = Arc::clone(&self.local);
         let on_event: Arc<dyn Fn(DictationEvent) + Send + Sync> = Arc::from(on_event);
-        let worker = thread::Builder::new()
-            .name("ash-dictation".into())
-            .spawn(move || {
-                let result = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())
-                    .and_then(|runtime| {
-                        runtime.block_on(async {
-                            if cancellation.is_cancelled() {
-                                return Ok(());
-                            }
-                            match request {
-                                DictationRequest::Local(request) => {
-                                    local::run(
-                                        request,
-                                        &mut stopped,
-                                        Arc::clone(&on_event),
-                                        audio,
-                                        &local,
-                                        &cancellation,
-                                    )
-                                    .await
-                                }
-                                #[cfg(feature = "cloud")]
-                                DictationRequest::Cloud(request) => {
-                                    cloud::run(request, &mut stopped, on_event.as_ref(), audio)
-                                        .await
-                                }
-                                #[cfg(feature = "cloud")]
-                                DictationRequest::Subscription(request) => {
-                                    subscription::run(
-                                        request,
-                                        &mut stopped,
-                                        cancellation,
-                                        on_event.as_ref(),
-                                        audio,
-                                    )
-                                    .await
-                                }
-                            }
-                        })
-                    });
-                on_event(DictationEvent::Ended {
-                    error: result.err(),
-                });
-            })
-            .map_err(|error| error.to_string())?;
+        let worker = tokio::spawn(async move {
+            let result = async {
+                if cancellation.is_cancelled() {
+                    return Ok(());
+                }
+                match request {
+                    DictationRequest::Local(request) => {
+                        local::run(
+                            request,
+                            &mut stopped,
+                            Arc::clone(&on_event),
+                            audio,
+                            &local,
+                            &cancellation,
+                        )
+                        .await
+                    }
+                    #[cfg(feature = "cloud")]
+                    DictationRequest::Cloud(request) => {
+                        cloud::run(request, &mut stopped, on_event.as_ref(), audio).await
+                    }
+                    #[cfg(feature = "cloud")]
+                    DictationRequest::Subscription(request) => {
+                        subscription::run(
+                            request,
+                            &mut stopped,
+                            cancellation,
+                            on_event.as_ref(),
+                            audio,
+                        )
+                        .await
+                    }
+                }
+            }
+            .await;
+            on_event(DictationEvent::Ended {
+                error: result.err(),
+            });
+        });
         Ok(Box::new(WorkerSession {
             stop: Some(stop),
             worker: Some(worker),
@@ -298,8 +279,9 @@ impl Recognizer for SessionRecognizer {
     }
 }
 
+#[async_trait::async_trait]
 impl RecognitionSession for WorkerSession {
-    fn stop(&mut self) {
+    async fn stop(&mut self) {
         // PCM stop closes its producer first. Let queued audio drain before finalizing;
         // cancellation still interrupts provider acquisition or an in-flight upload.
         if matches!(self.capture_mode, CaptureMode::Device) || self.cancellation.is_cancelled() {
@@ -307,17 +289,20 @@ impl RecognitionSession for WorkerSession {
                 let _ = stop.send(());
             }
         }
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if let Some(worker) = &mut self.worker {
+            let _ = worker.await;
+            self.worker.take();
         }
         self.stop.take();
     }
 }
 
+type SessionWorker = Arc<tokio::sync::Mutex<Option<Box<dyn RecognitionSession>>>>;
+
 struct ActiveDictation {
     owner: u64,
     resource_id: String,
-    session: Option<Box<dyn RecognitionSession>>,
+    session: SessionWorker,
     cancellation: async_utils::CancellationSource,
     ended: Arc<AtomicBool>,
     outcome: Arc<Mutex<DictationOutcome>>,
@@ -358,25 +343,13 @@ impl DictationManager {
         }
     }
 
-    /// Synchronous RPC handlers use a device-query worker, independently of any capture session.
-    pub fn input_devices(
+    pub async fn input_devices(
         &self,
         executable: &std::path::Path,
     ) -> Result<Vec<voice_host::InputDevice>, String> {
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|error| error.to_string())?;
-                    runtime
-                        .block_on(voice_host::input_devices(executable))
-                        .map_err(|error| error.to_string())
-                })
-                .join()
-                .map_err(|_| "Microphone enumeration worker failed".to_owned())?
-        })
+        voice_host::input_devices(executable)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     pub fn is_active(&self) -> bool {
@@ -399,7 +372,7 @@ impl DictationManager {
         Ok(())
     }
 
-    pub fn start(
+    pub async fn start(
         &self,
         owner: u64,
         resource_id: String,
@@ -407,11 +380,12 @@ impl DictationManager {
         on_event: impl Fn(DictationEvent) + Send + Sync + 'static,
     ) -> Result<(), String> {
         self.start_with_audio(owner, resource_id, request, on_event, None)
+            .await
     }
 
     /// Starts inference for externally captured PCM16 mono 16 kHz audio.
     /// Audio is bounded per session and remains private to its owning connection.
-    pub fn start_stream(
+    pub async fn start_stream(
         &self,
         owner: u64,
         resource_id: String,
@@ -432,9 +406,10 @@ impl DictationManager {
             on_event,
             Some(mpsc::channel(capacity)),
         )
+        .await
     }
 
-    fn start_with_audio(
+    async fn start_with_audio(
         &self,
         owner: u64,
         resource_id: String,
@@ -443,20 +418,25 @@ impl DictationManager {
         audio: Option<(mpsc::Sender<Vec<i16>>, audio_input::AudioReceiver)>,
     ) -> Result<(), String> {
         Self::validate_resource_id(&resource_id)?;
+        // An ended session may still be delivering its last event. Join it without
+        // holding the state lock used by the audio producer and cancellation.
+        let previous = {
+            let active = self
+                .active
+                .lock()
+                .map_err(|_| "Dictation state unavailable")?;
+            active
+                .as_ref()
+                .filter(|s| s.ended.load(Ordering::Acquire))
+                .map(|s| Arc::clone(&s.session))
+        };
+        if let Some(previous) = previous {
+            self.finish(&previous).await?;
+        }
         let mut active = self
             .active
             .lock()
             .map_err(|_| "Dictation state unavailable")?;
-        if active.as_ref().is_some_and(|session| {
-            session.session.is_some() && session.ended.load(Ordering::Acquire)
-        }) {
-            let mut completed = active.take().expect("validated completed dictation");
-            completed
-                .session
-                .as_mut()
-                .expect("completed session")
-                .stop();
-        }
         if active.is_some() {
             return Err("The microphone is already in use for dictation".into());
         }
@@ -504,7 +484,7 @@ impl DictationManager {
         *active = Some(ActiveDictation {
             owner,
             resource_id,
-            session: Some(session),
+            session: Arc::new(tokio::sync::Mutex::new(Some(session))),
             cancellation,
             ended,
             outcome,
@@ -538,38 +518,20 @@ impl DictationManager {
 
     /// Releases the session before responding with its final text or worker failure.
     /// The Ended notification may arrive before this response, including during cancellation.
-    pub fn stop(&self, owner: u64, resource_id: &str) -> Result<Option<String>, String> {
-        let mut active = self
-            .active
-            .lock()
-            .map_err(|_| "Dictation state unavailable")?;
-        if active
-            .as_ref()
-            .is_none_or(|session| session.owner != owner || session.resource_id != resource_id)
-        {
-            return Err("Dictation session not found".into());
-        }
-        let session = active.as_mut().expect("validated active dictation");
-        session.audio.take();
-        let mut worker = session
-            .session
-            .take()
-            .ok_or("Dictation is already stopping")?;
-        let outcome = Arc::clone(&session.outcome);
-        // Keep the cancellation authority discoverable while stop waits for the upload.
-        drop(active);
-        worker.stop();
-        let mut active = self
-            .active
-            .lock()
-            .map_err(|_| "Dictation state unavailable")?;
-        if active
-            .as_ref()
-            .is_some_and(|session| session.owner == owner && session.resource_id == resource_id)
-        {
-            active.take();
-        }
-        drop(active);
+    pub async fn stop(&self, owner: u64, resource_id: &str) -> Result<Option<String>, String> {
+        let (worker, outcome) = {
+            let mut active = self
+                .active
+                .lock()
+                .map_err(|_| "Dictation state unavailable")?;
+            let session = active
+                .as_mut()
+                .filter(|session| session.owner == owner && session.resource_id == resource_id)
+                .ok_or("Dictation session not found")?;
+            session.audio.take();
+            (Arc::clone(&session.session), Arc::clone(&session.outcome))
+        };
+        self.finish(&worker).await?;
         // Ended precedes the stop response. Retain worker failures in that response so
         // clients waiting to submit a draft cannot mistake a failed download for success.
         let outcome = outcome.lock().map_err(|_| "Dictation state unavailable")?;
@@ -580,54 +542,56 @@ impl DictationManager {
     }
 
     /// Cancels capture or an in-flight upload without waiting behind the stop RPC.
-    pub fn cancel(&self, owner: u64, resource_id: &str) -> Result<(), String> {
-        let mut active = self
-            .active
-            .lock()
-            .map_err(|_| "Dictation state unavailable")?;
-        let session = active
-            .as_mut()
-            .filter(|session| session.owner == owner && session.resource_id == resource_id)
-            .ok_or("Dictation session not found")?;
-        session.cancellation.cancel();
-        session.audio.take();
-        let worker = session.session.take();
-        // If stop owns the worker, it removes this record after joining it.
-        drop(active);
-        if let Some(mut worker) = worker {
-            worker.stop();
+    pub async fn cancel(&self, owner: u64, resource_id: &str) -> Result<(), String> {
+        let worker = {
             let mut active = self
                 .active
                 .lock()
                 .map_err(|_| "Dictation state unavailable")?;
-            if active
-                .as_ref()
-                .is_some_and(|session| session.owner == owner && session.resource_id == resource_id)
-            {
-                active.take();
-            }
-        }
-        Ok(())
+            let session = active
+                .as_mut()
+                .filter(|session| session.owner == owner && session.resource_id == resource_id)
+                .ok_or("Dictation session not found")?;
+            session.cancellation.cancel();
+            session.audio.take();
+            Arc::clone(&session.session)
+        };
+        self.finish(&worker).await
     }
 
-    pub fn close(&self, owner: u64) {
-        let Ok(mut active) = self.active.lock() else {
-            return;
-        };
-        let mut session = if active
-            .as_ref()
-            .is_some_and(|session| session.owner == owner)
-        {
-            active.take()
-        } else {
-            None
-        };
-        if let Some(session) = session.as_mut() {
+    pub async fn close(&self, owner: u64) {
+        let worker = {
+            let Ok(mut active) = self.active.lock() else {
+                return;
+            };
+            let Some(session) = active.as_mut().filter(|session| session.owner == owner) else {
+                return;
+            };
             session.cancellation.cancel();
-            if let Some(worker) = session.session.as_mut() {
-                worker.stop();
-            }
+            session.audio.take();
+            Arc::clone(&session.session)
+        };
+        let _ = self.finish(&worker).await;
+    }
+
+    /// A cancelled waiter leaves the worker available for another stop or close.
+    async fn finish(&self, worker: &SessionWorker) -> Result<(), String> {
+        let mut running = worker.lock().await;
+        if let Some(session) = running.as_mut() {
+            session.stop().await;
+            running.take();
         }
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| "Dictation state unavailable")?;
+        if active
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(&current.session, worker))
+        {
+            active.take();
+        }
+        Ok(())
     }
 }
 

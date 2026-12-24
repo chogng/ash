@@ -17,7 +17,7 @@ struct RecordingTransport {
 }
 
 impl JsonRpcTransport for RecordingTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         self.requests
             .lock()
             .expect("request log is not poisoned")
@@ -28,8 +28,8 @@ impl JsonRpcTransport for RecordingTransport {
     }
 }
 
-#[test]
-fn invalid_complete_tui_candidate_is_rejected_before_config_update() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_complete_tui_candidate_is_rejected_before_config_update() {
     let mut config = empty_config_snapshot();
     config
         .tui
@@ -52,6 +52,7 @@ fn invalid_complete_tui_candidate_is_rejected_before_config_update() {
             status_line: crate::status::StatusLineSettings::default(),
         },
     )
+    .await
     .err()
     .unwrap();
     assert_eq!(
@@ -61,8 +62,8 @@ fn invalid_complete_tui_candidate_is_rejected_before_config_update() {
     assert!(requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn feature_editors_reject_invalid_siblings_before_config_update() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feature_editors_reject_invalid_siblings_before_config_update() {
     for editor in ["theme", "keybindings", "statusLine"] {
         let mut config = empty_config_snapshot();
         config
@@ -76,6 +77,7 @@ fn feature_editors_reject_invalid_siblings_before_config_update() {
         });
         let error = match editor {
             "theme" => crate::theme::set_preference(&mut client, "ash-code-light".into())
+                .await
                 .err()
                 .unwrap()
                 .to_string(),
@@ -87,6 +89,7 @@ fn feature_editors_reject_invalid_siblings_before_config_update() {
                     kind: crate::keymap_setup::KeymapEditKind::ClearUser,
                 },
             )
+            .await
             .err()
             .unwrap(),
             "statusLine" => crate::status::execute(
@@ -97,6 +100,7 @@ fn feature_editors_reject_invalid_siblings_before_config_update() {
                     enabled: false,
                 }),
             )
+            .await
             .err()
             .unwrap(),
             _ => unreachable!(),
@@ -111,8 +115,8 @@ fn feature_editors_reject_invalid_siblings_before_config_update() {
     }
 }
 
-#[test]
-fn advisor_model_selection_updates_global_config() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn advisor_model_selection_updates_global_config() {
     let mut current = empty_config_snapshot();
     current.revision = 4;
     let advisor = ash_protocol::AdvisorConfig::new(ash_protocol::ModelRef::new(
@@ -137,7 +141,9 @@ fn advisor_model_selection_updates_global_config() {
         ]),
     });
     let crate::config::Event::AdvisorSaved(_, _) =
-        super::execute(&mut client, super::Command::SetAdvisor(Some(advisor))).unwrap()
+        super::execute(&mut client, super::Command::SetAdvisor(Some(advisor)))
+            .await
+            .unwrap()
     else {
         panic!("expected refreshed settings")
     };
@@ -165,8 +171,8 @@ fn advisor_model_selection_updates_global_config() {
     assert!(requests[2]["params"].get("model").is_none());
 }
 
-#[test]
-fn advisor_off_command_preserves_the_selected_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn advisor_off_command_preserves_the_selected_model() {
     let mut current = empty_config_snapshot();
     current.revision = 4;
     current.advisor = Some(ash_protocol::AdvisorConfig::new(
@@ -192,7 +198,9 @@ fn advisor_off_command_preserves_the_selected_model() {
             response(5, serde_json::json!({"providers":[]})),
         ]),
     });
-    super::execute(&mut client, super::Command::SelectAdvisor("off".into())).unwrap();
+    super::execute(&mut client, super::Command::SelectAdvisor("off".into()))
+        .await
+        .unwrap();
     let requests = requests.lock().unwrap();
     assert_eq!(requests[2]["method"], "config/update");
     assert_eq!(requests[2]["params"]["advisor"]["enabled"], false);
@@ -202,8 +210,8 @@ fn advisor_off_command_preserves_the_selected_model() {
     );
 }
 
-#[test]
-fn advisor_model_command_selects_a_configured_provider_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn advisor_model_command_selects_a_configured_provider_model() {
     use ash_app_server_protocol::protocol::model::{ModelCatalogEntry, ModelListResult};
     use ash_protocol::{AdvisorConfig, ModelCapabilities, ModelId, ModelRef, ProviderId};
 
@@ -292,6 +300,7 @@ fn advisor_model_command_selects_a_configured_provider_model() {
         &mut client,
         super::Command::SelectAdvisor("openai/reviewer".into()),
     )
+    .await
     .unwrap();
     let requests = requests.lock().unwrap();
     assert_eq!(requests[3]["method"], "config/update");
@@ -302,8 +311,8 @@ fn advisor_model_command_selects_a_configured_provider_model() {
     );
 }
 
-#[test]
-fn issue_config_write_uses_its_backend_contract_without_changing_tui_preferences() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn issue_config_write_uses_its_backend_contract_without_changing_tui_preferences() {
     let mut current = empty_config_snapshot();
     current.revision = 2;
     current.issues.auto_refresh_minutes = 30;
@@ -326,6 +335,7 @@ fn issue_config_write_uses_its_backend_contract_without_changing_tui_preferences
             config: current.issues.clone(),
         },
     )
+    .await
     .unwrap();
     let requests = requests.lock().unwrap();
     assert_eq!(
@@ -344,8 +354,8 @@ fn issue_config_write_uses_its_backend_contract_without_changing_tui_preferences
     assert!(requests[0]["params"].get("model").is_none());
 }
 
-#[test]
-fn probing_unsaved_values_does_not_write_configuration_or_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probing_unsaved_values_does_not_write_configuration_or_credentials() {
     for operation in [crate::config::provider::Operation::Test] {
         let current = empty_config_snapshot();
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -392,6 +402,7 @@ fn probing_unsaved_values_does_not_write_configuration_or_credentials() {
                 operation,
             },
         )
+        .await
         .unwrap();
         assert_eq!(result.unwrap().unwrap_err(), "Check the API key");
         let requests = requests.lock().unwrap();
@@ -424,8 +435,8 @@ fn response(id: u64, result: serde_json::Value) -> String {
     .to_string()
 }
 
-#[test]
-fn probe_transport_failure_returns_without_writing_or_refreshing() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probe_transport_failure_returns_without_writing_or_refreshing() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut client = AppServerClient::new(RecordingTransport {
         requests: requests.clone(),
@@ -451,13 +462,14 @@ fn probe_transport_failure_returns_without_writing_or_refreshing() {
             key: None,
             operation: crate::config::provider::Operation::Test,
         },
-    );
+    )
+    .await;
     assert!(result.is_err());
     assert_eq!(requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn custom_provider_saves_settings_and_key_separately_then_refreshes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_provider_saves_settings_and_key_separately_then_refreshes() {
     let config = ash_app_server_protocol::protocol::config::ProviderConfigDto {
         model_acceleration: Default::default(),
         ultra_models: Default::default(),
@@ -528,6 +540,7 @@ fn custom_provider_saves_settings_and_key_separately_then_refreshes() {
             operation: crate::config::provider::Operation::Save,
         }),
     )
+    .await
     .unwrap();
     assert!(matches!(result, super::Event::Connection(reply) if reply.result.is_ok()));
     let requests = requests.lock().unwrap();
@@ -543,8 +556,8 @@ fn custom_provider_saves_settings_and_key_separately_then_refreshes() {
     assert_eq!(requests[2]["params"]["connection"], "custom-one");
 }
 
-#[test]
-fn rejected_connection_update_does_not_send_key_or_report_saved() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_connection_update_does_not_send_key_or_report_saved() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut client = AppServerClient::new(RecordingTransport {
         requests: requests.clone(), responses: VecDeque::from([
@@ -576,13 +589,14 @@ fn rejected_connection_update_does_not_send_key_or_report_saved() {
             operation: crate::config::provider::Operation::Save,
         }),
     )
+    .await
     .unwrap();
     assert!(matches!(result, super::Event::Connection(reply) if reply.result.is_err()));
     assert_eq!(requests.lock().unwrap().len(), 2);
 }
 
-#[test]
-fn saving_keys_targets_the_exact_connection_and_leaves_activation_to_the_backend() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saving_keys_targets_the_exact_connection_and_leaves_activation_to_the_backend() {
     let id = "openai";
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut client = AppServerClient::new(RecordingTransport {
@@ -598,7 +612,9 @@ fn saving_keys_targets_the_exact_connection_and_leaves_activation_to_the_backend
         ]),
     });
     let edit = crate::config::ProviderApiKeyEdit::new(id.into(), "fixture-key".into());
-    let update = super::set_provider_api_key(&mut client, edit).unwrap();
+    let update = super::set_provider_api_key(&mut client, edit)
+        .await
+        .unwrap();
     assert_eq!(update.provider, id);
     assert_eq!(update.models, Some(Ok(0)));
     let requests = requests.lock().unwrap();
@@ -621,8 +637,8 @@ fn saving_keys_targets_the_exact_connection_and_leaves_activation_to_the_backend
     assert_eq!(requests[1]["params"], serde_json::json!({"connection":id}));
 }
 
-#[test]
-fn failed_model_discovery_does_not_report_api_key_save_as_failed() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_model_discovery_does_not_report_api_key_save_as_failed() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut client = AppServerClient::new(RecordingTransport {
         requests,
@@ -643,12 +659,13 @@ fn failed_model_discovery_does_not_report_api_key_save_as_failed() {
         &mut client,
         crate::config::ProviderApiKeyEdit::new("xai".into(), "fixture-key".into()),
     )
+    .await
     .unwrap();
     assert_eq!(update.models, Some(Err("Authentication".into())));
 }
 
-#[test]
-fn saving_unchanged_connection_with_no_model_still_configures_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saving_unchanged_connection_with_no_model_still_configures_provider() {
     let mut current = empty_config_snapshot();
     let config = ash_app_server_protocol::protocol::config::ProviderConfigDto {
         model_acceleration: Default::default(),
@@ -696,6 +713,7 @@ fn saving_unchanged_connection_with_no_model_still_configures_provider() {
             operation: crate::config::provider::Operation::Save,
         }),
     )
+    .await
     .unwrap();
     assert!(matches!(result, super::Event::Connection(reply) if reply.result.is_ok()));
     let requests = requests.lock().unwrap();
@@ -713,8 +731,8 @@ fn saving_unchanged_connection_with_no_model_still_configures_provider() {
     );
 }
 
-#[test]
-fn config_reset_saves_with_revision_and_preserves_other_values() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn config_reset_saves_with_revision_and_preserves_other_values() {
     let mut current = empty_config_snapshot();
     current.revision = 7;
     let mut terminal = crate::config::TerminalSettings::default();
@@ -757,7 +775,9 @@ fn config_reset_saves_with_revision_and_preserves_other_values() {
         ]),
     });
     let crate::config::Event::Updated(result) =
-        super::execute(&mut client, super::Command::Edit(edit)).unwrap()
+        super::execute(&mut client, super::Command::Edit(edit))
+            .await
+            .unwrap()
     else {
         panic!("expected refreshed settings")
     };
@@ -779,8 +799,8 @@ fn config_reset_saves_with_revision_and_preserves_other_values() {
     assert!(params.get("model").is_none());
 }
 
-#[test]
-fn memories_toggle_updates_backend_features_and_preserves_other_overrides() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn memories_toggle_updates_backend_features_and_preserves_other_overrides() {
     let mut current = empty_config_snapshot();
     current.features = features::resolve(
         &[
@@ -813,6 +833,7 @@ fn memories_toggle_updates_backend_features_and_preserves_other_overrides() {
             },
         },
     )
+    .await
     .unwrap();
     let requests = requests.lock().unwrap();
     assert_eq!(requests[0]["method"], "config/update");
@@ -823,8 +844,8 @@ fn memories_toggle_updates_backend_features_and_preserves_other_overrides() {
     assert!(requests[0]["params"].get("tui").is_none());
 }
 
-#[test]
-fn git_settings_update_only_the_shared_git_section() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_settings_update_only_the_shared_git_section() {
     let mut current = empty_config_snapshot();
     current.revision = 7;
     current.git.autofetch = ash_app_server_protocol::protocol::config::GitAutoFetchModeDto::All;
@@ -854,6 +875,7 @@ fn git_settings_update_only_the_shared_git_section() {
             },
         }),
     )
+    .await
     .unwrap() else {
         panic!("expected refreshed settings");
     };

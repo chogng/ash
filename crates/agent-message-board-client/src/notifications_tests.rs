@@ -1,10 +1,8 @@
 use super::*;
 use crate::AccessToken;
 use agent_message_board::Scope;
-use http_client::HttpBodySink;
 use http_client::HttpClient;
 use http_client::HttpClientError;
-use http_client::HttpRequest;
 use http_client::HttpResponse;
 use protocol::SessionId;
 use protocol::ThreadId;
@@ -36,32 +34,36 @@ struct Transport {
     closed: mpsc::Sender<TurnId>,
 }
 impl HttpClient for Transport {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        let body: &[u8] = if request.url().ends_with("/members") {
-            b"\"registered-board-tree-credential-32\""
-        } else {
-            b"{\"count\":0,\"through\":0,\"notices\":[]}"
-        };
-        Ok(HttpResponse::new(200, vec![], body.to_vec()))
-    }
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        token: &async_utils::CancellationToken,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        let watch: NotificationWatch = serde_json::from_slice(request.body()).unwrap();
-        sink.emit(b"event: ready\ndata: {}\n\n")?;
-        self.opened.send(watch.clone()).unwrap();
-        while !token.is_cancelled() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        self.closed.send(watch.turn_id).unwrap();
-        Err(HttpClientError::Transport("cancelled".into()))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a http_client::HttpRequest,
+        token: &'a http_client::CancellationToken,
+        sink: Option<&'a mut (dyn http_client::HttpBodySink + Send)>,
+    ) -> http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    let watch: NotificationWatch = serde_json::from_slice(request.body()).unwrap();
+                    sink.emit(b"event: ready\ndata: {}\n\n")?;
+                    self.opened.send(watch.clone()).unwrap();
+                    token.cancelled().await;
+                    self.closed.send(watch.turn_id).unwrap();
+                    Err(HttpClientError::Transport("cancelled".into()))
+                }
+                None => {
+                    let body: &[u8] = if request.url().ends_with("/members") {
+                        b"\"registered-board-tree-credential-32\""
+                    } else {
+                        b"{\"count\":0,\"through\":0,\"notices\":[]}"
+                    };
+                    Ok(HttpResponse::new(200, vec![], body.to_vec()))
+                }
+            }
+        })
     }
 }
-#[test]
-fn committed_turn_lifecycle_cancels_receivers_before_the_next_turn() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn committed_turn_lifecycle_cancels_receivers_before_the_next_turn() {
     let scope = Scope {
         session: SessionId::new("s").unwrap(),
         root: ThreadId::new("r").unwrap(),

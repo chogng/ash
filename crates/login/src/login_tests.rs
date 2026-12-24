@@ -29,12 +29,13 @@ struct FakeMetadataRefresher {
     calls: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl AccountMetadataRefresher for FakeMetadataRefresher {
     fn provider_id(&self) -> &'static str {
         "chatgpt-subscription"
     }
 
-    fn refresh_account(
+    async fn refresh_account(
         &self,
         _: &str,
         _: &ash_async_utils::CancellationToken,
@@ -45,16 +46,17 @@ impl AccountMetadataRefresher for FakeMetadataRefresher {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for FakeKimiDriver {
     fn provider_id(&self) -> &'static str {
         "kimi-subscription"
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         Ok(self.account.lock().unwrap().clone())
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         assert_eq!(request.method, LoginMethod::KimiDeviceCode);
         Ok(BeginLogin::DeviceCode {
             login_id: request.login_id,
@@ -63,50 +65,52 @@ impl InteractiveLoginDriver for FakeKimiDriver {
         })
     }
 
-    fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
         *self.account.lock().unwrap() = None;
         Ok(())
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for UnavailableDriver {
     fn provider_id(&self) -> &'static str {
         "chatgpt-subscription"
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         Err(LoginError::new(
             LoginErrorKind::Unavailable,
             "provider is unavailable",
         ))
     }
 
-    fn begin(&self, _: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, _: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         Err(LoginError::new(
             LoginErrorKind::Unavailable,
             "provider is unavailable",
         ))
     }
 
-    fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         Ok(CancelLoginOutcome::NotFound)
     }
 
-    fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
         Ok(())
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for FakeDriver {
     fn provider_id(&self) -> &'static str {
         "chatgpt-subscription"
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         let account = self.account.lock().unwrap().clone();
         let gate = self.read_gate.lock().unwrap().take();
@@ -119,7 +123,7 @@ impl InteractiveLoginDriver for FakeDriver {
         Ok(account)
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         self.active.lock().unwrap().push(request.login_id.clone());
         Ok(match request.method {
             LoginMethod::OpenAiChatGptBrowser => BeginLogin::Browser {
@@ -144,7 +148,7 @@ impl InteractiveLoginDriver for FakeDriver {
         })
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let mut active = self.active.lock().unwrap();
         let Some(index) = active.iter().position(|candidate| candidate == login_id) else {
             return Ok(CancelLoginOutcome::NotFound);
@@ -153,7 +157,7 @@ impl InteractiveLoginDriver for FakeDriver {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
         *self.account.lock().unwrap() = None;
         Ok(())
     }
@@ -190,14 +194,17 @@ fn account() -> AccountSnapshot {
     }
 }
 
-#[test]
-fn browser_login_completion_updates_redacted_state_and_emits_events() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_login_completion_updates_redacted_state_and_emits_events() {
     let driver = Arc::new(FakeDriver::default());
-    let service = LoginService::new(driver).unwrap();
+    let service = LoginService::new(driver).await.unwrap();
     let events = Arc::new(RecordedEvents::default());
     service.install_events(events.clone()).unwrap();
 
-    let started = service.begin(LoginMethod::OpenAiChatGptBrowser).unwrap();
+    let started = service
+        .begin(LoginMethod::OpenAiChatGptBrowser)
+        .await
+        .unwrap();
     let login_id = started.login_id().clone();
     service
         .complete(CompleteLogin {
@@ -213,8 +220,8 @@ fn browser_login_completion_updates_redacted_state_and_emits_events() {
     assert_eq!(events.accounts.lock().unwrap().as_slice(), &[state]);
 }
 
-#[test]
-fn remote_metadata_refresh_updates_only_the_current_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_metadata_refresh_updates_only_the_current_account() {
     let driver = Arc::new(FakeDriver::default());
     *driver.account.lock().unwrap() = Some(account());
     let kimi = Arc::new(FakeKimiDriver::default());
@@ -238,6 +245,7 @@ fn remote_metadata_refresh_updates_only_the_current_account() {
     assert_eq!(
         service
             .refresh_providers(&["chatgpt-subscription"])
+            .await
             .unwrap()
             .accounts,
         vec![account()]
@@ -251,6 +259,7 @@ fn remote_metadata_refresh_updates_only_the_current_account() {
             "other-account",
             &cancellation.token(),
         )
+        .await
         .unwrap_err();
     assert_eq!(error.kind(), LoginErrorKind::NotFound);
     assert_eq!(refresher.calls.load(Ordering::Relaxed), 0);
@@ -261,52 +270,69 @@ fn remote_metadata_refresh_updates_only_the_current_account() {
             "acct_redacted",
             &cancellation.token(),
         )
+        .await
         .unwrap();
     assert_eq!(refresher.calls.load(Ordering::Relaxed), 1);
     assert_eq!(state.accounts.len(), 1);
     assert_eq!(state.accounts[0].plan.as_deref(), Some("pro"));
     assert_eq!(events.accounts.lock().unwrap().as_slice(), &[state]);
-    assert_eq!(service.refresh().unwrap().accounts.len(), 2);
+    assert_eq!(service.refresh().await.unwrap().accounts.len(), 2);
 }
 
-#[test]
-fn cancellation_is_scoped_to_one_active_login() {
-    let service = LoginService::new(Arc::new(FakeDriver::default())).unwrap();
-    let started = service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_is_scoped_to_one_active_login() {
+    let service = LoginService::new(Arc::new(FakeDriver::default()))
+        .await
+        .unwrap();
+    let started = service
+        .begin(LoginMethod::OpenAiChatGptDeviceCode)
+        .await
+        .unwrap();
 
     assert_eq!(
-        service.cancel(started.login_id()).unwrap(),
+        service.cancel(started.login_id()).await.unwrap(),
         CancelLoginOutcome::Cancelled
     );
     assert_eq!(
-        service.cancel(started.login_id()).unwrap(),
+        service.cancel(started.login_id()).await.unwrap(),
         CancelLoginOutcome::NotFound
     );
 }
 
-#[test]
-fn deferred_service_reads_the_provider_once_before_using_its_projection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deferred_service_reads_the_provider_once_before_using_its_projection() {
     let driver = Arc::new(FakeDriver::default());
     *driver.account.lock().unwrap() = Some(account());
     let service = LoginService::deferred(driver.clone());
 
     assert_eq!(driver.reads.load(Ordering::Relaxed), 0);
-    assert_eq!(service.read_or_refresh().unwrap().accounts, vec![account()]);
-    assert_eq!(service.read_or_refresh().unwrap().accounts, vec![account()]);
+    assert_eq!(
+        service.read_or_refresh().await.unwrap().accounts,
+        vec![account()]
+    );
+    assert_eq!(
+        service.read_or_refresh().await.unwrap().accounts,
+        vec![account()]
+    );
     assert_eq!(driver.reads.load(Ordering::Relaxed), 1);
 }
 
-#[test]
-fn multiple_provider_drivers_keep_independent_accounts_and_route_by_method() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn multiple_provider_drivers_keep_independent_accounts_and_route_by_method() {
     let openai: Arc<dyn InteractiveLoginDriver> = Arc::new(FakeDriver::default());
     let kimi: Arc<dyn InteractiveLoginDriver> = Arc::new(FakeKimiDriver::default());
-    let service = LoginService::new_with_drivers([openai, kimi]).unwrap();
+    let service = LoginService::new_with_drivers([openai, kimi])
+        .await
+        .unwrap();
     assert_eq!(
-        service.logout_provider("chatgpt-subscription").unwrap(),
+        service
+            .logout_provider("chatgpt-subscription")
+            .await
+            .unwrap(),
         LogoutOutcome::AlreadyLoggedOut
     );
 
-    let started = service.begin(LoginMethod::KimiDeviceCode).unwrap();
+    let started = service.begin(LoginMethod::KimiDeviceCode).await.unwrap();
     let kimi_account = AccountSnapshot {
         account: AccountRef {
             provider: "kimi-subscription".into(),
@@ -330,14 +356,14 @@ fn multiple_provider_drivers_keep_independent_accounts_and_route_by_method() {
 
     assert_eq!(service.read().unwrap().accounts, vec![kimi_account]);
     assert_eq!(
-        service.logout_provider("kimi-subscription").unwrap(),
+        service.logout_provider("kimi-subscription").await.unwrap(),
         LogoutOutcome::LoggedOut
     );
     assert!(service.read().unwrap().accounts.is_empty());
 }
 
-#[test]
-fn one_unavailable_provider_does_not_hide_another_provider_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_unavailable_provider_does_not_hide_another_provider_account() {
     let kimi = Arc::new(FakeKimiDriver::default());
     let kimi_account = AccountSnapshot {
         account: AccountRef {
@@ -357,7 +383,7 @@ fn one_unavailable_provider_does_not_hide_another_provider_account() {
     let service = LoginService::deferred_with_drivers([unavailable, kimi_driver]).unwrap();
 
     assert_eq!(
-        service.read_or_refresh().unwrap().accounts,
+        service.read_or_refresh().await.unwrap().accounts,
         vec![kimi_account]
     );
 }
@@ -367,7 +393,7 @@ fn delayed_refresh(
     service: &Arc<LoginService>,
 ) -> (
     std::sync::mpsc::SyncSender<()>,
-    std::thread::JoinHandle<AccountState>,
+    tokio::task::JoinHandle<AccountState>,
 ) {
     let (entered, waiting) = std::sync::mpsc::sync_channel(1);
     let (release, receiver) = std::sync::mpsc::sync_channel(1);
@@ -376,20 +402,23 @@ fn delayed_refresh(
         release: receiver,
     });
     let service = Arc::clone(service);
-    let read = std::thread::spawn(move || service.refresh().unwrap());
+    let read = tokio::spawn(async move { service.refresh().await.unwrap() });
     waiting
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap();
     (release, read)
 }
 
-#[test]
-fn refresh_started_before_login_cannot_erase_the_completed_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_started_before_login_cannot_erase_the_completed_account() {
     let driver = Arc::new(FakeDriver::default());
-    let service = Arc::new(LoginService::new(driver.clone()).unwrap());
+    let service = Arc::new(LoginService::new(driver.clone()).await.unwrap());
     let events = Arc::new(RecordedEvents::default());
     service.install_events(events.clone()).unwrap();
-    let started = service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap();
+    let started = service
+        .begin(LoginMethod::OpenAiChatGptDeviceCode)
+        .await
+        .unwrap();
     let (release, read) = delayed_refresh(&driver, &service);
     *driver.account.lock().unwrap() = Some(account());
     service
@@ -400,42 +429,42 @@ fn refresh_started_before_login_cannot_erase_the_completed_account() {
         .unwrap();
     let completed = service.read().unwrap();
     release.send(()).unwrap();
-    assert_eq!(read.join().unwrap(), completed);
+    assert_eq!(read.await.unwrap(), completed);
     assert_eq!(events.accounts.lock().unwrap().as_slice(), &[completed]);
 }
 
-#[test]
-fn refresh_started_before_logout_cannot_restore_the_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_started_before_logout_cannot_restore_the_account() {
     let driver = Arc::new(FakeDriver::default());
     *driver.account.lock().unwrap() = Some(account());
-    let service = Arc::new(LoginService::new(driver.clone()).unwrap());
+    let service = Arc::new(LoginService::new(driver.clone()).await.unwrap());
     let (release, read) = delayed_refresh(&driver, &service);
-    assert_eq!(service.logout().unwrap(), LogoutOutcome::LoggedOut);
+    assert_eq!(service.logout().await.unwrap(), LogoutOutcome::LoggedOut);
     let logged_out = service.read().unwrap();
     release.send(()).unwrap();
-    assert_eq!(read.join().unwrap(), logged_out);
+    assert_eq!(read.await.unwrap(), logged_out);
     assert!(logged_out.accounts.is_empty());
 }
 
-#[test]
-fn refresh_cannot_overwrite_a_later_read_or_provider_update() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_cannot_overwrite_a_later_read_or_provider_update() {
     for update in [false, true] {
         let driver = Arc::new(FakeDriver::default());
-        let service = Arc::new(LoginService::new(driver.clone()).unwrap());
+        let service = Arc::new(LoginService::new(driver.clone()).await.unwrap());
         let (release, read) = delayed_refresh(&driver, &service);
         *driver.account.lock().unwrap() = Some(account());
         let current = if update {
             service.update_account(account()).unwrap()
         } else {
-            service.refresh().unwrap()
+            service.refresh().await.unwrap()
         };
         release.send(()).unwrap();
-        assert_eq!(read.join().unwrap(), current);
+        assert_eq!(read.await.unwrap(), current);
     }
 }
 
-#[test]
-fn refresh_discards_only_the_provider_changed_during_the_read() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_discards_only_the_provider_changed_during_the_read() {
     let driver = Arc::new(FakeDriver::default());
     let kimi = Arc::new(FakeKimiDriver::default());
     let service = Arc::new(
@@ -443,6 +472,7 @@ fn refresh_discards_only_the_provider_changed_during_the_read() {
             driver.clone() as Arc<dyn InteractiveLoginDriver>,
             kimi.clone() as Arc<dyn InteractiveLoginDriver>,
         ])
+        .await
         .unwrap(),
     );
     let mut kimi_account = account();
@@ -451,23 +481,27 @@ fn refresh_discards_only_the_provider_changed_during_the_read() {
     let (release, read) = delayed_refresh(&driver, &service);
     let updated = service.update_account(account()).unwrap();
     release.send(()).unwrap();
-    let result = read.join().unwrap();
+    let result = read.await.unwrap();
     assert_eq!(result.accounts, vec![account(), kimi_account]);
     assert_eq!(result.revision, updated.revision + 1);
 }
 
-#[test]
-fn cancelled_login_never_runs_a_late_provider_credential_commit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_login_never_runs_a_late_provider_credential_commit() {
     let driver = Arc::new(FakeDriver::default());
-    let service = LoginService::new(driver).unwrap();
-    let started = service.begin(LoginMethod::OpenAiChatGptDeviceCode).unwrap();
-    service.cancel(started.login_id()).unwrap();
+    let service = LoginService::new(driver).await.unwrap();
+    let started = service
+        .begin(LoginMethod::OpenAiChatGptDeviceCode)
+        .await
+        .unwrap();
+    service.cancel(started.login_id()).await.unwrap();
     let committed = std::sync::atomic::AtomicBool::new(false);
     let failure = service
-        .complete_with(started.login_id().clone(), || {
+        .complete_with(started.login_id().clone(), async {
             committed.store(true, Ordering::SeqCst);
             LoginCompletionOutcome::Succeeded { account: account() }
         })
+        .await
         .unwrap_err();
     assert_eq!(failure.kind(), LoginErrorKind::NotFound);
     assert!(!committed.load(Ordering::SeqCst));

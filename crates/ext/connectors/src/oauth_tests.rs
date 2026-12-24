@@ -22,8 +22,9 @@ struct TestProvider {
     revocations: Mutex<usize>,
 }
 
+#[async_trait::async_trait]
 impl ConnectorOAuthProvider for TestProvider {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
@@ -37,7 +38,7 @@ impl ConnectorOAuthProvider for TestProvider {
         Ok(url.to_string())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthExchangeRequest<'_>,
@@ -53,7 +54,7 @@ impl ConnectorOAuthProvider for TestProvider {
         })
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
@@ -68,7 +69,7 @@ impl ConnectorOAuthProvider for TestProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRevokeRequest,
@@ -108,8 +109,8 @@ fn fixture() -> (
     (oauth, connector_id, secrets, provider)
 }
 
-#[test]
-fn oauth_pkce_callback_publishes_only_provider_validated_account_and_secret_reference() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oauth_pkce_callback_publishes_only_provider_validated_account_and_secret_reference() {
     let (oauth, connector_id, secrets, provider) = fixture();
     let expected_generation = oauth.credentials.authority().snapshot().generation();
     let authorization = oauth
@@ -120,6 +121,7 @@ fn oauth_pkce_callback_publishes_only_provider_validated_account_and_secret_refe
             connection_generation: ConnectorConnectionGeneration::new(1),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     assert!(matches!(
         oauth
@@ -147,6 +149,7 @@ fn oauth_pkce_callback_publishes_only_provider_validated_account_and_secret_refe
             state: SecretValue::new(state.into_bytes()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
         })
+        .await
         .unwrap();
 
     assert!(provider.verifier.lock().unwrap().is_some());
@@ -173,13 +176,13 @@ fn oauth_pkce_callback_publishes_only_provider_validated_account_and_secret_refe
     );
 }
 
-#[test]
-fn refresh_replaces_the_opaque_secret_without_changing_connection_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_replaces_the_opaque_secret_without_changing_connection_authority() {
     let (oauth, connector_id, secrets, _) = fixture();
-    complete_oauth(&oauth, &connector_id);
+    complete_oauth(&oauth, &connector_id).await;
     let before = oauth.credentials.authority().snapshot().generation();
 
-    oauth.refresh(&connector_id).unwrap();
+    oauth.refresh(&connector_id).await.unwrap();
 
     assert_eq!(
         oauth.credentials.authority().snapshot().generation(),
@@ -214,10 +217,10 @@ fn refresh_replaces_the_opaque_secret_without_changing_connection_authority() {
     );
 }
 
-#[test]
-fn remote_revoke_completes_before_local_disconnect_and_secret_cleanup() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_revoke_completes_before_local_disconnect_and_secret_cleanup() {
     let (oauth, connector_id, secrets, _) = fixture();
-    complete_oauth(&oauth, &connector_id);
+    complete_oauth(&oauth, &connector_id).await;
     let expected_generation = oauth.credentials.authority().snapshot().generation();
 
     let result = oauth
@@ -226,6 +229,7 @@ fn remote_revoke_completes_before_local_disconnect_and_secret_cleanup() {
             expected_generation,
             connector_id.clone(),
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -251,10 +255,10 @@ fn remote_revoke_completes_before_local_disconnect_and_secret_cleanup() {
     );
 }
 
-#[test]
-fn stale_revoke_is_rejected_before_the_provider_sees_the_credential() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stale_revoke_is_rejected_before_the_provider_sees_the_credential() {
     let (oauth, connector_id, _, provider) = fixture();
-    complete_oauth(&oauth, &connector_id);
+    complete_oauth(&oauth, &connector_id).await;
 
     let error = oauth
         .revoke_and_disconnect(
@@ -262,6 +266,7 @@ fn stale_revoke_is_rejected_before_the_provider_sees_the_credential() {
             crate::ConnectorSnapshotGeneration::new(0),
             connector_id.clone(),
         )
+        .await
         .unwrap_err();
 
     assert_eq!(error.kind(), ConnectorOAuthErrorKind::InvalidRequest);
@@ -279,7 +284,7 @@ fn stale_revoke_is_rejected_before_the_provider_sees_the_credential() {
     ));
 }
 
-fn complete_oauth(oauth: &ConnectorOAuthService, connector_id: &ConnectorId) {
+async fn complete_oauth(oauth: &ConnectorOAuthService, connector_id: &ConnectorId) {
     let authorization = oauth
         .start(ConnectorOAuthStartRequest {
             command_id: ConnectorCommandId::new("oauth-complete-helper").unwrap(),
@@ -288,6 +293,7 @@ fn complete_oauth(oauth: &ConnectorOAuthService, connector_id: &ConnectorId) {
             connection_generation: ConnectorConnectionGeneration::new(1),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     let state = Url::parse(&authorization.authorization_url)
         .unwrap()
@@ -303,11 +309,12 @@ fn complete_oauth(oauth: &ConnectorOAuthService, connector_id: &ConnectorId) {
             state: SecretValue::new(state.into_bytes()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
         })
+        .await
         .unwrap();
 }
 
-#[test]
-fn oauth_state_mismatch_consumes_attempt_and_revokes_readiness() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oauth_state_mismatch_consumes_attempt_and_revokes_readiness() {
     let (oauth, connector_id, _, _) = fixture();
     let authorization = oauth
         .start(ConnectorOAuthStartRequest {
@@ -317,6 +324,7 @@ fn oauth_state_mismatch_consumes_attempt_and_revokes_readiness() {
             connection_generation: ConnectorConnectionGeneration::new(1),
             redirect_uri: "http://localhost:49152/callback".into(),
         })
+        .await
         .unwrap();
 
     let error = oauth
@@ -326,6 +334,7 @@ fn oauth_state_mismatch_consumes_attempt_and_revokes_readiness() {
             state: SecretValue::new(b"wrong-state".to_vec()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
         })
+        .await
         .unwrap_err();
 
     assert_eq!(error.kind(), ConnectorOAuthErrorKind::StateMismatch);
@@ -342,8 +351,8 @@ fn oauth_state_mismatch_consumes_attempt_and_revokes_readiness() {
     ));
 }
 
-#[test]
-fn oauth_cancel_consumes_the_exact_attempt_and_revokes_connecting_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oauth_cancel_consumes_the_exact_attempt_and_revokes_connecting_state() {
     let (oauth, connector_id, _, _) = fixture();
     let authorization = oauth
         .start(ConnectorOAuthStartRequest {
@@ -353,6 +362,7 @@ fn oauth_cancel_consumes_the_exact_attempt_and_revokes_connecting_state() {
             connection_generation: ConnectorConnectionGeneration::new(1),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
 
     oauth.cancel(&authorization.flow_id).unwrap();
@@ -374,8 +384,8 @@ fn oauth_cancel_consumes_the_exact_attempt_and_revokes_connecting_state() {
     );
 }
 
-#[test]
-fn oauth_callback_rejects_a_changed_connector_definition_before_exchange() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oauth_callback_rejects_a_changed_connector_definition_before_exchange() {
     let (oauth, connector_id, _, provider) = fixture();
     let authorization = oauth
         .start(ConnectorOAuthStartRequest {
@@ -385,6 +395,7 @@ fn oauth_callback_rejects_a_changed_connector_definition_before_exchange() {
             connection_generation: ConnectorConnectionGeneration::new(1),
             redirect_uri: "http://127.0.0.1:49152/callback".into(),
         })
+        .await
         .unwrap();
     oauth
         .credentials
@@ -415,6 +426,7 @@ fn oauth_callback_rejects_a_changed_connector_definition_before_exchange() {
             state: SecretValue::new(state.into_bytes()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
         })
+        .await
         .unwrap_err();
 
     assert_eq!(error.kind(), ConnectorOAuthErrorKind::InvalidRequest);

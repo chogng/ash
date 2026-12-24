@@ -75,14 +75,20 @@ impl Attachments {
         Ok(reference)
     }
 
-    pub fn import_remote_url(&self, url: &str) -> Result<ImageAttachmentRef, AttachmentError> {
+    pub async fn import_remote_url(
+        self: &Arc<Self>,
+        url: &str,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<ImageAttachmentRef, AttachmentError> {
         let bytes = self
             .remote
             .as_ref()
             .ok_or(AttachmentError::RemoteUnavailable)?
-            .fetch(url)?;
+            .fetch(url, cancellation)
+            .await?;
         let media_type = image_media_type(&bytes).ok_or(AttachmentError::Corrupt)?;
-        self.import_bytes(bytes, media_type)
+        let attachments = Arc::clone(self);
+        process_media(move || attachments.import_bytes(bytes, media_type)).await
     }
 
     pub fn verify(&self, reference: &ImageAttachmentRef) -> Result<(), AttachmentError> {
@@ -276,9 +282,9 @@ fn prompt_policy(mode: PromptImageMode) -> PromptImagePolicy {
     }
 }
 
-pub(super) async fn process_media(
-    operation: impl FnOnce() -> Result<String, AttachmentError> + Send + 'static,
-) -> Result<String, AttachmentError> {
+pub(super) async fn process_media<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, AttachmentError> + Send + 'static,
+) -> Result<T, AttachmentError> {
     // Bound both decoded memory and pending CPU work independently of Tokio I/O.
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let permit = SLOTS

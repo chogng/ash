@@ -25,34 +25,32 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn unary_provider_services_return_final_results_without_requesting_a_stream() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unary_provider_services_return_final_results_without_requesting_a_stream() {
     struct UnaryInvoker;
     impl ModelInvoker for UnaryInvoker {
         fn output_transport(&self) -> ash_protocol::ModelOutputTransport {
             ash_protocol::ModelOutputTransport::Unary
         }
 
-        fn invoke_with_cancellation(
-            &self,
-            _: &ModelRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ModelResponse, ModelProviderError> {
-            Ok(ModelResponse {
-                output: vec![ResponseItem::Text("complete".into())],
-                usage: None,
-                billing: None,
-                stop_reason: StopReason::Completed,
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ModelRequest,
+            _: &'a ash_async_utils::CancellationToken,
+            sink: Option<&'a mut dyn ash_model_provider::ModelEventSink>,
+        ) -> ash_model_provider::ModelFuture<'a> {
+            Box::pin(async move {
+                if let Some(_) = sink {
+                    panic!("a declared unary provider must use its complete operation")
+                } else {
+                    Ok(ModelResponse {
+                        output: vec![ResponseItem::Text("complete".into())],
+                        usage: None,
+                        billing: None,
+                        stop_reason: StopReason::Completed,
+                    })
+                }
             })
-        }
-
-        fn stream_with_cancellation(
-            &self,
-            _: &ModelRequest,
-            _: &ash_async_utils::CancellationToken,
-            _: &mut dyn ash_model_provider::ModelEventSink,
-        ) -> Result<ModelResponse, ModelProviderError> {
-            panic!("a declared unary provider must use its complete operation")
         }
     }
     struct NoDeltas;
@@ -62,13 +60,14 @@ fn unary_provider_services_return_final_results_without_requesting_a_stream() {
         }
     }
     let service = ProviderModelService::new(Arc::new(UnaryInvoker));
-    let response = core_api::ModelService::stream(
+    let response = core_api::ModelService::execute_async(
         &service,
         core_api::ModelSelection::ConfiguredDefault,
         &ModelRequest::text("hello"),
         &ash_async_utils::CancellationSource::new().token(),
-        &mut NoDeltas,
+        Some(&mut NoDeltas),
     )
+    .await
     .unwrap();
     assert_eq!(response.text(), "complete");
 }
@@ -266,28 +265,30 @@ impl ModelInvoker for RecoveringOverflowProviderInvoker {
         ash_protocol::ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-        _: &mut dyn ash_model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        match self.invocations.fetch_add(1, Ordering::Relaxed) {
-            0 => Err(ApiError::ContextOverflow("raw overflow response".into()).into()),
-            1 => Ok(ModelResponse {
-                output: vec![ResponseItem::Text("provider checkpoint".into())],
-                usage: None,
-                billing: None,
-                stop_reason: StopReason::Completed,
-            }),
-            2 => Ok(ModelResponse {
-                output: vec![ResponseItem::Text("recovered answer".into())],
-                usage: None,
-                billing: None,
-                stop_reason: StopReason::Completed,
-            }),
-            _ => panic!("provider overflow recovery invoked the model more than three times"),
-        }
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn ash_model_provider::ModelEventSink>,
+    ) -> ash_model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            match self.invocations.fetch_add(1, Ordering::Relaxed) {
+                0 => Err(ApiError::ContextOverflow("raw overflow response".into()).into()),
+                1 => Ok(ModelResponse {
+                    output: vec![ResponseItem::Text("provider checkpoint".into())],
+                    usage: None,
+                    billing: None,
+                    stop_reason: StopReason::Completed,
+                }),
+                2 => Ok(ModelResponse {
+                    output: vec![ResponseItem::Text("recovered answer".into())],
+                    usage: None,
+                    billing: None,
+                    stop_reason: StopReason::Completed,
+                }),
+                _ => panic!("provider overflow recovery invoked the model more than three times"),
+            }
+        })
     }
 }
 
@@ -296,18 +297,20 @@ impl ModelInvoker for FailingProviderInvoker {
         ash_protocol::ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        _: &ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-        _: &mut dyn ash_model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        self.invocations.fetch_add(1, Ordering::Relaxed);
-        Err(match self.failure {
-            ProviderFailure::Auth => ApiError::AuthFailed("raw auth response".into()).into(),
-            ProviderFailure::InvalidResponse => {
-                ApiError::InvalidResponse("raw invalid response".into()).into()
-            }
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn ash_model_provider::ModelEventSink>,
+    ) -> ash_model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            self.invocations.fetch_add(1, Ordering::Relaxed);
+            Err(match self.failure {
+                ProviderFailure::Auth => ApiError::AuthFailed("raw auth response".into()).into(),
+                ProviderFailure::InvalidResponse => {
+                    ApiError::InvalidResponse("raw invalid response".into()).into()
+                }
+            })
         })
     }
 }

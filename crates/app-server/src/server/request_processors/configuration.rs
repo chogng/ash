@@ -131,7 +131,7 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
     fn codebase_semantic_service(
         &self,
     ) -> Option<std::sync::Arc<ash_codebase::CodebaseSemanticService>>;
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
@@ -145,7 +145,7 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
-    fn reconcile_codebase_runtime(
+    async fn reconcile_codebase_runtime(
         &self,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig);
@@ -321,14 +321,17 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn config_read(&self) -> Result<Value, RpcError> {
+    pub(super) async fn config_read(&self) -> Result<Value, RpcError> {
         let mut snapshot = self
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
             .read_snapshot()?;
         if let Some(runtime) = &self.provider_runtime {
-            match runtime.preferred_connections(&snapshot.values.connections) {
+            match runtime
+                .preferred_connections(&snapshot.values.connections)
+                .await
+            {
                 Ok(selected) => {
                     snapshot.values.active_connections = selected
                         .iter()
@@ -370,7 +373,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         ))
     }
 
-    pub(super) fn tool_search_configure(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn tool_search_configure(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ToolSearchConfigureParams = decode(params)?;
         let config = tool_search_config_from_dto(params.mode, params.embedding_model)?;
         let store = self
@@ -382,7 +385,8 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             &config,
             &snapshot.values.providers,
             self.semantic_model_provider.as_ref(),
-        );
+        )
+        .await;
         if let ToolSearchEmbeddingStatus::Unavailable { reason, .. } = resolution.status {
             log::warn!("Tool Search embedding readiness probe rejected configuration: {reason}");
             return Err(RpcError::new(
@@ -398,7 +402,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn config_update(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn config_update(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ConfigUpdateParams = decode(params)?;
         let store = self
             .config
@@ -416,13 +420,15 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             None
         };
         if model_switch_requested
-            && let HookEventDecision::Deny { reason } =
-                self.context.emit_hook_event(&HookEventRequest {
+            && let HookEventDecision::Deny { reason } = self
+                .context
+                .emit_hook_event(&HookEventRequest {
                     event: HookEvent::PreModelSwitch,
                     scope: HookEventScope::User,
                     subject: model_target.clone(),
                     tool_name: None,
-                })?
+                })
+                .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
@@ -468,17 +474,23 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             && outcome.disposition == ConfigCommandDisposition::Updated
             && model_before != store.read_snapshot()?.values.model
         {
-            let _ = self.context.emit_hook_event(&HookEventRequest {
-                event: HookEvent::PostModelSwitch,
-                scope: HookEventScope::User,
-                subject: model_target,
-                tool_name: None,
-            });
+            let _ = self
+                .context
+                .emit_hook_event(&HookEventRequest {
+                    event: HookEvent::PostModelSwitch,
+                    scope: HookEventScope::User,
+                    subject: model_target,
+                    tool_name: None,
+                })
+                .await;
         }
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn grep_index_disable_and_delete(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn grep_index_disable_and_delete(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: GrepIndexDisableAndDeleteParams = decode(params)?;
         let (search, dir) = self.context.grep_index_context()?;
         let store = self
@@ -518,6 +530,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .environment_runtime_control()
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?
             .reconcile_grep_backend(backend)
+            .await
             .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         let deletion = search
             .clear_index(&dir, &ash_async_utils::CancellationSource::new().token())
@@ -585,6 +598,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         }
         self.context
             .reconcile_codebase_runtime()
+            .await
             .map_err(|_| RpcError::new(-32092, AppServerErrorName::CodebaseOperationFailed))?;
         result(&config_command_result(outcome))
     }
@@ -628,7 +642,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn provider_configure(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn provider_configure(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ProviderConfigureParams = decode(params)?;
         let provider = provider_config_from_dto(params.config)?;
         let store = self
@@ -654,6 +668,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         })?;
         self.context
             .reconcile_codebase_runtime()
+            .await
             .map_err(|_| RpcError::new(-32092, AppServerErrorName::CodebaseOperationFailed))?;
         result(&config_command_result(outcome))
     }

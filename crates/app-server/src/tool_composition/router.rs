@@ -138,6 +138,7 @@ impl ToolRouter {
     }
 }
 
+#[async_trait::async_trait]
 impl ToolService for ToolRouter {
     fn bind_session_parameters(&self, catalog: &mut ModelToolCatalogSnapshot) {
         for owner in &self.routes.owners {
@@ -300,7 +301,7 @@ impl ToolService for ToolRouter {
         Ok((call, binding))
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         call: &ToolCall,
         uri: &str,
@@ -308,7 +309,7 @@ impl ToolService for ToolRouter {
     ) -> Result<ash_protocol::ToolOutputArtifact, CoreError> {
         let (_, runtime) = self.runtime(call)?;
         match runtime {
-            ToolRoute::Service(service) => service.read_resource(call, uri, cancellation),
+            ToolRoute::Service(service) => service.read_resource(call, uri, cancellation).await,
             ToolRoute::Executor(_) => Err(CoreError::Execution(
                 "this tool executor cannot read resources".into(),
             )),
@@ -455,31 +456,25 @@ impl ToolService for ToolRouter {
         }
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        let (_, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => service.prepare(call),
-            ToolRoute::Executor(executor) => executor.prepare(call),
-        }
-    }
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if !facts.allows_tool(&call.name) {
+                return Err(CoreError::Policy(format!(
+                    "Tool '{}' is outside the current capability scope",
+                    call.name
+                )));
+            }
 
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        if !facts.allows_tool(&call.name) {
-            return Err(CoreError::Policy(format!(
-                "Tool '{}' is outside the current capability scope",
-                call.name
-            )));
-        }
-
-        let (_, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => service.prepare_with_facts(call, facts),
-            ToolRoute::Executor(executor) => executor.prepare_with_facts(call, facts),
-        }
+            let (_, runtime) = self.runtime(call)?;
+            match runtime {
+                ToolRoute::Service(service) => service.prepare_with_facts(call, facts).await,
+                ToolRoute::Executor(executor) => executor.prepare_with_facts(call, facts).await,
+            }
+        })
     }
 
     fn review_evidence(&self, call: &ToolCall) -> Result<Vec<ReviewEvidence>, CoreError> {
@@ -487,97 +482,6 @@ impl ToolService for ToolRouter {
         match runtime {
             ToolRoute::Service(service) => service.review_evidence(call),
             ToolRoute::Executor(executor) => executor.evidence(call),
-        }
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if let Some(result) = self.execute_mcp_search(call, authorization, cancellation, None) {
-            return result;
-        }
-        let (_, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => service.execute(call, authorization, cancellation),
-            ToolRoute::Executor(_) => Err(CoreError::Execution(
-                "ToolExecutor invocation requires durable execution facts".into(),
-            )),
-        }
-    }
-
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if let Some(result) = self.execute_mcp_search(call, authorization, cancellation, None) {
-            return result;
-        }
-        let (_, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => {
-                service.execute_streaming(call, authorization, cancellation, sink)
-            }
-            ToolRoute::Executor(_) => Err(CoreError::Execution(
-                "ToolExecutor invocation requires durable execution facts".into(),
-            )),
-        }
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if let Some(result) =
-            self.execute_mcp_search(call, authorization, cancellation, Some(facts))
-        {
-            return result;
-        }
-        let (binding, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => {
-                service.execute_with_facts(call, authorization, cancellation, facts)
-            }
-            ToolRoute::Executor(executor) => executor.execute(
-                binding,
-                call,
-                authorization,
-                cancellation,
-                facts,
-                &mut NoopToolOutputSink,
-            ),
-        }
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        if let Some(result) =
-            self.execute_mcp_search(call, authorization, cancellation, Some(facts))
-        {
-            return result;
-        }
-        let (binding, runtime) = self.runtime(call)?;
-        match runtime {
-            ToolRoute::Service(service) => {
-                service.execute_streaming_with_facts(call, authorization, cancellation, facts, sink)
-            }
-            ToolRoute::Executor(executor) => {
-                executor.execute(binding, call, authorization, cancellation, facts, sink)
-            }
         }
     }
 
@@ -618,32 +522,5 @@ impl ToolService for ToolRouter {
                 }
             }
         })
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        interactions: Arc<dyn ash_core::ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_async(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            interactions,
-            sink,
-        ))
-    }
-}
-
-struct NoopToolOutputSink;
-
-impl ToolOutputSink for NoopToolOutputSink {
-    fn emit(&mut self, _: ash_protocol::ToolOutputStream, _: String) -> Result<(), CoreError> {
-        Ok(())
     }
 }

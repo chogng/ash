@@ -18,6 +18,7 @@ use std::sync::Arc;
 #[test]
 fn interrupted_turn_rejects_cell_registration_after_cleanup() {
     let broker = CodeModeBroker::new(
+        tokio::runtime::Handle::current(),
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),

@@ -5,7 +5,6 @@ use std::sync::Mutex;
 use ash_http_client::HttpClient;
 use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;
-use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use ash_utils_image::PromptImageMode;
 use ash_utils_image::PromptImagePolicy;
@@ -137,8 +136,8 @@ fn forged_reference_metadata_is_rejected_on_read() {
     assert!(service.materialize_data_url(&reference).is_err());
 }
 
-#[test]
-fn remote_redirects_are_revalidated_without_forwarding_credentials() {
+#[tokio::test]
+async fn remote_redirects_are_revalidated_without_forwarding_credentials() {
     let client = Arc::new(ScriptedHttpClient::new(vec![
         HttpResponse::new(
             302,
@@ -152,7 +151,13 @@ fn remote_redirects_are_revalidated_without_forwarding_credentials() {
     ]));
     let fetcher = SafeRemoteImageFetcher::with_client(client.clone());
 
-    let bytes = crate::RemoteImageFetcher::fetch(&fetcher, "https://example.test/start").unwrap();
+    let bytes = crate::RemoteImageFetcher::fetch(
+        &fetcher,
+        "https://example.test/start",
+        &ash_async_utils::CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
 
     assert!(!bytes.is_empty());
     let requests = client.requests.lock().unwrap();
@@ -160,8 +165,8 @@ fn remote_redirects_are_revalidated_without_forwarding_credentials() {
     assert_eq!(requests[1], "https://cdn.example.test/image.png");
 }
 
-#[test]
-fn remote_https_redirect_cannot_downgrade_or_include_credentials() {
+#[tokio::test]
+async fn remote_https_redirect_cannot_downgrade_or_include_credentials() {
     let client = Arc::new(ScriptedHttpClient::new(vec![HttpResponse::new(
         302,
         vec![HttpHeader::new("location", "http://example.test/image.png")],
@@ -169,16 +174,29 @@ fn remote_https_redirect_cannot_downgrade_or_include_credentials() {
     )]));
     let fetcher = SafeRemoteImageFetcher::with_client(client.clone());
 
-    assert!(crate::RemoteImageFetcher::fetch(&fetcher, "https://example.test/start").is_err());
     assert!(
-        crate::RemoteImageFetcher::fetch(&fetcher, "https://user:secret@example.test/image.png")
-            .is_err()
+        crate::RemoteImageFetcher::fetch(
+            &fetcher,
+            "https://example.test/start",
+            &ash_async_utils::CancellationSource::new().token()
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        crate::RemoteImageFetcher::fetch(
+            &fetcher,
+            "https://user:secret@example.test/image.png",
+            &ash_async_utils::CancellationSource::new().token()
+        )
+        .await
+        .is_err()
     );
     assert_eq!(client.requests.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn remote_urls_reject_nonstandard_and_cross_scheme_ports() {
+#[tokio::test]
+async fn remote_urls_reject_nonstandard_and_cross_scheme_ports() {
     let client = Arc::new(ScriptedHttpClient::new(Vec::new()));
     let fetcher = SafeRemoteImageFetcher::with_client(client.clone());
 
@@ -187,7 +205,15 @@ fn remote_urls_reject_nonstandard_and_cross_scheme_ports() {
         "https://example.test:80/image.png",
         "https://example.test:8443/image.png",
     ] {
-        assert!(crate::RemoteImageFetcher::fetch(&fetcher, url).is_err());
+        assert!(
+            crate::RemoteImageFetcher::fetch(
+                &fetcher,
+                url,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
+            .is_err()
+        );
     }
     assert!(client.requests.lock().unwrap().is_empty());
 }
@@ -215,13 +241,25 @@ impl ScriptedHttpClient {
 }
 
 impl HttpClient for ScriptedHttpClient {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push(request.url().to_owned());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop()
-            .ok_or_else(|| HttpClientError::Transport("script exhausted".into()))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.url().to_owned());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop()
+                .ok_or_else(|| HttpClientError::Transport("script exhausted".into()))
+        })
     }
 }
 

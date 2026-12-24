@@ -40,8 +40,13 @@ struct QueryEnhancement {
 
 struct SemanticEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for SemanticEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()

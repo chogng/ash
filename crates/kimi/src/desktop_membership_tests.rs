@@ -1,6 +1,6 @@
 use super::*;
 use ash_async_utils::CancellationSource;
-use ash_client::{ClientError, ClientResponse};
+use ash_client::ClientResponse;
 use ash_secrets::MemorySecretStore;
 use serde_json::json;
 use std::sync::Arc;
@@ -39,15 +39,23 @@ struct Transport<F>(F);
 impl<F: Fn(&ClientRequest) -> (u16, serde_json::Value) + Send + Sync> OperationClient
     for Transport<F>
 {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        assert!(request.request().rejects_redirects());
-        assert_eq!(request.retry_policy(), RetryPolicy::never());
-        let (status, body) = (self.0)(request);
-        Ok(ClientResponse::new(
-            status,
-            Vec::new(),
-            body.to_string().into_bytes(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            assert!(sink.is_none());
+            assert!(request.request().rejects_redirects());
+            assert_eq!(request.retry_policy(), RetryPolicy::never());
+            let (status, body) = (self.0)(request);
+            Ok(ClientResponse::new(
+                status,
+                Vec::new(),
+                body.to_string().into_bytes(),
+            ))
+        })
     }
 }
 
@@ -85,16 +93,17 @@ fn member(request: &ClientRequest, token: &str) -> (u16, serde_json::Value) {
     }
 }
 
-fn read(desktop: &KimiDesktop, client: &dyn OperationClient) -> DesktopUsage {
+async fn read(desktop: &KimiDesktop, client: &dyn OperationClient) -> DesktopUsage {
     desktop
         .read_usage(client, &CancellationSource::new().token())
+        .await
         .unwrap()
 }
 
-#[test]
-fn reference_mode_recovers_on_desktop_sign_in_without_importing_tokens() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reference_mode_recovers_on_desktop_sign_in_without_importing_tokens() {
     let (dir, desktop) = fixture(&access("user", 1));
-    let expired = read(&desktop, &Transport(gateway));
+    let expired = read(&desktop, &Transport(gateway)).await;
     assert_eq!(
         expired.membership_error,
         Some(KimiErrorKind::Authentication)
@@ -107,7 +116,8 @@ fn reference_mode_recovers_on_desktop_sign_in_without_importing_tokens() {
     let usage = read(
         &desktop,
         &Transport(|req: &ClientRequest| member(req, &fresh)),
-    );
+    )
+    .await;
     assert_eq!(usage.plan.as_deref(), Some("Free"));
     assert_eq!(usage.monthly.unwrap().amount_used_ratio, 0.0);
     assert!(usage.total.is_none());
@@ -115,6 +125,7 @@ fn reference_mode_recovers_on_desktop_sign_in_without_importing_tokens() {
     assert_eq!(
         desktop
             .set_membership_renewal(&old.scope, true)
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::AccountChanged
@@ -122,23 +133,23 @@ fn reference_mode_recovers_on_desktop_sign_in_without_importing_tokens() {
     assert!(desktop.stored_membership().unwrap().is_none());
 }
 
-#[test]
-fn mismatched_work_and_web_logins_never_send_a_membership_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mismatched_work_and_web_logins_never_send_a_membership_request() {
     let (dir, desktop) = fixture(&access("another", now_epoch_seconds() + 3600));
     for config in [
         web(&access("another", now_epoch_seconds() + 3600), "work"),
         web(&access("user", now_epoch_seconds() + 3600), "other-key"),
     ] {
         fs::write(dir.path().join("config.json"), config).unwrap();
-        let usage = read(&desktop, &Transport(gateway));
+        let usage = read(&desktop, &Transport(gateway)).await;
         assert!(usage.membership_error.is_some());
         assert!(usage.renewal.is_none());
         assert!(desktop.is_ready());
     }
 }
 
-#[test]
-fn membership_failure_preserves_model_access_and_partial_results() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn membership_failure_preserves_model_access_and_partial_results() {
     let token = access("user", now_epoch_seconds() + 3600);
     let (_dir, desktop) = fixture(&token);
     for status in [401, 503] {
@@ -153,7 +164,8 @@ fn membership_failure_preserves_model_access_and_partial_results() {
                 }
                 member(req, &token)
             }),
-        );
+        )
+        .await;
         assert_eq!(usage.plan.as_deref(), Some("Free"));
         assert_eq!(
             usage.membership_error,
@@ -168,17 +180,18 @@ fn membership_failure_preserves_model_access_and_partial_results() {
     }
 }
 
-#[test]
-fn concurrent_reads_rotate_once_only_after_opt_in_and_sign_out_clears_ash_copy() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_reads_rotate_once_only_after_opt_in_and_sign_out_clears_ash_copy() {
     let initial = access("user", now_epoch_seconds() + 35);
     let (dir, desktop) = fixture(&initial);
     let usage = read(
         &desktop,
         &Transport(|req: &ClientRequest| member(req, &initial)),
-    );
+    )
+    .await;
     let scope = usage.renewal.unwrap().scope;
     assert!(desktop.stored_membership().unwrap().is_none());
-    desktop.set_membership_renewal(&scope, true).unwrap();
+    desktop.set_membership_renewal(&scope, true).await.unwrap();
     let count = AtomicUsize::new(0);
     let next = access("user", now_epoch_seconds() + 3600);
     let transport = Transport(|req: &ClientRequest| {
@@ -197,17 +210,14 @@ fn concurrent_reads_rotate_once_only_after_opt_in_and_sign_out_clears_ash_copy()
         }
         member(req, &next)
     });
-    std::thread::scope(|threads| {
-        for _ in 0..3 {
-            threads.spawn(|| {
-                let usage = read(&desktop, &transport);
-                assert!(usage.renewal.unwrap().enabled);
-                assert_eq!(usage.plan.as_deref(), Some("Free"));
-            });
-        }
-    });
+    let check = async || {
+        let usage = read(&desktop, &transport).await;
+        assert!(usage.renewal.unwrap().enabled);
+        assert_eq!(usage.plan.as_deref(), Some("Free"));
+    };
+    tokio::join!(check(), check(), check());
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    desktop.set_membership_renewal(&scope, true).unwrap();
+    desktop.set_membership_renewal(&scope, true).await.unwrap();
     assert_eq!(
         desktop
             .stored_membership()
@@ -217,11 +227,11 @@ fn concurrent_reads_rotate_once_only_after_opt_in_and_sign_out_clears_ash_copy()
             .refresh_token,
         "refresh-2"
     );
-    desktop.set_membership_renewal(&scope, false).unwrap();
+    desktop.set_membership_renewal(&scope, false).await.unwrap();
     assert!(desktop.stored_membership().unwrap().is_none());
-    desktop.set_membership_renewal(&scope, true).unwrap();
-    desktop.set_reuse_enabled(false).unwrap();
-    assert!(desktop.set_membership_renewal(&scope, true).is_err());
+    desktop.set_membership_renewal(&scope, true).await.unwrap();
+    desktop.set_reuse_enabled(false).await.unwrap();
+    assert!(desktop.set_membership_renewal(&scope, true).await.is_err());
     assert!(desktop.stored_membership().unwrap().is_none());
     assert_eq!(
         fs::read_to_string(dir.path().join("config.json")).unwrap(),
@@ -229,11 +239,15 @@ fn concurrent_reads_rotate_once_only_after_opt_in_and_sign_out_clears_ash_copy()
     );
 }
 
-#[test]
-fn refresh_errors_and_replaced_logins_do_not_overwrite_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_errors_and_replaced_logins_do_not_overwrite_credentials() {
     let (dir, desktop) = fixture(&access("user", 1));
-    let scope = read(&desktop, &Transport(gateway)).renewal.unwrap().scope;
-    desktop.set_membership_renewal(&scope, true).unwrap();
+    let scope = read(&desktop, &Transport(gateway))
+        .await
+        .renewal
+        .unwrap()
+        .scope;
+    desktop.set_membership_renewal(&scope, true).await.unwrap();
     for status in [503, 401, 200] {
         let usage = read(
             &desktop,
@@ -246,7 +260,7 @@ fn refresh_errors_and_replaced_logins_do_not_overwrite_credentials() {
                     json!({"accessToken":access("other",now_epoch_seconds()+3600),"refreshToken":"other-token"}),
                 )
             }),
-        );
+        ).await;
         assert_eq!(
             usage.membership_error,
             Some(if status == 401 {
@@ -280,6 +294,7 @@ fn refresh_errors_and_replaced_logins_do_not_overwrite_credentials() {
     assert_eq!(
         desktop
             .read_usage(&transport, &cancel.token())
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::Cancelled
@@ -287,6 +302,7 @@ fn refresh_errors_and_replaced_logins_do_not_overwrite_credentials() {
     assert_eq!(
         desktop
             .read_usage(&transport, &CancellationSource::new().token())
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::AccountChanged
@@ -296,6 +312,7 @@ fn refresh_errors_and_replaced_logins_do_not_overwrite_credentials() {
             &desktop,
             &Transport(|req: &ClientRequest| member(req, &fresh))
         )
+        .await
         .renewal
         .unwrap()
         .enabled

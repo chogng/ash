@@ -5,10 +5,8 @@ use crate::tui_process::LARGE_SIZE;
 use crate::tui_process::TuiProcess;
 use ash_async_utils::CancellationSource;
 use ash_http_client::HttpClient;
-use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;
 use ash_http_client::HttpMethod;
-use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use github::GitHubAccountManager;
 use std::io::BufReader;
@@ -23,7 +21,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
-use std::thread;
 use std::time::Duration;
 
 struct GitHubHttp {
@@ -31,50 +28,62 @@ struct GitHubHttp {
 }
 
 impl HttpClient for GitHubHttp {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        let endpoint = request
-            .url()
-            .strip_prefix("https://api.github.com/")
-            .unwrap();
-        assert!(request.headers().iter().any(|header| {
-            header.name().eq_ignore_ascii_case("Authorization")
-                && header.value() == "Bearer fixture-only-token"
-        }));
-        let mut child = Command::new(&self.provider)
-            .args([
-                match request.method() {
-                    HttpMethod::Get => "GET",
-                    HttpMethod::Post => "POST",
-                    HttpMethod::Patch => "PATCH",
-                    HttpMethod::Put => "PUT",
-                    HttpMethod::Delete => "DELETE",
-                },
-                endpoint,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(request.body())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        Ok(HttpResponse::new(
-            if output.status.success() { 200 } else { 503 },
-            vec![HttpHeader::new("Content-Type", "application/json")],
-            if output.status.success() {
-                output.stdout
-            } else {
-                serde_json::to_vec(&serde_json::json!({
-                    "message": String::from_utf8_lossy(&output.stderr).trim(),
-                }))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            let endpoint = request
+                .url()
+                .strip_prefix("https://api.github.com/")
+                .unwrap();
+            assert!(request.headers().iter().any(|header| {
+                header.name().eq_ignore_ascii_case("Authorization")
+                    && header.value() == "Bearer fixture-only-token"
+            }));
+            let mut child = Command::new(&self.provider)
+                .args([
+                    match request.method() {
+                        HttpMethod::Get => "GET",
+                        HttpMethod::Post => "POST",
+                        HttpMethod::Patch => "PATCH",
+                        HttpMethod::Put => "PUT",
+                        HttpMethod::Delete => "DELETE",
+                    },
+                    endpoint,
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
                 .unwrap()
-            },
-        ))
+                .write_all(request.body())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            Ok(HttpResponse::new(
+                if output.status.success() { 200 } else { 503 },
+                vec![HttpHeader::new("Content-Type", "application/json")],
+                if output.status.success() {
+                    output.stdout
+                } else {
+                    serde_json::to_vec(&serde_json::json!({
+                        "message": String::from_utf8_lossy(&output.stderr).trim(),
+                    }))
+                    .unwrap()
+                },
+            ))
+        })
     }
 }
 
@@ -84,11 +93,11 @@ pub struct IssueServer {
     ssh: PathBuf,
     stopping: Arc<AtomicBool>,
     connection: Arc<Mutex<Option<UnixStream>>>,
-    worker: Option<thread::JoinHandle<()>>,
+    worker: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl IssueServer {
-    pub fn start(fixture: &Fixture) -> Self {
+    pub async fn start(fixture: &Fixture) -> Self {
         let http = Arc::new(GitHubHttp {
             provider: fixture.find_file("issue-provider").unwrap(),
         });
@@ -101,6 +110,7 @@ impl IssueServer {
                 ash_secrets::SecretValue::new(b"fixture-only-token".to_vec()),
                 &CancellationSource::new().token(),
             )
+            .await
             .unwrap();
         let skills = fixture.profile().join("builtin-skills");
         std::fs::create_dir_all(skills.join("github-workflow")).unwrap();
@@ -122,6 +132,7 @@ impl IssueServer {
                     )
                     .unwrap(),
             )
+            .await
             .unwrap()
             .with_github_accounts(accounts.clone())
             .with_github_provider(
@@ -178,7 +189,7 @@ peer.close()
         let connection = Arc::new(Mutex::new(None));
         let stream_slot = connection.clone();
         let backend = server.clone();
-        let worker = thread::spawn(move || {
+        let worker = tokio::spawn(async move {
             while !stop.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((stream, _)) => {
@@ -192,7 +203,7 @@ peer.close()
                             *slot = Some(stream.try_clone().unwrap());
                         }
                         let reader = BufReader::new(stream.try_clone().unwrap());
-                        let result = backend.serve_product_host_jsonl(reader, stream);
+                        let result = backend.serve_product_host_jsonl(reader, stream).await;
                         stream_slot.lock().unwrap().take();
                         // The real CLI closes SSH before pending notifications can finish writing.
                         if let Err(error) = result
@@ -206,7 +217,7 @@ peer.close()
                         }
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(10));
+                        tokio::time::sleep(Duration::from_millis(10)).await;
                     }
                     Err(error) => panic!("issue fixture transport: {error}"),
                 }
@@ -246,17 +257,25 @@ peer.close()
     }
 }
 
-impl Drop for IssueServer {
-    fn drop(&mut self) {
+impl IssueServer {
+    fn stop(&self) {
         self.stopping.store(true, Ordering::Release);
         if let Some(connection) = self.connection.lock().unwrap().take() {
             let _ = connection.shutdown(Shutdown::Both);
         }
+    }
+
+    pub async fn shutdown(mut self) {
+        self.stop();
         if let Some(worker) = self.worker.take() {
-            let result = worker.join();
-            if !thread::panicking() {
-                result.unwrap();
-            }
+            worker.await.unwrap();
         }
+        self.server.shutdown().await;
+    }
+}
+
+impl Drop for IssueServer {
+    fn drop(&mut self) {
+        self.stop();
     }
 }

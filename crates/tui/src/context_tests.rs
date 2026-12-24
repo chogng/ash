@@ -9,7 +9,7 @@ struct ContextTransport {
     catalog: ModelListResult,
 }
 impl JsonRpcTransport for ContextTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: serde_json::Value = serde_json::from_str(request).unwrap();
         let result = match request["method"].as_str().unwrap() {
             "context/read" => {
@@ -48,8 +48,8 @@ impl JsonRpcTransport for ContextTransport {
     }
 }
 
-#[test]
-fn context_panel_reads_environment_before_any_request_and_preserves_thread_scope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_panel_reads_environment_before_any_request_and_preserves_thread_scope() {
     let session_id = SessionId::new("session").unwrap();
     let thread_id = ThreadId::new("thread").unwrap();
     for scope in [
@@ -76,14 +76,16 @@ fn context_panel_reads_environment_before_any_request_and_preserves_thread_scope
                 models: vec![],
             },
         });
-        let panel = load_panel(&mut client, scope, ContextReadDetail::Usage).unwrap();
+        let panel = load_panel(&mut client, scope, ContextReadDetail::Usage)
+            .await
+            .unwrap();
         assert_eq!(panel.inspection.estimated_tokens, 400);
         assert_eq!(panel.inspection.latest_request, None);
     }
 }
 
-#[test]
-fn context_diagnostics_explicitly_requests_definitions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_diagnostics_explicitly_requests_definitions() {
     let mut client = AppServerClient::new(ContextTransport {
         expected_scope: ContextReadScope::Environment,
         expected_detail: ContextReadDetail::Diagnostics,
@@ -94,7 +96,9 @@ fn context_diagnostics_explicitly_requests_definitions() {
             models: vec![],
         },
     });
-    let panel = load_panel(&mut client, None, ContextReadDetail::Diagnostics).unwrap();
+    let panel = load_panel(&mut client, None, ContextReadDetail::Diagnostics)
+        .await
+        .unwrap();
     assert_eq!(panel.title(), "Developer: Context diagnostics");
 }
 
@@ -172,8 +176,8 @@ fn context_summary_categories_are_read_only_for_keyboard_and_pointer_input() {
     }
 }
 
-#[test]
-fn context_loads_the_inspected_models_display_name_from_its_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_loads_the_inspected_models_display_name_from_its_provider() {
     use ash_app_server_protocol::protocol::model::ModelCatalogEntry;
     use ash_protocol::ModelId;
     use ash_protocol::ModelInfo;
@@ -203,7 +207,7 @@ fn context_loads_the_inspected_models_display_name_from_its_provider() {
             model: Some(model.clone()),
             catalog: catalog.clone(),
         });
-        let panel = load_panel(&mut client, None, detail).unwrap();
+        let panel = load_panel(&mut client, None, detail).await.unwrap();
         assert_eq!(&*panel.model, "GLM-5.3 Flash");
         let lines = panel.context_lines(80);
         assert_eq!(lines.len(), 1);

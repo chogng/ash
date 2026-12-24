@@ -27,6 +27,7 @@ task-command-templates = { package = "ash-task-command-templates", path = "../..
 protocol = { package = "ash-protocol", path = "../../protocol" }
 
 [dev-dependencies]
+ash-core = { workspace = true, features = ["test-support"] }
 async-trait.workspace = true
 tokio = {workspace = true, features = ["macros","rt"]}
 tempfile = { workspace = true }

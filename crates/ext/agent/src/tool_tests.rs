@@ -159,8 +159,8 @@ fn spawn_agent_flat_role_arguments_decode_to_existing_selections() {
     ));
 }
 
-#[test]
-fn prepares_agent_coordination_as_a_builtin_system_operation() {
+#[tokio::test]
+async fn prepares_agent_coordination_as_a_builtin_system_operation() {
     let service = service();
     let call = ToolCall {
         id: ToolCallId::new("spawn-call").unwrap(),
@@ -168,7 +168,10 @@ fn prepares_agent_coordination_as_a_builtin_system_operation() {
         arguments: json!({"task": "review the change", "name": null}),
     };
 
-    let review = service.prepare(&call).unwrap();
+    let review = service
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .unwrap();
 
     assert_eq!(review.action().kind(), &ActionKind::SystemOperation);
     assert_eq!(review.provenance().source(), &ActionSource::BuiltInTool);
@@ -179,8 +182,8 @@ fn prepares_agent_coordination_as_a_builtin_system_operation() {
     ));
 }
 
-#[test]
-fn refuses_execution_without_durable_turn_identity() {
+#[tokio::test]
+async fn refuses_execution_without_durable_turn_identity() {
     let service = service();
     let call = ToolCall {
         id: ToolCallId::new("spawn-call").unwrap(),
@@ -189,13 +192,17 @@ fn refuses_execution_without_durable_turn_identity() {
     };
 
     let error = service
-        .execute(
+        .execute_async(
             &call,
             &ToolAuthorization::UnsandboxedGrant {
                 grant_id: action_policy::GrantId::new("test"),
             },
             &CancellationSource::new().token(),
+            &ash_core::ToolExecutionFacts::default(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
         )
+        .await
         .unwrap_err();
 
     assert!(error.to_string().contains("durable execution facts"));
@@ -681,30 +688,33 @@ struct NoopTurnBackend;
 
 struct PrivateSpawnModel;
 impl core_api::ModelService for PrivateSpawnModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &protocol::ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<protocol::ModelResponse, CoreError> {
-        let output = if request
-            .input
-            .iter()
-            .any(|item| matches!(item, protocol::InputItem::ToolResult(_)))
-        {
-            protocol::ResponseItem::Text("Investigation delegated".into())
-        } else {
-            protocol::ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("private-spawn").unwrap(),
-                name: ToolName::new("spawn_agent").unwrap(),
-                arguments: json!({"task":"Read the current module", "name":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/reviewer"}, "context":null}),
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a protocol::ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let output = if request
+                .input
+                .iter()
+                .any(|item| matches!(item, protocol::InputItem::ToolResult(_)))
+            {
+                protocol::ResponseItem::Text("Investigation delegated".into())
+            } else {
+                protocol::ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("private-spawn").unwrap(),
+                    name: ToolName::new("spawn_agent").unwrap(),
+                    arguments: json!({"task":"Read the current module", "name":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/reviewer"}, "context":null}),
+                })
+            };
+            Ok(protocol::ModelResponse {
+                output: vec![output],
+                usage: None,
+                billing: None,
+                stop_reason: protocol::StopReason::Completed,
             })
-        };
-        Ok(protocol::ModelResponse {
-            output: vec![output],
-            usage: None,
-            billing: None,
-            stop_reason: protocol::StopReason::Completed,
         })
     }
 }
@@ -714,13 +724,16 @@ impl core_api::ActionPolicyService for CoordinationPolicy {
     fn revision(&self) -> String {
         "test-policy-v1".into()
     }
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<action_policy::ExecutionDecision, CoreError> {
-        Ok(action_policy::ExecutionDecision::RunUnsandboxed {
-            grant_id: action_policy::GrantId::new("coordination-test"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, action_policy::ExecutionDecision> {
+        Box::pin(async move {
+            Ok(action_policy::ExecutionDecision::RunUnsandboxed {
+                grant_id: action_policy::GrantId::new("coordination-test"),
+            })
         })
     }
 }

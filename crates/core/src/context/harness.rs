@@ -86,6 +86,7 @@ impl HarnessContextScope<'_> {
 ///
 /// Implementations collect host-owned instructions and environment facts. The returned value must
 /// remain stable while Core plans and assembles that invocation.
+#[async_trait::async_trait]
 pub trait HarnessContextProvider: Send + Sync {
     /// Validates host-owned context prerequisites before an unstarted tool call is reviewed.
     /// A rejection is returned to the model without executing the call.
@@ -97,7 +98,7 @@ pub trait HarnessContextProvider: Send + Sync {
         Ok(())
     }
 
-    fn snapshot(
+    async fn snapshot(
         &self,
         request: &HarnessContextRequest<'_>,
     ) -> Result<Arc<HarnessContext>, CoreError>;

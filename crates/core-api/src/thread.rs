@@ -19,6 +19,13 @@ pub trait WriterLease<Id>: Send + Sync {
 ///
 /// Implementations must treat transient updates as best-effort and must not block durable Core
 /// commits on a slow client connection. Durable updates can always be replayed from the store.
+#[async_trait::async_trait]
 pub trait ThreadUpdateSink: Send + Sync {
+    /// Streaming sinks deliver deltas inline without waiting for storage.
     fn publish(&self, update: ThreadUpdateEnvelope);
+
+    /// Allow the host to finish durable side effects in sequence before delivery.
+    async fn publish_committed(&self, update: ThreadUpdateEnvelope) {
+        self.publish(update);
+    }
 }

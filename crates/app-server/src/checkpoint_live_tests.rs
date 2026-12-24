@@ -65,38 +65,42 @@ impl core_api::ModelStreamSink for IgnoreCoreDeltas {
 #[tokio::test]
 async fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
     struct CompletionObserver(std::sync::mpsc::Sender<core_api::TurnExecutionFinished>);
+    #[async_trait::async_trait]
     impl core_api::TurnExecutionObserver for CompletionObserver {
-        fn will_execute(&self, _: &core_api::TurnExecutionStarted) -> Result<(), CoreError> {
+        async fn will_execute(&self, _: &core_api::TurnExecutionStarted) -> Result<(), CoreError> {
             Ok(())
         }
 
-        fn did_finish(&self, event: &core_api::TurnExecutionFinished) {
+        async fn did_finish(&self, event: &core_api::TurnExecutionFinished) {
             self.0.send(event.clone()).unwrap();
         }
     }
 
     struct ScriptedModel(Mutex<Vec<ModelRequest>>);
     impl ModelService for ScriptedModel {
-        fn invoke(
-            &self,
-            _: ModelSelection<'_>,
-            request: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, CoreError> {
-            let mut requests = self.0.lock().unwrap();
-            let text = match requests.len() {
-                // A real compaction candidate must be longer than its bounded summary.
-                0 => "Validate the release candidate, publish, then monitor.\n".repeat(40),
-                1 => "Release checkpoint: validate the candidate before publishing.".into(),
-                2 => "Start by validating the release candidate.".into(),
-                _ => panic!("unexpected extra model invocation"),
-            };
-            requests.push(request.clone());
-            Ok(ModelResponse {
-                output: vec![ash_protocol::ResponseItem::Text(text)],
-                usage: None,
-                billing: None,
-                stop_reason: ash_protocol::StopReason::Completed,
+        fn execute_async<'a>(
+            &'a self,
+            _: ModelSelection<'a>,
+            request: &'a ModelRequest,
+            _: &'a CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let mut requests = self.0.lock().unwrap();
+                let text = match requests.len() {
+                    // A real compaction candidate must be longer than its bounded summary.
+                    0 => "Validate the release candidate, publish, then monitor.\n".repeat(40),
+                    1 => "Release checkpoint: validate the candidate before publishing.".into(),
+                    2 => "Start by validating the release candidate.".into(),
+                    _ => panic!("unexpected extra model invocation"),
+                };
+                requests.push(request.clone());
+                Ok(ModelResponse {
+                    output: vec![ash_protocol::ResponseItem::Text(text)],
+                    usage: None,
+                    billing: None,
+                    stop_reason: ash_protocol::StopReason::Completed,
+                })
             })
         }
     }
@@ -257,77 +261,80 @@ async fn manual_compaction_persists_before_restart_and_preserves_the_next_reques
     );
 }
 
+#[async_trait::async_trait]
 impl ModelService for Luna {
-    fn output_transport(
+    async fn output_transport(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ash_protocol::ModelOutputTransport, CoreError> {
         Ok(self.model.output_transport())
     }
 
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.stream(
-            ModelSelection::ConfiguredDefault,
-            request,
-            cancellation,
-            &mut IgnoreCoreDeltas,
-        )
-    }
-
-    fn stream(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn core_api::ModelStreamSink,
-    ) -> Result<ModelResponse, CoreError> {
-        let mut request = request.clone();
-        request.reasoning = Some(ash_protocol::ReasoningConfig {
-            effort: ash_protocol::ReasoningEffort::Low,
-            summary: false,
-        });
-        let started = Instant::now();
-        let mut observer = ForwardDeltas {
-            sink,
-            started,
-            first_text_us: None,
-            text_delta_count: 0,
-        };
-        let response = self
-            .model
-            .stream_with_cancellation(&request, cancellation, &mut observer)
-            .map_err(|_| {
-                CoreError::Model("Luna live request failed; no provider details are logged".into())
-            })?;
-        let usage = response
-            .usage
-            .clone()
-            .ok_or_else(|| CoreError::Model("Luna returned no token usage".into()))?;
-        self.exchanges.lock().unwrap().push(Exchange {
-            request,
-            usage,
-            elapsed_ms: started.elapsed().as_millis(),
-            first_text_us: observer.first_text_us,
-            text_delta_count: observer.text_delta_count,
-        });
-        Ok(response)
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let mut discard = IgnoreCoreDeltas;
+            let sink = sink.unwrap_or(&mut discard);
+            let mut request = request.clone();
+            request.reasoning = Some(ash_protocol::ReasoningConfig {
+                effort: ash_protocol::ReasoningEffort::Low,
+                summary: false,
+            });
+            let started = Instant::now();
+            let mut observer = ForwardDeltas {
+                sink,
+                started,
+                first_text_us: None,
+                text_delta_count: 0,
+            };
+            let response = self
+                .model
+                .execute_async(&request, cancellation, Some(&mut observer))
+                .await
+                .map_err(|_| {
+                    CoreError::Model(
+                        "Luna live request failed; no provider details are logged".into(),
+                    )
+                })?;
+            let usage = response
+                .usage
+                .clone()
+                .ok_or_else(|| CoreError::Model("Luna returned no token usage".into()))?;
+            self.exchanges.lock().unwrap().push(Exchange {
+                request,
+                usage,
+                elapsed_ms: started.elapsed().as_millis(),
+                first_text_us: observer.first_text_us,
+                text_delta_count: observer.text_delta_count,
+            });
+            Ok(response)
+        })
     }
 }
 
 struct ReadOnlyAuth;
 impl ash_client::OperationClient for ReadOnlyAuth {
-    fn execute(
-        &self,
-        _: &ash_client::ClientRequest,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        Err(ash_client::ClientError::Transport(
-            "live tests cannot refresh authentication".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Err(ash_client::ClientError::Transport(
+                "live tests cannot refresh authentication".into(),
+            ))
+        })
     }
 }
 
@@ -373,73 +380,76 @@ impl ash_client::OperationStreamSink for ObserveCacheUsage<'_> {
 }
 
 impl ash_client::OperationClient for ObserveCacheRouting {
-    fn execute(
-        &self,
-        _: &ash_client::ClientRequest,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        Err(ash_client::ClientError::InvalidRequest(
-            "cache probe only sends Responses streams".into(),
-        ))
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ash_client::ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ash_client::OperationStreamSink,
-    ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
-        assert_eq!(
-            request.url(),
-            "https://chatgpt.com/backend-api/codex/responses"
-        );
-        let header = |name: &str| {
-            let values = request
-                .headers()
-                .iter()
-                .filter(|header| header.name().eq_ignore_ascii_case(name))
-                .map(|header| header.value())
-                .collect::<Vec<_>>();
-            assert_eq!(values.len(), 1, "expected one {name} header");
-            values[0]
-        };
-        assert!(header("authorization").starts_with("Bearer "));
-        let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
-        assert_eq!(body["model"], "gpt-5.6-luna");
-        assert_eq!(body["reasoning"]["effort"], "low");
-        assert_eq!(body["stream"], true);
-        assert_eq!(body["store"], false);
-        assert!(body.get("prompt_cache_options").is_none());
-        assert!(body.get("prompt_cache_retention").is_none());
-        let prefix = serde_json::json!({
-            "model":body["model"],
-            "instructions":body["instructions"],
-            "firstInputItem":body["input"][0],
-            "reasoning":body["reasoning"],
-            "tools":body["tools"],
-            "toolChoice":body["tool_choice"],
-            "parallelToolCalls":body["parallel_tool_calls"],
-            "text":body["text"]
-        });
-        // Observe the production request unchanged. Retain only an account digest, never tokens.
-        let identity = CacheRoutingIdentity {
-            account_fingerprint: ContentDigest::sha256(header("chatgpt-account-id").as_bytes())
-                .to_string(),
-            session_id: header("session-id").to_owned(),
-            prompt_cache_key: body["prompt_cache_key"].as_str().unwrap().to_owned(),
-            request_prefix_fingerprint: ContentDigest::sha256(
-                &serde_json::to_vec(&prefix).unwrap(),
-            )
-            .to_string(),
-        };
-        assert_eq!(identity.session_id, identity.prompt_cache_key);
-        self.identities.lock().unwrap().push(identity);
-        let mut observer = ObserveCacheUsage {
-            sink,
-            decoder: ash_client::SseDecoder::new(1024 * 1024)?,
-            usages: &self.usages,
-        };
-        self.client
-            .execute_streaming_with_cancellation(request, cancellation, &mut observer)
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        cancellation: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    assert_eq!(
+                        request.url(),
+                        "https://chatgpt.com/backend-api/codex/responses"
+                    );
+                    let header = |name: &str| {
+                        let values = request
+                            .headers()
+                            .iter()
+                            .filter(|header| header.name().eq_ignore_ascii_case(name))
+                            .map(|header| header.value())
+                            .collect::<Vec<_>>();
+                        assert_eq!(values.len(), 1, "expected one {name} header");
+                        values[0]
+                    };
+                    assert!(header("authorization").starts_with("Bearer "));
+                    let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+                    assert_eq!(body["model"], "gpt-5.6-luna");
+                    assert_eq!(body["reasoning"]["effort"], "low");
+                    assert_eq!(body["stream"], true);
+                    assert_eq!(body["store"], false);
+                    assert!(body.get("prompt_cache_options").is_none());
+                    assert!(body.get("prompt_cache_retention").is_none());
+                    let prefix = serde_json::json!({
+                        "model":body["model"],
+                        "instructions":body["instructions"],
+                        "firstInputItem":body["input"][0],
+                        "reasoning":body["reasoning"],
+                        "tools":body["tools"],
+                        "toolChoice":body["tool_choice"],
+                        "parallelToolCalls":body["parallel_tool_calls"],
+                        "text":body["text"]
+                    });
+                    // Observe the production request unchanged. Retain only an account digest, never tokens.
+                    let identity = CacheRoutingIdentity {
+                        account_fingerprint: ContentDigest::sha256(
+                            header("chatgpt-account-id").as_bytes(),
+                        )
+                        .to_string(),
+                        session_id: header("session-id").to_owned(),
+                        prompt_cache_key: body["prompt_cache_key"].as_str().unwrap().to_owned(),
+                        request_prefix_fingerprint: ContentDigest::sha256(
+                            &serde_json::to_vec(&prefix).unwrap(),
+                        )
+                        .to_string(),
+                    };
+                    assert_eq!(identity.session_id, identity.prompt_cache_key);
+                    self.identities.lock().unwrap().push(identity);
+                    let mut observer = ObserveCacheUsage {
+                        sink,
+                        decoder: ash_client::SseDecoder::new(1024 * 1024)?,
+                        usages: &self.usages,
+                    };
+                    self.client
+                        .execute_async(request, cancellation, Some(&mut observer))
+                        .await
+                }
+                None => Err(ash_client::ClientError::InvalidRequest(
+                    "cache probe only sends Responses streams".into(),
+                )),
+            }
+        })
     }
 }
 
@@ -559,7 +569,7 @@ async fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
     let fingerprint = auth_fingerprint(&home);
     let identities = Arc::new(Mutex::new(Vec::new()));
     let wire_usages = Arc::new(Mutex::new(Vec::new()));
-    let build_model = || {
+    let build_model = async || {
         let secrets = Arc::new(ash_secrets::MemorySecretStore::default());
         let auth = ash_chatgpt::ChatGptOAuth::with_client(
             home.clone(),
@@ -571,7 +581,7 @@ async fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
             model_provider_info::ProviderConfigRegistry::builtin(),
             Arc::new(ObserveCacheRouting {
                 client: ash_client::AshClient::new(Arc::new(
-                    ash_http_client::UreqHttpClient::new().unwrap(),
+                    ash_http_client::ReqwestHttpClient::with_config(Default::default()).unwrap(),
                 )),
                 identities: identities.clone(),
                 usages: wire_usages.clone(),
@@ -590,6 +600,7 @@ async fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
                     ),
                     &model_ref(),
                 )
+                .await
                 .unwrap(),
             exchanges: Mutex::new(Vec::new()),
         })
@@ -602,7 +613,7 @@ async fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
         )))
     };
     let threads = open_threads().await;
-    let luna = build_model();
+    let luna = build_model().await;
     let executor = TurnExecutor::without_tools(threads.clone(), luna.clone());
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -653,7 +664,7 @@ async fn observe_luna_usage_after_same_thread_restart() -> Vec<Exchange> {
     assert_eq!(restored.session_id, root.session_id);
     assert_eq!(restored.items, continued.items);
     assert_eq!(restored.usage, continued.usage);
-    let luna = build_model();
+    let luna = build_model().await;
     let executor = TurnExecutor::without_tools(threads.clone(), luna.clone());
     let resumed = run(
         &threads,
@@ -802,6 +813,7 @@ async fn luna_cache_survives_fork_and_message_restore_after_restart() {
                 &model_provider_info::ModelProviderConfig::new(model_ref().provider),
                 &model_ref(),
             )
+            .await
             .unwrap(),
         exchanges: Mutex::new(Vec::new()),
     });
@@ -917,11 +929,13 @@ async fn luna_cache_survives_fork_and_message_restore_after_restart() {
         .await;
     }
     let identical = luna.exchanges.lock().unwrap()[0].request.clone();
-    luna.invoke(
+    luna.execute_async(
         ModelSelection::ConfiguredDefault,
         &identical,
         &ash_async_utils::CancellationSource::new().token(),
+        None,
     )
+    .await
     .unwrap();
     assert!(
         fingerprint == auth_fingerprint(&home),

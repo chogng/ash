@@ -38,7 +38,6 @@ use std::sync::Mutex;
 use std::sync::Weak;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -75,7 +74,7 @@ pub struct GitHubOAuth {
     self_weak: Weak<Self>,
     events: Mutex<Option<Weak<dyn AuthenticationEvents>>>,
     active: Mutex<BTreeMap<LoginId, Arc<AtomicBool>>>,
-    credential_lock: Mutex<()>,
+    credential_lock: tokio::sync::Mutex<()>,
 }
 
 impl GitHubOAuth {
@@ -160,7 +159,7 @@ impl GitHubOAuth {
             self_weak: self_weak.clone(),
             events: Mutex::new(None),
             active: Mutex::new(BTreeMap::new()),
-            credential_lock: Mutex::new(()),
+            credential_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -259,12 +258,15 @@ impl GitHubOAuth {
         self.save_credentials(&catalog)
     }
 
-    fn current_credential(&self) -> Result<Option<Credential>, LoginError> {
-        self.credential_for(None)
+    async fn current_credential(&self) -> Result<Option<Credential>, LoginError> {
+        self.credential_for(None).await
     }
 
-    fn credential_for(&self, selection: Option<&str>) -> Result<Option<Credential>, LoginError> {
-        let _lock = self.credential_lock.lock().map_err(lock_error)?;
+    async fn credential_for(
+        &self,
+        selection: Option<&str>,
+    ) -> Result<Option<Credential>, LoginError> {
+        let _lock = self.credential_lock.lock().await;
         let mut catalog = self.load_credentials()?;
         let Some(id) = selection
             .map(str::to_owned)
@@ -287,9 +289,9 @@ impl GitHubOAuth {
             && credential.can_refresh()
             && self.browsers.contains_key(&credential.host)
         {
-            match self.refresh_token(&credential) {
+            match self.refresh_token(&credential).await {
                 Ok(token) => {
-                    let user = self.user(&credential.host, &token.access_token)?;
+                    let user = self.user(&credential.host, &token.access_token).await?;
                     if user.id.to_string() != credential.account_id {
                         return Err(error(
                             LoginErrorKind::Driver,
@@ -361,7 +363,7 @@ impl GitHubOAuth {
         })
     }
 
-    fn await_authorization(
+    async fn await_authorization(
         &self,
         grant: BrowserGrant,
         cancelled: &AtomicBool,
@@ -397,16 +399,18 @@ impl GitHubOAuth {
                             "GitHub authorization was cancelled",
                         ));
                     }
-                    let response = self.post_form(
-                        browser.token_url.as_str(),
-                        &[
-                            ("client_id", &browser.client_id),
-                            ("grant_type", "authorization_code"),
-                            ("code", &code),
-                            ("redirect_uri", &grant.redirect_uri),
-                            ("code_verifier", &grant.verifier),
-                        ],
-                    )?;
+                    let response = self
+                        .post_form(
+                            browser.token_url.as_str(),
+                            &[
+                                ("client_id", &browser.client_id),
+                                ("grant_type", "authorization_code"),
+                                ("code", &code),
+                                ("redirect_uri", &grant.redirect_uri),
+                                ("code_verifier", &grant.verifier),
+                            ],
+                        )
+                        .await?;
                     let token: TokenResponse =
                         serde_json::from_slice(response.body()).map_err(|_| {
                             error(
@@ -415,34 +419,36 @@ impl GitHubOAuth {
                             )
                         })?;
                     let token = token.into_token()?;
-                    let user = self.user(&grant.host, &token.access_token)?;
+                    let user = self.user(&grant.host, &token.access_token).await?;
                     let mut credential = Credential::new(token, user, browser.client_id.clone());
                     credential.host = grant.host.clone();
                     return Ok(credential);
                 }
                 Err(failure) if failure.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(CANCELLATION_POLL_INTERVAL);
+                    tokio::time::sleep(CANCELLATION_POLL_INTERVAL).await;
                 }
                 Err(_) => return Err(error(LoginErrorKind::Unavailable, "GitHub callback failed")),
             }
         }
     }
 
-    fn refresh_token(&self, credential: &Credential) -> Result<Token, LoginError> {
+    async fn refresh_token(&self, credential: &Credential) -> Result<Token, LoginError> {
         let browser = self.browsers.get(&credential.host).ok_or_else(|| {
             error(
                 LoginErrorKind::Unavailable,
                 "GitHub browser authorization is not configured",
             )
         })?;
-        let response = self.post_form(
-            browser.token_url.as_str(),
-            &[
-                ("client_id", &browser.client_id),
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &credential.refresh_token),
-            ],
-        )?;
+        let response = self
+            .post_form(
+                browser.token_url.as_str(),
+                &[
+                    ("client_id", &browser.client_id),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", &credential.refresh_token),
+                ],
+            )
+            .await?;
         let token: TokenResponse = serde_json::from_slice(response.body()).map_err(|_| {
             error(
                 LoginErrorKind::Driver,
@@ -458,7 +464,7 @@ impl GitHubOAuth {
         token.into_token()
     }
 
-    fn user(&self, host: &str, access_token: &str) -> Result<GitHubUser, LoginError> {
+    async fn user(&self, host: &str, access_token: &str) -> Result<GitHubUser, LoginError> {
         let request = HttpRequest::new(
             HttpMethod::Get,
             if host == "github.com" {
@@ -484,6 +490,7 @@ impl GitHubOAuth {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| error(LoginErrorKind::Unavailable, "GitHub is unavailable"))?;
         if !response.is_success() {
             return Err(error(
@@ -502,7 +509,7 @@ impl GitHubOAuth {
         Ok(user)
     }
 
-    fn post_form(
+    async fn post_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -529,6 +536,7 @@ impl GitHubOAuth {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| error(LoginErrorKind::Unavailable, "GitHub is unavailable"))?;
         if !response.is_success() {
             return Err(error(LoginErrorKind::Driver, "GitHub OAuth request failed"));
@@ -536,7 +544,8 @@ impl GitHubOAuth {
         Ok(response)
     }
 
-    fn finish_login(&self, login_id: LoginId, result: Result<Credential, LoginError>) {
+    async fn finish_login(&self, login_id: LoginId, result: Result<Credential, LoginError>) {
+        let _lock = self.credential_lock.lock().await;
         let mut active = self.active.lock().expect("GitHub login state lock");
         let Some(cancelled) = active.get(&login_id) else {
             return;
@@ -546,7 +555,6 @@ impl GitHubOAuth {
             return;
         }
         let outcome = match result.and_then(|credential| {
-            let _lock = self.credential_lock.lock().map_err(lock_error)?;
             self.store_credential(&credential)?;
             let stored = self
                 .load_credentials()?
@@ -577,14 +585,16 @@ impl GitHubOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for GitHubOAuth {
     fn provider_id(&self) -> &'static str {
         GITHUB_PROVIDER_ID
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         Ok(self
-            .current_credential()?
+            .current_credential()
+            .await?
             .map(|credential| credential.snapshot()))
     }
 
@@ -592,18 +602,21 @@ impl InteractiveLoginDriver for GitHubOAuth {
         AccountMultiplicity::Multiple
     }
 
-    fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
+    async fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
         let ids: Vec<_> = {
-            let _lock = self.credential_lock.lock().map_err(lock_error)?;
+            let _lock = self.credential_lock.lock().await;
             self.load_credentials()?.accounts.into_keys().collect()
         };
-        ids.iter()
-            .filter_map(|id| self.credential_for(Some(id)).transpose())
-            .map(|result| result.map(|credential| credential.snapshot()))
-            .collect()
+        let mut accounts = Vec::new();
+        for id in ids {
+            if let Some(credential) = self.credential_for(Some(&id)).await? {
+                accounts.push(credential.snapshot());
+            }
+        }
+        Ok(accounts)
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         let host = match &request.method {
             LoginMethod::GitHubBrowser => "github.com".to_owned(),
             LoginMethod::GitHubEnterpriseBrowser { host } => {
@@ -636,10 +649,10 @@ impl InteractiveLoginDriver for GitHubOAuth {
         active.insert(request.login_id.clone(), Arc::clone(&cancelled));
         let weak = self.self_weak.clone();
         let login_id = request.login_id.clone();
-        thread::spawn(move || {
+        tokio::spawn(async move {
             if let Some(runtime) = weak.upgrade() {
-                let result = runtime.await_authorization(grant, &cancelled);
-                runtime.finish_login(login_id, result);
+                let result = runtime.await_authorization(grant, &cancelled).await;
+                runtime.finish_login(login_id, result).await;
             }
         });
         Ok(BeginLogin::Browser {
@@ -648,7 +661,7 @@ impl InteractiveLoginDriver for GitHubOAuth {
         })
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let Some(cancelled) = self.active.lock().map_err(lock_error)?.remove(login_id) else {
             return Ok(CancelLoginOutcome::NotFound);
         };
@@ -656,19 +669,19 @@ impl InteractiveLoginDriver for GitHubOAuth {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         if account.provider != GITHUB_PROVIDER_ID {
             return Err(error(
                 LoginErrorKind::InvalidInput,
                 "account is not owned by GitHub",
             ));
         }
+        let _lock = self.credential_lock.lock().await;
         let mut active = self.active.lock().map_err(lock_error)?;
         for cancelled in active.values() {
             cancelled.store(true, Ordering::Release);
         }
         active.clear();
-        let _lock = self.credential_lock.lock().map_err(lock_error)?;
         let mut catalog = self.load_credentials()?;
         catalog.accounts.remove(&account.account_id);
         if catalog.default_account.as_deref() == Some(&account.account_id) {
@@ -683,9 +696,11 @@ impl InteractiveLoginDriver for GitHubOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for GitHubOAuth {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
-        self.current_credential()?
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
+        self.current_credential()
+            .await?
             .filter(Credential::is_ready)
             .map(|credential| credential.authorization())
             .ok_or_else(|| {
@@ -696,8 +711,9 @@ impl GitHubCredentialProvider for GitHubOAuth {
             })
     }
 
-    fn authorization_for(&self, account_id: &str) -> Result<GitHubAuthorization, LoginError> {
-        self.credential_for(Some(account_id))?
+    async fn authorization_for(&self, account_id: &str) -> Result<GitHubAuthorization, LoginError> {
+        self.credential_for(Some(account_id))
+            .await?
             .filter(Credential::is_ready)
             .map(|credential| credential.authorization())
             .ok_or_else(|| {
@@ -708,9 +724,10 @@ impl GitHubCredentialProvider for GitHubOAuth {
             })
     }
 
-    fn token(&self, authorization: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
+    async fn token(&self, authorization: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
         let credential = self
-            .credential_for(Some(&authorization.account_id))?
+            .credential_for(Some(&authorization.account_id))
+            .await?
             .filter(Credential::is_ready)
             .filter(|credential| credential.authorization() == *authorization)
             .ok_or_else(|| {
@@ -725,10 +742,11 @@ impl GitHubCredentialProvider for GitHubOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl GitHubAccountManager for GitHubOAuth {
-    fn accounts(&self) -> Result<Vec<GitHubAccount>, LoginError> {
+    async fn accounts(&self) -> Result<Vec<GitHubAccount>, LoginError> {
         let ids: Vec<_> = {
-            let _lock = self.credential_lock.lock().map_err(lock_error)?;
+            let _lock = self.credential_lock.lock().await;
             let catalog = self.load_credentials()?;
             // Consumers without an account picker use the primary grant. Keep the
             // public catalog in that same order so its displayed sender is accurate.
@@ -742,13 +760,16 @@ impl GitHubAccountManager for GitHubOAuth {
             }
             ids
         };
-        ids.iter()
-            .filter_map(|id| self.credential_for(Some(id)).transpose())
-            .map(|result| result.map(|credential| credential.account()))
-            .collect()
+        let mut accounts = Vec::new();
+        for id in ids {
+            if let Some(credential) = self.credential_for(Some(&id)).await? {
+                accounts.push(credential.account());
+            }
+        }
+        Ok(accounts)
     }
 
-    fn connect_token(
+    async fn connect_token(
         &self,
         host: &str,
         token: SecretValue,
@@ -789,7 +810,8 @@ impl GitHubAccountManager for GitHubOAuth {
         .without_redirects();
         let response = self
             .http
-            .execute_with_cancellation(&request, cancellation)
+            .send_async(&request, cancellation, None)
+            .await
             .map_err(|_| error(LoginErrorKind::Unavailable, "GitHub is unavailable"))?;
         if !response.is_success() {
             return Err(error(
@@ -820,11 +842,12 @@ impl GitHubAccountManager for GitHubOAuth {
         );
         credential.host = host;
         {
-            let _lock = self.credential_lock.lock().map_err(lock_error)?;
+            let _lock = self.credential_lock.lock().await;
             self.store_credential(&credential)?;
         }
         let credential = self
-            .credential_for(Some(&credential.identity()))?
+            .credential_for(Some(&credential.identity()))
+            .await?
             .ok_or_else(|| error(LoginErrorKind::Driver, "GitHub account was removed"))?;
         if let Some(service) = self
             .events

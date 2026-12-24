@@ -1,4 +1,4 @@
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(any(unix, windows))]
 async fn invalid_profile_config_is_rejected_before_daemon_socket_is_bound() {
     let profile = tempfile::tempdir().unwrap();
@@ -67,9 +67,9 @@ fn peer_disconnects_are_normal_transport_shutdowns() {
     )));
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(any(unix, windows))]
-fn connection_workers_close_sockets_and_release_services_before_returning() {
+async fn connection_workers_close_sockets_and_release_services_before_returning() {
     use ash_app_server_transport::LocalConnections;
     use ash_app_server_transport::LocalStream;
     use ash_uds::IpcStream;
@@ -83,25 +83,20 @@ fn connection_workers_close_sockets_and_release_services_before_returning() {
     let service = Arc::new(());
     let released = Arc::downgrade(&service);
     let (ended, completion) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn_blocking(move || {
         let _service = service;
         let _registration = registration;
         ended.send(reader.read(&mut [0])).unwrap();
     });
     let workers = super::ConnectionWorkers {
         connections: Arc::clone(&connections),
-        workers: vec![worker],
+        workers: tasks,
     };
 
     // Keep the peer open and silent. If shutdown fails, closing it here also unblocks the join.
-    let (joined, shutdown) = std::sync::mpsc::channel();
-    let owner = std::thread::spawn(move || {
-        drop(workers);
-        joined.send(()).unwrap();
-    });
-    let result = shutdown.recv_timeout(std::time::Duration::from_secs(5));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), workers.shutdown()).await;
     drop(peer);
-    owner.join().unwrap();
     result.expect("managed connection owner did not finish shutdown");
 
     let closed = completion.recv().unwrap();

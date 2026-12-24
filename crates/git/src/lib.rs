@@ -57,7 +57,6 @@ pub use objects::GitTreeTextDiff;
 pub use objects::is_private_checkpoint_path;
 pub use operation_lock::RepositoryOperationGuard;
 pub use operation_lock::RepositoryOperationLock;
-pub use operation_lock::RepositoryOperationWaiter;
 pub use operation_lock::RepositoryReadGuard;
 pub use operation_lock::repository_operation_lock;
 pub use preview::GitPreviewDelta;

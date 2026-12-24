@@ -16,15 +16,16 @@ const ADAPTERS: HostAdapters = HostAdapters {
 };
 
 /// Opens the product's shared runtime with its concrete adapters.
-pub fn open_app_server(options: AppServerOptions) -> Result<AppServer, OpenAppServerError> {
+pub async fn open_app_server(options: AppServerOptions) -> Result<AppServer, OpenAppServerError> {
     ash_app_server_runtime::open_app_server(
         options.with_build_info(build_identity::current()),
         ADAPTERS,
     )
+    .await
 }
 
 /// Opens the product runtime with explicit cloud codebase providers.
-pub fn open_app_server_with_cloud_providers(
+pub async fn open_app_server_with_cloud_providers(
     options: AppServerOptions,
     providers: ash_cloud_codebase::CloudCodebaseProviderRegistry,
 ) -> Result<AppServer, OpenAppServerError> {
@@ -33,10 +34,11 @@ pub fn open_app_server_with_cloud_providers(
         providers,
         ADAPTERS,
     )
+    .await
 }
 
 /// Opens the product runtime with explicit semantic and remote codebase providers.
-pub fn open_app_server_with_codebase_providers(
+pub async fn open_app_server_with_codebase_providers(
     options: AppServerOptions,
     providers: CodebaseProviders,
 ) -> Result<AppServer, OpenAppServerError> {
@@ -45,6 +47,7 @@ pub fn open_app_server_with_codebase_providers(
         providers,
         ADAPTERS,
     )
+    .await
 }
 
 /// Runs this product's listening entrypoint with its concrete adapters.

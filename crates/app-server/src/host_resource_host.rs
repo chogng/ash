@@ -17,15 +17,15 @@ use std::time::Instant;
 const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CHUNK_BYTES: usize = 256 * 1024;
 
-pub(crate) fn read_context(
+pub(crate) async fn read_context(
     host: &ClientHost,
     owner: u64,
     resource: &HostResourceRef,
 ) -> Result<String, ClientHostError> {
-    read_context_with_timeout(host, owner, resource, Duration::from_secs(30))
+    read_context_with_timeout(host, owner, resource, Duration::from_secs(30)).await
 }
 
-fn read_context_with_timeout(
+async fn read_context_with_timeout(
     host: &ClientHost,
     owner: u64,
     resource: &HostResourceRef,
@@ -34,8 +34,18 @@ fn read_context_with_timeout(
     // A slow peer gets one admission budget, not a new timeout for every chunk.
     let deadline = Instant::now() + timeout;
     let cancellation = CancellationSource::new();
-    let result = materialize(resource, |offset, max_bytes| {
-        host.request_with_timeout(
+    let mut lease = SnapshotLease {
+        host,
+        owner,
+        release: (!resource.handle.is_empty() && resource.handle.len() <= 128).then(|| {
+            HostResourceReleaseParams {
+                handle: resource.handle.clone(),
+            }
+        }),
+    };
+    let token = &cancellation.token();
+    let result = materialize(resource, |offset, max_bytes| async move {
+        host.request_with_timeout_async(
             owner,
             host_requests::HostResourceRead,
             &HostResourceReadParams {
@@ -43,33 +53,53 @@ fn read_context_with_timeout(
                 offset,
                 max_bytes,
             },
-            &cancellation.token(),
+            token,
             deadline.saturating_duration_since(Instant::now()),
         )
-    });
+        .await
+    })
+    .await;
     // Cleanup always addresses the same connection, even after a corrupt chunk or failed read.
     // A closed connection already owns teardown; never reroute a handle to a replacement.
-    if resource.handle.is_empty() || resource.handle.len() > 128 {
+    let Some(params) = lease.release.take() else {
         return result;
-    }
-    let release = host.request_with_timeout(
-        owner,
-        host_requests::HostResourceRelease,
-        &HostResourceReleaseParams {
-            handle: resource.handle.clone(),
-        },
-        &cancellation.token(),
-        deadline.saturating_duration_since(Instant::now()),
-    );
+    };
+    let release = host
+        .request_with_timeout_async(
+            owner,
+            host_requests::HostResourceRelease,
+            &params,
+            token,
+            deadline.saturating_duration_since(Instant::now()),
+        )
+        .await;
     match result {
         Ok(content) => release.map(|()| content),
         Err(error) => Err(error),
     }
 }
 
-fn materialize(
+// A cancelled admission can disappear mid-chunk. Drop forwards cleanup to the
+// same connection without waiting. Normal admission awaits the acknowledgement.
+struct SnapshotLease<'a> {
+    host: &'a ClientHost,
+    owner: u64,
+    release: Option<HostResourceReleaseParams>,
+}
+
+impl Drop for SnapshotLease<'_> {
+    fn drop(&mut self) {
+        if let Some(params) = self.release.take() {
+            let _ = self
+                .host
+                .send_cleanup(self.owner, host_requests::HostResourceRelease, &params);
+        }
+    }
+}
+
+async fn materialize<F: Future<Output = Result<HostResourceReadResult, ClientHostError>> + Send>(
     resource: &HostResourceRef,
-    mut read: impl FnMut(usize, usize) -> Result<HostResourceReadResult, ClientHostError>,
+    mut read: impl FnMut(usize, usize) -> F,
 ) -> Result<String, ClientHostError> {
     let invalid = || ClientHostError::Failed("Invalid renderer context snapshot".into());
     if resource.handle.is_empty()
@@ -83,7 +113,7 @@ fn materialize(
     while bytes.len() < resource.byte_length {
         let offset = bytes.len();
         let maximum = MAX_CHUNK_BYTES.min(resource.byte_length - offset);
-        let chunk = read(offset, maximum)?;
+        let chunk = read(offset, maximum).await?;
         if chunk.handle != resource.handle
             || chunk.offset != offset
             || chunk.data_base64.len() > MAX_CHUNK_BYTES.div_ceil(3) * 4

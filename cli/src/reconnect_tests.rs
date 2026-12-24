@@ -8,16 +8,16 @@ use super::delay;
 use super::recovery_error;
 use super::retry;
 
-#[test]
-fn transport_failures_retry_with_bounded_backoff_until_success() {
-    let elapsed = Cell::new(Duration::ZERO);
+#[tokio::test(start_paused = true)]
+async fn transport_failures_retry_with_bounded_backoff_until_success() {
+    let started = tokio::time::Instant::now();
     let attempts = Cell::new(0_usize);
     let reports = RefCell::new(Vec::new());
 
     let result = retry(
         "App Server",
         "initial disconnect",
-        || {
+        async || {
             let attempt = attempts.get() + 1;
             attempts.set(attempt);
             if attempt < 3 {
@@ -26,13 +26,10 @@ fn transport_failures_retry_with_bounded_backoff_until_success() {
                 Ok("ready")
             }
         },
-        |delay| {
-            elapsed.set(elapsed.get() + delay);
-            true
-        },
-        || elapsed.get(),
+        || started.elapsed(),
         |attempt, delay| reports.borrow_mut().push((attempt, delay)),
     )
+    .await
     .unwrap();
 
     assert_eq!(result, "ready");
@@ -47,40 +44,40 @@ fn transport_failures_retry_with_bounded_backoff_until_success() {
     );
 }
 
-#[test]
-fn protocol_change_stops_without_more_retries() {
+#[tokio::test(start_paused = true)]
+async fn protocol_change_stops_without_more_retries() {
     let attempts = Cell::new(0_usize);
     let error = retry::<()>(
         "App Server",
         "initial disconnect",
-        || {
+        async || {
             attempts.set(attempts.get() + 1);
             Err(Failure::Terminal("schema changed".into()))
         },
-        |_| true,
         || Duration::ZERO,
         |_, _| {},
     )
+    .await
     .unwrap_err();
 
     assert_eq!(attempts.get(), 1);
     assert_eq!(error, "schema changed");
 }
 
-#[test]
-fn exhausted_window_does_not_start_an_unbounded_attempt() {
+#[tokio::test(start_paused = true)]
+async fn exhausted_window_does_not_start_an_unbounded_attempt() {
     let attempts = Cell::new(0_usize);
     let error = retry::<()>(
         "App Server",
         "stream closed",
-        || {
+        async || {
             attempts.set(attempts.get() + 1);
             Err(Failure::Retryable("still closed".into()))
         },
-        |_| true,
         || WINDOW,
         |_, _| {},
     )
+    .await
     .unwrap_err();
 
     assert_eq!(attempts.get(), 0);
@@ -107,17 +104,18 @@ fn recovery_error_prints_a_copyable_shell_command() {
     );
 }
 
-#[test]
-fn cancelling_a_reconnect_wait_prevents_another_attempt() {
-    let (active, cancelled) = std::sync::mpsc::channel();
-    drop(active);
-    let result = retry::<()>(
+#[tokio::test(start_paused = true)]
+async fn cancelling_a_reconnect_wait_prevents_another_attempt() {
+    let attempt = retry::<()>(
         "App Server",
         "connection lost",
-        || panic!("a cancelled reconnect cannot start a connection"),
-        |duration| super::wait(duration, Some(&cancelled)),
+        async || panic!("a cancelled reconnect cannot start a connection"),
         || Duration::ZERO,
         |_, _| {},
     );
-    assert!(result.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), attempt)
+            .await
+            .is_err()
+    );
 }

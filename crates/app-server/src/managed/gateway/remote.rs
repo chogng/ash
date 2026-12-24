@@ -3,8 +3,10 @@ use super::PendingRemoteRequests;
 use super::RemoteKey;
 use super::RemotePending;
 use super::RemoteSessionIndex;
+use super::close_route;
 use super::fail_remote_requests;
 use super::read_remote_messages;
+use super::reject_remote_request;
 use super::remote_key;
 use super::tag_host_request;
 use crate::server::message_queue::InputBudgets;
@@ -232,8 +234,7 @@ pub(super) struct RemoteTarget {
 }
 
 impl RemoteTarget {
-    pub(super) fn start<'scope, 'env: 'scope>(
-        scope: &'scope thread::Scope<'scope, 'env>,
+    pub(super) fn prepare(
         profile: impl Into<RemoteEndpoint>,
         initialize: IncomingRequest,
         route_id: usize,
@@ -244,7 +245,7 @@ impl RemoteTarget {
         catalogs: Catalogs,
         pending: RemotePending,
         requirements: &'static [ash_app_server_protocol::protocol::initialize::CapabilityRequirement],
-    ) -> Self {
+    ) -> (Self, impl FnOnce() + Send + 'static) {
         let profile = profile.into();
         let input = Arc::new(RemoteMailbox::default());
         let incoming = Arc::clone(&input);
@@ -257,7 +258,7 @@ impl RemoteTarget {
             .unwrap()
             .insert(route_id, PendingRemoteRequests::default());
         let target_pending = Arc::clone(&pending);
-        scope.spawn(move || {
+        let worker = move || {
             let result = run(
                 profile,
                 initialize,
@@ -279,15 +280,18 @@ impl RemoteTarget {
             }
             worker_alive.store(false, Ordering::Release);
             pending.lock().unwrap().remove(&route_id);
-        });
-        Self {
-            route_id,
-            input,
-            budgets,
-            process,
-            alive,
-            pending: target_pending,
-        }
+        };
+        (
+            Self {
+                route_id,
+                input,
+                budgets,
+                process,
+                alive,
+                pending: target_pending,
+            },
+            worker,
+        )
     }
 
     pub(super) fn send(&self, request: Value) -> io::Result<()> {
@@ -356,9 +360,18 @@ impl RemoteTarget {
         self.process.close();
     }
 
-    pub(super) fn fail(&self, error: &io::Error, catalogs: &Catalogs, outbound: &OutboundSender) {
+    pub(super) async fn fail(
+        &self,
+        error: &io::Error,
+        catalogs: &Catalogs,
+        outbound: &OutboundSender,
+    ) -> io::Result<()> {
         self.close();
-        fail_remote_requests(self.route_id, error, &self.pending, catalogs, outbound);
+        for (id, _) in close_route(self.route_id, &self.pending) {
+            reject_remote_request(&serde_json::json!({"id": id}), error, catalogs, outbound)
+                .await?;
+        }
+        Ok(())
     }
 }
 

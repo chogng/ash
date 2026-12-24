@@ -301,7 +301,7 @@ impl Tool {
         OutboundNetworkSnapshot::with_policy(config, policy)
     }
 
-    pub fn reinstall(&self, client: &dyn HttpClient) -> io::Result<()> {
+    pub async fn reinstall(&self, client: &dyn HttpClient) -> io::Result<()> {
         let _lock = self.lock()?;
         let mut download = Download {
             file: tempfile::tempfile_in(&self.root)?,
@@ -311,6 +311,7 @@ impl Tool {
             .map_err(io::Error::other)?;
         let response = client
             .execute_streaming(&request, &mut download)
+            .await
             .map_err(io::Error::other)?;
         if response.status() != 200 {
             return Err(io::Error::other(format!(

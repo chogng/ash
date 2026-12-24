@@ -1,6 +1,7 @@
 use super::*;
 use ash_async_utils::CancellationSource;
 use std::fs;
+use std::thread;
 
 #[test]
 fn ignores_only_own_estimate_and_atomic_replacements() {
@@ -26,6 +27,7 @@ fn ignores_only_own_estimate_and_atomic_replacements() {
 
 #[test]
 fn watches_current_roots_and_releases_on_connection_close() {
+    let runtime = crate::host_runtime::build().unwrap();
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
     let profile = root.join("profile");
@@ -39,7 +41,8 @@ fn watches_current_roots_and_releases_on_connection_close() {
     connection.outbound_notifications.initialized();
     let cancel = CancellationSource::new();
     let register = |copies: &Path| {
-        subscribe(
+        runtime.block_on(subscribe(
+            runtime.handle(),
             &connection,
             &profile,
             &profile.join("worktrees"),
@@ -50,7 +53,7 @@ fn watches_current_roots_and_releases_on_connection_close() {
             },
             &desktop.join("state"),
             &cancel.token(),
-        )
+        ))
     };
     assert!(register(&external));
     let check = |folder: &Path| {
@@ -80,13 +83,14 @@ fn watches_current_roots_and_releases_on_connection_close() {
     check(&moved);
     assert!(
         !connection_state(&connection)
-            .storage_watch
+            .watches
+            .storage
             .as_ref()
             .unwrap()
             .roots
             .contains(&external)
     );
-    connection.mark_closed();
-    assert!(connection_state(&connection).storage_watch.is_none());
+    runtime.block_on(connection.mark_closed().unwrap().shutdown());
+    assert!(connection_state(&connection).watches.storage.is_none());
     assert!(!register(&external));
 }

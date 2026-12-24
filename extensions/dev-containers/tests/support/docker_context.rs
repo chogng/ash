@@ -8,8 +8,8 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn shared_observers_follow_docker_context_and_endpoint_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_observers_follow_docker_context_and_endpoint_changes() {
     let fixture = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(fixture.path()).unwrap();
     let local = root.join("a.sock");
@@ -50,6 +50,7 @@ esac
     );
     let policy = Arc::new(EditorExtensionPolicy::open(root.join("policy.json")).unwrap());
     let runtime = host::SessionRuntimeProvider::open(
+        &tokio::runtime::Handle::current(),
         &root,
         policy,
         Some(host::SessionRuntimeInstallation {
@@ -63,44 +64,41 @@ esac
         readiness,
     )
     .unwrap();
-    let observe = |available| {
+    let observe = async |available| {
         let source = CancellationSource::new();
-        let (send, receive) = std::sync::mpsc::channel();
-        thread::scope(|scope| {
-            scope.spawn(|| {
-                let result = runtime.invoke(
-                    "ash.dev-containers",
-                    SessionRuntimeRequest::ObserveEngineAvailability { available },
-                    &source.token(),
-                );
-                send.send(result).unwrap();
-            });
-            let result = receive.recv_timeout(Duration::from_secs(5));
-            if result.is_err() {
-                source.cancel();
-            }
-            let result = result
-                .expect("Docker observer did not receive the new state")
-                .unwrap();
-            match result {
-                SessionRuntimeResult::Availability { available } => available,
-                other => panic!("unexpected observation: {other:?}"),
-            }
-        })
+        let observed = tokio::time::timeout(
+            Duration::from_secs(5),
+            runtime.invoke(
+                "ash.dev-containers",
+                SessionRuntimeRequest::ObserveEngineAvailability { available },
+                &source.token(),
+            ),
+        )
+        .await;
+        if observed.is_err() {
+            source.cancel();
+        }
+        match observed
+            .expect("Docker observer did not receive the new state")
+            .unwrap()
+        {
+            SessionRuntimeResult::Availability { available } => available,
+            other => panic!("unexpected observation: {other:?}"),
+        }
     };
     let commands = || fs::read_to_string(root.join("commands")).unwrap();
 
-    assert!(observe(None));
-    assert!(observe(None));
+    assert!(observe(None).await);
+    assert!(observe(None).await);
     select_context(&config, "b");
-    assert!(!observe(Some(true)));
-    assert!(!observe(None));
+    assert!(!observe(Some(true)).await);
+    assert!(!observe(None).await);
     wait_for(|| commands().contains(&format!("info {remote}")));
 
     drop(first);
     let endpoint_change = Instant::now();
     write_context(&other_context, &format!("unix://{}", replacement.display()));
-    assert!(observe(Some(false)));
+    assert!(observe(Some(false)).await);
     assert!(
         endpoint_change.elapsed() < Duration::from_millis(2500),
         "endpoint switch waited for the old Docker probe to time out"
@@ -121,9 +119,9 @@ esac
             .count()
             == 2
     });
-    assert!(observe(None));
+    assert!(observe(None).await);
     drop(third);
-    assert!(!observe(Some(true)));
+    assert!(!observe(Some(true)).await);
     let replacement_probe = format!("info unix://{}", replacement.display());
     assert_eq!(
         commands()

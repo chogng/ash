@@ -106,8 +106,8 @@ fn assembled_transcript_stream_updates_are_droppable() {
     assert_eq!(values[1]["method"], "config/changed");
 }
 
-#[test]
-fn control_overflow_closes_instead_of_dropping_existing_messages() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn control_overflow_closes_instead_of_dropping_existing_messages() {
     let queue = NotificationQueue::default();
     for sequence in 0..MAX_NOTIFICATION_QUEUE_LEN {
         queue.push(serde_json::json!({
@@ -123,16 +123,16 @@ fn control_overflow_closes_instead_of_dropping_existing_messages() {
     }));
 
     assert_eq!(queue.len(), MAX_NOTIFICATION_QUEUE_LEN);
-    assert!(queue.listener().wait());
+    assert!(queue.listener().wait().await);
     assert_eq!(queue.drain().len(), MAX_NOTIFICATION_QUEUE_LEN);
-    assert!(!queue.listener().wait());
+    assert!(!queue.listener().wait().await);
 }
 
 fn queue_with_bytes(limit: usize) -> NotificationQueue {
     NotificationQueue {
         inner: Arc::new(NotificationQueueInner {
             state: Mutex::new(NotificationQueueState::new(MessageBudget::new(limit))),
-            changed: Condvar::new(),
+            changed: Notify::new(),
         }),
     }
 }
@@ -211,15 +211,15 @@ async fn causal_and_background_session_notifications_share_bytes_and_moves_do_no
     assert_eq!(queue.drain().len(), 1);
 }
 
-#[test]
-fn durable_byte_overflow_closes_and_keeps_the_already_accepted_event() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn durable_byte_overflow_closes_and_keeps_the_already_accepted_event() {
     let value = serde_json::json!({"method":"config/changed","params":{"revision":1}});
     let queue = queue_with_bytes(serialized_value_bytes(&value));
     queue.push(value.clone());
     queue.push(value.clone());
     assert!(queue.inner.state.lock().unwrap().closed);
     assert_eq!(queue.drain(), [value]);
-    assert!(!queue.listener().wait());
+    assert!(!queue.listener().wait().await);
 }
 
 #[tokio::test]

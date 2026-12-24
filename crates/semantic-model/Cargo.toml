@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait.workspace = true
 ash-async-utils = { workspace = true }
 thiserror = { workspace = true }
 

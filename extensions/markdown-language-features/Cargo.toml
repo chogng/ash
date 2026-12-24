@@ -6,6 +6,7 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
+tokio = {workspace=true,features=["rt-multi-thread","macros","time","sync"]}
 ash-utils-markdown-math = { workspace = true, features = ["projection"] }
 external-ext-sdk = { package = "ash-external-ext-sdk", path = "../../sdk/rust" }
 mermaid-svg.workspace = true

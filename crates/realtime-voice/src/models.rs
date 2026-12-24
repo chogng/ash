@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::thread;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ModelProgress {
@@ -46,14 +45,14 @@ struct Operation {
     model_id: String,
     inventory: bool,
     cancellation: Arc<CancellationSource>,
-    worker: thread::JoinHandle<()>,
+    worker: tokio::task::JoinHandle<()>,
 }
 
 impl Operation {
-    fn stop(self) -> Result<(), String> {
+    async fn stop(&mut self) -> Result<(), String> {
         self.cancellation.cancel();
-        self.worker
-            .join()
+        (&mut self.worker)
+            .await
             .map_err(|_| "Dictation model worker failed".into())
     }
 }
@@ -61,7 +60,7 @@ impl Operation {
 /// Model preparation belongs to the process; connections only own their progress delivery.
 #[derive(Default)]
 pub struct DictationModelManager {
-    operations: Mutex<HashMap<(u64, String), Operation>>,
+    operations: tokio::sync::Mutex<HashMap<(u64, String), Operation>>,
     progress: Arc<Mutex<HashMap<String, ModelProgress>>>,
     local_cache: Option<Arc<crate::local::RecognizerCache>>,
 }
@@ -82,12 +81,9 @@ impl DictationModelManager {
             .cloned()
     }
 
-    pub fn cancel_model(&self, model_id: &str) -> Result<(), String> {
+    pub async fn cancel_model(&self, model_id: &str) -> Result<(), String> {
         ModelPackage::validate_id(model_id)?;
-        let mut operations = self
-            .operations
-            .lock()
-            .map_err(|_| "Dictation model state unavailable")?;
+        let mut operations = self.operations.lock().await;
         let key = operations
             .iter()
             .find(|(_, operation)| {
@@ -96,8 +92,12 @@ impl DictationModelManager {
             .map(|(key, _)| key.clone());
         if let Some(key) = key {
             // Keep the model reserved until the worker has stopped and cleaned its staging files.
-            let operation = operations.remove(&key).expect("selected operation");
-            operation.stop()?;
+            operations
+                .get_mut(&key)
+                .expect("selected operation")
+                .stop()
+                .await?;
+            operations.remove(&key);
         }
         Ok(())
     }
@@ -137,11 +137,8 @@ impl DictationModelManager {
         Ok(models.into_iter().collect())
     }
 
-    pub fn remove(&self, root: &std::path::Path, model_id: &str) -> Result<(), String> {
-        let mut operations = self
-            .operations
-            .lock()
-            .map_err(|_| "Dictation model state unavailable")?;
+    pub async fn remove(&self, root: &std::path::Path, model_id: &str) -> Result<(), String> {
+        let mut operations = self.operations.lock().await;
         if let Some((key, operation)) = operations.iter().find(|(_, operation)| {
             operation.model_id == model_id && !operation.worker.is_finished()
         }) {
@@ -149,7 +146,12 @@ impl DictationModelManager {
                 return Err("Stop model preparation before deleting the model".into());
             }
             let key = key.clone();
-            operations.remove(&key).expect("selected warmup").stop()?;
+            operations
+                .get_mut(&key)
+                .expect("selected warmup")
+                .stop()
+                .await?;
+            operations.remove(&key);
         }
         ModelPackage::remove(root, model_id)?;
         self.progress
@@ -202,7 +204,7 @@ impl DictationModelManager {
         ModelPackage::read(&directory).map(|_| true)
     }
 
-    pub fn start(
+    pub async fn start(
         &self,
         owner: u64,
         resource_id: String,
@@ -211,10 +213,7 @@ impl DictationModelManager {
     ) -> Result<(), String> {
         DictationManager::validate_resource_id(&resource_id)?;
         ModelPackage::validate_id(&request.model_id)?;
-        let mut operations = self
-            .operations
-            .lock()
-            .map_err(|_| "Dictation model state unavailable")?;
+        let mut operations = self.operations.lock().await;
         let key = (owner, resource_id);
         if operations.contains_key(&key) {
             return Err("Dictation model resource already exists".into());
@@ -235,7 +234,7 @@ impl DictationModelManager {
                 .remove(&key)
                 .expect("completed operation")
                 .worker
-                .join()
+                .await
                 .map_err(|_| "Dictation model worker failed")?;
         }
         let model_id = request.model_id.clone();
@@ -260,29 +259,15 @@ impl DictationModelManager {
             }
             on_progress(progress);
         });
-        let worker = thread::Builder::new()
-            .name("ash-dictation-model".into())
-            .spawn(move || {
-                let result = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())
-                    .and_then(|runtime| {
-                        runtime.block_on(run(
-                            request,
-                            &token,
-                            Arc::clone(&on_progress),
-                            cache.as_deref(),
-                        ))
-                    });
-                // Exactly one terminal event; stop joins this worker before acknowledging release.
-                on_progress(match result {
-                    Ok(()) => ModelProgress::Ready,
-                    Err(_) if token.is_cancelled() => ModelProgress::Cancelled,
-                    Err(error) => ModelProgress::Failed { error },
-                });
-            })
-            .map_err(|error| error.to_string())?;
+        let worker = tokio::spawn(async move {
+            let result = run(request, &token, Arc::clone(&on_progress), cache.as_deref()).await;
+            // Exactly one terminal event; stop joins this worker before acknowledging release.
+            on_progress(match result {
+                Ok(()) => ModelProgress::Ready,
+                Err(_) if token.is_cancelled() => ModelProgress::Cancelled,
+                Err(error) => ModelProgress::Failed { error },
+            });
+        });
         operations.insert(
             key,
             Operation {
@@ -296,28 +281,32 @@ impl DictationModelManager {
     }
 
     /// Repeated release is idempotent, including a release after normal completion.
-    pub fn stop(&self, owner: u64, resource_id: &str) -> Result<(), String> {
-        let mut operations = self
-            .operations
-            .lock()
-            .map_err(|_| "Dictation model state unavailable")?;
-        let operation = operations.remove(&(owner, resource_id.to_owned()));
-        if let Some(operation) = operation {
-            operation.stop()?;
+    pub async fn stop(&self, owner: u64, resource_id: &str) -> Result<(), String> {
+        let mut operations = self.operations.lock().await;
+        let key = (owner, resource_id.to_owned());
+        if let Some(operation) = operations.get_mut(&key) {
+            operation.stop().await?;
+            operations.remove(&key);
         }
         Ok(())
+    }
+
+    /// Model preparation outlives its origin connection, but not its host.
+    pub async fn shutdown(&self) {
+        let mut operations = self.operations.lock().await;
+        for operation in operations.values() {
+            operation.cancellation.cancel();
+        }
+        for (_, operation) in operations.drain() {
+            let _ = operation.worker.await;
+        }
     }
 }
 
 impl Drop for DictationModelManager {
     fn drop(&mut self) {
-        for (_, operation) in self
-            .operations
-            .get_mut()
-            .expect("dictation model state")
-            .drain()
-        {
-            let _ = operation.stop();
+        for operation in self.operations.get_mut().values() {
+            operation.cancellation.cancel();
         }
     }
 }
@@ -360,11 +349,13 @@ async fn run(
     };
     token.check().map_err(|error| error.to_string())?;
     progress(ModelProgress::Loading);
-    let _recognizer = package.recognizer(
-        &request.home,
-        &request.media_network,
-        LocalSpeechMode::Dictation,
-    )?;
+    let _recognizer = package
+        .recognizer(
+            &request.home,
+            &request.media_network,
+            LocalSpeechMode::Dictation,
+        )
+        .await?;
     token.check().map_err(|error| error.to_string())?;
     Ok(())
 }

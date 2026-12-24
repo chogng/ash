@@ -9,6 +9,7 @@ publish = false
 doctest = false
 
 [dev-dependencies]
+tokio = { workspace=true, features=["macros","rt-multi-thread"] }
 ash-app-server-client = { workspace = true, features = ["in-process"] }
 ash-app-server = { workspace = true }
 ash-app-server-diff = { workspace = true }

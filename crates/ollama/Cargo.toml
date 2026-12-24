@@ -15,9 +15,12 @@ semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils.workspace = true
 ash-client = { workspace = true }
 ash-http-client = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

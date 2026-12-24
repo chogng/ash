@@ -19,8 +19,8 @@ use crossterm::event::KeyModifiers;
 use serde_json::Value;
 use serde_json::json;
 
-#[test]
-fn network_config_diagnostics_routes_the_rpc_renders_both_modes_and_copies_domains() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_config_diagnostics_routes_the_rpc_renders_both_modes_and_copies_domains() {
     let mut app = open_config(Language::English, ScreenMode::Fullscreen);
     crate::tui_assert_snapshot!(app = &app; "network_config_entry", render(&app, 100, 24));
     let command = app.handle_key(key(KeyCode::Enter)).unwrap();
@@ -38,7 +38,7 @@ fn network_config_diagnostics_routes_the_rpc_renders_both_modes_and_copies_domai
     let mut client = AppServerClient::new(Transport {
         response: json!({"result": report()}),
     });
-    app.update(config::execute(&mut client, command).unwrap());
+    app.update(config::execute(&mut client, command).await.unwrap());
     let screen = render(&app, 100, 30);
     assert!(screen.contains("HTTP reachable · status 401"), "{screen}");
     assert!(
@@ -77,7 +77,7 @@ fn network_config_diagnostics_routes_the_rpc_renders_both_modes_and_copies_domai
     let AppCommand::Config(command) = refresh else {
         unreachable!()
     };
-    app.update(config::execute(&mut client, command).unwrap());
+    app.update(config::execute(&mut client, command).await.unwrap());
     assert_eq!(
         app.list_selection().unwrap().tabs().len(),
         4,
@@ -87,8 +87,8 @@ fn network_config_diagnostics_routes_the_rpc_renders_both_modes_and_copies_domai
     assert!(app.command_panel().is_none());
 }
 
-#[test]
-fn network_config_required_domains_stay_read_only_and_localize_chinese_inline() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_config_required_domains_stay_read_only_and_localize_chinese_inline() {
     let mut app = open_config(Language::Chinese, ScreenMode::Inline);
     app.handle_key(key(KeyCode::Down));
     let Some(AppCommand::Config(command @ ConfigCommand::Network(_))) =
@@ -102,7 +102,7 @@ fn network_config_required_domains_stay_read_only_and_localize_chinese_inline() 
     let mut client = AppServerClient::new(Transport {
         response: json!({"result":report()["network"]}),
     });
-    app.update(config::execute(&mut client, command).unwrap());
+    app.update(config::execute(&mut client, command).await.unwrap());
     let screen = render(&app, 100, 24);
     assert!(screen.contains("复制所需域名"), "{screen}");
     assert!(screen.contains("usage.example.test"), "{screen}");
@@ -116,7 +116,7 @@ fn network_config_required_domains_stay_read_only_and_localize_chinese_inline() 
     let mut client = AppServerClient::new(Transport {
         response: json!({"error":{"code":-32603,"message":"InternalError","data":{"message":"private details"}}}),
     });
-    app.update(config::execute(&mut client, command).unwrap());
+    app.update(config::execute(&mut client, command).await.unwrap());
     let screen = render(&app, 100, 24);
     assert!(!screen.contains("private details"), "{screen}");
     crate::tui_assert_snapshot!(app = &app; "network_diagnostics_retry_chinese_inline", screen);
@@ -165,7 +165,7 @@ struct Transport {
     response: Value,
 }
 impl JsonRpcTransport for Transport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: Value = serde_json::from_str(request).unwrap();
         assert!(matches!(
             request["method"].as_str(),
@@ -264,8 +264,8 @@ fn network_config_runs_through_the_local_product_composition_and_real_http() {
     assert!(app.command_panel().is_none());
 }
 
-#[test]
-fn network_diagnostics_reply_uses_the_current_language_after_a_pending_locale_change() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_diagnostics_reply_uses_the_current_language_after_a_pending_locale_change() {
     let mut app = open_config(Language::English, ScreenMode::Fullscreen);
     let Some(AppCommand::Config(command)) = app.handle_key(key(KeyCode::Enter)) else {
         panic!("network action must emit a request")
@@ -289,7 +289,7 @@ fn network_diagnostics_reply_uses_the_current_language_after_a_pending_locale_ch
     let mut client = AppServerClient::new(Transport {
         response: json!({"result": report()}),
     });
-    app.update(config::execute(&mut client, command).unwrap());
+    app.update(config::execute(&mut client, command).await.unwrap());
     let screen = render(&app, 100, 24);
     assert!(screen.contains("HTTP 可达"), "{screen}");
     assert!(screen.contains("账号用量查询失败"), "{screen}");

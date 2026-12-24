@@ -1519,11 +1519,23 @@ impl OfflineOperationClient {
 }
 
 impl OperationClient for OfflineOperationClient {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Err(ClientError::Transport(
-            "model transport is disabled in TUI command tests".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Err(ClientError::Transport(
+                "model transport is disabled in TUI command tests".into(),
+            ))
+        })
     }
 }
 

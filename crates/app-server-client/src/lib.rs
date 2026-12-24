@@ -203,8 +203,11 @@ pub use session::{
 /// Implementations must preserve request/response pairing for a single connection and must not
 /// return notifications as if they were responses to this client call. Implementations buffer
 /// causally emitted notifications until `drain_notifications` is called.
-pub trait JsonRpcTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError>;
+pub trait JsonRpcTransport: Send {
+    fn round_trip(
+        &mut self,
+        request: &str,
+    ) -> impl Future<Output = Result<String, ClientError>> + Send;
 
     fn drain_notifications(&mut self) -> Result<Vec<String>, ClientError> {
         Ok(Vec::new())
@@ -399,11 +402,11 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         }
     }
 
-    pub fn initialize(
+    pub async fn initialize(
         &mut self,
         params: InitializeParams,
     ) -> Result<InitializeResult, ClientError> {
-        let initialization: InitializeResult = self.call(ClientMethod::Initialize, params)?;
+        let initialization: InitializeResult = self.call(ClientMethod::Initialize, params).await?;
         self.initialization
             .set(initialization.clone())
             .map_err(|_| {
@@ -421,440 +424,463 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         })
     }
 
-    pub fn set_env_dirs(
+    pub async fn set_env_dirs(
         &mut self,
         params: EnvDirsSetParams,
     ) -> Result<EnvDirsSetResult, ClientError> {
-        self.call(ClientMethod::EnvDirsSet, params)
+        self.call(ClientMethod::EnvDirsSet, params).await
     }
 
-    pub fn list_session_dirs(
+    pub async fn list_session_dirs(
         &mut self,
         params: SessionDirListParams,
     ) -> Result<SessionDirListResult, ClientError> {
-        self.call(ClientMethod::SessionDirList, params)
+        self.call(ClientMethod::SessionDirList, params).await
     }
 
-    pub fn add_session_dir(
+    pub async fn add_session_dir(
         &mut self,
         params: SessionDirAddParams,
     ) -> Result<SessionDirAddResult, ClientError> {
-        self.call(ClientMethod::SessionDirAdd, params)
+        self.call(ClientMethod::SessionDirAdd, params).await
     }
 
-    pub fn move_session_dir(
+    pub async fn move_session_dir(
         &mut self,
         params: SessionDirMoveParams,
     ) -> Result<SessionDirMoveResult, ClientError> {
-        self.call(ClientMethod::SessionDirMove, params)
+        self.call(ClientMethod::SessionDirMove, params).await
     }
 
-    pub fn remove_session_dir(
+    pub async fn remove_session_dir(
         &mut self,
         params: SessionDirRemoveParams,
     ) -> Result<SessionDirMutationResult, ClientError> {
-        self.call(ClientMethod::SessionDirRemove, params)
+        self.call(ClientMethod::SessionDirRemove, params).await
     }
 
-    pub fn set_session_directory_grant(
+    pub async fn set_session_directory_grant(
         &mut self,
         params: SessionDirectoryGrantSetParams,
     ) -> Result<SessionDirMutationResult, ClientError> {
         self.call(ClientMethod::SessionDirectoryGrantSet, params)
+            .await
     }
 
     /// Lists enabled, resolved language servers without starting their processes.
-    pub fn list_language_servers(
+    pub async fn list_language_servers(
         &mut self,
         params: LanguageServersParams,
     ) -> Result<LanguageServersResult, ClientError> {
-        self.call(ClientMethod::LanguageServers, params)
+        self.call(ClientMethod::LanguageServers, params).await
     }
 
     /// Synchronizes one authoritative editor snapshot with the App Server language runtime.
-    pub fn synchronize_language_document(
+    pub async fn synchronize_language_document(
         &mut self,
         params: LanguageSynchronizeParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::LanguageSynchronize, params)
+        self.call(ClientMethod::LanguageSynchronize, params).await
     }
 
     /// Releases one document from the App Server language runtime.
-    pub fn close_language_document(
+    pub async fn close_language_document(
         &mut self,
         params: LanguageCloseParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::LanguageClose, params)
+        self.call(ClientMethod::LanguageClose, params).await
     }
 
     /// Requests hover content for one exact synchronized document revision.
-    pub fn language_hover(
+    pub async fn language_hover(
         &mut self,
         params: LanguageHoverParams,
     ) -> Result<LanguageHoverResult, ClientError> {
-        self.call(ClientMethod::LanguageHover, params)
+        self.call(ClientMethod::LanguageHover, params).await
     }
 
     /// Requests completion candidates for one exact synchronized document revision.
-    pub fn language_completions(
+    pub async fn language_completions(
         &mut self,
         params: LanguageCompletionsParams,
     ) -> Result<LanguageCompletionsResult, ClientError> {
-        self.call(ClientMethod::LanguageCompletions, params)
+        self.call(ClientMethod::LanguageCompletions, params).await
     }
 
     /// Requests cross-file locations from the App Server language runtime.
-    pub fn language_locations(
+    pub async fn language_locations(
         &mut self,
         params: LanguageLocationsParams,
     ) -> Result<LanguageLocationsResult, ClientError> {
-        self.call(ClientMethod::LanguageLocations, params)
+        self.call(ClientMethod::LanguageLocations, params).await
     }
 
-    pub fn resolve_file_path(
+    pub async fn resolve_file_path(
         &mut self,
         params: FsResolvePathParams,
     ) -> Result<FsResolvePathResult, ClientError> {
-        self.call(ClientMethod::FsResolvePath, params)
+        self.call(ClientMethod::FsResolvePath, params).await
     }
 
-    pub fn read_directory(
+    pub async fn read_directory(
         &mut self,
         params: FsReadDirectoryParams,
     ) -> Result<FsReadDirectoryResult, ClientError> {
-        self.call(ClientMethod::FsReadDirectory, params)
+        self.call(ClientMethod::FsReadDirectory, params).await
     }
 
-    pub fn get_file_metadata(
+    pub async fn get_file_metadata(
         &mut self,
         params: FsGetMetadataParams,
     ) -> Result<FsGetMetadataResult, ClientError> {
-        self.call(ClientMethod::FsGetMetadata, params)
+        self.call(ClientMethod::FsGetMetadata, params).await
     }
 
-    pub fn read_file(&mut self, params: FsReadFileParams) -> Result<FsReadFileResult, ClientError> {
-        self.call(ClientMethod::FsReadFile, params)
+    pub async fn read_file(
+        &mut self,
+        params: FsReadFileParams,
+    ) -> Result<FsReadFileResult, ClientError> {
+        self.call(ClientMethod::FsReadFile, params).await
     }
 
-    pub fn read_binary_file(
+    pub async fn read_binary_file(
         &mut self,
         params: FsReadBinaryFileParams,
     ) -> Result<FsReadBinaryFileResult, ClientError> {
-        self.call(ClientMethod::FsReadBinaryFile, params)
+        self.call(ClientMethod::FsReadBinaryFile, params).await
     }
 
-    pub fn write_file(
+    pub async fn write_file(
         &mut self,
         params: FsWriteFileParams,
     ) -> Result<FsWriteFileResult, ClientError> {
-        self.call(ClientMethod::FsWriteFile, params)
+        self.call(ClientMethod::FsWriteFile, params).await
     }
 
     /// Lists the trusted shell profiles exposed by this App Server connection.
-    pub fn terminal_profile_list(&mut self) -> Result<TerminalProfileListResult, ClientError> {
+    pub async fn terminal_profile_list(
+        &mut self,
+    ) -> Result<TerminalProfileListResult, ClientError> {
         self.call(ClientMethod::TerminalProfileList, EmptyParams {})
+            .await
     }
 
     /// Creates one App Server-owned interactive terminal at the current directory.
-    pub fn terminal_create(
+    pub async fn terminal_create(
         &mut self,
         params: TerminalCreateParams,
     ) -> Result<TerminalCreateResult, ClientError> {
-        self.call(ClientMethod::TerminalCreate, params)
+        self.call(ClientMethod::TerminalCreate, params).await
     }
 
     /// Creates an interactive terminal at one session-authorized directory.
-    pub fn terminal_create_in_session_directory(
+    pub async fn terminal_create_in_session_directory(
         &mut self,
         params: TerminalCreateInSessionDirectoryParams,
     ) -> Result<TerminalCreateResult, ClientError> {
         self.call(ClientMethod::TerminalCreateInSessionDirectory, params)
+            .await
     }
 
     /// Reattaches a reconnectable terminal and returns its rotated recovery lease.
-    pub fn terminal_attach(
+    pub async fn terminal_attach(
         &mut self,
         params: TerminalAttachParams,
     ) -> Result<TerminalAttachResult, ClientError> {
-        self.call(ClientMethod::TerminalAttach, params)
+        self.call(ClientMethod::TerminalAttach, params).await
     }
 
     /// Writes one bounded UTF-8 input batch to an App Server-owned terminal.
-    pub fn terminal_write(&mut self, params: TerminalWriteParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::TerminalWrite, params)
+    pub async fn terminal_write(&mut self, params: TerminalWriteParams) -> Result<(), ClientError> {
+        self.call(ClientMethod::TerminalWrite, params).await
     }
 
     /// Resizes an App Server-owned terminal.
-    pub fn terminal_resize(&mut self, params: TerminalResizeParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::TerminalResize, params)
+    pub async fn terminal_resize(
+        &mut self,
+        params: TerminalResizeParams,
+    ) -> Result<(), ClientError> {
+        self.call(ClientMethod::TerminalResize, params).await
     }
 
     /// Reads terminal output after the caller's last observed output and command sequences.
-    pub fn terminal_read(
+    pub async fn terminal_read(
         &mut self,
         params: TerminalReadParams,
     ) -> Result<TerminalReadResult, ClientError> {
-        self.call(ClientMethod::TerminalRead, params)
+        self.call(ClientMethod::TerminalRead, params).await
     }
 
     /// Closes an App Server-owned terminal.
-    pub fn terminal_close(&mut self, params: TerminalCloseParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::TerminalClose, params)
+    pub async fn terminal_close(&mut self, params: TerminalCloseParams) -> Result<(), ClientError> {
+        self.call(ClientMethod::TerminalClose, params).await
     }
 
-    pub fn git_text_diff(&mut self) -> Result<GitTextDiffResult, ClientError> {
+    pub async fn git_text_diff(&mut self) -> Result<GitTextDiffResult, ClientError> {
         self.call(ClientMethod::GitTextDiff, GitRepositoryParams::default())
+            .await
     }
 
-    pub fn configure_issues(
+    pub async fn configure_issues(
         &mut self,
         params: ash_app_server_protocol::protocol::issues::IssueConfigureParams,
     ) -> Result<ash_app_server_protocol::protocol::config::ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::IssueConfigure, params)
+        self.call(ClientMethod::IssueConfigure, params).await
     }
 
-    pub fn list_issues(
+    pub async fn list_issues(
         &mut self,
         params: ash_app_server_protocol::protocol::issues::IssueListParams,
     ) -> Result<ash_app_server_protocol::protocol::issues::IssueListResult, ClientError> {
-        self.call(ClientMethod::IssueList, params)
+        self.call(ClientMethod::IssueList, params).await
     }
 
-    pub fn read_issue(
+    pub async fn read_issue(
         &mut self,
         params: ash_app_server_protocol::protocol::issues::IssueReadParams,
     ) -> Result<ash_app_server_protocol::protocol::issues::IssueReadResult, ClientError> {
-        self.call(ClientMethod::IssueRead, params)
+        self.call(ClientMethod::IssueRead, params).await
     }
 
-    pub fn git_status(&mut self) -> Result<GitStatusResult, ClientError> {
+    pub async fn git_status(&mut self) -> Result<GitStatusResult, ClientError> {
         self.call(ClientMethod::GitStatus, GitRepositoryParams::default())
+            .await
     }
 
-    pub fn git_repositories(&mut self) -> Result<GitRepositoriesResult, ClientError> {
+    pub async fn git_repositories(&mut self) -> Result<GitRepositoriesResult, ClientError> {
         self.call(ClientMethod::GitRepositories, EmptyParams {})
+            .await
     }
 
-    pub fn compute_diff(
+    pub async fn compute_diff(
         &mut self,
         params: DiffComputeParams,
     ) -> Result<DiffComputeResult, ClientError> {
-        self.call(ClientMethod::DiffCompute, params)
+        self.call(ClientMethod::DiffCompute, params).await
     }
 
-    pub fn analyze_syntax(
+    pub async fn analyze_syntax(
         &mut self,
         params: SyntaxAnalyzeParams,
     ) -> Result<SyntaxAnalyzeResult, ClientError> {
-        self.call(ClientMethod::SyntaxAnalyze, params)
+        self.call(ClientMethod::SyntaxAnalyze, params).await
     }
 
-    pub fn open_syntax(&mut self, params: SyntaxOpenParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::SyntaxOpen, params)
+    pub async fn open_syntax(&mut self, params: SyntaxOpenParams) -> Result<(), ClientError> {
+        self.call(ClientMethod::SyntaxOpen, params).await
     }
 
-    pub fn update_syntax(&mut self, params: SyntaxUpdateParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::SyntaxUpdate, params)
+    pub async fn update_syntax(&mut self, params: SyntaxUpdateParams) -> Result<(), ClientError> {
+        self.call(ClientMethod::SyntaxUpdate, params).await
     }
 
-    pub fn close_syntax(&mut self, params: SyntaxCloseParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::SyntaxClose, params)
+    pub async fn close_syntax(&mut self, params: SyntaxCloseParams) -> Result<(), ClientError> {
+        self.call(ClientMethod::SyntaxClose, params).await
     }
 
-    pub fn list_git_branches(&mut self) -> Result<GitBranchListResult, ClientError> {
+    pub async fn list_git_branches(&mut self) -> Result<GitBranchListResult, ClientError> {
         self.call(ClientMethod::GitBranchList, GitRepositoryParams::default())
+            .await
     }
 
-    pub fn switch_git_branch(
+    pub async fn switch_git_branch(
         &mut self,
         params: GitBranchSwitchParams,
     ) -> Result<GitOperationResult, ClientError> {
-        self.call(ClientMethod::GitBranchSwitch, params)
+        self.call(ClientMethod::GitBranchSwitch, params).await
     }
 
-    pub fn create_git_branch(
+    pub async fn create_git_branch(
         &mut self,
         params: GitBranchCreateParams,
     ) -> Result<GitBranchListResult, ClientError> {
-        self.call(ClientMethod::GitBranchCreate, params)
+        self.call(ClientMethod::GitBranchCreate, params).await
     }
 
-    pub fn delete_git_branch(
+    pub async fn delete_git_branch(
         &mut self,
         params: GitBranchDeleteParams,
     ) -> Result<GitBranchListResult, ClientError> {
-        self.call(ClientMethod::GitBranchDelete, params)
+        self.call(ClientMethod::GitBranchDelete, params).await
     }
 
-    pub fn create_git_worktree(
+    pub async fn create_git_worktree(
         &mut self,
         params: GitWorktreeCreateParams,
     ) -> Result<GitWorktreeCreateResult, ClientError> {
-        self.call(ClientMethod::GitWorktreeCreate, params)
+        self.call(ClientMethod::GitWorktreeCreate, params).await
     }
 
-    pub fn delete_git_worktree(
+    pub async fn delete_git_worktree(
         &mut self,
         params: GitWorktreeDeleteParams,
     ) -> Result<GitWorktreeListResult, ClientError> {
-        self.call(ClientMethod::GitWorktreeDelete, params)
+        self.call(ClientMethod::GitWorktreeDelete, params).await
     }
 
-    pub fn list_git_worktrees(&mut self) -> Result<GitWorktreeListResult, ClientError> {
+    pub async fn list_git_worktrees(&mut self) -> Result<GitWorktreeListResult, ClientError> {
         self.call(
             ClientMethod::GitWorktreeList,
             GitWorktreeListParams::default(),
         )
+        .await
     }
 
-    pub fn resolve_git_worktree(
+    pub async fn resolve_git_worktree(
         &mut self,
         params: GitWorktreeResolveParams,
     ) -> Result<GitWorktreeResolveResult, ClientError> {
-        self.call(ClientMethod::GitWorktreeResolve, params)
+        self.call(ClientMethod::GitWorktreeResolve, params).await
     }
 
-    pub fn list_projects(&mut self) -> Result<ProjectListResult, ClientError> {
+    pub async fn list_projects(&mut self) -> Result<ProjectListResult, ClientError> {
         self.call(ClientMethod::ProjectList, ProjectListParams::default())
+            .await
     }
 
-    pub fn read_directory_grants(
+    pub async fn read_directory_grants(
         &mut self,
         params: DirectoryGrantsReadParams,
     ) -> Result<DirectoryGrantsReadResult, ClientError> {
-        self.call(ClientMethod::DirectoryGrantsRead, params)
+        self.call(ClientMethod::DirectoryGrantsRead, params).await
     }
 
-    pub fn read_project(
+    pub async fn read_project(
         &mut self,
         params: ProjectReadParams,
     ) -> Result<ProjectReadResult, ClientError> {
-        self.call(ClientMethod::ProjectRead, params)
+        self.call(ClientMethod::ProjectRead, params).await
     }
 
-    pub fn create_project(
+    pub async fn create_project(
         &mut self,
         params: ProjectCreateParams,
     ) -> Result<ProjectMutationResult, ClientError> {
-        self.call(ClientMethod::ProjectCreate, params)
+        self.call(ClientMethod::ProjectCreate, params).await
     }
 
-    pub fn add_project_root(
+    pub async fn add_project_root(
         &mut self,
         params: ProjectRootAddParams,
     ) -> Result<ProjectMutationResult, ClientError> {
-        self.call(ClientMethod::ProjectRootAdd, params)
+        self.call(ClientMethod::ProjectRootAdd, params).await
     }
 
-    pub fn link_project_session(
+    pub async fn link_project_session(
         &mut self,
         params: ProjectSessionMutationParams,
     ) -> Result<ProjectMutationResult, ClientError> {
-        self.call(ClientMethod::ProjectSessionLink, params)
+        self.call(ClientMethod::ProjectSessionLink, params).await
     }
 
-    pub fn stage_git_paths(
+    pub async fn stage_git_paths(
         &mut self,
         params: GitPathsParams,
     ) -> Result<GitOperationResult, ClientError> {
-        self.call(ClientMethod::GitStage, params)
+        self.call(ClientMethod::GitStage, params).await
     }
 
-    pub fn unstage_git_paths(
+    pub async fn unstage_git_paths(
         &mut self,
         params: GitPathsParams,
     ) -> Result<GitOperationResult, ClientError> {
-        self.call(ClientMethod::GitUnstage, params)
+        self.call(ClientMethod::GitUnstage, params).await
     }
 
-    pub fn discard_git_paths(
+    pub async fn discard_git_paths(
         &mut self,
         params: GitPathsParams,
     ) -> Result<GitOperationResult, ClientError> {
-        self.call(ClientMethod::GitDiscardWorktree, params)
+        self.call(ClientMethod::GitDiscardWorktree, params).await
     }
 
-    pub fn commit_git(&mut self, params: GitCommitParams) -> Result<GitCommitResult, ClientError> {
-        self.call(ClientMethod::GitCommit, params)
+    pub async fn commit_git(
+        &mut self,
+        params: GitCommitParams,
+    ) -> Result<GitCommitResult, ClientError> {
+        self.call(ClientMethod::GitCommit, params).await
     }
 
-    pub fn push_git(&mut self) -> Result<GitOperationResult, ClientError> {
+    pub async fn push_git(&mut self) -> Result<GitOperationResult, ClientError> {
         self.call(ClientMethod::GitPush, GitRepositoryParams::default())
+            .await
     }
 
-    pub fn list_turn_changes(
+    pub async fn list_turn_changes(
         &mut self,
         params: TurnChangesListParams,
     ) -> Result<TurnChangesListResult, ClientError> {
-        self.call(ClientMethod::TurnChangesList, params)
+        self.call(ClientMethod::TurnChangesList, params).await
     }
 
-    pub fn summarize_thread_changes(
+    pub async fn summarize_thread_changes(
         &mut self,
         params: TurnChangesListParams,
     ) -> Result<TurnChangesSummaryResult, ClientError> {
-        self.call(ClientMethod::TurnChangesSummary, params)
+        self.call(ClientMethod::TurnChangesSummary, params).await
     }
 
-    pub fn read_thread_change_file(
+    pub async fn read_thread_change_file(
         &mut self,
         params: TurnChangesSummaryFileParams,
     ) -> Result<TurnChangesReadFileResult, ClientError> {
         self.call(ClientMethod::TurnChangesSummaryFile, params)
+            .await
     }
 
-    pub fn read_turn_changes(
+    pub async fn read_turn_changes(
         &mut self,
         params: TurnChangesReadParams,
     ) -> Result<TurnChangesReadResult, ClientError> {
-        self.call(ClientMethod::TurnChangesRead, params)
+        self.call(ClientMethod::TurnChangesRead, params).await
     }
 
-    pub fn read_turn_changes_file(
+    pub async fn read_turn_changes_file(
         &mut self,
         params: TurnChangesReadFileParams,
     ) -> Result<TurnChangesReadFileResult, ClientError> {
-        self.call(ClientMethod::TurnChangesReadFile, params)
+        self.call(ClientMethod::TurnChangesReadFile, params).await
     }
 
-    pub fn generate_turn_commit_message(
+    pub async fn generate_turn_commit_message(
         &mut self,
         params: TurnChangesMutationParams,
     ) -> Result<TurnChangesMutationResult, ClientError> {
         self.call(ClientMethod::TurnChangesGenerateMessage, params)
+            .await
     }
 
-    pub fn commit_turn_changes(
+    pub async fn commit_turn_changes(
         &mut self,
         params: TurnChangesCommitParams,
     ) -> Result<TurnChangesMutationResult, ClientError> {
-        self.call(ClientMethod::TurnChangesCommit, params)
+        self.call(ClientMethod::TurnChangesCommit, params).await
     }
 
-    pub fn create_session(
+    pub async fn create_session(
         &mut self,
         params: SessionCreateParams,
     ) -> Result<SessionResult, ClientError> {
-        self.call(ClientMethod::SessionCreate, params)
+        self.call(ClientMethod::SessionCreate, params).await
     }
 
-    pub fn read_session(
+    pub async fn read_session(
         &mut self,
         params: SessionReadParams,
     ) -> Result<SessionResult, ClientError> {
-        self.call(ClientMethod::SessionRead, params)
+        self.call(ClientMethod::SessionRead, params).await
     }
 
     /// Reads durable trace pages using independent cursors for each Thread.
-    pub fn read_session_trace(
+    pub async fn read_session_trace(
         &mut self,
         params: ash_app_server_protocol::protocol::session::SessionTraceReadParams,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionTraceReadResult, ClientError>
     {
-        self.call(ClientMethod::SessionTraceRead, params)
+        self.call(ClientMethod::SessionTraceRead, params).await
     }
 
-    pub fn read_trace_diagnostics(
+    pub async fn read_trace_diagnostics(
         &mut self,
         params: ash_app_server_protocol::protocol::session::SessionTraceDiagnosticsReadParams,
     ) -> Result<
@@ -862,9 +888,10 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         ClientError,
     > {
         self.call(ClientMethod::SessionTraceDiagnosticsRead, params)
+            .await
     }
 
-    pub fn read_trace_payload(
+    pub async fn read_trace_payload(
         &mut self,
         params: ash_app_server_protocol::protocol::session::SessionTracePayloadReadParams,
     ) -> Result<
@@ -872,42 +899,43 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         ClientError,
     > {
         self.call(ClientMethod::SessionTracePayloadRead, params)
+            .await
     }
 
-    pub fn read_trace_graph(
+    pub async fn read_trace_graph(
         &mut self,
         params: ash_app_server_protocol::protocol::session::SessionReadParams,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionTraceGraphReadResult, ClientError>
     {
-        self.call(ClientMethod::SessionTraceGraphRead, params)
+        self.call(ClientMethod::SessionTraceGraphRead, params).await
     }
 
-    pub fn read_voice_history(
+    pub async fn read_voice_history(
         &mut self,
         query: ash_protocol::VoiceHistoryQuery,
     ) -> Result<ash_protocol::VoiceHistoryPage, ClientError> {
-        self.call(ClientMethod::VoiceHistoryRead, query)
+        self.call(ClientMethod::VoiceHistoryRead, query).await
     }
 
-    pub fn list_sessions_filtered(
+    pub async fn list_sessions_filtered(
         &mut self,
         params: ash_app_server_protocol::protocol::session::SessionListParams,
     ) -> Result<SessionListResult, ClientError> {
-        self.call(ClientMethod::SessionList, params)
+        self.call(ClientMethod::SessionList, params).await
     }
 
-    pub fn list_sessions(&mut self) -> Result<SessionListResult, ClientError> {
-        self.call(ClientMethod::SessionList, EmptyParams {})
+    pub async fn list_sessions(&mut self) -> Result<SessionListResult, ClientError> {
+        self.call(ClientMethod::SessionList, EmptyParams {}).await
     }
 
-    pub fn subscribe_session(
+    pub async fn subscribe_session(
         &mut self,
         params: SessionSubscribeParams,
     ) -> Result<SessionSubscribeResult, ClientError> {
-        self.call(ClientMethod::SessionSubscribe, params)
+        self.call(ClientMethod::SessionSubscribe, params).await
     }
 
-    pub fn read_approval_environment(
+    pub async fn read_approval_environment(
         &mut self,
         params: ash_app_server_protocol::protocol::approval_environment::ApprovalEnvironmentReadParams,
     ) -> Result<
@@ -915,9 +943,10 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         ClientError,
     > {
         self.call(ClientMethod::ApprovalEnvironmentRead, params)
+            .await
     }
 
-    pub fn scan_approval_environment(
+    pub async fn scan_approval_environment(
         &mut self,
         params: ash_app_server_protocol::protocol::approval_environment::ApprovalEnvironmentScanParams,
     ) -> Result<
@@ -925,9 +954,10 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         ClientError,
     > {
         self.call(ClientMethod::ApprovalEnvironmentScan, params)
+            .await
     }
 
-    pub fn save_approval_environment(
+    pub async fn save_approval_environment(
         &mut self,
         params: ash_app_server_protocol::protocol::approval_environment::ApprovalEnvironmentSaveParams,
     ) -> Result<
@@ -935,327 +965,342 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         ClientError,
     > {
         self.call(ClientMethod::ApprovalEnvironmentSave, params)
+            .await
     }
 
     /// Discovers and explicitly attaches this client to a live editor window.
-    pub fn request_ide(
+    pub async fn request_ide(
         &mut self,
         params: ash_app_server_protocol::protocol::ide::IdeRequest,
     ) -> Result<ash_app_server_protocol::protocol::ide::IdeResult, ClientError> {
-        self.call(ClientMethod::IdeRequest, params)
+        self.call(ClientMethod::IdeRequest, params).await
     }
 
     /// Sends the canonical typed mutation request scoped to one product Session.
-    pub fn request_session(
+    pub async fn request_session(
         &mut self,
         params: SessionRequestParams,
     ) -> Result<SessionRequestResult, ClientError> {
-        self.call(ClientMethod::SessionRequest, params)
+        self.call(ClientMethod::SessionRequest, params).await
     }
 
-    pub fn unsubscribe_session(
+    pub async fn unsubscribe_session(
         &mut self,
         params: SessionUnsubscribeParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::SessionUnsubscribe, params)
+        self.call(ClientMethod::SessionUnsubscribe, params).await
     }
 
-    pub fn message_checkpoints(
+    pub async fn message_checkpoints(
         &mut self,
         params: ash_app_server_protocol::protocol::session::MessageCheckpointsParams,
     ) -> Result<ash_app_server_protocol::protocol::session::MessageCheckpointsResult, ClientError>
     {
-        self.call(ClientMethod::MessageCheckpoints, params)
+        self.call(ClientMethod::MessageCheckpoints, params).await
     }
 
-    pub fn read_session_thread(
+    pub async fn read_session_thread(
         &mut self,
         params: SessionThreadReadParams,
     ) -> Result<SessionThreadReadResult, ClientError> {
-        self.call(ClientMethod::SessionThreadRead, params)
+        self.call(ClientMethod::SessionThreadRead, params).await
     }
 
-    pub fn read_context(
+    pub async fn read_context(
         &mut self,
         params: ash_app_server_protocol::protocol::model::ContextReadParams,
     ) -> Result<ash_app_server_protocol::protocol::model::ContextReadResult, ClientError> {
-        self.call(ClientMethod::ContextRead, params)
+        self.call(ClientMethod::ContextRead, params).await
     }
 
-    pub fn subscribe_session_thread(
+    pub async fn subscribe_session_thread(
         &mut self,
         params: SessionThreadSubscribeParams,
     ) -> Result<SessionThreadSubscribeResult, ClientError> {
         self.call(ClientMethod::SessionThreadSubscribe, params)
+            .await
     }
 
-    pub fn unsubscribe_session_thread(
+    pub async fn unsubscribe_session_thread(
         &mut self,
         params: SessionThreadUnsubscribeParams,
     ) -> Result<(), ClientError> {
         self.call(ClientMethod::SessionThreadUnsubscribe, params)
+            .await
     }
 
     /// Reads redacted provider accounts without exposing credentials to the client.
-    pub fn read_accounts(&mut self) -> Result<AccountReadResult, ClientError> {
-        self.call(ClientMethod::AccountRead, EmptyParams {})
+    pub async fn read_accounts(&mut self) -> Result<AccountReadResult, ClientError> {
+        self.call(ClientMethod::AccountRead, EmptyParams {}).await
     }
 
     /// Reads current quota for the selected provider account.
-    pub fn read_account_rate_limits(
+    pub async fn read_account_rate_limits(
         &mut self,
         params: AccountRateLimitsReadParams,
     ) -> Result<AccountRateLimitsReadResult, ClientError> {
-        self.call(ClientMethod::AccountRateLimitsRead, params)
+        self.call(ClientMethod::AccountRateLimitsRead, params).await
     }
 
     /// Starts the provider-owned interactive sign-in flow.
-    pub fn start_account_login(
+    pub async fn start_account_login(
         &mut self,
         params: AccountLoginStartParams,
     ) -> Result<AccountLoginStartResult, ClientError> {
-        self.call(ClientMethod::AccountLoginStart, params)
+        self.call(ClientMethod::AccountLoginStart, params).await
     }
 
     /// Cancels a pending sign-in by its backend-issued identity.
-    pub fn cancel_account_login(
+    pub async fn cancel_account_login(
         &mut self,
         params: AccountLoginCancelParams,
     ) -> Result<AccountLoginCancelResult, ClientError> {
-        self.call(ClientMethod::AccountLoginCancel, params)
+        self.call(ClientMethod::AccountLoginCancel, params).await
     }
 
     /// Removes only the selected provider's credentials from the Ash profile.
-    pub fn logout_account(
+    pub async fn logout_account(
         &mut self,
         params: AccountLogoutParams,
     ) -> Result<AccountLogoutResult, ClientError> {
-        self.call(ClientMethod::AccountLogout, params)
+        self.call(ClientMethod::AccountLogout, params).await
     }
 
-    pub fn read_config(&mut self) -> Result<ConfigReadResult, ClientError> {
-        self.call(ClientMethod::ConfigRead, EmptyParams {})
+    pub async fn read_config(&mut self) -> Result<ConfigReadResult, ClientError> {
+        self.call(ClientMethod::ConfigRead, EmptyParams {}).await
     }
 
-    pub fn list_connectors(&mut self) -> Result<ConnectorListResult, ClientError> {
-        self.call(ClientMethod::ConnectorList, EmptyParams {})
+    pub async fn list_connectors(&mut self) -> Result<ConnectorListResult, ClientError> {
+        self.call(ClientMethod::ConnectorList, EmptyParams {}).await
     }
 
-    pub fn connect_connector_api_token(
+    pub async fn connect_connector_api_token(
         &mut self,
         params: ConnectorApiTokenConnectRequest,
     ) -> Result<ConnectorCommandResultDto, ClientError> {
         self.call_secret(ClientMethod::ConnectorApiTokenConnect, params)
+            .await
     }
 
-    pub fn start_connector_oauth(
+    pub async fn start_connector_oauth(
         &mut self,
         params: ConnectorOAuthStartParams,
     ) -> Result<ConnectorOAuthStartResult, ClientError> {
-        self.call(ClientMethod::ConnectorOAuthStart, params)
+        self.call(ClientMethod::ConnectorOAuthStart, params).await
     }
 
-    pub fn complete_connector_oauth(
+    pub async fn complete_connector_oauth(
         &mut self,
         params: ConnectorOAuthCompleteRequest,
     ) -> Result<ConnectorCommandResultDto, ClientError> {
         self.call_secret(ClientMethod::ConnectorOAuthComplete, params)
+            .await
     }
 
-    pub fn cancel_connector_oauth(
+    pub async fn cancel_connector_oauth(
         &mut self,
         params: ConnectorOAuthCancelParams,
     ) -> Result<ConnectorCommandResultDto, ClientError> {
-        self.call(ClientMethod::ConnectorOAuthCancel, params)
+        self.call(ClientMethod::ConnectorOAuthCancel, params).await
     }
 
-    pub fn start_connector_device_oauth(
+    pub async fn start_connector_device_oauth(
         &mut self,
         params: ConnectorDeviceOAuthStartParams,
     ) -> Result<ConnectorDeviceOAuthStartResult, ClientError> {
         self.call(ClientMethod::ConnectorDeviceOAuthStart, params)
+            .await
     }
 
-    pub fn poll_connector_device_oauth(
+    pub async fn poll_connector_device_oauth(
         &mut self,
         params: ConnectorDeviceOAuthPollParams,
     ) -> Result<ConnectorDeviceOAuthPollResult, ClientError> {
         self.call(ClientMethod::ConnectorDeviceOAuthPoll, params)
+            .await
     }
 
-    pub fn cancel_connector_device_oauth(
+    pub async fn cancel_connector_device_oauth(
         &mut self,
         params: ConnectorOAuthCancelParams,
     ) -> Result<ConnectorCommandResultDto, ClientError> {
         self.call(ClientMethod::ConnectorDeviceOAuthCancel, params)
+            .await
     }
 
-    pub fn refresh_connector_oauth(
+    pub async fn refresh_connector_oauth(
         &mut self,
         params: ConnectorOAuthRefreshParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::ConnectorOAuthRefresh, params)
+        self.call(ClientMethod::ConnectorOAuthRefresh, params).await
     }
 
-    pub fn revoke_connector_oauth(
+    pub async fn revoke_connector_oauth(
         &mut self,
         params: ConnectorDisconnectParams,
     ) -> Result<ConnectorDisconnectResultDto, ClientError> {
-        self.call(ClientMethod::ConnectorOAuthRevoke, params)
+        self.call(ClientMethod::ConnectorOAuthRevoke, params).await
     }
 
-    pub fn set_connector_enabled(
+    pub async fn set_connector_enabled(
         &mut self,
         params: ConnectorSetEnabledParams,
     ) -> Result<ConnectorCommandResultDto, ClientError> {
-        self.call(ClientMethod::ConnectorSetEnabled, params)
+        self.call(ClientMethod::ConnectorSetEnabled, params).await
     }
 
-    pub fn disconnect_connector(
+    pub async fn disconnect_connector(
         &mut self,
         params: ConnectorDisconnectParams,
     ) -> Result<ConnectorDisconnectResultDto, ClientError> {
-        self.call(ClientMethod::ConnectorDisconnect, params)
+        self.call(ClientMethod::ConnectorDisconnect, params).await
     }
 
-    pub fn retry_connector_credential_cleanup(
+    pub async fn retry_connector_credential_cleanup(
         &mut self,
         params: ConnectorCredentialCleanupParams,
     ) -> Result<ConnectorCredentialCleanupDto, ClientError> {
         self.call(ClientMethod::ConnectorCredentialCleanupRetry, params)
+            .await
     }
 
-    pub fn search_extension_packages(
+    pub async fn search_extension_packages(
         &mut self,
         params: ExtensionsSearchParams,
     ) -> Result<ExtensionsSearchResult, ClientError> {
-        self.call(ClientMethod::ExtensionsSearch, params)
+        self.call(ClientMethod::ExtensionsSearch, params).await
     }
 
-    pub fn get_extension_package(
+    pub async fn get_extension_package(
         &mut self,
         params: ExtensionsGetParams,
     ) -> Result<ExtensionsPackageDetailsDto, ClientError> {
-        self.call(ClientMethod::ExtensionsGet, params)
+        self.call(ClientMethod::ExtensionsGet, params).await
     }
 
-    pub fn download_extension_package(
+    pub async fn download_extension_package(
         &mut self,
         params: ExtensionsDownloadParams,
     ) -> Result<ExtensionsArtifactHandleDto, ClientError> {
-        self.call(ClientMethod::ExtensionsDownload, params)
+        self.call(ClientMethod::ExtensionsDownload, params).await
     }
 
-    pub fn install_extension_package(
+    pub async fn install_extension_package(
         &mut self,
         params: ExtensionsInstallParams,
     ) -> Result<ExtensionsInstalledPackageDto, ClientError> {
-        self.call(ClientMethod::ExtensionsInstall, params)
+        self.call(ClientMethod::ExtensionsInstall, params).await
     }
 
-    pub fn update_extension_package(
+    pub async fn update_extension_package(
         &mut self,
         params: ExtensionsUpdateParams,
     ) -> Result<ExtensionsInstalledPackageDto, ClientError> {
-        self.call(ClientMethod::ExtensionsUpdate, params)
+        self.call(ClientMethod::ExtensionsUpdate, params).await
     }
 
-    pub fn uninstall_extension_package(
+    pub async fn uninstall_extension_package(
         &mut self,
         params: ExtensionsUninstallParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::ExtensionsUninstall, params)
+        self.call(ClientMethod::ExtensionsUninstall, params).await
     }
 
-    pub fn list_installed_extension_packages(
+    pub async fn list_installed_extension_packages(
         &mut self,
     ) -> Result<ExtensionsListInstalledResult, ClientError> {
         self.call(ClientMethod::ExtensionsListInstalled, EmptyParams {})
+            .await
     }
 
-    pub fn acquire_extension_capability(
+    pub async fn acquire_extension_capability(
         &mut self,
         params: ExtensionsAcquireCapabilityParams,
     ) -> Result<ExtensionsAcquiredCapabilityDto, ClientError> {
         self.call(ClientMethod::ExtensionsAcquireCapability, params)
+            .await
     }
 
-    pub fn release_extension_capability(
+    pub async fn release_extension_capability(
         &mut self,
         params: ExtensionsReleaseCapabilityParams,
     ) -> Result<(), ClientError> {
         self.call(ClientMethod::ExtensionsReleaseCapability, params)
+            .await
     }
 
-    pub fn open_extension_resource(
+    pub async fn open_extension_resource(
         &mut self,
         params: ExtensionsOpenResourceParams,
     ) -> Result<ExtensionsResourceContentDto, ClientError> {
         self.call(ClientMethod::ExtensionsOpenResource, params)
+            .await
     }
 
-    pub fn list_plugins(&mut self) -> Result<PluginListResult, ClientError> {
-        self.call(ClientMethod::PluginList, EmptyParams {})
+    pub async fn list_plugins(&mut self) -> Result<PluginListResult, ClientError> {
+        self.call(ClientMethod::PluginList, EmptyParams {}).await
     }
 
-    pub fn enable_plugin(
+    pub async fn enable_plugin(
         &mut self,
         params: PluginPackageCommandParams,
     ) -> Result<PluginCommandResultDto, ClientError> {
-        self.call(ClientMethod::PluginEnable, params)
+        self.call(ClientMethod::PluginEnable, params).await
     }
 
-    pub fn disable_plugin(
+    pub async fn disable_plugin(
         &mut self,
         params: PluginPackageCommandParams,
     ) -> Result<PluginCommandResultDto, ClientError> {
-        self.call(ClientMethod::PluginDisable, params)
+        self.call(ClientMethod::PluginDisable, params).await
     }
 
-    pub fn grant_plugin(
+    pub async fn grant_plugin(
         &mut self,
         params: PluginPackageCommandParams,
     ) -> Result<PluginCommandResultDto, ClientError> {
-        self.call(ClientMethod::PluginGrant, params)
+        self.call(ClientMethod::PluginGrant, params).await
     }
 
-    pub fn revoke_plugin_grant(
+    pub async fn revoke_plugin_grant(
         &mut self,
         params: PluginPackageCommandParams,
     ) -> Result<PluginCommandResultDto, ClientError> {
-        self.call(ClientMethod::PluginRevokeGrant, params)
+        self.call(ClientMethod::PluginRevokeGrant, params).await
     }
 
-    pub fn uninstall_plugin(
+    pub async fn uninstall_plugin(
         &mut self,
         params: PluginPackageCommandParams,
     ) -> Result<PluginCommandResultDto, ClientError> {
-        self.call(ClientMethod::PluginUninstall, params)
+        self.call(ClientMethod::PluginUninstall, params).await
     }
 
-    pub fn update_model_preferences(
+    pub async fn update_model_preferences(
         &mut self,
         params: ash_app_server_protocol::protocol::model::ModelPreferencesUpdateParams,
     ) -> Result<ConfigCommandResult, ClientError> {
         self.call(ClientMethod::ModelPreferencesUpdate, params)
+            .await
     }
 
-    pub fn list_models(&mut self) -> Result<ModelListResult, ClientError> {
+    pub async fn list_models(&mut self) -> Result<ModelListResult, ClientError> {
         self.call(
             ClientMethod::ModelList,
             ash_app_server_protocol::protocol::model::ModelListParams::default(),
         )
+        .await
     }
 
-    pub fn model_availability(
+    pub async fn model_availability(
         &mut self,
         params: ash_app_server_protocol::protocol::model::ModelAvailabilityParams,
     ) -> Result<ash_app_server_protocol::protocol::model::ModelAvailabilityResult, ClientError>
     {
-        self.call(ClientMethod::ModelAvailability, params)
+        self.call(ClientMethod::ModelAvailability, params).await
     }
 
-    pub fn list_provider_models(
+    pub async fn list_provider_models(
         &mut self,
         provider: String,
     ) -> Result<ash_app_server_protocol::protocol::provider::ProviderModelsListResult, ClientError>
@@ -1266,21 +1311,27 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
                 connection: provider,
             },
         )
+        .await
     }
 
-    pub fn list_providers(&mut self) -> Result<ProviderListResult, ClientError> {
-        self.call(ClientMethod::ProviderList, EmptyParams {})
+    pub async fn list_providers(&mut self) -> Result<ProviderListResult, ClientError> {
+        self.call(ClientMethod::ProviderList, EmptyParams {}).await
     }
 
-    pub fn read_secret_storage_status(&mut self) -> Result<SecretStorageStatusResult, ClientError> {
-        self.call(ClientMethod::SecretsStatus, EmptyParams {})
+    pub async fn read_secret_storage_status(
+        &mut self,
+    ) -> Result<SecretStorageStatusResult, ClientError> {
+        self.call(ClientMethod::SecretsStatus, EmptyParams {}).await
     }
 
-    pub fn authorize_secret_storage(&mut self) -> Result<SecretStorageStatusResult, ClientError> {
+    pub async fn authorize_secret_storage(
+        &mut self,
+    ) -> Result<SecretStorageStatusResult, ClientError> {
         self.call(ClientMethod::SecretsAuthorize, EmptyParams {})
+            .await
     }
 
-    pub fn set_secret_storage_mode(
+    pub async fn set_secret_storage_mode(
         &mut self,
         mode: SecretStorageMode,
     ) -> Result<SecretStorageStatusResult, ClientError> {
@@ -1288,63 +1339,67 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
             ClientMethod::SecretsStorageModeSet,
             SecretStorageModeSetParams { mode },
         )
+        .await
     }
 
-    pub fn set_provider_api_key(
+    pub async fn set_provider_api_key(
         &mut self,
         params: ProviderApiKeySetRequest,
     ) -> Result<ProviderApiKeySetResult, ClientError> {
         self.call_secret(ClientMethod::ProviderApiKeySet, params)
+            .await
     }
 
-    pub fn update_config(
+    pub async fn update_config(
         &mut self,
         params: ConfigUpdateParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::ConfigUpdate, params)
+        self.call(ClientMethod::ConfigUpdate, params).await
     }
 
-    pub fn configure_language_server(
+    pub async fn configure_language_server(
         &mut self,
         params: LanguageServerConfigureParams,
     ) -> Result<ConfigCommandResult, ClientError> {
         self.call(ClientMethod::LanguageServerConfigure, params)
+            .await
     }
 
-    pub fn remove_language_server_configuration(
+    pub async fn remove_language_server_configuration(
         &mut self,
         params: LanguageServerRemoveParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::LanguageServerRemove, params)
+        self.call(ClientMethod::LanguageServerRemove, params).await
     }
 
-    pub fn configure_provider(
+    pub async fn configure_provider(
         &mut self,
         params: ProviderConfigureParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::ProviderConfigure, params)
+        self.call(ClientMethod::ProviderConfigure, params).await
     }
 
     /// Lists configured service dependencies and their selected routes without HTTP probes.
-    pub fn read_network(
+    pub async fn read_network(
         &mut self,
     ) -> Result<ash_app_server_protocol::protocol::diagnostics::NetworkReadResult, ClientError>
     {
-        self.call(ClientMethod::NetworkRead, &EmptyParams {})
+        self.call(ClientMethod::NetworkRead, &EmptyParams {}).await
     }
 
     /// Checks HTTP reachability and account usage through the server's production clients.
-    pub fn run_network_diagnostics(
+    pub async fn run_network_diagnostics(
         &mut self,
     ) -> Result<
         ash_app_server_protocol::protocol::diagnostics::NetworkDiagnosticsRunResult,
         ClientError,
     > {
         self.call(ClientMethod::NetworkDiagnosticsRun, &EmptyParams {})
+            .await
     }
 
     /// Probes the current form without saving it. Secret serialization is outbound-only.
-    pub fn probe_provider(
+    pub async fn probe_provider(
         &mut self,
         config: ash_app_server_protocol::protocol::config::ProviderConfigDto,
         api_key: Option<String>,
@@ -1366,148 +1421,157 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
                 model,
             },
         )
+        .await
     }
 
-    pub fn remove_provider(
+    pub async fn remove_provider(
         &mut self,
         params: ProviderRemoveParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::ProviderRemove, params)
+        self.call(ClientMethod::ProviderRemove, params).await
     }
 
-    pub fn upsert_mcp_server(
+    pub async fn upsert_mcp_server(
         &mut self,
         params: McpServerUpsertParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::McpServerUpsert, params)
+        self.call(ClientMethod::McpServerUpsert, params).await
     }
 
-    pub fn remove_mcp_server(
+    pub async fn remove_mcp_server(
         &mut self,
         params: McpServerRemoveParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::McpServerRemove, params)
+        self.call(ClientMethod::McpServerRemove, params).await
     }
 
-    pub fn set_mcp_server_enablement(
+    pub async fn set_mcp_server_enablement(
         &mut self,
         params: McpServerSetEnablementParams,
     ) -> Result<ConfigCommandResult, ClientError> {
         self.call(ClientMethod::McpServerSetEnablement, params)
+            .await
     }
 
-    pub fn list_hooks(
+    pub async fn list_hooks(
         &mut self,
         params: ash_app_server_protocol::protocol::config::HookListParams,
     ) -> Result<ash_app_server_protocol::protocol::config::HookListResult, ClientError> {
-        self.call(ClientMethod::HookList, params)
+        self.call(ClientMethod::HookList, params).await
     }
 
-    pub fn upsert_hook(
+    pub async fn upsert_hook(
         &mut self,
         params: HookUpsertParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::HookUpsert, params)
+        self.call(ClientMethod::HookUpsert, params).await
     }
 
-    pub fn remove_hook(
+    pub async fn remove_hook(
         &mut self,
         params: HookRemoveParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::HookRemove, params)
+        self.call(ClientMethod::HookRemove, params).await
     }
 
-    pub fn set_hook_enablement(
+    pub async fn set_hook_enablement(
         &mut self,
         params: HookSetEnablementParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::HookSetEnablement, params)
+        self.call(ClientMethod::HookSetEnablement, params).await
     }
 
-    pub fn add_skill_source(
+    pub async fn add_skill_source(
         &mut self,
         params: SkillSourceAddParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::SkillSourceAdd, params)
+        self.call(ClientMethod::SkillSourceAdd, params).await
     }
 
-    pub fn remove_skill_source(
+    pub async fn remove_skill_source(
         &mut self,
         params: SkillSourceRemoveParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::SkillSourceRemove, params)
+        self.call(ClientMethod::SkillSourceRemove, params).await
     }
 
-    pub fn set_skill_source_enablement(
+    pub async fn set_skill_source_enablement(
         &mut self,
         params: SkillSourceSetEnablementParams,
     ) -> Result<ConfigCommandResult, ClientError> {
         self.call(ClientMethod::SkillSourceSetEnablement, params)
+            .await
     }
 
-    pub fn list_skills(&mut self, params: SkillListParams) -> Result<SkillListResult, ClientError> {
-        self.call(ClientMethod::SkillList, params)
+    pub async fn list_skills(
+        &mut self,
+        params: SkillListParams,
+    ) -> Result<SkillListResult, ClientError> {
+        self.call(ClientMethod::SkillList, params).await
     }
 
-    pub fn set_skill_enablement(
+    pub async fn set_skill_enablement(
         &mut self,
         params: SkillSetEnablementParams,
     ) -> Result<ConfigCommandResult, ClientError> {
-        self.call(ClientMethod::SkillSetEnablement, params)
+        self.call(ClientMethod::SkillSetEnablement, params).await
     }
 
-    pub fn open_skill_resource(
+    pub async fn open_skill_resource(
         &mut self,
         params: SkillResourceOpenParams,
     ) -> Result<SkillResourceOpenResult, ClientError> {
-        self.call(ClientMethod::SkillResourceOpen, params)
+        self.call(ClientMethod::SkillResourceOpen, params).await
     }
 
-    pub fn start_memory_diagnostics(
+    pub async fn start_memory_diagnostics(
         &mut self,
         params: ash_memory_diagnostics::MemoryStart,
     ) -> Result<ash_memory_diagnostics::MemoryReport, ClientError> {
         self.call(ClientMethod::MemoryDiagnosticsStart, params)
+            .await
     }
 
-    pub fn read_memory_diagnostics(
+    pub async fn read_memory_diagnostics(
         &mut self,
         params: ash_app_server_protocol::protocol::memory_diagnostics::MemoryDiagnosticsSessionParams,
     ) -> Result<ash_memory_diagnostics::MemoryReport, ClientError> {
-        self.call(ClientMethod::MemoryDiagnosticsRead, params)
+        self.call(ClientMethod::MemoryDiagnosticsRead, params).await
     }
 
-    pub fn stop_memory_diagnostics(
+    pub async fn stop_memory_diagnostics(
         &mut self,
         params: ash_app_server_protocol::protocol::memory_diagnostics::MemoryDiagnosticsSessionParams,
     ) -> Result<ash_memory_diagnostics::MemoryReport, ClientError> {
-        self.call(ClientMethod::MemoryDiagnosticsStop, params)
+        self.call(ClientMethod::MemoryDiagnosticsStop, params).await
     }
 
-    pub fn submit_memory_diagnostics(
+    pub async fn submit_memory_diagnostics(
         &mut self,
         params: ash_memory_diagnostics::MemoryEvidence,
     ) -> Result<(), ClientError> {
         self.call(ClientMethod::MemoryDiagnosticsSubmit, params)
+            .await
     }
 
-    pub fn export_memory_diagnostics(
+    pub async fn export_memory_diagnostics(
         &mut self,
         params: ash_app_server_protocol::protocol::memory_diagnostics::MemoryDiagnosticsSessionParams,
     ) -> Result<ResourceMetadataResult, ClientError> {
         self.call(ClientMethod::MemoryDiagnosticsExport, params)
+            .await
     }
 
-    pub fn export_memory_bytes(&mut self, session_id: String) -> Result<Vec<u8>, String> {
+    pub async fn export_memory_bytes(&mut self, session_id: String) -> Result<Vec<u8>, String> {
         use base64::Engine;
         let metadata = self
             .export_memory_diagnostics(
                 ash_app_server_protocol::protocol::memory_diagnostics::MemoryDiagnosticsSessionParams {
                     session_id,
                 },
-            )
+            ).await
             .map_err(|error| error.to_string())?;
-        let result = (|| {
+        let result = async {
             let mut bytes = Vec::new();
             while bytes.len() < metadata.size {
                 let chunk = self
@@ -1516,6 +1580,7 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
                         offset: bytes.len(),
                         max_bytes: 262144,
                     })
+                    .await
                     .map_err(|error| error.to_string())?;
                 let decoded = base64::engine::general_purpose::STANDARD
                     .decode(chunk.data_base64)
@@ -1529,11 +1594,13 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
                 bytes.extend(decoded);
             }
             Ok(bytes)
-        })();
+        }
+        .await;
         let released = self
             .release_resource(ResourceReleaseParams {
                 resource_id: metadata.resource_id,
             })
+            .await
             .map_err(|error| error.to_string());
         match (result, released) {
             (Ok(bytes), Ok(())) => Ok(bytes),
@@ -1541,78 +1608,84 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         }
     }
 
-    pub fn resource_metadata(
+    pub async fn resource_metadata(
         &mut self,
         params: ResourceMetadataParams,
     ) -> Result<ResourceMetadataResult, ClientError> {
-        self.call(ClientMethod::ResourceMetadata, params)
+        self.call(ClientMethod::ResourceMetadata, params).await
     }
 
-    pub fn read_resource(
+    pub async fn read_resource(
         &mut self,
         params: ResourceReadParams,
     ) -> Result<ResourceReadResult, ClientError> {
-        self.call(ClientMethod::ResourceRead, params)
+        self.call(ClientMethod::ResourceRead, params).await
     }
 
-    pub fn release_resource(&mut self, params: ResourceReleaseParams) -> Result<(), ClientError> {
-        self.call(ClientMethod::ResourceRelease, params)
+    pub async fn release_resource(
+        &mut self,
+        params: ResourceReleaseParams,
+    ) -> Result<(), ClientError> {
+        self.call(ClientMethod::ResourceRelease, params).await
     }
 
-    pub fn start_attachment_upload(
+    pub async fn start_attachment_upload(
         &mut self,
         params: AttachmentUploadStartParams,
     ) -> Result<AttachmentUploadStartResult, ClientError> {
-        self.call(ClientMethod::AttachmentUploadStart, params)
+        self.call(ClientMethod::AttachmentUploadStart, params).await
     }
 
-    pub fn write_attachment_upload(
+    pub async fn write_attachment_upload(
         &mut self,
         params: AttachmentUploadWriteParams,
     ) -> Result<AttachmentUploadWriteResult, ClientError> {
-        self.call(ClientMethod::AttachmentUploadWrite, params)
+        self.call(ClientMethod::AttachmentUploadWrite, params).await
     }
 
-    pub fn finish_attachment_upload(
+    pub async fn finish_attachment_upload(
         &mut self,
         params: AttachmentUploadFinishParams,
     ) -> Result<AttachmentMaterializeResult, ClientError> {
         self.call(ClientMethod::AttachmentUploadFinish, params)
+            .await
     }
 
-    pub fn cancel_attachment_upload(
+    pub async fn cancel_attachment_upload(
         &mut self,
         params: AttachmentUploadCancelParams,
     ) -> Result<(), ClientError> {
         self.call(ClientMethod::AttachmentUploadCancel, params)
+            .await
     }
 
-    pub fn import_remote_attachment(
+    pub async fn import_remote_attachment(
         &mut self,
         params: AttachmentImportRemoteParams,
     ) -> Result<AttachmentMaterializeResult, ClientError> {
         self.call(ClientMethod::AttachmentImportRemote, params)
+            .await
     }
 
-    pub fn start_content_search(
+    pub async fn start_content_search(
         &mut self,
         params: ContentSearchStartParams,
     ) -> Result<ContentSearchStartResult, ClientError> {
-        self.call(ClientMethod::ContentSearchStart, params)
+        self.call(ClientMethod::ContentSearchStart, params).await
     }
 
-    pub fn read_content_search(
+    pub async fn read_content_search(
         &mut self,
         params: ContentSearchReadParams,
     ) -> Result<ContentSearchReadResult, ClientError> {
-        self.call(ClientMethod::ContentSearchRead, params)
+        self.call(ClientMethod::ContentSearchRead, params).await
     }
 
-    pub fn cancel_content_search(
+    pub async fn cancel_content_search(
         &mut self,
         params: ContentSearchCancelParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::ContentSearchCancel, params)
+        self.call(ClientMethod::ContentSearchCancel, params).await
     }
 
     pub fn drain_notifications(&mut self) -> Result<Vec<ServerNotification>, ClientError> {
@@ -1623,7 +1696,7 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
             .collect()
     }
 
-    pub fn start_dictation(
+    pub async fn start_dictation(
         &mut self,
         resource_id: String,
         backend: DictationBackend,
@@ -1638,9 +1711,10 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
                 audio_input: None,
             },
         )
+        .await
     }
 
-    pub fn stop_dictation(
+    pub async fn stop_dictation(
         &mut self,
         resource_id: String,
     ) -> Result<DictationStopResult, ClientError> {
@@ -1648,18 +1722,20 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
             ClientMethod::DictationStop,
             DictationResourceParams { resource_id },
         )
+        .await
     }
 
     /// Cancels dictation and discards its final transcript. If a stop request is already
     /// running, wait for that response as well to confirm capture has been released.
-    pub fn cancel_dictation(&mut self, resource_id: String) -> Result<(), ClientError> {
+    pub async fn cancel_dictation(&mut self, resource_id: String) -> Result<(), ClientError> {
         self.call(
             ClientMethod::DictationCancel,
             DictationResourceParams { resource_id },
         )
+        .await
     }
 
-    pub fn read_dictation_model(
+    pub async fn read_dictation_model(
         &mut self,
         model_id: String,
     ) -> Result<DictationModelStatus, ClientError> {
@@ -1667,29 +1743,31 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
             ClientMethod::DictationModelRead,
             DictationModelParams { model_id },
         )
+        .await
     }
 
     /// Returns after acceptance; progress and the terminal outcome arrive on this connection.
-    pub fn start_dictation_model(
+    pub async fn start_dictation_model(
         &mut self,
         params: DictationModelStartParams,
     ) -> Result<(), ClientError> {
-        self.call(ClientMethod::DictationModelStart, params)
+        self.call(ClientMethod::DictationModelStart, params).await
     }
 
     /// Returns only after the model worker has stopped and released its installation lock.
-    pub fn stop_dictation_model(&mut self, resource_id: String) -> Result<(), ClientError> {
+    pub async fn stop_dictation_model(&mut self, resource_id: String) -> Result<(), ClientError> {
         self.call(
             ClientMethod::DictationModelStop,
             DictationResourceParams { resource_id },
         )
+        .await
     }
 
     pub fn into_transport(self) -> T {
         self.transport
     }
 
-    fn call<P: serde::Serialize, R: for<'a> serde::Deserialize<'a>>(
+    async fn call<P: serde::Serialize, R: for<'a> serde::Deserialize<'a>>(
         &mut self,
         method: ClientMethod,
         params: P,
@@ -1704,7 +1782,7 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         );
         let encoded_request = serde_json::to_string(&request)
             .map_err(|error| ClientError::Protocol(error.to_string()))?;
-        let raw_response = self.transport.round_trip(&encoded_request)?;
+        let raw_response = self.transport.round_trip(&encoded_request).await?;
         let response: JsonRpcResponse<Value, Value> = serde_json::from_str(&raw_response)
             .map_err(|error| ClientError::Protocol(error.to_string()))?;
         let response_id = match &response {
@@ -1723,7 +1801,7 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         }
     }
 
-    fn call_secret<P: Serialize, R: for<'a> serde::Deserialize<'a>>(
+    async fn call_secret<P: Serialize, R: for<'a> serde::Deserialize<'a>>(
         &mut self,
         method: ClientMethod,
         params: P,
@@ -1738,7 +1816,7 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
             serde_json::to_string(&request)
                 .map_err(|error| ClientError::Protocol(error.to_string()))?,
         );
-        let raw_response = self.transport.round_trip(encoded_request.as_str())?;
+        let raw_response = self.transport.round_trip(encoded_request.as_str()).await?;
         encoded_request.zeroize();
         decode_call_response(request_id, &raw_response)
     }

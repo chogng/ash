@@ -4,7 +4,6 @@ mod host;
 
 use ash_http_client::HttpClient;
 use ash_http_client::HttpClientError;
-use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use ash_login::AccountState;
 use ash_login::BeginLogin;
@@ -31,14 +30,26 @@ struct Http {
     calls: Mutex<Vec<String>>,
 }
 impl HttpClient for Http {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.calls.lock().unwrap().push(request.url().into());
-        let body = if request.url().ends_with("/token") {
-            br#"{"access_token":"browser-token","refresh_token":"refresh-token","expires_in":28800,"token_type":"bearer"}"#.to_vec()
-        } else {
-            br#"{"id":42,"login":"alice"}"#.to_vec()
-        };
-        Ok(HttpResponse::new(200, Vec::new(), body))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.calls.lock().unwrap().push(request.url().into());
+            let body = if request.url().ends_with("/token") {
+                br#"{"access_token":"browser-token","refresh_token":"refresh-token","expires_in":28800,"token_type":"bearer"}"#.to_vec()
+            } else {
+                br#"{"id":42,"login":"alice"}"#.to_vec()
+            };
+            Ok(HttpResponse::new(200, Vec::new(), body))
+        })
     }
 }
 struct Events(mpsc::Sender<AccountState>, mpsc::Sender<LoginCompletion>);
@@ -98,8 +109,8 @@ fn window(
         .unwrap();
     (provider, service, updated_rx, completed_rx)
 }
-#[test]
-fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
     let (runtime, http) = runtime();
     assert!(runtime.matches(
         std::path::Path::new(env!("CARGO_BIN_EXE_ash-github-authentication")),
@@ -111,8 +122,8 @@ fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
     ));
     let (first, first_login, first_updates, _) = window(runtime.clone());
     let (second, second_login, second_updates, _) = window(runtime);
-    assert!(first_login.refresh().unwrap().accounts.is_empty());
-    assert!(second_login.refresh().unwrap().accounts.is_empty());
+    assert!(first_login.refresh().await.unwrap().accounts.is_empty());
+    assert!(second_login.refresh().await.unwrap().accounts.is_empty());
     let source = ash_async_utils::CancellationSource::new();
     let account = first
         .connect_token(
@@ -120,11 +131,18 @@ fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
             SecretValue::new(b"account-token".to_vec()),
             &source.token(),
         )
+        .await
         .unwrap();
-    assert_eq!(first.accounts().unwrap(), second.accounts().unwrap());
+    assert_eq!(
+        first.accounts().await.unwrap(),
+        second.accounts().await.unwrap()
+    );
     assert_eq!(http.calls.lock().unwrap().len(), 1);
-    let grant = second.authorization_for(&account.id).unwrap();
-    assert_eq!(second.token(&grant).unwrap().expose(), b"account-token");
+    let grant = second.authorization_for(&account.id).await.unwrap();
+    assert_eq!(
+        second.token(&grant).await.unwrap().expose(),
+        b"account-token"
+    );
     assert!(
         first_updates
             .try_iter()
@@ -141,6 +159,7 @@ fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
             provider: "github".into(),
             account_id: account.id,
         })
+        .await
         .unwrap();
     let logged_out = second.account_revision().current();
     assert!(logged_out > observed);
@@ -150,12 +169,12 @@ fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
     assert!(first_login.read().unwrap().accounts.is_empty());
     assert!(second_login.read().unwrap().accounts.is_empty());
     assert_eq!(
-        first.token(&grant).unwrap_err().kind(),
+        first.token(&grant).await.unwrap_err().kind(),
         LoginErrorKind::ExternalLoginRequired
     );
 }
-#[test]
-fn browser_login_has_one_owner_and_completion_updates_both_windows() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_login_has_one_owner_and_completion_updates_both_windows() {
     use std::io::Read;
     use std::io::Write;
     let (runtime, _) = runtime();
@@ -164,16 +183,20 @@ fn browser_login_has_one_owner_and_completion_updates_both_windows() {
     let BeginLogin::Browser {
         login_id,
         authorization_url,
-    } = first.begin(LoginMethod::GitHubBrowser).unwrap()
+    } = first.begin(LoginMethod::GitHubBrowser).await.unwrap()
     else {
         panic!("browser login expected")
     };
     assert_eq!(
-        second.begin(LoginMethod::GitHubBrowser).unwrap_err().kind(),
+        second
+            .begin(LoginMethod::GitHubBrowser)
+            .await
+            .unwrap_err()
+            .kind(),
         LoginErrorKind::Conflict
     );
     assert_eq!(
-        second.cancel(&login_id).unwrap(),
+        second.cancel(&login_id).await.unwrap(),
         CancelLoginOutcome::NotFound
     );
     let authorization = url::Url::parse(&authorization_url).unwrap();
@@ -216,18 +239,18 @@ fn browser_login_has_one_owner_and_completion_updates_both_windows() {
         second.read().unwrap().accounts
     );
 }
-#[test]
-fn cancelling_the_origin_attempt_allows_another_window_to_start() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_the_origin_attempt_allows_another_window_to_start() {
     let (runtime, _) = runtime();
     let (_, first, _, completed) = window(runtime.clone());
     let (_, second, _, _) = window(runtime);
-    let started = first.begin(LoginMethod::GitHubBrowser).unwrap();
+    let started = first.begin(LoginMethod::GitHubBrowser).await.unwrap();
     assert_eq!(
-        first.cancel(started.login_id()).unwrap(),
+        first.cancel(started.login_id()).await.unwrap(),
         CancelLoginOutcome::Cancelled
     );
-    let next = second.begin(LoginMethod::GitHubBrowser).unwrap();
-    second.cancel(next.login_id()).unwrap();
+    let next = second.begin(LoginMethod::GitHubBrowser).await.unwrap();
+    second.cancel(next.login_id()).await.unwrap();
     assert!(completed.try_recv().is_err());
 }
 
@@ -245,42 +268,47 @@ fn unbundled_client_has_no_authentication_executable_fallback() {
     }
 }
 
-#[test]
-fn cancellation_during_token_validation_does_not_save_an_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_during_token_validation_does_not_save_an_account() {
     struct WaitingHttp(mpsc::Sender<()>, Mutex<mpsc::Receiver<()>>);
     impl HttpClient for WaitingHttp {
-        fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-            unreachable!("the host must pass cancellation")
-        }
-        fn execute_with_cancellation(
-            &self,
-            _: &HttpRequest,
-            cancellation: &ash_async_utils::CancellationToken,
-        ) -> Result<HttpResponse, HttpClientError> {
-            self.0.send(()).unwrap();
-            loop {
-                if cancellation.is_cancelled() {
-                    return Err(HttpClientError::Transport("cancelled".into()));
+        fn send_async<'a>(
+            &'a self,
+            _: &'a ash_http_client::HttpRequest,
+            cancellation: &'a ash_http_client::CancellationToken,
+            sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+        ) -> ash_http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_http_client::HttpClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
                 }
-                match self
-                    .1
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_millis(10))
-                {
-                    Ok(()) => {
-                        return Ok(HttpResponse::new(
-                            200,
-                            Vec::new(),
-                            br#"{"id":42,"login":"alice"}"#.to_vec(),
-                        ));
+                self.0.send(()).unwrap();
+                loop {
+                    if cancellation.is_cancelled() {
+                        return Err(HttpClientError::Transport("cancelled".into()));
                     }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err(HttpClientError::Transport("test ended".into()));
+                    match self
+                        .1
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_millis(10))
+                    {
+                        Ok(()) => {
+                            return Ok(HttpResponse::new(
+                                200,
+                                Vec::new(),
+                                br#"{"id":42,"login":"alice"}"#.to_vec(),
+                            ));
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            return Err(HttpClientError::Transport("test ended".into()));
+                        }
                     }
                 }
-            }
+            })
         }
     }
     let (entered, entered_rx) = mpsc::channel();
@@ -297,21 +325,23 @@ fn cancellation_during_token_validation_does_not_save_an_account() {
     let source = ash_async_utils::CancellationSource::new();
     let calling_provider = provider.clone();
     let cancellation = source.token();
-    let call = std::thread::spawn(move || {
-        calling_provider.connect_token(
-            "github.com",
-            SecretValue::new(b"cancel-token".to_vec()),
-            &cancellation,
-        )
+    let call = tokio::spawn(async move {
+        calling_provider
+            .connect_token(
+                "github.com",
+                SecretValue::new(b"cancel-token".to_vec()),
+                &cancellation,
+            )
+            .await
     });
     entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     source.cancel();
-    assert!(call.join().unwrap().is_err());
-    assert!(provider.accounts().unwrap().is_empty());
+    assert!(call.await.unwrap().is_err());
+    assert!(provider.accounts().await.unwrap().is_empty());
 }
 
-#[test]
-fn logout_stops_another_windows_pending_login_with_one_terminal_event() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logout_stops_another_windows_pending_login_with_one_terminal_event() {
     let (runtime, _) = runtime();
     let (provider, first, _, completed) = window(runtime.clone());
     let (_, second, _, _) = window(runtime);
@@ -322,13 +352,15 @@ fn logout_stops_another_windows_pending_login_with_one_terminal_event() {
             SecretValue::new(b"initial-token".to_vec()),
             &cancellation.token(),
         )
+        .await
         .unwrap();
-    let started = first.begin(LoginMethod::GitHubBrowser).unwrap();
+    let started = first.begin(LoginMethod::GitHubBrowser).await.unwrap();
     second
         .logout_account(&ash_login::AccountRef {
             provider: "github".into(),
             account_id: account.id,
         })
+        .await
         .unwrap();
     let completion = completed.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(completion.login_id, *started.login_id());
@@ -337,11 +369,11 @@ fn logout_stops_another_windows_pending_login_with_one_terminal_event() {
         ash_login::LoginCompletionOutcome::Failed { .. }
     ));
     assert!(completed.try_recv().is_err());
-    assert!(provider.accounts().unwrap().is_empty());
+    assert!(provider.accounts().await.unwrap().is_empty());
 }
 
-#[test]
-fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_enable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_enable() {
     use ash_core_plugins::EditorExtensionPolicy;
     use ash_core_plugins::EditorExtensionPolicyAction;
     let profile = tempfile::tempdir().unwrap();
@@ -359,10 +391,11 @@ fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_en
             SecretValue::new(b"saved-token".to_vec()),
             &source.token(),
         )
+        .await
         .unwrap();
     assert!(control.is_running());
-    let grant = second.authorization_for(&account.id).unwrap();
-    first_login.begin(LoginMethod::GitHubBrowser).unwrap();
+    let grant = second.authorization_for(&account.id).await.unwrap();
+    first_login.begin(LoginMethod::GitHubBrowser).await.unwrap();
     policy
         .set_built_in_enablement(
             control.id(),
@@ -370,13 +403,13 @@ fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_en
             policy.generation(),
         )
         .unwrap();
-    control.reconcile_enablement().unwrap();
+    control.reconcile_enablement().await.unwrap();
     assert!(!control.is_running());
     assert!(first_login.read().unwrap().accounts.is_empty());
     assert!(second_login.read().unwrap().accounts.is_empty());
-    assert!(first.accounts().unwrap().is_empty());
-    assert!(second.token(&grant).is_err());
-    assert!(first_login.begin(LoginMethod::GitHubBrowser).is_err());
+    assert!(first.accounts().await.unwrap().is_empty());
+    assert!(second.token(&grant).await.is_err());
+    assert!(first_login.begin(LoginMethod::GitHubBrowser).await.is_err());
     assert!(matches!(
         completed
             .recv_timeout(Duration::from_secs(5))
@@ -396,14 +429,14 @@ fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_en
             policy.generation(),
         )
         .unwrap();
-    control.reconcile_enablement().unwrap();
+    control.reconcile_enablement().await.unwrap();
     assert!(control.is_running());
-    assert_eq!(second.accounts().unwrap(), vec![account]);
+    assert_eq!(second.accounts().await.unwrap(), vec![account]);
     assert_eq!(http.calls.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn a_disabled_profile_does_not_start_the_real_provider_until_enabled() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_disabled_profile_does_not_start_the_real_provider_until_enabled() {
     use ash_core_plugins::EditorExtensionPolicyAction;
     let profile = tempfile::tempdir().unwrap();
     let policy = Arc::new(
@@ -420,7 +453,7 @@ fn a_disabled_profile_does_not_start_the_real_provider_until_enabled() {
     let (provider, login, _, _) = window(runtime);
     let control = provider.runtime();
     assert!(!control.is_running());
-    assert!(login.refresh().unwrap().accounts.is_empty());
+    assert!(login.refresh().await.unwrap().accounts.is_empty());
     assert!(!control.is_running());
     policy
         .set_built_in_enablement(
@@ -429,6 +462,6 @@ fn a_disabled_profile_does_not_start_the_real_provider_until_enabled() {
             policy.generation(),
         )
         .unwrap();
-    control.reconcile_enablement().unwrap();
+    control.reconcile_enablement().await.unwrap();
     assert!(control.is_running());
 }

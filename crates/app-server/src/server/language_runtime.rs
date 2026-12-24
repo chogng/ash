@@ -1149,7 +1149,7 @@ impl AppServerLanguageRuntime {
         self.dir_state.server_states.clone()
     }
 
-    pub(super) fn control_servers(
+    pub(super) async fn control_servers(
         &mut self,
         root: &Path,
         dir_id: Option<&str>,
@@ -1176,11 +1176,13 @@ impl AppServerLanguageRuntime {
                 self.dir_runtimes
                     .insert(root.to_path_buf(), Box::new(child));
             }
-            return self
-                .dir_runtimes
-                .get_mut(root)
-                .expect("directory runtime")
-                .control_servers(root, dir_id, generation, configuration, target, action);
+            return Box::pin(
+                self.dir_runtimes
+                    .get_mut(root)
+                    .expect("directory runtime")
+                    .control_servers(root, dir_id, generation, configuration, target, action),
+            )
+            .await;
         }
         let states = self.server_states(root);
         self.dir_state.dir_id = dir_id.map(str::to_owned);
@@ -1190,7 +1192,9 @@ impl AppServerLanguageRuntime {
         {
             // Starting an idle declaration is explicit intent. Batch controls never acquire
             // unused tools merely because they appear in discovery.
-            return self.restart_selected(root, generation, configuration, language, Some(id));
+            return self
+                .restart_selected(root, generation, configuration, language, Some(id))
+                .await;
         }
         let Some(manager) = &self.manager else {
             return Ok(());
@@ -1334,7 +1338,7 @@ impl AppServerLanguageRuntime {
         }
     }
 
-    pub(super) fn ensure(
+    pub(super) async fn ensure(
         &mut self,
         dir_root: &Path,
         dir_id: Option<&str>,
@@ -1359,14 +1363,15 @@ impl AppServerLanguageRuntime {
                 .dir_runtimes
                 .get_mut(dir_root)
                 .expect("directory session exists");
-            return runtime.ensure(
+            return Box::pin(runtime.ensure(
                 dir_root,
                 dir_id,
                 config_generation,
                 configuration,
                 language_id,
                 purpose,
-            );
+            ))
+            .await;
         }
         self.active_dir_root = None;
         self.active_language_id = Some(language_id.to_owned());
@@ -1396,7 +1401,8 @@ impl AppServerLanguageRuntime {
             || self.definitions_dirty
             || !self.dir_state.language_servers.contains_key(language_id)
         {
-            self.restart(dir_root, config_generation, configuration, language_id)?;
+            self.restart(dir_root, config_generation, configuration, language_id)
+                .await?;
         }
         self.wait_until_ready(language_id, purpose)?;
         self.manager
@@ -1414,7 +1420,7 @@ impl AppServerLanguageRuntime {
         }
     }
 
-    pub(super) fn synchronize_document(
+    pub(super) async fn synchronize_document(
         &mut self,
         dir_root: &Path,
         dir_id: Option<&str>,
@@ -1432,7 +1438,8 @@ impl AppServerLanguageRuntime {
             configuration,
             &language_id,
             purpose,
-        )?;
+        )
+        .await?;
         if let Some(root) = self.active_dir_root.clone() {
             return self
                 .dir_runtimes
@@ -1585,7 +1592,7 @@ impl AppServerLanguageRuntime {
             .collect())
     }
 
-    fn restart(
+    async fn restart(
         &mut self,
         dir_root: &Path,
         config_generation: u64,
@@ -1599,9 +1606,10 @@ impl AppServerLanguageRuntime {
             language_id,
             None,
         )
+        .await
     }
 
-    fn restart_selected(
+    async fn restart_selected(
         &mut self,
         dir_root: &Path,
         config_generation: u64,
@@ -1610,30 +1618,30 @@ impl AppServerLanguageRuntime {
         selected: Option<&str>,
     ) -> Result<(), String> {
         let now = Instant::now();
-        let acquired = self
-            .acquired
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let needed = self
-            .acquisitions(configuration)
-            .filter(|server| {
-                server.languages.iter().any(|id| id == language_id)
-                    && !acquired.contains_key(&server.id)
-                    && selected.map_or_else(
-                        || {
-                            self.dir_state
-                                .acquisition_retries
-                                .get(&server.id)
-                                .is_none_or(|retry| *retry <= now)
-                        },
-                        |id| id == server.id,
-                    )
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        drop(acquired);
+        let needed = {
+            let acquired = self
+                .acquired
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.acquisitions(configuration)
+                .filter(|server| {
+                    server.languages.iter().any(|id| id == language_id)
+                        && !acquired.contains_key(&server.id)
+                        && selected.map_or_else(
+                            || {
+                                self.dir_state
+                                    .acquisition_retries
+                                    .get(&server.id)
+                                    .is_none_or(|retry| *retry <= now)
+                            },
+                            |id| id == server.id,
+                        )
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        };
         for server in needed {
-            match self.resolve_server(&server, dir_root, configuration) {
+            match self.resolve_server(&server, dir_root, configuration).await {
                 Ok(resolved) => {
                     self.dir_state.acquisition_retries.remove(&server.id);
                     self.acquired
@@ -1796,8 +1804,8 @@ impl AppServerLanguageRuntime {
         Ok(())
     }
 
-    fn resolve_server(
-        &self,
+    async fn resolve_server(
+        &mut self,
         server: &LanguageServerAcquisition,
         dir_root: &Path,
         configuration: &LanguageServersConfig,
@@ -1815,9 +1823,14 @@ impl AppServerLanguageRuntime {
         let environment = config
             .map(|config| config.environment.clone())
             .unwrap_or_default();
-        let result = (|| {
-            let package = self
-                .acquisitions
+        let network_policy = &self.network_policy;
+        let updates = &self.updates;
+        let connection_id = self.connection_id;
+        let dir_id = &self.dir_state.dir_id;
+        let home_path = self.home.as_deref();
+        let acquisitions = &self.acquisitions;
+        let result = async {
+            let package = acquisitions
                 .get(&server.id)
                 .and_then(|server| server.package.as_ref());
             let mut source = server.clone();
@@ -1830,14 +1843,15 @@ impl AppServerLanguageRuntime {
                         super::desktop_capabilities::TYPESCRIPT,
                     )
                 {
-                    let home = self.home.as_deref().ok_or_else(|| {
+                    let home = home_path.ok_or_else(|| {
                         ManagedLanguageServerError::Installation("Ash home is unavailable".into())
                     })?;
                     let root = super::desktop_capabilities::install(
                         home,
-                        self.network_policy.clone(),
+                        network_policy.clone(),
                         super::desktop_capabilities::TYPESCRIPT,
                     )
+                    .await
                     .map_err(ManagedLanguageServerError::Installation)?;
                     lease = Some(ash_package_store::PackageLease::acquire(&root).map_err(
                         |error| ManagedLanguageServerError::Installation(error.to_string()),
@@ -1859,45 +1873,51 @@ impl AppServerLanguageRuntime {
                     explicit,
                     &InstallContext::current(),
                     &environment,
-                    || {
-                        let home = self.home.as_deref().ok_or_else(|| {
+                    async || {
+                        let home = home_path.ok_or_else(|| {
                             ManagedLanguageServerError::Installation(
                                 "Ash home is unavailable".into(),
                             )
                         })?;
                         let mut downloading = false;
-                        let result = server.install(home, |request| {
-                            use ash_http_client::HttpClient;
-                            use ash_http_client::ReqwestHttpClient;
-                            let network = ash_package_store::capability_download_network(
-                                self.network_policy.clone(),
-                                Default::default(),
-                            )
-                            .map_err(|_| ash_package_store::CapabilityInstallError::Connection)?;
-                            let http = ReqwestHttpClient::with_network(network).map_err(|_| {
-                                ash_package_store::CapabilityInstallError::Connection
-                            })?;
-                            downloading = true;
-                            self.updates.publish_language_server_progress(
-                                self.connection_id,
-                                LanguageServerProgressNotification {
-                                    dir_id: self.dir_state.dir_id.clone(),
-                                    server: server.id.clone(),
-                                    token: "ash.language-server.download".into(),
-                                    title: Some(server.id.clone()),
-                                    message: None,
-                                    percentage: None,
-                                    done: false,
-                                },
-                            );
-                            http.execute(request)
-                                .map_err(|_| ash_package_store::CapabilityInstallError::Connection)
-                        });
+                        let result = server
+                            .install(home, async |request| {
+                                use ash_http_client::HttpClient;
+                                use ash_http_client::ReqwestHttpClient;
+                                let network = ash_package_store::capability_download_network(
+                                    network_policy.clone(),
+                                    Default::default(),
+                                )
+                                .map_err(|_| {
+                                    ash_package_store::CapabilityInstallError::Connection
+                                })?;
+                                let http =
+                                    ReqwestHttpClient::with_network(network).map_err(|_| {
+                                        ash_package_store::CapabilityInstallError::Connection
+                                    })?;
+                                downloading = true;
+                                updates.publish_language_server_progress(
+                                    connection_id,
+                                    LanguageServerProgressNotification {
+                                        dir_id: dir_id.clone(),
+                                        server: server.id.clone(),
+                                        token: "ash.language-server.download".into(),
+                                        title: Some(server.id.clone()),
+                                        message: None,
+                                        percentage: None,
+                                        done: false,
+                                    },
+                                );
+                                http.execute(request).await.map_err(|_| {
+                                    ash_package_store::CapabilityInstallError::Connection
+                                })
+                            })
+                            .await;
                         if downloading {
-                            self.updates.publish_language_server_progress(
-                                self.connection_id,
+                            updates.publish_language_server_progress(
+                                connection_id,
                                 LanguageServerProgressNotification {
-                                    dir_id: self.dir_state.dir_id.clone(),
+                                    dir_id: dir_id.clone(),
                                     server: server.id.clone(),
                                     token: "ash.language-server.download".into(),
                                     title: None,
@@ -1916,11 +1936,13 @@ impl AppServerLanguageRuntime {
                         .map_err(Into::into)
                     },
                 )
+                .await
                 .map(|runtime| match lease {
                     Some(lease) => runtime.with_lease(lease),
                     None => runtime,
                 })
-        })();
+        }
+        .await;
         if let Err(error) = &result {
             self.updates.publish_language_server_state(
                 self.connection_id,

@@ -76,12 +76,12 @@ pub struct InstalledExecutable {
 /// Installs a pinned upstream executable through the capability store. Failed downloads do not
 /// change selection; concurrent processes share the lock and reuse the validated generation.
 /// A damaged cache is restored from the pinned release once the generation is no longer leased.
-pub fn install_executable(
+pub async fn install_executable(
     home: &Path,
     kind: &str,
     binary: &str,
     release: &ExecutableRelease,
-    download: impl FnOnce(&HttpRequest) -> Result<HttpResponse, CapabilityInstallError>,
+    download: impl AsyncFnOnce(&HttpRequest) -> Result<HttpResponse, CapabilityInstallError>,
 ) -> Result<InstalledExecutable, CapabilityInstallError> {
     let valid_name = |name: &str| {
         !name.is_empty()
@@ -118,7 +118,10 @@ pub fn install_executable(
     validate_capability_target(&release.target)?;
     let root = home.join("capabilities").join(kind);
     let store = PackageStore::open(&root).map_err(|_| CapabilityInstallError::Unavailable)?;
-    let _lock = install_lock(&root)?;
+    let lock_root = root.clone();
+    let _lock = tokio::task::spawn_blocking(move || install_lock(&lock_root))
+        .await
+        .map_err(|_| CapabilityInstallError::Unavailable)??;
     let binding = serde_json::to_value(release).map_err(|_| CapabilityInstallError::Invalid)?;
     let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
     let installed = |root: PathBuf| -> Result<InstalledExecutable, CapabilityInstallError> {
@@ -154,7 +157,7 @@ pub fn install_executable(
     }
     let request = HttpRequest::new(HttpMethod::Get, &release.url, Vec::new(), Vec::new())
         .map_err(|_| CapabilityInstallError::Invalid)?;
-    let response = download(&request)?;
+    let response = download(&request).await?;
     if response.status() != 200 || response.body().len() as u64 != release.size {
         return Err(CapabilityInstallError::Connection);
     }
@@ -293,12 +296,21 @@ pub enum CapabilitySource<'a> {
 /// Installs an exact capability generation on explicit request, without activating it.
 /// The kind selects both the product-bound descriptor and the profile's existing store.
 /// Failed updates leave the previous selection intact; concurrent callers share one download.
-pub fn install_capability(
+pub async fn install_capability(
     home: &Path,
     kind: &str,
     source: CapabilitySource<'_>,
     http: &dyn HttpClient,
 ) -> Result<PathBuf, CapabilityInstallError> {
+    let release = capability_release(kind, source)?;
+    install(home, release.as_ref(), http, kind).await
+}
+
+/// Resolves product metadata without transferring authority to the network client.
+fn capability_release(
+    kind: &str,
+    source: CapabilitySource<'_>,
+) -> Result<Option<Release>, CapabilityInstallError> {
     if kind.is_empty()
         || !kind
             .bytes()
@@ -337,12 +349,12 @@ pub fn install_capability(
                 .transpose()?
         }
     };
-    install(home, release.as_ref(), http, kind)
+    Ok(release)
 }
 
 /// Resolves an executable from an offline capability, the bundled product, or its
 /// bound on-demand download. Callers own profile/network selection and executable overrides.
-pub fn resolve_capability_executable(
+pub async fn resolve_capability_executable(
     home: &Path,
     kind: &str,
     binary: &str,
@@ -372,7 +384,7 @@ pub fn resolve_capability_executable(
             {
                 layout.package_directory().to_owned()
             } else {
-                install_capability(home, kind, CapabilitySource::ProductBound, http)?
+                install_capability(home, kind, CapabilitySource::ProductBound, http).await?
             }
         }
     };
@@ -390,7 +402,7 @@ pub fn resolve_capability_executable(
     Ok(path)
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Release {
     schema_version: u32,
@@ -399,7 +411,7 @@ struct Release {
     source: Source,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Source {
     Directory {
@@ -430,100 +442,188 @@ fn read_release(path: &Path) -> Result<Release, CapabilityInstallError> {
     Ok(release)
 }
 
-fn install(
+async fn install(
     home: &Path,
     release: Option<&Release>,
     http: &dyn HttpClient,
     kind: &str,
 ) -> Result<PathBuf, CapabilityInstallError> {
-    let root = home.join("capabilities").join(kind);
-    let store = PackageStore::open(&root).map_err(|_| CapabilityInstallError::Unavailable)?;
-    // Serialize the download as well as publication across windows and processes. A failed
-    // attempt leaves the previous selected generation intact and temporary bytes are removed.
-    let _lock = install_lock(&root)?;
-    if let Some(selected) = store
-        .current()
-        .map_err(|_| CapabilityInstallError::Unavailable)?
-    {
-        let identity = validate_capability_package(&selected.package_root, kind)?;
-        if release.is_none_or(|release| {
-            release.build_id == identity.build_id && release.target == identity.target
-        }) {
-            return selected
-                .package_root
-                .canonicalize()
-                .map_err(|_| CapabilityInstallError::Unavailable);
-        }
-    }
-    let release = release.ok_or(CapabilityInstallError::Unavailable)?;
-    let temporary = tempfile::Builder::new()
-        .prefix("capability-install-")
-        .tempdir_in(&root)
-        .map_err(|_| CapabilityInstallError::Unavailable)?;
-    let staging = temporary.path().join("package");
-    match &release.source {
-        Source::Directory { path } => copy_package(path, &staging, kind)?,
-        Source::Archive { url, sha256, size } => {
-            let parsed = url::Url::parse(url).map_err(|_| CapabilityInstallError::Invalid)?;
-            if parsed.scheme() != "https"
-                || parsed.host_str().is_none()
-                || !parsed.username().is_empty()
-                || parsed.password().is_some()
-                || parsed.fragment().is_some()
-                || parsed.query().is_some()
-                || *size == 0
-                || *size > MAX_ARCHIVE_BYTES
-            {
-                return Err(CapabilityInstallError::Invalid);
-            }
-            if sha256.len() != 64
-                || !sha256
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            {
-                return Err(CapabilityInstallError::Invalid);
-            }
-            let mut digest = [0; 32];
-            for (index, value) in digest.iter_mut().enumerate() {
-                *value = u8::from_str_radix(&sha256[index * 2..index * 2 + 2], 16)
-                    .map_err(|_| CapabilityInstallError::Invalid)?;
-            }
-            let request = HttpRequest::new(HttpMethod::Get, url, Vec::new(), Vec::new())
-                .map_err(|_| CapabilityInstallError::Invalid)?;
+    let home = home.to_owned();
+    let kind = kind.to_owned();
+    let release = release.cloned();
+    let acquisition = tokio::task::spawn_blocking(move || {
+        CapabilityAcquisition::prepare(&home, release.as_ref(), &kind)
+    })
+    .await
+    .map_err(|_| CapabilityInstallError::Unavailable)??;
+    match acquisition {
+        CapabilityAcquisition::Ready(path) => Ok(path),
+        CapabilityAcquisition::Download(download) => {
             let response = http
-                .execute(&request)
+                .execute(download.request())
+                .await
                 .map_err(|_| CapabilityInstallError::Connection)?;
-            if response.status() != 200 || response.body().len() as u64 != *size {
-                return Err(CapabilityInstallError::Connection);
-            }
-            let archive = ash_product_update::stage_verified_package_with_reader(
-                &VerifiedPackage {
-                    url: url.clone(),
-                    file_name: "capability.tar.gz".into(),
-                    format: PackageFormat::TarGz,
-                    size: *size,
-                    sha256: digest,
-                },
-                temporary.path(),
-                response.body(),
-            )
-            .map_err(|_| CapabilityInstallError::Invalid)?;
-            std::fs::create_dir(&staging).map_err(|_| CapabilityInstallError::Unavailable)?;
-            ash_product_update::extract_package(&archive, PackageFormat::TarGz, &staging)
-                .map_err(|_| CapabilityInstallError::Invalid)?;
+            tokio::task::spawn_blocking(move || download.publish(response))
+                .await
+                .map_err(|_| CapabilityInstallError::Unavailable)?
         }
     }
-    let identity = validate_capability_package(&staging, kind)?;
-    if identity.target != release.target || identity.build_id != release.build_id {
-        return Err(CapabilityInstallError::Invalid);
+}
+
+/// A locked acquisition separates package selection and verification from HTTP transport.
+pub enum CapabilityAcquisition {
+    Ready(PathBuf),
+    Download(Box<CapabilityDownload>),
+}
+
+impl CapabilityAcquisition {
+    /// Called by native extension loaders. The returned download owns the cross-process lock.
+    pub fn product(home: &Path, kind: &str) -> Result<Self, CapabilityInstallError> {
+        let release = capability_release(kind, CapabilitySource::ProductBound)?;
+        Self::prepare(home, release.as_ref(), kind)
     }
-    let published = store
-        .publish(&staging)
-        .map_err(|_| CapabilityInstallError::Unavailable)?;
-    published
-        .package_root
-        .canonicalize()
-        .map_err(|_| CapabilityInstallError::Unavailable)
+
+    fn prepare(
+        home: &Path,
+        release: Option<&Release>,
+        kind: &str,
+    ) -> Result<Self, CapabilityInstallError> {
+        let root = home.join("capabilities").join(kind);
+        let store = PackageStore::open(&root).map_err(|_| CapabilityInstallError::Unavailable)?;
+        // Serialize the download as well as publication across windows and processes. A failed
+        // attempt leaves the previous selected generation intact and temporary bytes are removed.
+        let lock = install_lock(&root)?;
+        if let Some(selected) = store
+            .current()
+            .map_err(|_| CapabilityInstallError::Unavailable)?
+        {
+            let identity = validate_capability_package(&selected.package_root, kind)?;
+            if release.is_none_or(|release| {
+                release.build_id == identity.build_id && release.target == identity.target
+            }) {
+                return selected
+                    .package_root
+                    .canonicalize()
+                    .map(Self::Ready)
+                    .map_err(|_| CapabilityInstallError::Unavailable);
+            }
+        }
+        let release = release.ok_or(CapabilityInstallError::Unavailable)?;
+
+        let publication = CapabilityPublication {
+            _lock: lock,
+            store,
+            temporary: tempfile::Builder::new()
+                .prefix("capability-install-")
+                .tempdir_in(&root)
+                .map_err(|_| CapabilityInstallError::Unavailable)?,
+            kind: kind.to_owned(),
+            target: release.target.clone(),
+            build_id: release.build_id.clone(),
+        };
+        match &release.source {
+            Source::Directory { path } => {
+                copy_package(path, &publication.staging(), kind)?;
+                publication.publish().map(Self::Ready)
+            }
+            Source::Archive { url, sha256, size } => {
+                let parsed = url::Url::parse(url).map_err(|_| CapabilityInstallError::Invalid)?;
+                if parsed.scheme() != "https"
+                    || parsed.host_str().is_none()
+                    || !parsed.username().is_empty()
+                    || parsed.password().is_some()
+                    || parsed.fragment().is_some()
+                    || parsed.query().is_some()
+                    || *size == 0
+                    || *size > MAX_ARCHIVE_BYTES
+                {
+                    return Err(CapabilityInstallError::Invalid);
+                }
+                if sha256.len() != 64
+                    || !sha256
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                {
+                    return Err(CapabilityInstallError::Invalid);
+                }
+                let mut digest = [0; 32];
+                for (index, value) in digest.iter_mut().enumerate() {
+                    *value = u8::from_str_radix(&sha256[index * 2..index * 2 + 2], 16)
+                        .map_err(|_| CapabilityInstallError::Invalid)?;
+                }
+                let request = HttpRequest::new(HttpMethod::Get, url, Vec::new(), Vec::new())
+                    .map_err(|_| CapabilityInstallError::Invalid)?;
+                Ok(Self::Download(Box::new(CapabilityDownload {
+                    publication,
+                    request,
+                    package: VerifiedPackage {
+                        url: url.clone(),
+                        file_name: "capability.tar.gz".into(),
+                        format: PackageFormat::TarGz,
+                        size: *size,
+                        sha256: digest,
+                    },
+                })))
+            }
+        }
+    }
+}
+
+/// Only bytes matching the product-bound request may be published.
+pub struct CapabilityDownload {
+    publication: CapabilityPublication,
+    request: HttpRequest,
+    package: VerifiedPackage,
+}
+impl CapabilityDownload {
+    pub fn request(&self) -> &HttpRequest {
+        &self.request
+    }
+    pub fn publish(self, response: HttpResponse) -> Result<PathBuf, CapabilityInstallError> {
+        if response.status() != 200 || response.body().len() as u64 != self.package.size {
+            return Err(CapabilityInstallError::Connection);
+        }
+        let archive = ash_product_update::stage_verified_package_with_reader(
+            &self.package,
+            self.publication.temporary.path(),
+            response.body(),
+        )
+        .map_err(|_| CapabilityInstallError::Invalid)?;
+        let staging = self.publication.staging();
+        std::fs::create_dir(&staging).map_err(|_| CapabilityInstallError::Unavailable)?;
+        ash_product_update::extract_package(&archive, PackageFormat::TarGz, &staging)
+            .map_err(|_| CapabilityInstallError::Invalid)?;
+        self.publication.publish()
+    }
+}
+
+struct CapabilityPublication {
+    store: PackageStore,
+    temporary: tempfile::TempDir,
+    kind: String,
+    target: String,
+    build_id: String,
+    _lock: std::fs::File,
+}
+impl CapabilityPublication {
+    fn staging(&self) -> PathBuf {
+        self.temporary.path().join("package")
+    }
+    fn publish(self) -> Result<PathBuf, CapabilityInstallError> {
+        let staging = self.staging();
+        let identity = validate_capability_package(&staging, &self.kind)?;
+        if identity.target != self.target || identity.build_id != self.build_id {
+            return Err(CapabilityInstallError::Invalid);
+        }
+        let published = self
+            .store
+            .publish(&staging)
+            .map_err(|_| CapabilityInstallError::Unavailable)?;
+        published
+            .package_root
+            .canonicalize()
+            .map_err(|_| CapabilityInstallError::Unavailable)
+    }
 }
 
 /// Validates a package identity, capability kind and compatibility with this host.

@@ -67,6 +67,7 @@ impl GitHubAccountMcp {
     }
 }
 
+#[async_trait::async_trait]
 impl AccountServer for GitHubAccountMcp {
     type Server = StandaloneMcpServer;
 
@@ -78,15 +79,15 @@ impl AccountServer for GitHubAccountMcp {
         self.revision.current()
     }
 
-    fn materialize(&self, revision: u64) -> Option<StandaloneMcpServer> {
+    async fn materialize(&self, revision: u64) -> Option<StandaloneMcpServer> {
         if !self.enabled(revision) || !self.program.symlink_metadata().ok()?.is_file() {
             return None;
         }
-        let grant = self.credentials.authorization().ok()?;
+        let grant = self.credentials.authorization().await.ok()?;
         if grant.host != "github.com" {
             return None;
         }
-        let token = self.credentials.token(&grant).ok()?;
+        let token = self.credentials.token(&grant).await.ok()?;
         if !self.enabled(revision) {
             return None;
         }
@@ -115,6 +116,7 @@ struct AccountFence {
 struct AccountLease;
 impl RuntimeInvocationLease for AccountLease {}
 
+#[async_trait::async_trait]
 impl RuntimeInvocationFence for AccountFence {
     fn built_in_connector(&self) -> Option<BuiltInToolOwner<'_>> {
         Some(BuiltInToolOwner {
@@ -128,13 +130,13 @@ impl RuntimeInvocationFence for AccountFence {
         self.source.enabled(self.revision)
     }
 
-    fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+    async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
         if !self.authorizes() {
             return None;
         }
         // Refresh can rotate a grant without an explicit account switch. Retire
         // this process before dispatch and let the watcher discover the new grant.
-        if self.source.credentials.authorization().as_ref().ok() != Some(&self.grant) {
+        if self.source.credentials.authorization().await.as_ref().ok() != Some(&self.grant) {
             self.source.revision.invalidate(self.revision);
             return None;
         }

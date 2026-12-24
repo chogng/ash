@@ -56,6 +56,7 @@ use core_api::HookEventDecision;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
 use std::sync::Arc;
+use tokio::runtime::Handle;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ToolSchedulingProgress {
@@ -94,6 +95,7 @@ impl SchedulerTiming {
 
 #[derive(Clone)]
 pub(super) struct ToolScheduler {
+    executor: Handle,
     slot: Option<Arc<BatchSlot>>,
     threads: Arc<ThreadController>,
     tools: Arc<dyn ToolService>,
@@ -110,11 +112,13 @@ pub(super) struct ToolScheduler {
 
 impl ToolScheduler {
     pub(super) fn new(
+        executor: Handle,
         threads: Arc<ThreadController>,
         tools: Arc<dyn ToolService>,
         policy: Arc<dyn ActionPolicyService>,
     ) -> Self {
         Self {
+            executor,
             slot: None,
             threads,
             tools,
@@ -215,7 +219,7 @@ impl ToolScheduler {
         let turn_id = turn_id.clone();
         let tool_call_id = tool_call_id.clone();
         let cancellation = cancellation.clone();
-        let task = batch::spawn_tool_task(async move {
+        let task = self.spawn_tool_task(async move {
             scheduler
                 .run_pending_matching(
                     &thread_id,
@@ -273,8 +277,9 @@ impl ToolScheduler {
             drop(selection);
             let Some((snapshot, pending)) = work else {
                 if resolved_any && target_tool_call_id.is_none() {
-                    let _ = core_api::run_sync_callback(|| {
-                        self.hooks.event(
+                    let _ = self
+                        .hooks
+                        .event(
                             &HookEventRequest {
                                 event: ash_protocol::HookEvent::PostToolBatch,
                                 scope: HookEventScope::Turn {
@@ -287,7 +292,7 @@ impl ToolScheduler {
                             },
                             cancellation,
                         )
-                    });
+                        .await;
                 }
                 return Ok(ToolSchedulingProgress::Complete);
             };
@@ -468,8 +473,9 @@ impl ToolScheduler {
                             "user declined the requested one-time tool authorization",
                         )
                         .await?;
-                        let _ = core_api::run_sync_callback(|| {
-                            self.hooks.event(
+                        let _ = self
+                            .hooks
+                            .event(
                                 &HookEventRequest {
                                     event: ash_protocol::HookEvent::PermissionDenied,
                                     scope: HookEventScope::Turn {
@@ -482,7 +488,7 @@ impl ToolScheduler {
                                 },
                                 cancellation,
                             )
-                        });
+                            .await;
                     }
                     ActionApprovalDecision::ApproveOnce
                     | ActionApprovalDecision::ApproveForSession
@@ -802,8 +808,9 @@ impl ToolScheduler {
                         slot.request_interaction();
                     }
                     execution.wait_for_commit().await?;
-                    let permission_decision = core_api::run_sync_callback(|| {
-                        self.hooks.event(
+                    let permission_decision = self
+                        .hooks
+                        .event(
                             &HookEventRequest {
                                 event: ash_protocol::HookEvent::PermissionRequest,
                                 scope: HookEventScope::Turn {
@@ -816,12 +823,13 @@ impl ToolScheduler {
                             },
                             cancellation,
                         )
-                    })?;
+                        .await?;
                     if let HookEventDecision::Deny { reason } = permission_decision {
                         self.record_failure(thread_id, turn_id, pending.call.id, &reason)
                             .await?;
-                        let _ = core_api::run_sync_callback(|| {
-                            self.hooks.event(
+                        let _ = self
+                            .hooks
+                            .event(
                                 &HookEventRequest {
                                     event: ash_protocol::HookEvent::PermissionDenied,
                                     scope: HookEventScope::Turn {
@@ -834,7 +842,7 @@ impl ToolScheduler {
                                 },
                                 cancellation,
                             )
-                        });
+                            .await;
                         continue;
                     }
                     let mut request = durable_approval_request(&reviewed, &approval)?;
@@ -876,8 +884,9 @@ impl ToolScheduler {
                         self.enforce_rejection_circuit_breaker(thread_id, turn_id)
                             .await?;
                     }
-                    let _ = core_api::run_sync_callback(|| {
-                        self.hooks.event(
+                    let _ = self
+                        .hooks
+                        .event(
                             &HookEventRequest {
                                 event: ash_protocol::HookEvent::PermissionDenied,
                                 scope: HookEventScope::Turn {
@@ -890,7 +899,7 @@ impl ToolScheduler {
                             },
                             cancellation,
                         )
-                    });
+                        .await;
                 }
             }
         }
@@ -924,7 +933,7 @@ impl ToolScheduler {
         let (request, mut evidence) = match control_broker {
             Some(broker) => (broker.prepare_control(call)?, Vec::new()),
             None => (
-                self.tools.prepare_with_facts(call, &facts)?,
+                self.tools.prepare_with_facts(call, &facts).await?,
                 self.tools.review_evidence(call)?,
             ),
         };
@@ -1072,8 +1081,9 @@ impl ToolScheduler {
                 .await?;
             return Ok(ToolSchedulingProgress::WaitingForCapability);
         }
-        let hook_decision = core_api::run_sync_callback(|| {
-            self.hooks.before_tool(
+        let hook_decision = self
+            .hooks
+            .before_tool(
                 &BeforeToolHookRequest {
                     session_id: context.session_id().clone(),
                     thread_id: context.thread_id().clone(),
@@ -1084,7 +1094,7 @@ impl ToolScheduler {
                 },
                 context.cancellation(),
             )
-        })?;
+            .await?;
         if let BeforeToolHookDecision::Deny { reason } = hook_decision {
             self.record_failure(context.thread_id(), context.turn_id(), tool_call_id, reason)
                 .await?;
@@ -1162,17 +1172,19 @@ impl ToolScheduler {
                     .unwrap_or(ToolExecutionOutcome::Failed))
             })
             .await?;
-        self.hooks.after_tool(
-            &AfterToolHookRequest {
-                session_id: context.session_id().clone(),
-                thread_id: context.thread_id().clone(),
-                turn_id: context.turn_id().clone(),
-                tool_call_id: tool_call_id.clone(),
-                tool_name,
-                outcome,
-            },
-            context.cancellation(),
-        )
+        self.hooks
+            .after_tool(
+                &AfterToolHookRequest {
+                    session_id: context.session_id().clone(),
+                    thread_id: context.thread_id().clone(),
+                    turn_id: context.turn_id().clone(),
+                    tool_call_id: tool_call_id.clone(),
+                    tool_name,
+                    outcome,
+                },
+                context.cancellation(),
+            )
+            .await
     }
 
     async fn record_failure(

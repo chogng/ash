@@ -362,8 +362,8 @@ fn response_limit_reserves_headroom_for_overflow_detection() {
     ));
 }
 
-#[test]
-fn telemetry_hook_emits_only_safe_transport_facts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn telemetry_hook_emits_only_safe_transport_facts() {
     let telemetry = Arc::new(CapturingTelemetry::default());
     let client = TelemetryHttpClient::new(Arc::new(StaticClient), telemetry.clone());
     let request = HttpRequest::post(
@@ -373,7 +373,7 @@ fn telemetry_hook_emits_only_safe_transport_facts() {
     )
     .unwrap();
 
-    client.execute(&request).unwrap();
+    client.execute(&request).await.unwrap();
 
     let events = telemetry.events.lock().unwrap();
     assert_eq!(events.len(), 1);
@@ -407,18 +407,30 @@ impl crate::HttpClientTelemetrySpan for &CapturingTelemetry {
 
 struct StaticClient;
 
-#[test]
-fn unary_http_clients_reject_streaming_before_sending() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unary_http_clients_reject_streaming_before_sending() {
     struct UnaryOnly;
     impl HttpClient for UnaryOnly {
-        fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-            panic!("a streaming request must not execute a unary request")
+        fn send_async<'a>(
+            &'a self,
+            _: &'a crate::HttpRequest,
+            _: &'a crate::CancellationToken,
+            sink: Option<&'a mut (dyn crate::HttpBodySink + Send)>,
+        ) -> crate::HttpFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(crate::HttpClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                panic!("a streaming request must not execute a unary request")
+            })
         }
     }
     let request = HttpRequest::post("https://example.test/stream", Vec::new(), Vec::new()).unwrap();
     let mut sink = CollectedBody::default();
     assert_eq!(
-        UnaryOnly.execute_streaming(&request, &mut sink),
+        UnaryOnly.execute_streaming(&request, &mut sink).await,
         Err(HttpClientError::InvalidRequest(
             "HTTP client does not support streaming".into()
         ))
@@ -427,12 +439,24 @@ fn unary_http_clients_reject_streaming_before_sending() {
 }
 
 impl HttpClient for StaticClient {
-    fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        Ok(HttpResponse::new(
-            200,
-            Vec::new(),
-            b"response body".to_vec(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        _: &'a crate::HttpRequest,
+        _: &'a crate::CancellationToken,
+        sink: Option<&'a mut (dyn crate::HttpBodySink + Send)>,
+    ) -> crate::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(crate::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Ok(HttpResponse::new(
+                200,
+                Vec::new(),
+                b"response body".to_vec(),
+            ))
+        })
     }
 }
 

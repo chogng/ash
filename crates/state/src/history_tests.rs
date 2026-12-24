@@ -41,6 +41,7 @@ impl Drop for Capture {
         }
     }
 }
+#[async_trait::async_trait]
 impl MessageCheckpointSource for Source {
     fn restore<'a>(
         &'a self,
@@ -61,7 +62,7 @@ impl MessageCheckpointSource for Source {
             ))
         })
     }
-    fn capture(
+    async fn capture(
         &self,
         _: &ash_protocol::ThreadId,
         _: &ash_protocol::TurnId,
@@ -87,7 +88,7 @@ impl MessageCheckpointSource for Source {
             },
         }))
     }
-    fn release(&self, _: &ash_protocol::RepositoryCheckpoint) -> Result<(), CoreError> {
+    async fn release(&self, _: &ash_protocol::RepositoryCheckpoint) -> Result<(), CoreError> {
         self.0.released.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }

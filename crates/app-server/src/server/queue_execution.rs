@@ -8,13 +8,13 @@ impl AppServer {
         self.queue
             .as_ref()
             .map(|store| {
-                queue::QueueRuntime::start(store.clone(), self.clone())
+                queue::QueueRuntime::start(self.executor(), store.clone(), self.clone())
                     .map_err(|error| error.to_string())
             })
             .transpose()
     }
 }
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl queue::QueueExecutor for AppServer {
     fn accepts(&self, message: &QueuedMessage) -> bool {
         self.queue_directory == message.request.directory

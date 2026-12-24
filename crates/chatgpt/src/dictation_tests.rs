@@ -1,7 +1,7 @@
 use super::*;
 use crate::ChatGptAuthManagement;
 use ash_client::AshClient;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_secrets::MemorySecretStore;
 
 fn credentials(path: &std::path::Path, user: &str) {
@@ -18,26 +18,28 @@ fn credentials(path: &std::path::Path, user: &str) {
     })).unwrap()).unwrap();
 }
 
-#[test]
-fn subscription_dictation_stays_bound_to_the_admitting_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_dictation_stays_bound_to_the_admitting_account() {
     let root = tempfile::tempdir().unwrap();
     credentials(root.path(), "user-1");
     let auth = ChatGptOAuth::with_client(
         root.path().into(),
         Arc::new(MemorySecretStore::default()),
-        Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap()))),
+        Arc::new(AshClient::new(Arc::new(
+            ReqwestHttpClient::with_config(Default::default()).unwrap(),
+        ))),
         ChatGptAuthManagement::Codex,
     );
-    let dictation = ChatGptDictation::new(auth).unwrap();
-    assert!(dictation.check_account().is_ok());
+    let dictation = ChatGptDictation::new(auth).await.unwrap();
+    assert!(dictation.check_account().await.is_ok());
     credentials(root.path(), "user-2");
     assert_eq!(
-        dictation.check_account(),
+        dictation.check_account().await,
         Err(ChatGptDictationError::AccountChanged)
     );
     std::fs::remove_file(root.path().join("auth.json")).unwrap();
     assert_eq!(
-        dictation.check_account(),
+        dictation.check_account().await,
         Err(ChatGptDictationError::AuthenticationRequired)
     );
 }

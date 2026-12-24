@@ -15,7 +15,7 @@ impl ash_skills_extension::SkillConfigSnapshotProvider for EmptySkillConfig {
     }
 }
 
-fn server(root: &std::path::Path) -> AppServer {
+async fn server(root: &std::path::Path) -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -24,6 +24,8 @@ fn server(root: &std::path::Path) -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_skill_runtime(
         ash_skills_extension::BuiltInSkillSource::Root(root.to_path_buf()),
         Arc::new(EmptySkillConfig),
@@ -32,7 +34,7 @@ fn server(root: &std::path::Path) -> AppServer {
     .unwrap()
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut crate::server::ConnectionState,
     id: u64,
@@ -45,11 +47,11 @@ fn call(
         "method": method,
         "params": params,
     });
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-#[test]
-fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
     let root = tempfile::tempdir().unwrap();
     let skill = root.path().join("media");
     std::fs::create_dir_all(skill.join("assets")).unwrap();
@@ -67,7 +69,7 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
     )
     .unwrap();
 
-    let server = server(root.path());
+    let server = server(root.path()).await;
     let mut owner = server.connection();
     let initialized = call(
         &server,
@@ -78,9 +80,10 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some());
-    let listed = call(&server, &mut owner, 2, "skills/list", serde_json::json!({}));
+    let listed = call(&server, &mut owner, 2, "skills/list", serde_json::json!({})).await;
     let skill_id = listed["result"]["skills"][0]["id"].clone();
     let skill_content_digest = listed["result"]["skills"][0]["contentDigest"].clone();
 
@@ -94,7 +97,8 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "skillContentDigest": skill_content_digest,
             "path": "assets/logo.png"
         }),
-    );
+    )
+    .await;
     assert_eq!(opened["result"]["path"], "assets/logo.png");
     assert_eq!(opened["result"]["kind"], "asset");
     assert_eq!(opened["result"]["resource"]["mimeType"], "image/png");
@@ -110,7 +114,8 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "offset": 0,
             "maxBytes": 262144
         }),
-    );
+    )
+    .await;
     assert_eq!(
         base64::engine::general_purpose::STANDARD
             .decode(read["result"]["dataBase64"].as_str().unwrap())
@@ -128,7 +133,8 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "clientInfo": {"name": "other", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let denied = call(
         &server,
         &mut other_connection,
@@ -139,7 +145,8 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "offset": 0,
             "maxBytes": 1
         }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner");
 
     let active = call(
@@ -152,7 +159,8 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "skillContentDigest": listed["result"]["skills"][0]["contentDigest"].clone(),
             "path": "assets/active.svg"
         }),
-    );
+    )
+    .await;
     assert_eq!(
         active["result"]["resource"]["mimeType"],
         "application/octet-stream"
@@ -168,15 +176,16 @@ fn skill_resources_are_digest_pinned_connection_owned_and_safely_typed() {
             "skillContentDigest": listed["result"]["skills"][0]["contentDigest"].clone(),
             "path": "assets/not-really.png"
         }),
-    );
+    )
+    .await;
     assert_eq!(
         mismatched_signature["result"]["resource"]["mimeType"],
         "application/octet-stream"
     );
 }
 
-#[test]
-fn skill_resource_open_rejects_path_traversal_and_stale_digest() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn skill_resource_open_rejects_path_traversal_and_stale_digest() {
     let root = tempfile::tempdir().unwrap();
     let skill = root.path().join("review");
     std::fs::create_dir_all(skill.join("references")).unwrap();
@@ -186,7 +195,7 @@ fn skill_resource_open_rejects_path_traversal_and_stale_digest() {
     )
     .unwrap();
     std::fs::write(skill.join("references/checks.md"), "checks").unwrap();
-    let server = server(root.path());
+    let server = server(root.path()).await;
     let mut connection = server.connection();
     call(
         &server,
@@ -197,14 +206,16 @@ fn skill_resource_open_rejects_path_traversal_and_stale_digest() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let listed = call(
         &server,
         &mut connection,
         2,
         "skills/list",
         serde_json::json!({}),
-    );
+    )
+    .await;
     let skill_id = listed["result"]["skills"][0]["id"].clone();
 
     let traversal = call(
@@ -217,7 +228,8 @@ fn skill_resource_open_rejects_path_traversal_and_stale_digest() {
             "skillContentDigest": listed["result"]["skills"][0]["contentDigest"].clone(),
             "path": "../outside"
         }),
-    );
+    )
+    .await;
     assert_eq!(traversal["error"]["message"], "InvalidParams");
 
     let stale = call(
@@ -230,6 +242,7 @@ fn skill_resource_open_rejects_path_traversal_and_stale_digest() {
             "skillContentDigest": format!("sha256:{}", "0".repeat(64)),
             "path": "references/checks.md"
         }),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["message"], "SkillOperationFailed");
 }

@@ -131,7 +131,7 @@ pub(super) fn validate_transcript_scope(
     )))
 }
 
-pub(crate) fn submit_prompt<T>(
+pub(crate) async fn submit_prompt<T>(
     client: &mut AppServerClient<T>,
     scope: ThreadRequestScope,
     submission: ChatSubmission,
@@ -147,9 +147,10 @@ where
         approval_mode,
         SubmissionSource::Composer,
     )
+    .await
 }
 
-pub(crate) fn submit_side_question<T>(
+pub(crate) async fn submit_side_question<T>(
     client: &mut AppServerClient<T>,
     scope: ThreadRequestScope,
     submission: ChatSubmission,
@@ -165,6 +166,7 @@ where
         approval_mode,
         SubmissionSource::SideChat,
     )
+    .await
 }
 
 #[derive(Clone, Copy)]
@@ -173,7 +175,7 @@ enum SubmissionSource {
     SideChat,
 }
 
-fn submit_input<T>(
+async fn submit_input<T>(
     client: &mut AppServerClient<T>,
     scope: ThreadRequestScope,
     submission: ChatSubmission,
@@ -209,12 +211,15 @@ where
         ));
     }
     let (ide_window_id, ide) = if command.is_none() {
-        match client.request_ide(
-            ash_app_server_protocol::protocol::ide::IdeRequest::Context {
-                session_id: scope.session_id.clone(),
-                thread_id: scope.thread_id.clone(),
-            },
-        )? {
+        match client
+            .request_ide(
+                ash_app_server_protocol::protocol::ide::IdeRequest::Context {
+                    session_id: scope.session_id.clone(),
+                    thread_id: scope.thread_id.clone(),
+                },
+            )
+            .await?
+        {
             ash_app_server_protocol::protocol::ide::IdeResult::Context { window, context } => (
                 window.as_ref().map(|window| window.id.clone()),
                 window.zip(context),
@@ -250,7 +255,7 @@ where
             reasoning_effort: None,
             tool_mode: None,
             input: {
-                let mut input = materialize_submission(client, submission)?;
+                let mut input = materialize_submission(client, submission).await?;
                 if let Some((window, context)) = ide {
                     input.push(InputItem::Context {
                         source_url: None,
@@ -265,11 +270,14 @@ where
             },
         }),
     };
-    match client.request_session(SessionRequestParams {
-        command_id,
-        session_id: scope.session_id,
-        request,
-    })? {
+    match client
+        .request_session(SessionRequestParams {
+            command_id,
+            session_id: scope.session_id,
+            request,
+        })
+        .await?
+    {
         SessionRequestResult::Turn(result) => Ok(result),
         other => Err(ClientError::Protocol(format!(
             "session request returned {other:?} for StartTurn"
@@ -277,7 +285,7 @@ where
     }
 }
 
-pub(crate) fn steer_prompt<T>(
+pub(crate) async fn steer_prompt<T>(
     client: &mut AppServerClient<T>,
     scope: ThreadRequestScope,
     turn_id: TurnId,
@@ -287,17 +295,20 @@ where
     T: JsonRpcTransport,
 {
     let command_id = submission.command_id.clone();
-    let input = materialize_submission(client, submission)?;
-    match client.request_session(SessionRequestParams {
-        command_id,
-        session_id: scope.session_id,
-        request: SessionRequest::SteerTurn {
-            thread_id: scope.thread_id,
-            expected_sequence: scope.expected_sequence,
-            turn_id,
-            input,
-        },
-    })? {
+    let input = materialize_submission(client, submission).await?;
+    match client
+        .request_session(SessionRequestParams {
+            command_id,
+            session_id: scope.session_id,
+            request: SessionRequest::SteerTurn {
+                thread_id: scope.thread_id,
+                expected_sequence: scope.expected_sequence,
+                turn_id,
+                input,
+            },
+        })
+        .await?
+    {
         SessionRequestResult::TurnSteer(result) => Ok(result),
         other => Err(ClientError::Protocol(format!(
             "session request returned {other:?} for SteerTurn"
@@ -305,7 +316,7 @@ where
     }
 }
 
-pub(crate) fn materialize_submission<T>(
+pub(crate) async fn materialize_submission<T>(
     client: &mut AppServerClient<T>,
     submission: ChatSubmission,
 ) -> Result<Vec<InputItem>, ClientError>
@@ -325,7 +336,7 @@ where
                 path,
                 is_directory,
             } => {
-                let content = read_workspace_context(client, &name, path, is_directory)?;
+                let content = read_workspace_context(client, &name, path, is_directory).await?;
                 InputItem::Context {
                     name,
                     content,
@@ -346,7 +357,7 @@ where
             ChatInputItem::AudioAttachment(attachment) => InputItem::AudioAttachment { attachment },
             ChatInputItem::Audio { url } => InputItem::Audio { url },
             ChatInputItem::Image { url } => InputItem::ImageAttachment {
-                attachment: materialize_image(client, &url)?,
+                attachment: materialize_image(client, &url).await?,
             },
             ChatInputItem::Skill { skill } => InputItem::Skill { skill },
         });
@@ -354,16 +365,18 @@ where
     Ok(input)
 }
 
-fn read_workspace_context<T: JsonRpcTransport>(
+async fn read_workspace_context<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     name: &str,
     absolute_path: std::path::PathBuf,
     is_directory: bool,
 ) -> Result<String, ClientError> {
     // A working directory switch must not change what a staged reference points to.
-    let resolved = client.resolve_file_path(FsResolvePathParams {
-        path: absolute_path.clone(),
-    })?;
+    let resolved = client
+        .resolve_file_path(FsResolvePathParams {
+            path: absolute_path.clone(),
+        })
+        .await?;
     let path = absolute_path
         .strip_prefix(resolved.root)
         .map_err(|_| {
@@ -375,22 +388,26 @@ fn read_workspace_context<T: JsonRpcTransport>(
         FsDirectoryTarget::Session { session_directory } => (None, Some(session_directory)),
     };
     if !is_directory {
-        let file = client.read_file(FsReadFileParams {
-            read_access: None,
+        let file = client
+            .read_file(FsReadFileParams {
+                read_access: None,
+                dir_id,
+                session_directory,
+                path,
+                encoding: Some("auto".into()),
+                auto_guess_encoding: None,
+                candidate_guess_encodings: None,
+            })
+            .await?;
+        return Ok(file.content);
+    }
+    let mut directory = client
+        .read_directory(FsReadDirectoryParams {
             dir_id,
             session_directory,
             path,
-            encoding: Some("auto".into()),
-            auto_guess_encoding: None,
-            candidate_guess_encodings: None,
-        })?;
-        return Ok(file.content);
-    }
-    let mut directory = client.read_directory(FsReadDirectoryParams {
-        dir_id,
-        session_directory,
-        path,
-    })?;
+        })
+        .await?;
     directory
         .entries
         .sort_unstable_by(|left, right| left.name.cmp(&right.name));
@@ -407,7 +424,7 @@ fn read_workspace_context<T: JsonRpcTransport>(
     Ok(content)
 }
 
-fn materialize_image<T>(
+async fn materialize_image<T>(
     client: &mut AppServerClient<T>,
     url: &str,
 ) -> Result<ImageAttachmentRef, ClientError>
@@ -420,6 +437,7 @@ where
                 url: url.to_owned(),
                 detail: ImageDetail::Auto,
             })
+            .await
             .and_then(|result| match result.attachment {
                 ash_protocol::AttachmentRef::Image(attachment) => Ok(attachment),
                 ash_protocol::AttachmentRef::Audio(_) => Err(ClientError::Protocol(
@@ -428,20 +446,24 @@ where
             });
     }
     let (media_type, bytes) = decode_image_data_url(url)?;
-    let started = client.start_attachment_upload(AttachmentUploadStartParams::Image {
-        media_type,
-        encoded_bytes: bytes.len() as u64,
-        detail: ImageDetail::Auto,
-    })?;
+    let started = client
+        .start_attachment_upload(AttachmentUploadStartParams::Image {
+            media_type,
+            encoded_bytes: bytes.len() as u64,
+            detail: ImageDetail::Auto,
+        })
+        .await?;
     let upload_id = started.upload_id;
-    let upload_result = (|| {
+    let upload_result = (async || {
         let mut offset = 0usize;
         for chunk in bytes.chunks(started.max_chunk_bytes) {
-            let written = client.write_attachment_upload(AttachmentUploadWriteParams {
-                upload_id: upload_id.clone(),
-                offset: offset as u64,
-                data_base64: STANDARD.encode(chunk),
-            })?;
+            let written = client
+                .write_attachment_upload(AttachmentUploadWriteParams {
+                    upload_id: upload_id.clone(),
+                    offset: offset as u64,
+                    data_base64: STANDARD.encode(chunk),
+                })
+                .await?;
             offset = usize::try_from(written.next_offset).map_err(|_| {
                 ClientError::Protocol("attachment upload offset exceeds this platform".into())
             })?;
@@ -450,15 +472,19 @@ where
             .finish_attachment_upload(AttachmentUploadFinishParams {
                 upload_id: upload_id.clone(),
             })
+            .await
             .and_then(|result| match result.attachment {
                 ash_protocol::AttachmentRef::Image(attachment) => Ok(attachment),
                 ash_protocol::AttachmentRef::Audio(_) => Err(ClientError::Protocol(
                     "image upload returned an audio attachment".into(),
                 )),
             })
-    })();
+    })()
+    .await;
     if upload_result.is_err() {
-        let _ = client.cancel_attachment_upload(AttachmentUploadCancelParams { upload_id });
+        let _ = client
+            .cancel_attachment_upload(AttachmentUploadCancelParams { upload_id })
+            .await;
     }
     upload_result
 }
@@ -494,7 +520,7 @@ fn decode_image_data_url(url: &str) -> Result<(ImageMediaType, Vec<u8>), ClientE
 }
 
 #[cfg(all(test, feature = "in-process-tests"))]
-pub(crate) fn read_thread<T>(
+pub(crate) async fn read_thread<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     thread_id: &ThreadId,
@@ -502,11 +528,13 @@ pub(crate) fn read_thread<T>(
 where
     T: JsonRpcTransport,
 {
-    let result = client.read_session_thread(SessionThreadReadParams {
-        session_id: session_id.clone(),
-        thread_id: thread_id.clone(),
-        history: None,
-    })?;
+    let result = client
+        .read_session_thread(SessionThreadReadParams {
+            session_id: session_id.clone(),
+            thread_id: thread_id.clone(),
+            history: None,
+        })
+        .await?;
     validate_thread_scope(&result.thread, session_id, thread_id)?;
     Ok(result.thread)
 }
@@ -517,7 +545,7 @@ pub(crate) struct LatestThreadSnapshot {
     pub(crate) boundary: ThreadHistoryBoundary,
 }
 
-pub(crate) fn read_thread_history<T>(
+pub(crate) async fn read_thread_history<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     thread_id: &ThreadId,
@@ -526,11 +554,13 @@ pub(crate) fn read_thread_history<T>(
 where
     T: JsonRpcTransport,
 {
-    let result = client.read_session_thread(SessionThreadReadParams {
-        session_id: session_id.clone(),
-        thread_id: thread_id.clone(),
-        history: Some(history),
-    })?;
+    let result = client
+        .read_session_thread(SessionThreadReadParams {
+            session_id: session_id.clone(),
+            thread_id: thread_id.clone(),
+            history: Some(history),
+        })
+        .await?;
     validate_thread_scope(&result.thread, session_id, thread_id)?;
     validate_transcript_scope(&result.transcript, session_id, thread_id)?;
     let boundary = require_history_boundary(result.history)?;
@@ -547,7 +577,7 @@ pub(crate) struct OlderThreadHistoryPage {
     pub(crate) boundary: ThreadHistoryBoundary,
 }
 
-pub(crate) fn read_older_thread_history<T>(
+pub(crate) async fn read_older_thread_history<T>(
     client: &mut AppServerClient<T>,
     session_id: &SessionId,
     thread_id: &ThreadId,
@@ -556,15 +586,17 @@ pub(crate) fn read_older_thread_history<T>(
 where
     T: JsonRpcTransport,
 {
-    let result = client.read_session_thread(SessionThreadReadParams {
-        session_id: session_id.clone(),
-        thread_id: thread_id.clone(),
-        history: Some(ThreadSnapshotHistory::Before {
-            turn_id,
-            preview_tool_results: None,
-            turn_limit: 50,
-        }),
-    })?;
+    let result = client
+        .read_session_thread(SessionThreadReadParams {
+            session_id: session_id.clone(),
+            thread_id: thread_id.clone(),
+            history: Some(ThreadSnapshotHistory::Before {
+                turn_id,
+                preview_tool_results: None,
+                turn_limit: 50,
+            }),
+        })
+        .await?;
     validate_thread_scope(&result.thread, session_id, thread_id)?;
     validate_transcript_scope(&result.transcript, session_id, thread_id)?;
     let boundary = require_history_boundary(result.history)?;
@@ -583,7 +615,7 @@ pub(super) fn require_history_boundary(
     })
 }
 
-pub(crate) fn interrupt_turn<T>(
+pub(crate) async fn interrupt_turn<T>(
     client: &mut AppServerClient<T>,
     scope: ThreadRequestScope,
     turn_id: &TurnId,
@@ -591,15 +623,18 @@ pub(crate) fn interrupt_turn<T>(
 where
     T: JsonRpcTransport,
 {
-    match client.request_session(SessionRequestParams {
-        command_id: new_command_id("interrupt"),
-        session_id: scope.session_id,
-        request: SessionRequest::InterruptTurn {
-            thread_id: scope.thread_id,
-            expected_sequence: scope.expected_sequence,
-            turn_id: turn_id.clone(),
-        },
-    })? {
+    match client
+        .request_session(SessionRequestParams {
+            command_id: new_command_id("interrupt"),
+            session_id: scope.session_id,
+            request: SessionRequest::InterruptTurn {
+                thread_id: scope.thread_id,
+                expected_sequence: scope.expected_sequence,
+                turn_id: turn_id.clone(),
+            },
+        })
+        .await?
+    {
         SessionRequestResult::TurnInterrupt(result) => Ok(result),
         other => Err(ClientError::Protocol(format!(
             "session request returned {other:?} for InterruptTurn"
@@ -607,7 +642,7 @@ where
     }
 }
 
-pub(crate) fn resolve_interaction<T>(
+pub(crate) async fn resolve_interaction<T>(
     client: &mut AppServerClient<T>,
     scope: ThreadRequestScope,
     turn_id: TurnId,
@@ -617,17 +652,20 @@ pub(crate) fn resolve_interaction<T>(
 where
     T: JsonRpcTransport,
 {
-    match client.request_session(SessionRequestParams {
-        command_id: new_command_id("interaction"),
-        session_id: scope.session_id,
-        request: SessionRequest::ResolveInteraction {
-            thread_id: scope.thread_id,
-            expected_sequence: scope.expected_sequence,
-            turn_id,
-            request_id,
-            response,
-        },
-    })? {
+    match client
+        .request_session(SessionRequestParams {
+            command_id: new_command_id("interaction"),
+            session_id: scope.session_id,
+            request: SessionRequest::ResolveInteraction {
+                thread_id: scope.thread_id,
+                expected_sequence: scope.expected_sequence,
+                turn_id,
+                request_id,
+                response,
+            },
+        })
+        .await?
+    {
         SessionRequestResult::Interaction(result) => Ok(result),
         other => Err(ClientError::Protocol(format!(
             "session request returned {other:?} for ResolveInteraction"

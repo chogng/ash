@@ -32,7 +32,6 @@ use ash_config::resolve_scoped_config;
 use ash_connectors::SignIn;
 use ash_core::ContextBudget;
 use ash_core::ContextTokenMeasurementCapability;
-use ash_core::ContextTokenMeasurementOutcome;
 use ash_core::InMemoryThreadStore;
 use ash_core::ThreadController;
 use ash_core_plugins::PluginActivationAuthority;
@@ -515,6 +514,11 @@ impl PartialEq for AppServerOptions {
             .map(|env| env.info())
             .eq(other.execution_environments.iter().map(|env| env.info()))
             && self.profile_root == other.profile_root
+            && match (&self.profile_runtime, &other.profile_runtime) {
+                (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+                (None, None) => true,
+                _ => false,
+            }
             && self.codex_home == other.codex_home
             && self.host_kimi_credentials == other.host_kimi_credentials
             && self.host_zcode_credentials == other.host_zcode_credentials
@@ -946,6 +950,7 @@ pub struct LocalProfileRuntime {
     github_extension: Mutex<Option<Arc<GitHubExtensionRuntime>>>,
     editor_extension_policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     pub(crate) session_runtimes: Arc<crate::session_runtime_provider::SessionRuntimeProvider>,
+    host_runtime: crate::host_runtime::HostRuntime,
 }
 
 struct LocalProfileStores {
@@ -1057,7 +1062,9 @@ impl LocalProfileStores {
         let path = state.cache_root().join("github-issues.sqlite3");
         match self
             .issue_cache
-            .get_or_try_init(async || ash_state::SqliteIssueCache::open(&path).await.map(Arc::new))
+            .get_or_try_init(|| async {
+                ash_state::SqliteIssueCache::open(&path).await.map(Arc::new)
+            })
             .await
             .cloned()
         {
@@ -1105,8 +1112,10 @@ impl From<Option<ash_file_access::DirBinding>> for ProfileUpdateScopeKey {
 }
 
 impl LocalProfileRuntime {
-    pub(crate) fn imported_history_hosts(&self) -> Result<Vec<String>, String> {
-        ash_async_utils::block_on(self.history.imported_history_hosts())
+    pub(crate) async fn imported_history_hosts(&self) -> Result<Vec<String>, String> {
+        self.history
+            .imported_history_hosts()
+            .await
             .map_err(|error| error.to_string())
     }
     pub(crate) async fn local_session(
@@ -1136,128 +1145,132 @@ impl LocalProfileRuntime {
     }
 
     /// Opens and recovers one durable profile authority.
-    pub fn open(profile_root: impl Into<PathBuf>) -> Result<Self, OpenAppServerError> {
-        ash_async_utils::block_on(async {
-            let requested_root = profile_root.into();
-            std::fs::create_dir_all(&requested_root).map_err(open_error)?;
-            let profile_root = std::fs::canonicalize(&requested_root).map_err(open_error)?;
-            let state = Arc::new(ash_state::StateRuntime::open(&profile_root).map_err(open_error)?);
-            let database_path = state.database_path().to_path_buf();
-            let repository = LocalStateRepository::open(&state)
-                .await
-                .map_err(open_error)?;
-            let history = repository.thread_store();
-            require_history_owner(&history).await?;
-            let config = Arc::new(
-                ConfigStore::open_with_paths(
-                    database_path.clone(),
-                    profile_root.join("config.toml"),
-                )
-                .map_err(|error| OpenAppServerError(error.0))?,
-            );
-            let snapshot = config
-                .read_snapshot()
-                .map_err(|error| OpenAppServerError(error.0))?;
-            let network_policy =
-                OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
-            let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
-            let trace_recorder = configured_trace_recorder(&snapshot);
-            let threads = repository
-                .recover_threads_with_attachments_and_diagnostics(
-                    attachments,
-                    Some(trace_recorder.clone()),
-                )
-                .await
-                .map_err(open_error)?;
-            threads
-                .install_time_context_provider(Arc::new(
-                    crate::time_context::ConfigTimeContext::new(config.clone()),
-                ))
-                .map_err(open_error)?;
-            let secrets = open_profile_secrets(
-                &profile_root,
-                std::env::var("ASH_USE_INMEMORY_SECRETSTORAGE"),
-                std::env::var("ASH_USE_DEVELOPMENT_SECRETSTORAGE"),
-            )?;
-            let diagnostics = diagnostics::Diagnostics::default();
-            let telemetry = ash_otel::Telemetry::new(diagnostics.clone());
-            let plugin_authority = PluginActivationAuthority::open(profile_root.join("plugins"))
-                .map_err(|error| OpenAppServerError(error.to_string()))?;
-            let editor_extension_policy = Arc::new(
-                ash_core_plugins::EditorExtensionPolicy::open(
-                    profile_root.join("editor-extension-policy.json"),
-                )
-                .map_err(|error| {
-                    open_error(format!("editor extension policy unavailable: {error:?}"))
-                })?,
-            );
-            let session_runtimes = crate::session_runtime_provider::SessionRuntimeProvider::open(
-                &profile_root,
-                editor_extension_policy.clone(),
-                crate::session_runtime_provider::product_installation(),
-                crate::managed::probe_runtime,
-            )
+    pub async fn open(profile_root: impl Into<PathBuf>) -> Result<Self, OpenAppServerError> {
+        let host = crate::host_runtime::HostRuntime::current().map_err(open_error)?;
+        Self::open_on(profile_root.into(), host).await
+    }
+
+    pub(crate) async fn open_on(
+        requested_root: PathBuf,
+        host_runtime: crate::host_runtime::HostRuntime,
+    ) -> Result<Self, OpenAppServerError> {
+        std::fs::create_dir_all(&requested_root).map_err(open_error)?;
+        let profile_root = std::fs::canonicalize(&requested_root).map_err(open_error)?;
+        let state = Arc::new(ash_state::StateRuntime::open(&profile_root).map_err(open_error)?);
+        let database_path = state.database_path().to_path_buf();
+        let repository = LocalStateRepository::open(&state)
+            .await
             .map_err(open_error)?;
-            let updates = Arc::new(UpdateBroker::default());
-            // Directory runtimes reconcile their own services, while the profile publishes
-            // each committed configuration generation once to the shared update broker.
-            let config_updates = Arc::clone(&updates);
-            let config_notifications =
-                crate::server::config_runtime::ConfigSubscription::start(&config, move |change| {
-                    config_updates.publish_config_changed(change)
-                });
-            Ok(Self {
-                config_notifications: Arc::new(config_notifications),
-                terminal_host: None,
-                ide_registry: Arc::new(crate::ide_registry::IdeRegistry::default()),
-                editor_extension_policy,
-                session_runtimes,
-                diagnostics,
-                build_info: build_info::BuildInfo::new(None, None),
-                telemetry,
-                analytics: Arc::new(analytics::Analytics::default()),
-                profile_root,
-                message_history: Arc::new(
-                    ash_state::SqliteMessageHistory::open(
-                        &database_path,
-                        message_history::MessageHistoryRetention::default(),
-                    )
+        let history = repository.thread_store();
+        require_history_owner(&history).await?;
+        let config = Arc::new(
+            ConfigStore::open_with_paths(database_path.clone(), profile_root.join("config.toml"))
+                .map_err(|error| OpenAppServerError(error.0))?,
+        );
+        let snapshot = config
+            .read_snapshot()
+            .map_err(|error| OpenAppServerError(error.0))?;
+        let network_policy = OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
+        let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
+        let trace_recorder = configured_trace_recorder(&snapshot);
+        let threads = repository
+            .recover_threads_with_attachments_and_diagnostics(
+                attachments,
+                Some(trace_recorder.clone()),
+            )
+            .await
+            .map_err(open_error)?;
+        threads
+            .install_time_context_provider(Arc::new(crate::time_context::ConfigTimeContext::new(
+                config.clone(),
+            )))
+            .map_err(open_error)?;
+        let secrets = open_profile_secrets(
+            &profile_root,
+            std::env::var("ASH_USE_INMEMORY_SECRETSTORAGE"),
+            std::env::var("ASH_USE_DEVELOPMENT_SECRETSTORAGE"),
+        )?;
+        let diagnostics = diagnostics::Diagnostics::default();
+        let telemetry = ash_otel::Telemetry::new(diagnostics.clone());
+        let plugin_authority = PluginActivationAuthority::open(profile_root.join("plugins"))
+            .map_err(|error| OpenAppServerError(error.to_string()))?;
+        let editor_extension_policy = Arc::new(
+            ash_core_plugins::EditorExtensionPolicy::open(
+                profile_root.join("editor-extension-policy.json"),
+            )
+            .map_err(|error| {
+                open_error(format!("editor extension policy unavailable: {error:?}"))
+            })?,
+        );
+        let session_runtimes = crate::session_runtime_provider::SessionRuntimeProvider::open(
+            host_runtime.handle(),
+            &profile_root,
+            editor_extension_policy.clone(),
+            crate::session_runtime_provider::product_installation(),
+            crate::managed::probe_runtime,
+        )
+        .map_err(open_error)?;
+        let updates = Arc::new(UpdateBroker::default());
+        // Directory runtimes reconcile their own services, while the profile publishes
+        // each committed configuration generation once to the shared update broker.
+        let config_updates = Arc::clone(&updates);
+        let config_notifications =
+            crate::server::config_runtime::ConfigSubscription::start(&config, move |change| {
+                config_updates.publish_config_changed(change);
+                std::future::ready(())
+            });
+        Ok(Self {
+            host_runtime,
+            config_notifications: Arc::new(config_notifications),
+            terminal_host: None,
+            ide_registry: Arc::new(crate::ide_registry::IdeRegistry::default()),
+            editor_extension_policy,
+            session_runtimes,
+            diagnostics,
+            build_info: build_info::BuildInfo::new(None, None),
+            telemetry,
+            analytics: Arc::new(analytics::Analytics::default()),
+            profile_root,
+            message_history: Arc::new(
+                ash_state::SqliteMessageHistory::open(
+                    &database_path,
+                    message_history::MessageHistoryRetention::default(),
+                )
+                .await
+                .map_err(open_error)?,
+            ),
+            automation: Arc::new(
+                ash_automation::AutomationStore::open(&database_path)
                     .await
                     .map_err(open_error)?,
-                ),
-                automation: Arc::new(
-                    ash_automation::AutomationStore::open(&database_path).map_err(open_error)?,
-                ),
-                symphony: Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?),
-                queue: Arc::new(
-                    queue::QueueStore::open(&database_path)
-                        .await
-                        .map_err(open_error)?,
-                ),
-                stores: Arc::new(
-                    LocalProfileStores::open(&state, SessionStateMode::Durable).await?,
-                ),
-                state,
-                extension_state: Arc::new(
-                    ash_state::SqliteExtensionStateStore::open(&database_path)
-                        .await
-                        .map_err(open_error)?,
-                ),
-                threads,
-                trace_recorder,
-                history,
-                config,
-                network_policy,
-                secrets,
-                mcp_oauth_transports: Arc::default(),
-                plugin_authority,
-                connectors: Mutex::new(None),
-                updates,
-                update_scopes: Mutex::new(BTreeMap::new()),
-                extension_packages: Mutex::new(None),
-                github_authentication: Mutex::new(None),
-                github_extension: Mutex::new(None),
-            })
+            ),
+            symphony: Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?),
+            queue: Arc::new(
+                queue::QueueStore::open(&database_path)
+                    .await
+                    .map_err(open_error)?,
+            ),
+            stores: Arc::new(LocalProfileStores::open(&state, SessionStateMode::Durable).await?),
+            state,
+            extension_state: Arc::new(
+                ash_state::SqliteExtensionStateStore::open(&database_path)
+                    .await
+                    .map_err(open_error)?,
+            ),
+            threads,
+            trace_recorder,
+            history,
+            config,
+            network_policy,
+            secrets,
+            mcp_oauth_transports: Arc::default(),
+            plugin_authority,
+            connectors: Mutex::new(None),
+            updates,
+            update_scopes: Mutex::new(BTreeMap::new()),
+            extension_packages: Mutex::new(None),
+            github_authentication: Mutex::new(None),
+            github_extension: Mutex::new(None),
         })
     }
 
@@ -1266,7 +1279,11 @@ impl LocalProfileRuntime {
         Arc::clone(&self.secrets)
     }
 
-    /// Shared plan and run store; the profile host owns its single scheduling loop.
+    /// All directory services and the delivery queue share the profile host.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.host_runtime.handle()
+    }
+
     pub fn queue_store(&self) -> Result<Arc<queue::QueueStore>, OpenAppServerError> {
         Ok(self.queue.clone())
     }
@@ -1515,15 +1532,15 @@ fn open_profile_secrets(
 }
 
 /// Opens the App Server used by embedded clients and server process hosts.
-pub fn open_app_server(
+pub async fn open_app_server(
     options: AppServerOptions,
     adapters: crate::HostAdapters,
 ) -> Result<AppServer, OpenAppServerError> {
-    open_app_server_with_codebase_providers(options, CodebaseProviders::default(), adapters)
+    open_app_server_with_codebase_providers(options, CodebaseProviders::default(), adapters).await
 }
 
 /// Opens an App Server with explicit cloud codebase provider adapters.
-pub fn open_app_server_with_cloud_providers(
+pub async fn open_app_server_with_cloud_providers(
     options: AppServerOptions,
     cloud_codebase_providers: CloudCodebaseProviderRegistry,
     adapters: crate::HostAdapters,
@@ -1533,6 +1550,7 @@ pub fn open_app_server_with_cloud_providers(
         CodebaseProviders::new().with_cloud(cloud_codebase_providers),
         adapters,
     )
+    .await
 }
 
 async fn require_history_owner(
@@ -1550,20 +1568,29 @@ async fn require_history_owner(
 }
 
 /// Opens an App Server with semantic model and/or remote index provider adapters.
-pub fn open_app_server_with_codebase_providers(
+pub async fn open_app_server_with_codebase_providers(
     options: AppServerOptions,
     providers: CodebaseProviders,
     adapters: crate::HostAdapters,
 ) -> Result<AppServer, OpenAppServerError> {
-    ash_async_utils::block_on(Box::pin(open_directory_server(
-        options, providers, adapters,
-    )))
+    let host = crate::host_runtime::HostRuntime::current().map_err(open_error)?;
+    if let Some(profile) = &options.profile_runtime
+        && profile.executor().id() != host.handle().id()
+    {
+        return Err(open_error(
+            "the directory and its shared profile must use the same Tokio runtime",
+        ));
+    }
+    let startup: futures::future::BoxFuture<'static, _> =
+        Box::pin(open_directory_server(options, providers, adapters, host));
+    startup.await
 }
 
 async fn open_directory_server(
     mut options: AppServerOptions,
     providers: CodebaseProviders,
     adapters: crate::HostAdapters,
+    host_runtime: crate::host_runtime::HostRuntime,
 ) -> Result<AppServer, OpenAppServerError> {
     use ash_app_server_daemon::startup_trace::StartupTrace;
 
@@ -2077,15 +2104,12 @@ async fn open_directory_server(
     }
     let models_manager = model_provider.models_manager();
     let model_provider = Arc::new(model_provider);
-    let catalog_runtime = crate::server::request_dispatch::runtime()
-        .map_err(|error| OpenAppServerError(error.to_string()))?;
     let configured_model = Arc::new(ConfigBackedModelService {
         config: config.clone(),
         dir_config: dir_config.clone(),
         provider_configs: provider_configs.clone(),
         models_manager,
         catalog_provider: model_provider.clone(),
-        catalog_runtime,
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: model_provider.clone(),
         }),
@@ -2095,22 +2119,31 @@ async fn open_directory_server(
     runtime_config.providers.extend(
         model_provider
             .preferred_connections(&runtime_config.connections)
+            .await
             .map_err(open_error)?,
     );
     let review_metrics = diagnostics.metrics();
+    let review_executor = host_runtime.handle().clone();
     let approval_review_model: ash_core::ApprovalReviewerFactory = Arc::new(move |model| {
-        let Some((identity, runtime)) = model.approval_review_model()? else {
-            return Ok(ash_extension_api::ApprovalReviewer::Unavailable);
-        };
-        let reasoning = runtime.reasoning_config(ModelSelection::ConfiguredDefault, None)?;
-        Ok(guardian_v2::reviewer(
-            guardian_v2::ProviderReviewModel::new(
-                identity,
-                Arc::new(ReviewModelInvoker::new(runtime)?),
-            )
-            .with_reasoning(reasoning)
-            .with_metrics(review_metrics.clone()),
-        ))
+        let review_metrics = review_metrics.clone();
+        let review_executor = review_executor.clone();
+        Box::pin(async move {
+            let Some((identity, runtime)) = model.approval_review_model().await? else {
+                return Ok(ash_extension_api::ApprovalReviewer::Unavailable);
+            };
+            let reasoning = runtime
+                .reasoning_config(ModelSelection::ConfiguredDefault, None)
+                .await?;
+            Ok(guardian_v2::reviewer_with_executor(
+                guardian_v2::ProviderReviewModel::new(
+                    identity,
+                    Arc::new(ReviewModelInvoker::new(runtime).await?),
+                )
+                .with_reasoning(reasoning)
+                .with_metrics(review_metrics),
+                review_executor,
+            ))
+        })
     });
     let skill_config = Arc::new(LocalSkillConfigProvider {
         config: Arc::clone(&config),
@@ -2306,6 +2339,8 @@ async fn open_directory_server(
         updates,
         network_policy.clone(),
         adapters.diff,
+        host_runtime,
+        Arc::clone(&stores.workflows),
     )
     .with_ide_registry(
         profile_runtime
@@ -2352,6 +2387,7 @@ async fn open_directory_server(
         state_runtime.profile_root().join("documents"),
         history.clone(),
     )
+    .await
     .map_err(open_error)?
     .with_login_service(login_service)
     .with_chatgpt_account(Arc::new(ash_chatgpt::ChatGptAccount::new(chatgpt_oauth)))
@@ -2426,7 +2462,7 @@ async fn open_directory_server(
                 task_delivery::Runtime::new(
                     stores
                         .task_delivery
-                        .get_or_try_init(async || {
+                        .get_or_try_init(|| async {
                             task_delivery::Store::open(&database_path)
                                 .await
                                 .map(Arc::new)
@@ -2619,6 +2655,7 @@ async fn open_directory_server(
         Arc::clone(&connector_runtime.mcp),
         mcp_updates.clone(),
     )
+    .await
     .map_err(|error| OpenAppServerError(error.to_string()))?;
     let chat_providers = mcp
         .as_ref()
@@ -2679,6 +2716,7 @@ async fn open_directory_server(
                 ash_external_ext::ExtensionHostLimits::default(),
                 ash_external_ext::RestartPolicy::default(),
             )
+            .await
             .map_err(OpenAppServerError)?;
     }
     server = server
@@ -2699,6 +2737,7 @@ async fn open_directory_server(
                 DirectoryAuthority::UserConfig => DirGrantPolicy::UserConfig(Arc::clone(&config)),
             },
         )
+        .await
         .map_err(|error| OpenAppServerError(error.to_string()))?;
     if let Some(hooks) = server.local_hook_runtime() {
         mcp_updates.bind_hooks(hooks);
@@ -2706,10 +2745,10 @@ async fn open_directory_server(
     drop(environment);
     let workspace_grant = StartupTrace::span("directory-workspace-grant");
     let local_dir_root = options.dir_root.clone();
-    let workflow_store = stores.workflows.clone();
     if let Some(dir_root) = options.dir_root {
         server
             .initialize_local_dir_root(dir_root, options.initial_dir_grant_policy)
+            .await
             .map_err(|error| OpenAppServerError(error.to_string()))?;
     }
     drop(workspace_grant);
@@ -2717,7 +2756,11 @@ async fn open_directory_server(
     if let Some(dir_root) = local_dir_root {
         let turn_changes = stores
             .turn_changes
-            .get_or_try_init(async || ProfileTurnChanges::open(&database_path).await.map(Arc::new))
+            .get_or_try_init(|| async {
+                ProfileTurnChanges::open(server.executor(), &database_path)
+                    .await
+                    .map(Arc::new)
+            })
             .await
             .map_err(open_error)?
             .clone();
@@ -2726,14 +2769,13 @@ async fn open_directory_server(
                 &options.profile_root,
                 &dir_root,
                 &turn_changes,
-                Arc::clone(&workflow_store),
+                Arc::clone(&stores.workflows),
                 stores.issue_cache(&state_runtime).await,
             )
             .await
             .map_err(OpenAppServerError)?;
     }
     drop(integrations);
-    server = server.with_workflow_store(workflow_store);
     drop(directory_services);
     let recovery = StartupTrace::span("directory-recovery");
     server.bind_session_extensions().await.map_err(open_error)?;
@@ -2812,7 +2854,7 @@ fn open_attachments(
 }
 
 pub(crate) struct ToolConfigWatcher {
-    _worker: crate::server::subscription_worker::SubscriptionWorker,
+    _worker: crate::host_runtime::Worker,
 }
 
 struct BuiltInToolUpdates {
@@ -2855,21 +2897,21 @@ impl ToolConfigWatcher {
             mcp_changes,
             mcp_runtime_intent_changes,
         } = inputs;
-        let (changes, unsubscribe) = config.subscribe_changes_cancellable();
+        let mut changes = config.subscribe_committed();
         let mut semantic_binding = None;
         let connectors = connector_runtime.as_ref().map(|runtime| {
             runtime
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         });
-        let connector_changes = connectors
+        let mut connector_changes = connectors
             .as_ref()
             .map(|runtime| runtime.service.authority().subscribe());
         let plugin_authority = connectors
             .as_ref()
             .and_then(|runtime| runtime.plugin_authority.as_ref())
             .cloned();
-        let plugin_changes = plugin_authority
+        let mut plugin_changes = plugin_authority
             .as_ref()
             .map(PluginActivationAuthority::subscribe);
         let extension_packages_changes = connectors
@@ -2884,226 +2926,226 @@ impl ToolConfigWatcher {
             .map(|runtime| runtime.apps.clone())
             .unwrap_or_default();
         drop(connectors);
-        let worker = crate::server::subscription_worker::SubscriptionWorker::start(
-            "ash-tool-config",
-            unsubscribe,
-            move || {
-                let mut catalog_generation = 1_u64;
-                // Initial composition and watcher startup are separate moments. Apply the
-                // current snapshots once after subscribing; an observed version is not proof
-                // that initial composition installed that version.
-                let mut dir_revision = None;
-                let mut config_dirty = true;
-                let mut environment_config_dirty = true;
-                let mut catalog_dirty = true;
-                let accounts = built_in_tools.as_ref().map(|updates| &updates.accounts);
-                let mut account_revisions = Vec::new();
-                let mut enabled_apps = built_in_tools
-                    .as_ref()
-                    .map(|updates| apps.enabled(&updates.policy))
-                    .unwrap_or_default();
-                let mut plugin_dirty = plugin_changes.is_some() || apps.remotes().next().is_some();
-                let mut extension_packages_dirty = extension_packages_changes.is_some();
-                // Config commits and shutdown wake the receiver immediately. Other
-                // providers expose only snapshots or independent change queues.
-                let mut last_change = std::time::Instant::now();
-                loop {
-                    let interval = if last_change.elapsed() < Duration::from_secs(3) {
-                        Duration::from_millis(100)
-                    } else {
-                        Duration::from_secs(1)
-                    };
-                    let config_changed = match changes.recv_timeout(interval) {
-                        Ok(_) => {
-                            while changes.try_recv().is_ok() {}
-                            true
+        let executor = environment_runtime.executor().clone();
+        let worker = crate::host_runtime::spawn_worker(&executor, move |shutdown| async move {
+            let mut catalog_generation = 1_u64;
+            // Initial composition and watcher startup are separate moments. Apply the
+            // current snapshots once after subscribing; an observed version is not proof
+            // that initial composition installed that version.
+            let mut dir_revision = None;
+            let mut config_dirty = true;
+            let mut environment_config_dirty = true;
+            let mut catalog_dirty = true;
+            let accounts = built_in_tools.as_ref().map(|updates| &updates.accounts);
+            let mut account_revisions = Vec::new();
+            let mut enabled_apps = built_in_tools
+                .as_ref()
+                .map(|updates| apps.enabled(&updates.policy))
+                .unwrap_or_default();
+            let mut plugin_dirty = plugin_changes.is_some() || apps.remotes().next().is_some();
+            let mut extension_packages_dirty = extension_packages_changes.is_some();
+            // Config commits and shutdown wake the receiver immediately. Other
+            // providers expose only snapshots or independent change queues.
+            let mut last_change = std::time::Instant::now();
+            loop {
+                let interval = if last_change.elapsed() < Duration::from_secs(3) {
+                    Duration::from_millis(100)
+                } else {
+                    Duration::from_secs(1)
+                };
+                let config_changed = tokio::select! {
+                    biased;
+                    _ = shutdown.cancelled() => break,
+                    change = changes.changed() => {
+                        if change.is_err() { break; }
+                        true
+                    }
+                    _ = tokio::time::sleep(interval) => false,
+                };
+                if let Some(accounts) = accounts
+                    && !accounts.is_current(&account_revisions)
+                {
+                    account_revisions = accounts.revisions();
+                    catalog_dirty = true;
+                }
+                if let Some(updates) = &built_in_tools
+                    && updates.changes.try_recv().is_ok()
+                {
+                    while updates.changes.try_recv().is_ok() {}
+                    extension_packages_dirty |= extension_packages_changes.is_some();
+                    let enabled = apps.enabled(&updates.policy);
+                    if enabled != enabled_apps {
+                        plugin_dirty |= apps.remotes().next().is_some();
+                        catalog_dirty |= !account_revisions.is_empty();
+                        enabled_apps = enabled;
+                    }
+                    let refreshed = crate::extension_tools::compose_extension_tools(
+                        &updates.registry,
+                        Some(&updates.policy),
+                    )
+                    .map_err(|error| error.to_string())
+                    .and_then(|source| {
+                        environment_tools
+                            .replace_extension(source)
+                            .map_err(|error| error.to_string())
+                    });
+                    if let Err(error) = refreshed {
+                        environment_tools.record_reconcile_failure(error);
+                    }
+                }
+                config_dirty |= config_changed;
+                environment_config_dirty |= config_changed;
+                catalog_dirty |= config_changed;
+                let snapshot = config.committed_snapshot();
+                let (dir_document, environment_config_ready) = if let Some(dir_config) = &dir_config
+                {
+                    match crate::host_runtime::blocking(|| dir_config.read_authorized(&snapshot)) {
+                        Ok(document) => {
+                            let revision = document.as_ref().map(|(_, revision)| *revision);
+                            if dir_revision != revision {
+                                dir_revision = revision;
+                                environment_config_dirty = true;
+                            }
+                            (document, true)
                         }
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    };
-                    if let Some(accounts) = accounts
-                        && !accounts.is_current(&account_revisions)
-                    {
-                        account_revisions = accounts.revisions();
+                        Err(error) => {
+                            environment_tools.record_reconcile_failure(error.to_string());
+                            (None, false)
+                        }
+                    }
+                } else {
+                    (None, true)
+                };
+                // Only environment configuration depends on this directory document.
+                // A rejected edit must not prevent committed profile or package updates.
+                if let Some(connector_changes) = &mut connector_changes {
+                    while connector_changes.try_recv().is_ok() {
                         catalog_dirty = true;
                     }
-                    if let Some(updates) = &built_in_tools
-                        && updates.changes.try_recv().is_ok()
-                    {
-                        while updates.changes.try_recv().is_ok() {}
-                        extension_packages_dirty |= extension_packages_changes.is_some();
-                        let enabled = apps.enabled(&updates.policy);
-                        if enabled != enabled_apps {
-                            plugin_dirty |= apps.remotes().next().is_some();
-                            catalog_dirty |= !account_revisions.is_empty();
-                            enabled_apps = enabled;
-                        }
-                        let refreshed = crate::extension_tools::compose_extension_tools(
-                            &updates.registry,
-                            Some(&updates.policy),
-                        )
-                        .map_err(|error| error.to_string())
-                        .and_then(|source| {
-                            environment_tools
-                                .replace_extension(source)
-                                .map_err(|error| error.to_string())
-                        });
-                        if let Err(error) = refreshed {
-                            environment_tools.record_reconcile_failure(error);
+                }
+                while mcp_changes.try_recv().is_ok() {
+                    catalog_dirty = true;
+                }
+                while mcp_runtime_intent_changes.try_recv().is_ok() {
+                    catalog_dirty = true;
+                }
+                if let Some(plugin_changes) = &mut plugin_changes {
+                    while let Ok(change) = plugin_changes.try_recv() {
+                        if plugin_activation_generation != Some(change.activation_generation) {
+                            plugin_activation_generation = Some(change.activation_generation);
+                            plugin_dirty = true;
                         }
                     }
-                    config_dirty |= config_changed;
-                    environment_config_dirty |= config_changed;
-                    catalog_dirty |= config_changed;
-                    let snapshot = config.committed_snapshot();
-                    let (dir_document, environment_config_ready) =
-                        if let Some(dir_config) = &dir_config {
-                            match dir_config.read_authorized(&snapshot) {
-                                Ok(document) => {
-                                    let revision = document.as_ref().map(|(_, revision)| *revision);
-                                    if dir_revision != revision {
-                                        dir_revision = revision;
-                                        environment_config_dirty = true;
-                                    }
-                                    (document, true)
-                                }
+                }
+                if let Some(extension_packages_changes) = &extension_packages_changes {
+                    while extension_packages_changes.try_recv().is_ok() {
+                        extension_packages_dirty = true;
+                    }
+                }
+                if !config_dirty
+                    && !(environment_config_dirty && environment_config_ready)
+                    && !catalog_dirty
+                    && !plugin_dirty
+                    && !extension_packages_dirty
+                {
+                    continue;
+                }
+                last_change = std::time::Instant::now();
+                if config_dirty {
+                    let mut applied = true;
+                    network_policy.update(network_access(&snapshot.values.network));
+                    network.set_http_compatibility_mode(
+                        crate::server::http_transport_mode(snapshot.values.network.http_mode),
+                        snapshot.revision.get(),
+                    );
+                    if let Err(error) = environment_runtime
+                        .reconcile_user_directory_grants(&snapshot.values)
+                        .await
+                    {
+                        environment_tools.record_reconcile_failure(error.to_string());
+                        applied = false;
+                    }
+                    if let Err(error) = environment_runtime
+                        .reconcile_hooks(&snapshot.values.hooks)
+                        .await
+                    {
+                        environment_tools.record_reconcile_failure(error.to_string());
+                        applied = false;
+                    }
+                    let next_semantic_binding = (
+                        snapshot.values.codebase.clone(),
+                        snapshot.values.providers.clone(),
+                    );
+                    if semantic_binding.as_ref() != Some(&next_semantic_binding) {
+                        if let Err(error) = environment_runtime.reconcile_codebase_runtime().await {
+                            environment_tools.record_reconcile_failure(error.to_string());
+                            applied = false;
+                        } else {
+                            semantic_binding = Some(next_semantic_binding);
+                        }
+                    }
+                    config_dirty = !applied;
+                }
+                if environment_config_dirty && environment_config_ready {
+                    // Resolve the document already validated during this iteration; rereading
+                    // it here would let an intervening edit change the observed revision.
+                    let input = dir_config.as_ref().zip(dir_document.as_ref()).map(
+                        |(dir, (document, revision))| {
+                            DirConfigInput::new(dir.scope(), *revision, document)
+                        },
+                    );
+                    match resolve_scoped_config(&snapshot, input) {
+                        Ok(resolved) => {
+                            match environment_runtime
+                                .reconcile_environment_config(&resolved.values)
+                                .await
+                            {
+                                Ok(()) => environment_config_dirty = false,
                                 Err(error) => {
                                     environment_tools.record_reconcile_failure(error.to_string());
-                                    (None, false)
                                 }
                             }
-                        } else {
-                            (None, true)
-                        };
-                    // Only environment configuration depends on this directory document.
-                    // A rejected edit must not prevent committed profile or package updates.
-                    if let Some(connector_changes) = &connector_changes {
-                        while connector_changes.try_recv().is_ok() {
-                            catalog_dirty = true;
                         }
-                    }
-                    while mcp_changes.try_recv().is_ok() {
-                        catalog_dirty = true;
-                    }
-                    while mcp_runtime_intent_changes.try_recv().is_ok() {
-                        catalog_dirty = true;
-                    }
-                    if let Some(plugin_changes) = &plugin_changes {
-                        while let Ok(change) = plugin_changes.try_recv() {
-                            if plugin_activation_generation != Some(change.activation_generation) {
-                                plugin_activation_generation = Some(change.activation_generation);
-                                plugin_dirty = true;
-                            }
-                        }
-                    }
-                    if let Some(extension_packages_changes) = &extension_packages_changes {
-                        while extension_packages_changes.try_recv().is_ok() {
-                            extension_packages_dirty = true;
-                        }
-                    }
-                    if !config_dirty
-                        && !(environment_config_dirty && environment_config_ready)
-                        && !catalog_dirty
-                        && !plugin_dirty
-                        && !extension_packages_dirty
-                    {
-                        continue;
-                    }
-                    last_change = std::time::Instant::now();
-                    if config_dirty {
-                        let mut applied = true;
-                        network_policy.update(network_access(&snapshot.values.network));
-                        network.set_http_compatibility_mode(
-                            crate::server::http_transport_mode(snapshot.values.network.http_mode),
-                            snapshot.revision.get(),
-                        );
-                        if let Err(error) =
-                            environment_runtime.reconcile_user_directory_grants(&snapshot.values)
-                        {
+                        Err(error) => {
                             environment_tools.record_reconcile_failure(error.to_string());
-                            applied = false;
-                        }
-                        if let Err(error) =
-                            environment_runtime.reconcile_hooks(&snapshot.values.hooks)
-                        {
-                            environment_tools.record_reconcile_failure(error.to_string());
-                            applied = false;
-                        }
-                        let next_semantic_binding = (
-                            snapshot.values.codebase.clone(),
-                            snapshot.values.providers.clone(),
-                        );
-                        if semantic_binding.as_ref() != Some(&next_semantic_binding) {
-                            if let Err(error) = environment_runtime.reconcile_codebase_runtime() {
-                                environment_tools.record_reconcile_failure(error.to_string());
-                                applied = false;
-                            } else {
-                                semantic_binding = Some(next_semantic_binding);
-                            }
-                        }
-                        config_dirty = !applied;
-                    }
-                    if environment_config_dirty && environment_config_ready {
-                        // Resolve the document already validated during this iteration; rereading
-                        // it here would let an intervening edit change the observed revision.
-                        let input = dir_config.as_ref().zip(dir_document.as_ref()).map(
-                            |(dir, (document, revision))| {
-                                DirConfigInput::new(dir.scope(), *revision, document)
-                            },
-                        );
-                        match resolve_scoped_config(&snapshot, input) {
-                            Ok(resolved) => {
-                                match environment_runtime
-                                    .reconcile_environment_config(&resolved.values)
-                                {
-                                    Ok(()) => environment_config_dirty = false,
-                                    Err(error) => {
-                                        environment_tools
-                                            .record_reconcile_failure(error.to_string());
-                                    }
-                                }
-                            }
-                            Err(error) => {
-                                environment_tools.record_reconcile_failure(error.to_string());
-                            }
                         }
                     }
-                    if (plugin_dirty || extension_packages_dirty)
-                        && let Some(connectors) = &connector_runtime
-                    {
-                        // Serialize source reads and catalog commits across Directory watchers.
-                        let result = connectors
+                }
+                if (plugin_dirty || extension_packages_dirty)
+                    && let Some(connectors) = &connector_runtime
+                {
+                    // Serialize source reads and catalog commits across Directory watchers.
+                    let result = crate::host_runtime::blocking(|| {
+                        connectors
                             .lock()
                             .map_err(open_error)
-                            .and_then(|mut connectors| connectors.reconcile_sources());
-                        match result {
-                            Ok(()) => {
-                                plugin_dirty = false;
-                                extension_packages_dirty = false;
-                                catalog_dirty = true;
-                            }
-                            Err(error) => {
-                                environment_tools.record_reconcile_failure(error.to_string())
-                            }
+                            .and_then(|mut connectors| connectors.reconcile_sources())
+                    });
+                    match result {
+                        Ok(()) => {
+                            plugin_dirty = false;
+                            extension_packages_dirty = false;
+                            catalog_dirty = true;
                         }
+                        Err(error) => environment_tools.record_reconcile_failure(error.to_string()),
                     }
-                    if !catalog_dirty {
+                }
+                if !catalog_dirty {
+                    continue;
+                }
+                catalog_generation = match catalog_generation.checked_add(1) {
+                    Some(generation) => generation,
+                    None => {
+                        environment_tools
+                            .record_reconcile_failure("MCP catalog generation overflow");
                         continue;
                     }
-                    catalog_generation = match catalog_generation.checked_add(1) {
-                        Some(generation) => generation,
-                        None => {
-                            environment_tools
-                                .record_reconcile_failure("MCP catalog generation overflow");
-                            continue;
-                        }
-                    };
-                    let mut composed_plugin_generation = None;
-                    let composition = match &connector_runtime {
-                        Some(connectors) => {
-                            let (authority, secrets, provider, plugin_generation) = match connectors
-                                .lock()
-                            {
+                };
+                let mut composed_plugin_generation = None;
+                let composition = match &connector_runtime {
+                    Some(connectors) => {
+                        let (authority, secrets, provider, plugin_generation) =
+                            match connectors.lock() {
                                 Ok(connectors) => (
                                     connectors.service.authority().clone(),
                                     Arc::clone(&connectors.secrets),
@@ -3115,85 +3157,93 @@ impl ToolConfigWatcher {
                                     continue;
                                 }
                             };
-                            composed_plugin_generation = plugin_generation;
-                            let runtime_intents = mcp_runtime.intents();
-                            compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
-                                &snapshot.values,
-                                catalog_generation,
-                                &runtime_intents,
-                                authority,
-                                ash_mcp_extension::McpAuthentication {
-                                    secrets,
-                                    oauth: Arc::clone(&mcp_oauth),
-                                    account_servers: accounts
-                                        .map(|accounts| accounts.servers(&account_revisions))
-                                        .unwrap_or_default(),
+                        composed_plugin_generation = plugin_generation;
+                        let runtime_intents = mcp_runtime.intents();
+                        compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
+                            &snapshot.values,
+                            catalog_generation,
+                            &runtime_intents,
+                            authority,
+                            ash_mcp_extension::McpAuthentication {
+                                secrets,
+                                oauth: Arc::clone(&mcp_oauth),
+                                account_servers: match accounts {
+                                    Some(accounts) => accounts.servers(&account_revisions).await,
+                                    None => Vec::new(),
                                 },
-                                provider,
-                                mcp_updates.clone(),
-                            )
-                        }
-                        None => {
-                            let runtime_intents = mcp_runtime.intents();
-                            compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
-                                &snapshot.values,
-                                catalog_generation,
-                                &runtime_intents,
-                                mcp_updates.clone(),
-                            )
-                        }
-                    };
-                    // Account and plugin changes can overtake blocking MCP discovery.
-                    // Invocation fences cover changes after these checks.
-                    if accounts.is_some_and(|accounts| !accounts.is_current(&account_revisions)) {
-                        continue;
+                            },
+                            provider,
+                            mcp_updates.clone(),
+                        )
+                        .await
                     }
-                    if plugin_authority
-                        .as_ref()
-                        .zip(composed_plugin_generation)
-                        .is_some_and(|(authority, generation)| {
-                            authority.snapshot().activation().generation() != generation
-                        })
-                    {
-                        plugin_dirty = true;
-                        continue;
+                    None => {
+                        let runtime_intents = mcp_runtime.intents();
+                        compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
+                            &snapshot.values,
+                            catalog_generation,
+                            &runtime_intents,
+                            mcp_updates.clone(),
+                        )
+                        .await
                     }
-                    let (mcp, mcp_status, chat_providers) = match composition {
-                        Ok(Some(mcp)) => {
-                            let status = mcp.status.clone();
-                            let chat = mcp.chat_providers.clone();
-                            match ToolSource::from_mcp(mcp) {
-                                Ok(port) => (Some(port), status, chat),
-                                Err(error) => {
-                                    environment_tools.record_reconcile_failure(error.to_string());
-                                    continue;
-                                }
+                };
+                if shutdown.is_cancelled() {
+                    break;
+                }
+                // Account and plugin changes can overtake blocking MCP discovery.
+                // Invocation fences cover changes after these checks.
+                if accounts.is_some_and(|accounts| !accounts.is_current(&account_revisions)) {
+                    continue;
+                }
+                if plugin_authority
+                    .as_ref()
+                    .zip(composed_plugin_generation)
+                    .is_some_and(|(authority, generation)| {
+                        authority.snapshot().activation().generation() != generation
+                    })
+                {
+                    plugin_dirty = true;
+                    continue;
+                }
+                let (mcp, mcp_status, chat_providers) = match composition {
+                    Ok(Some(mcp)) => {
+                        let status = mcp.status.clone();
+                        let chat = mcp.chat_providers.clone();
+                        match ToolSource::from_mcp(mcp) {
+                            Ok(port) => (Some(port), status, chat),
+                            Err(error) => {
+                                environment_tools.record_reconcile_failure(error.to_string());
+                                continue;
                             }
                         }
-                        Ok(None) => (
-                            None,
-                            McpRuntimeStatusSnapshot::empty(catalog_generation),
-                            Default::default(),
-                        ),
-                        Err(error) => {
-                            environment_tools.record_reconcile_failure(error.to_string());
-                            continue;
-                        }
-                    };
-                    if let Err(error) = environment_tools.reconcile_user_config(
-                        mcp,
-                        &snapshot.values.tool_search,
-                        &snapshot.values.providers,
-                    ) {
-                        log::error!("requested tool-search configuration is unavailable: {error}");
+                    }
+                    Ok(None) => (
+                        None,
+                        McpRuntimeStatusSnapshot::empty(catalog_generation),
+                        Default::default(),
+                    ),
+                    Err(error) => {
                         environment_tools.record_reconcile_failure(error.to_string());
                         continue;
                     }
-                    mcp_runtime.publish_catalog(mcp_status, chat_providers);
-                    catalog_dirty = false;
+                };
+                if let Err(error) = environment_tools
+                    .reconcile_user_config(
+                        mcp,
+                        &snapshot.values.tool_search,
+                        &snapshot.values.providers,
+                    )
+                    .await
+                {
+                    log::error!("requested tool-search configuration is unavailable: {error}");
+                    environment_tools.record_reconcile_failure(error.to_string());
+                    continue;
                 }
-            },
-        );
+                mcp_runtime.publish_catalog(mcp_status, chat_providers);
+                catalog_dirty = false;
+            }
+        });
         Self { _worker: worker }
     }
 }
@@ -3261,8 +3311,9 @@ fn development_built_in_skill_root() -> Option<PathBuf> {
 /// Implementations must not retain a mutable view of `config`: one resolved model belongs to one
 /// invocation, so configuration changes can affect later invocations without changing one already
 /// in progress.
+#[async_trait::async_trait]
 trait ModelSnapshotResolver: Send + Sync {
-    fn resolve(
+    async fn resolve(
         &self,
         config: &ResolvedConfig,
         info: Option<&ash_protocol::Model>,
@@ -3273,8 +3324,9 @@ struct ModelProviderSnapshotResolver {
     model_provider: Arc<dyn ModelProvider>,
 }
 
+#[async_trait::async_trait]
 impl ModelSnapshotResolver for ModelProviderSnapshotResolver {
-    fn resolve(
+    async fn resolve(
         &self,
         config: &ResolvedConfig,
         info: Option<&ash_protocol::Model>,
@@ -3298,6 +3350,7 @@ impl ModelSnapshotResolver for ModelProviderSnapshotResolver {
                     None => request,
                 }
             })
+            .await
             .unwrap_or_else(|error| Arc::new(UnavailableModel::from_error(error)))
     }
 }
@@ -3308,72 +3361,81 @@ struct ConfigBackedModelService {
     provider_configs: ProviderConfigRegistry,
     models_manager: ModelsManager,
     catalog_provider: Arc<ModelProviderRuntime>,
-    catalog_runtime: &'static tokio::runtime::Runtime,
     resolver: Arc<dyn ModelSnapshotResolver>,
 }
 
+#[async_trait::async_trait]
 impl ModelService for ConfigBackedModelService {
-    fn output_transport(
+    async fn output_transport(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<ash_protocol::ModelOutputTransport, CoreError> {
-        self.snapshot(selection)?
+        self.snapshot(selection)
+            .await?
             .expect("configuration-backed model snapshot")
             .output_transport(ModelSelection::ConfiguredDefault)
+            .await
     }
 
-    fn snapshot(
+    async fn snapshot(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
-        self.snapshot_for_turn(selection, None)
+        self.snapshot_for_turn(selection, None).await
     }
 
-    fn snapshot_for_turn(
+    async fn snapshot_for_turn(
         &self,
         selection: ModelSelection<'_>,
         directory: Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
-        let mut config = self.resolved_config_for_turn(directory)?;
+        let mut config = self.resolved_config_for_turn(directory).await?;
         if let ModelSelection::Session(model) = selection {
             config.select_model(model.clone());
         }
-        let contexts = self.context_catalog(&config)?;
+        let contexts = self.context_catalog(&config).await?;
         let source = Arc::new(FrozenModelSource {
             config,
             contexts,
             resolver: self.resolver.clone(),
         });
-        Ok(Some(source.resolve(selection)?))
+        Ok(Some(source.resolve(selection).await?))
     }
 
-    fn billing_scope(&self, selection: ModelSelection<'_>) -> Result<ModelBillingScope, CoreError> {
-        let (config, _) = self.execution_config(selection)?;
+    async fn billing_scope(
+        &self,
+        selection: ModelSelection<'_>,
+    ) -> Result<ModelBillingScope, CoreError> {
+        let (config, _) = self.execution_config(selection).await?;
         Ok(billing_scope_for_config(&config))
     }
 
-    fn context_budget(&self, selection: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
+    async fn context_budget(
+        &self,
+        selection: ModelSelection<'_>,
+    ) -> Result<ContextBudget, CoreError> {
+        let (config, catalog) = self.execution_config(selection).await?;
         catalog.budget(&config)
     }
 
-    fn image_input_policy(
+    async fn image_input_policy(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<PromptImageDetailLimits, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
+        let (config, catalog) = self.execution_config(selection).await?;
         Ok(self
             .resolver
             .resolve(&config, Some(&catalog.info(&config)?))
+            .await
             .image_input_policy())
     }
 
-    fn reasoning_config(
+    async fn reasoning_config(
         &self,
         selection: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<Option<ash_protocol::ReasoningConfig>, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
+        let (config, catalog) = self.execution_config(selection).await?;
         if config.model.is_none() {
             return Ok(None);
         }
@@ -3381,31 +3443,20 @@ impl ModelService for ConfigBackedModelService {
         Ok(invocation_reasoning_config(&config, &info, requested))
     }
 
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
+        let (config, catalog) = self.execution_config(selection).await?;
         ProviderModelService::new(
             self.resolver
-                .resolve(&config, Some(&catalog.info(&config)?)),
+                .resolve(&config, Some(&catalog.info(&config)?))
+                .await,
         )
         .input_token_measurement_capability(ModelSelection::ConfiguredDefault)
+        .await
     }
 
-    fn measure_input(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        let (config, catalog) = self.execution_config(selection)?;
-        ProviderModelService::new(
-            self.resolver
-                .resolve(&config, Some(&catalog.info(&config)?)),
-        )
-        .measure_input(ModelSelection::ConfiguredDefault, request, cancellation)
-    }
     fn measure_input_async<'a>(
         &'a self,
         selection: ModelSelection<'a>,
@@ -3413,19 +3464,17 @@ impl ModelService for ConfigBackedModelService {
         cancellation: &'a CancellationToken,
     ) -> core_api::MeasurementFuture<'a> {
         Box::pin(async move {
-            let (config, catalog) = self.execution_config(selection)?;
+            let (config, catalog) = self.execution_config(selection).await?;
             ProviderModelService::new(
                 self.resolver
-                    .resolve(&config, Some(&catalog.info(&config)?)),
+                    .resolve(&config, Some(&catalog.info(&config)?))
+                    .await,
             )
             .measure_input_async(ModelSelection::ConfiguredDefault, request, cancellation)
             .await
         })
     }
 
-    fn supports_async(&self) -> bool {
-        true
-    }
     fn execute_async<'a>(
         &'a self,
         selection: ModelSelection<'a>,
@@ -3434,13 +3483,13 @@ impl ModelService for ConfigBackedModelService {
         sink: Option<&'a mut dyn CoreModelStreamSink>,
     ) -> core_api::ModelFuture<'a> {
         Box::pin(async move {
-            let (config, catalog) =
-                core_api::run_sync_callback(|| self.execution_config(selection))?;
+            let (config, catalog) = self.execution_config(selection).await?;
             let request =
                 model_context::request_with_output_limit(request, catalog.budget(&config)?);
             let provider = ProviderModelService::new(
                 self.resolver
-                    .resolve(&config, Some(&catalog.info(&config)?)),
+                    .resolve(&config, Some(&catalog.info(&config)?))
+                    .await,
             );
             match sink {
                 Some(sink) => {
@@ -3466,37 +3515,22 @@ impl ModelService for ConfigBackedModelService {
             }
         })
     }
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, None))
-    }
-
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn CoreModelStreamSink,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, Some(sink)))
-    }
 }
 
+#[async_trait::async_trait]
 impl ModelCatalog for ConfigBackedModelService {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         command: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         use crate::model_catalog::ModelPreferencesError;
         let config = self
             .resolved_config()
+            .await
             .map_err(ModelPreferencesError::Catalog)?;
         let contexts = self
             .context_catalog(&config)
+            .await
             .map_err(ModelPreferencesError::Catalog)?;
         let model = contexts
             .subscription_route(&config, &command.model)
@@ -3516,6 +3550,7 @@ impl ModelCatalog for ConfigBackedModelService {
             let options = self
                 .catalog_provider
                 .acceleration_options(&provider, &info)
+                .await
                 .map_err(|error| {
                     ModelPreferencesError::Catalog(CoreError::Model(error.to_string()))
                 })?;
@@ -3544,7 +3579,7 @@ impl ModelCatalog for ConfigBackedModelService {
             .map_err(ModelPreferencesError::Configuration)
     }
 
-    fn refresh_with_cancellation(
+    async fn refresh_with_cancellation(
         &self,
         id: &ash_protocol::ModelConnectionId,
         cancellation: &CancellationToken,
@@ -3555,6 +3590,7 @@ impl ModelCatalog for ConfigBackedModelService {
         use crate::model_catalog::ModelCatalogRefreshError;
         let mut config = self
             .resolved_config()
+            .await
             .map_err(|_| ModelCatalogRefreshError::InvalidConfiguration)?;
         let connection = config
             .connections
@@ -3589,6 +3625,7 @@ impl ModelCatalog for ConfigBackedModelService {
         let binding = self
             .catalog_provider
             .catalog_binding(&connection)
+            .await
             .map_err(|error| match error {
                 ash_model_provider::ModelProviderError::Credential(_) => {
                     ModelCatalogRefreshError::Authentication
@@ -3596,68 +3633,69 @@ impl ModelCatalog for ConfigBackedModelService {
                 _ => ModelCatalogRefreshError::InvalidConfiguration,
             })?
             .ok_or(ModelCatalogRefreshError::Unsupported)?;
-        self.catalog_runtime
-            .block_on(
-                manager
-                    .refresh(binding.scope().clone(), binding.source())
-                    .with_cancellation(cancellation.clone()),
-            )
+        manager
+            .refresh(binding.scope().clone(), binding.source())
+            .with_cancellation(cancellation.clone())
+            .await
             .map_err(|_| ModelCatalogRefreshError::Cancelled)?
             .map_err(ModelCatalogRefreshError::from)?;
-        manager
+        let entries = manager
             .list_discovered(&[binding.scope().clone()], &CatalogQuery::all())
             .map_err(ModelCatalogRefreshError::from)?
             .into_iter()
-            .filter(|entry| entry.availability() == ash_protocol::ModelAvailability::Available)
-            .map(|entry| {
-                let mut result =
-                    runtime_catalog_entry(&entry, &config, &registry, &self.catalog_provider)
-                        .map_err(|_| ModelCatalogRefreshError::InvalidConfiguration)?;
-                result.discovered = Some(true);
-                Ok(result)
-            })
-            .collect()
+            .filter(|entry| entry.availability() == ash_protocol::ModelAvailability::Available);
+        let mut models = Vec::new();
+        for entry in entries {
+            let mut result =
+                runtime_catalog_entry(&entry, &config, &registry, &self.catalog_provider)
+                    .await
+                    .map_err(|_| ModelCatalogRefreshError::InvalidConfiguration)?;
+            result.discovered = Some(true);
+            models.push(result);
+        }
+        Ok(models)
     }
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
-        Ok(self.catalog_snapshot()?.models)
+        Ok(self.catalog_snapshot().await?.models)
     }
 
-    fn lightweight_candidates(
+    async fn lightweight_candidates(
         &self,
         provider: &ash_protocol::ProviderId,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
-        let config = self.resolved_config()?;
-        let contexts = self.context_catalog(&config)?;
+        let config = self.resolved_config().await?;
+        let contexts = self.context_catalog(&config).await?;
         let Some(definition) = contexts.registry().get(provider) else {
             return Ok(Vec::new());
         };
-        Ok(definition
-            .defaults
-            .lightweight_models
-            .iter()
-            .filter_map(|id| {
-                let model = ash_protocol::ModelRef::new(provider.clone(), id.clone());
-                let entry = contexts.execution_entry(&model).ok()?;
-                self.routed_catalog_entry(&entry, &config, &contexts).ok()
-            })
-            .collect())
+        let mut models = Vec::new();
+        for id in &definition.defaults.lightweight_models {
+            let model = ash_protocol::ModelRef::new(provider.clone(), id.clone());
+            if let Ok(entry) = contexts.execution_entry(&model)
+                && let Ok(row) = self.routed_catalog_entry(&entry, &config, &contexts).await
+            {
+                models.push(row);
+            }
+        }
+        Ok(models)
     }
 
-    fn external_scope(
+    async fn external_scope(
         &self,
         id: &ash_protocol::ModelConnectionId,
     ) -> Result<Option<String>, crate::model_catalog::ModelCatalogRefreshError> {
         let config = self
             .resolved_config()
+            .await
             .map_err(|_| crate::model_catalog::ModelCatalogRefreshError::InvalidConfiguration)?;
         let connection = config
             .connections
             .get(id)
             .cloned()
             .unwrap_or_else(|| ModelProviderConfig::for_connection(id.clone()));
-        match self.catalog_provider.catalog_binding(&connection) {
+        match self.catalog_provider.catalog_binding(&connection).await {
             Ok(binding) => {
                 Ok(binding.map(|binding| binding.scope().source_scope().as_str().to_owned()))
             }
@@ -3666,10 +3704,10 @@ impl ModelCatalog for ConfigBackedModelService {
         }
     }
 
-    fn catalog_snapshot(
+    async fn catalog_snapshot(
         &self,
     ) -> Result<ash_app_server_protocol::protocol::model::ModelListResult, CoreError> {
-        let mut config = self.resolved_config()?;
+        let mut config = self.resolved_config().await?;
         // External credentials do not create login accounts. Include their implicit connection
         // so the same capture supplies both cached rows and the identity that authorized them.
         for connection in ["kimi-desktop", "kimi-cli"] {
@@ -3683,26 +3721,27 @@ impl ModelCatalog for ConfigBackedModelService {
         let product_manager = self
             .models_manager
             .with_registry(ProviderConfigRegistry::builtin());
-        let contexts = self.context_catalog(&config)?;
+        let contexts = self.context_catalog(&config).await?;
         let registry = contexts.registry();
         // Product identities and order stay fixed. Unconfigured rows still use the product's
         // effective defaults; connection definitions only affect their configured provider.
-        let mut models: Vec<_> = model_provider_info::STATIC_MODEL_CATALOG
-            .iter()
-            .map(|spec| {
-                let model = spec.model_ref();
-                let entry = if config.providers.contains_key(&model.provider) {
-                    contexts.entry(&model)?
-                } else {
-                    product_manager
-                        .resolve_static(&model, &ModelRequirements::agent())
-                        .map_err(|error| CoreError::Model(error.to_string()))?
-                        .entry()
-                        .clone()
-                };
+        let mut models = Vec::new();
+        for spec in model_provider_info::STATIC_MODEL_CATALOG.iter() {
+            let model = spec.model_ref();
+            let entry = if config.providers.contains_key(&model.provider) {
+                contexts.entry(&model)?
+            } else {
+                product_manager
+                    .resolve_static(&model, &ModelRequirements::agent())
+                    .map_err(|error| CoreError::Model(error.to_string()))?
+                    .entry()
+                    .clone()
+            };
+            models.push(
                 self.routed_catalog_entry(&entry, &config, &contexts)
-            })
-            .collect::<Result<_, CoreError>>()?;
+                    .await?,
+            );
+        }
         let mut custom: Vec<_> = config
             .providers
             .values()
@@ -3718,7 +3757,8 @@ impl ModelCatalog for ConfigBackedModelService {
                 discovered.insert(entry.model().model.clone());
                 if !provider.model_context.contains_key(&entry.model().model) {
                     let mut result =
-                        runtime_catalog_entry(entry, &config, registry, &self.catalog_provider)?;
+                        runtime_catalog_entry(entry, &config, registry, &self.catalog_provider)
+                            .await?;
                     result.discovered = Some(true);
                     models.push(result);
                 }
@@ -3732,7 +3772,8 @@ impl ModelCatalog for ConfigBackedModelService {
                     &config,
                     registry,
                     &self.catalog_provider,
-                )?;
+                )
+                .await?;
                 entry.discovered = Some(discovered.contains(id));
                 models.push(entry);
             }
@@ -3744,7 +3785,7 @@ impl ModelCatalog for ConfigBackedModelService {
                 if models.iter().any(|model| &model.model == entry.model()) {
                     continue;
                 }
-                let mut model = self.routed_catalog_entry(entry, &config, &contexts)?;
+                let mut model = self.routed_catalog_entry(entry, &config, &contexts).await?;
                 model.discovered = Some(true);
                 models.push(model);
             }
@@ -3758,37 +3799,43 @@ impl ModelCatalog for ConfigBackedModelService {
         Ok(catalog_result(&contexts, models, scopes))
     }
 
-    fn picker_snapshot(
+    async fn picker_snapshot(
         &self,
         read: ash_app_server_protocol::protocol::model::ModelPickerRead,
     ) -> Result<ash_app_server_protocol::protocol::model::ModelListResult, CoreError> {
-        self.picker_catalog(read)
+        self.picker_catalog(read).await
     }
 
-    fn current_access(&self, model: &ash_protocol::ModelRef) -> Result<ModelAccess, CoreError> {
-        let (config, _) = self.execution_config(ModelSelection::Session(model))?;
+    async fn current_access(
+        &self,
+        model: &ash_protocol::ModelRef,
+    ) -> Result<ModelAccess, CoreError> {
+        let (config, _) = self
+            .execution_config(ModelSelection::Session(model))
+            .await?;
         let routed = config.model.as_ref().expect("explicit model selection");
         let provider = config.providers.get(&routed.provider).ok_or_else(|| {
             CoreError::Model(format!("provider '{}' is not configured", routed.provider))
         })?;
         self.catalog_provider
             .model_info(provider, routed)
+            .await
             .map(|info| info.access)
             .map_err(|error| CoreError::Model(error.to_string()))
     }
 
-    fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
-        Ok(self.resolved_config()?.model)
+    async fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
+        Ok(self.resolved_config().await?.model)
     }
 
-    fn configured_default_for_turn(
+    async fn configured_default_for_turn(
         &self,
         directory: Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
-        Ok(self.resolved_config_for_turn(directory)?.model)
+        Ok(self.resolved_config_for_turn(directory).await?.model)
     }
 
-    fn select_automatic_model(
+    async fn select_automatic_model(
         &self,
         input: &[ash_protocol::UserInput],
         continuation: Option<crate::model_catalog::AutomaticModelContinuation<'_>>,
@@ -3800,10 +3847,10 @@ impl ModelCatalog for ConfigBackedModelService {
         if snapshot.values.auto_model_candidates.is_empty() {
             return Ok(None);
         }
-        let (mut config, preferred) = self.resolve_config_connections(&snapshot)?;
+        let (mut config, preferred) = self.resolve_config_connections(&snapshot).await?;
         let ready: BTreeSet<_> = preferred.keys().cloned().collect();
         config.providers.extend(preferred);
-        let contexts = self.context_catalog(&config)?;
+        let contexts = self.context_catalog(&config).await?;
         let models = match &continuation {
             Some(current) => {
                 let Some(index) = config
@@ -3878,17 +3925,19 @@ impl ModelCatalog for ConfigBackedModelService {
         ))
     }
 
-    fn execution_availability(
+    async fn execution_availability(
         &self,
         model: Option<&ash_protocol::ModelRef>,
     ) -> Result<ash_app_server_protocol::protocol::model::ModelAvailabilityResult, CoreError> {
         use ash_app_server_protocol::protocol::model::ModelAvailabilityResult;
         use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
         use ash_models_manager::ModelsManagerError;
-        let (mut config, preferred) = self.resolve_config_connections(&self.config_snapshot()?)?;
+        let (mut config, preferred) = self
+            .resolve_config_connections(&self.config_snapshot()?)
+            .await?;
         let ready: BTreeSet<_> = preferred.keys().cloned().collect();
         config.providers.extend(preferred);
-        let contexts = self.context_catalog(&config)?;
+        let contexts = self.context_catalog(&config).await?;
         let availability = |model: &ash_protocol::ModelRef| {
             let route = contexts.subscription_route(&config, model);
             let model = route.as_ref().unwrap_or(model);
@@ -3940,7 +3989,7 @@ impl ModelCatalog for ConfigBackedModelService {
 }
 
 impl ConfigBackedModelService {
-    fn routed_catalog_entry(
+    async fn routed_catalog_entry(
         &self,
         entry: &ash_models_manager::ModelCatalogEntry,
         config: &ResolvedConfig,
@@ -3958,50 +4007,55 @@ impl ConfigBackedModelService {
             contexts.registry(),
             &self.catalog_provider,
         )
+        .await
     }
 
-    fn execution_config(
+    async fn execution_config(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<(ResolvedConfig, ModelContextCatalog), CoreError> {
-        let mut config = self.config_for_selection(selection)?;
-        let catalog = self.context_catalog(&config)?;
+        let mut config = self.config_for_selection(selection).await?;
+        let catalog = self.context_catalog(&config).await?;
         catalog.route_selected_subscription(&mut config);
         Ok((config, catalog))
     }
 
-    fn context_catalog(&self, config: &ResolvedConfig) -> Result<ModelContextCatalog, CoreError> {
+    async fn context_catalog(
+        &self,
+        config: &ResolvedConfig,
+    ) -> Result<ModelContextCatalog, CoreError> {
         ModelContextCatalog::capture(
             config,
             &self.provider_configs,
             &self.models_manager,
             &self.catalog_provider,
         )
+        .await
     }
 
-    fn config_for_selection(
+    async fn config_for_selection(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<ResolvedConfig, CoreError> {
-        let mut config = self.resolved_config()?;
+        let mut config = self.resolved_config().await?;
         if let ModelSelection::Session(model) = selection {
             config.select_model(model.clone());
         }
         Ok(config)
     }
 
-    fn resolved_config(&self) -> Result<ResolvedConfig, CoreError> {
-        self.resolve_config(&self.config_snapshot()?)
+    async fn resolved_config(&self) -> Result<ResolvedConfig, CoreError> {
+        self.resolve_config(&self.config_snapshot()?).await
     }
 
-    fn resolved_config_for_turn(
+    async fn resolved_config_for_turn(
         &self,
         directory: Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<ResolvedConfig, CoreError> {
         let (Some(ash_protocol::SessionExecutionTarget::Local { root }), Some(dir_config)) =
             (directory, self.dir_config.as_deref())
         else {
-            return self.resolved_config();
+            return self.resolved_config().await;
         };
         let user = self.config_snapshot()?;
         let mut config = dir_config.resolve_checkout(&user, root).map_err(|error| {
@@ -4010,6 +4064,7 @@ impl ConfigBackedModelService {
         config.providers.extend(
             self.catalog_provider
                 .preferred_connections(&config.connections)
+                .await
                 .map_err(|error| CoreError::Model(error.to_string()))?,
         );
         Ok(config)
@@ -4021,13 +4076,16 @@ impl ConfigBackedModelService {
             .map_err(|error| CoreError::Model(format!("failed to read model config: {}", error.0)))
     }
 
-    fn resolve_config(&self, user: &ResolvedConfigSnapshot) -> Result<ResolvedConfig, CoreError> {
-        let (mut config, preferred) = self.resolve_config_connections(user)?;
+    async fn resolve_config(
+        &self,
+        user: &ResolvedConfigSnapshot,
+    ) -> Result<ResolvedConfig, CoreError> {
+        let (mut config, preferred) = self.resolve_config_connections(user).await?;
         config.providers.extend(preferred);
         Ok(config)
     }
 
-    fn resolve_config_connections(
+    async fn resolve_config_connections(
         &self,
         user: &ResolvedConfigSnapshot,
     ) -> Result<
@@ -4045,6 +4103,7 @@ impl ConfigBackedModelService {
         let preferred = self
             .catalog_provider
             .preferred_connections(&config.connections)
+            .await
             .map_err(|error| CoreError::Model(error.to_string()))?;
         Ok((config, preferred))
     }
@@ -4109,17 +4168,17 @@ fn catalog_result(
     }
 }
 
-fn runtime_catalog_entry(
+async fn runtime_catalog_entry(
     entry: &ash_models_manager::ModelCatalogEntry,
     config: &ResolvedConfig,
     registry: &ProviderConfigRegistry,
     runtime: &ModelProviderRuntime,
 ) -> Result<ash_app_server_protocol::protocol::model::ModelCatalogEntry, CoreError> {
-    runtime_catalog_entry_for_model(entry.model(), entry, config, registry, runtime)
+    runtime_catalog_entry_for_model(entry.model(), entry, config, registry, runtime).await
 }
 
 // A subscription route supplies the capabilities. Preferences follow the model the user picked.
-fn runtime_catalog_entry_for_model(
+async fn runtime_catalog_entry_for_model(
     selected: &ash_protocol::ModelRef,
     entry: &ash_models_manager::ModelCatalogEntry,
     config: &ResolvedConfig,
@@ -4179,6 +4238,7 @@ fn runtime_catalog_entry_for_model(
         .cloned();
     result.acceleration_options = runtime
         .acceleration_options(provider_config, &context.info)
+        .await
         .map_err(|error| CoreError::Model(error.to_string()))?;
     result.default_context_window = match entry.default_context_window(provider_config) {
         ContextWindow::Known(tokens) => Some(tokens),
@@ -4306,46 +4366,29 @@ impl ProviderModelService {
     }
 }
 
+#[async_trait::async_trait]
 impl ModelService for ProviderModelService {
-    fn output_transport(
+    async fn output_transport(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ash_protocol::ModelOutputTransport, CoreError> {
         Ok(self.invoker.output_transport())
     }
 
-    fn image_input_policy(
+    async fn image_input_policy(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<PromptImageDetailLimits, CoreError> {
         Ok(self.invoker.image_input_policy())
     }
 
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
         Ok(self.invoker.input_token_measurement_capability())
     }
 
-    fn measure_input(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let outcome = self
-            .invoker
-            .measure_input_with_cancellation(request, cancellation)
-            .map_err(map_model_provider_error)?;
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        Ok(outcome)
-    }
     fn measure_input_async<'a>(
         &'a self,
         _: ModelSelection<'a>,
@@ -4368,9 +4411,6 @@ impl ModelService for ProviderModelService {
         })
     }
 
-    fn supports_async(&self) -> bool {
-        self.invoker.supports_async()
-    }
     fn execute_async<'a>(
         &'a self,
         _selection: ModelSelection<'a>,
@@ -4405,24 +4445,6 @@ impl ModelService for ProviderModelService {
                 .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
             Ok(response)
         })
-    }
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, None))
-    }
-
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn CoreModelStreamSink,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, Some(sink)))
     }
 }
 
@@ -4553,15 +4575,14 @@ fn billing_scope_for_config(config: &ash_config::ResolvedConfig) -> ModelBilling
 /// Approval reviews share the Turn's model selection while retaining Guardian's request contract.
 struct ReviewModelInvoker(Arc<dyn ModelService>, ash_protocol::ModelOutputTransport);
 impl ReviewModelInvoker {
-    fn new(service: Arc<dyn ModelService>) -> Result<Self, CoreError> {
-        let transport = service.output_transport(ModelSelection::ConfiguredDefault)?;
+    async fn new(service: Arc<dyn ModelService>) -> Result<Self, CoreError> {
+        let transport = service
+            .output_transport(ModelSelection::ConfiguredDefault)
+            .await?;
         Ok(Self(service, transport))
     }
 }
 impl ModelInvoker for ReviewModelInvoker {
-    fn supports_async(&self) -> bool {
-        self.0.supports_async()
-    }
     fn execute_async<'a>(
         &'a self,
         request: &'a ash_protocol::ModelRequest,
@@ -4584,30 +4605,6 @@ impl ModelInvoker for ReviewModelInvoker {
 
     fn output_transport(&self) -> ash_protocol::ModelOutputTransport {
         self.1
-    }
-    fn invoke_with_cancellation(
-        &self,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, ash_model_provider::ModelProviderError> {
-        self.0
-            .invoke(ModelSelection::ConfiguredDefault, request, cancellation)
-            .map_err(review_model_error)
-    }
-    fn stream_with_cancellation(
-        &self,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelEventSink,
-    ) -> Result<ash_protocol::ModelResponse, ash_model_provider::ModelProviderError> {
-        self.0
-            .stream(
-                ModelSelection::ConfiguredDefault,
-                request,
-                cancellation,
-                &mut ReviewStreamSink(sink),
-            )
-            .map_err(review_model_error)
     }
 }
 struct ReviewStreamSink<'a>(&'a mut dyn ModelEventSink);
@@ -4642,7 +4639,7 @@ struct FrozenModelSource {
     resolver: Arc<dyn ModelSnapshotResolver>,
 }
 impl FrozenModelSource {
-    fn resolve(
+    async fn resolve(
         self: &Arc<Self>,
         selection: ModelSelection<'_>,
     ) -> Result<Arc<dyn ModelService>, CoreError> {
@@ -4651,16 +4648,16 @@ impl FrozenModelSource {
             config.select_model(model.clone());
         }
         self.contexts.route_selected_subscription(&mut config);
-        Ok(self.bind(config))
+        Ok(self.bind(config).await)
     }
 
-    fn bind(self: &Arc<Self>, config: ResolvedConfig) -> Arc<dyn ModelService> {
+    async fn bind(self: &Arc<Self>, config: ResolvedConfig) -> Arc<dyn ModelService> {
         // Freeze configuration failures too: execution persists their actionable cause on the
         // Turn instead of rejecting snapshot creation with a generic dispatch error.
         let budget = self.contexts.budget(&config);
         let info = self.contexts.info(&config);
         let provider = match &info {
-            Ok(info) => self.resolver.resolve(&config, Some(info)),
+            Ok(info) => self.resolver.resolve(&config, Some(info)).await,
             Err(error) => {
                 Arc::new(UnavailableModel::new(error.to_string())) as Arc<dyn ModelInvoker>
             }
@@ -4732,16 +4729,18 @@ struct FrozenModelService {
     reasoning_model: Option<ash_protocol::ModelInfo>,
     preferred_effort: Option<ash_protocol::ReasoningEffort>,
 }
+#[async_trait::async_trait]
 impl ModelService for FrozenModelService {
-    fn output_transport(
+    async fn output_transport(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ash_protocol::ModelOutputTransport, CoreError> {
         self.provider
             .output_transport(ModelSelection::ConfiguredDefault)
+            .await
     }
 
-    fn approval_review_model(
+    async fn approval_review_model(
         &self,
     ) -> Result<Option<(ash_protocol::ModelRef, Arc<dyn ModelService>)>, CoreError> {
         let Ok(config) = self
@@ -4764,34 +4763,35 @@ impl ModelService for FrozenModelService {
                 ..
             }
         ) {
-            source.bind(source.config.clone())
+            source.bind(source.config.clone()).await
         } else {
-            source.resolve(ModelSelection::ConfiguredDefault)?
+            source.resolve(ModelSelection::ConfiguredDefault).await?
         };
         Ok(Some((model, runtime)))
     }
 
-    fn snapshot(
+    async fn snapshot(
         &self,
         selection: ModelSelection<'_>,
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
-        Ok(Some(self.source.resolve(selection)?))
+        Ok(Some(self.source.resolve(selection).await?))
     }
 
-    fn billing_scope(&self, _: ModelSelection<'_>) -> Result<ModelBillingScope, CoreError> {
+    async fn billing_scope(&self, _: ModelSelection<'_>) -> Result<ModelBillingScope, CoreError> {
         Ok(self.billing_scope)
     }
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
+    async fn context_budget(&self, _: ModelSelection<'_>) -> Result<ContextBudget, CoreError> {
         self.budget.clone()
     }
-    fn image_input_policy(
+    async fn image_input_policy(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<PromptImageDetailLimits, CoreError> {
         self.provider
             .image_input_policy(ModelSelection::ConfiguredDefault)
+            .await
     }
-    fn reasoning_config(
+    async fn reasoning_config(
         &self,
         _: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
@@ -4801,22 +4801,15 @@ impl ModelService for FrozenModelService {
             .as_ref()
             .and_then(|info| model_reasoning_config(info, self.preferred_effort, requested)))
     }
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         _: ModelSelection<'_>,
     ) -> Result<ContextTokenMeasurementCapability, CoreError> {
         self.provider
             .input_token_measurement_capability(ModelSelection::ConfiguredDefault)
+            .await
     }
-    fn measure_input(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, CoreError> {
-        self.provider
-            .measure_input(ModelSelection::ConfiguredDefault, request, cancellation)
-    }
+
     fn measure_input_async<'a>(
         &'a self,
         _: ModelSelection<'a>,
@@ -4829,9 +4822,7 @@ impl ModelService for FrozenModelService {
                 .await
         })
     }
-    fn supports_async(&self) -> bool {
-        self.provider.supports_async()
-    }
+
     fn execute_async<'a>(
         &'a self,
         _selection: ModelSelection<'a>,
@@ -4864,23 +4855,6 @@ impl ModelService for FrozenModelService {
                 }
             }
         })
-    }
-    fn stream(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn CoreModelStreamSink,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, Some(sink)))
-    }
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, CoreError> {
-        ash_async_utils::block_on(self.execute_async(selection, request, cancellation, None))
     }
 }
 

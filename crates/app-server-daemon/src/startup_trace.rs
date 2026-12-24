@@ -73,6 +73,16 @@ impl StartupTrace {
         CURRENT.with(|current| current.borrow().clone())
     }
 
+    /// Re-enter the connection trace on each poll, including after task migration.
+    pub async fn scope<F: std::future::Future>(trace: Option<Self>, work: F) -> F::Output {
+        let mut work = std::pin::pin!(work);
+        std::future::poll_fn(|cx| {
+            let _trace = Self::enter(trace.clone());
+            work.as_mut().poll(cx)
+        })
+        .await
+    }
+
     /// Enters one synchronous owner scope and restores its predecessor on every exit path.
     pub fn enter(trace: Option<Self>) -> StartupTraceScope {
         StartupTraceScope {

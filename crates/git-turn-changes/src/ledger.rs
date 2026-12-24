@@ -24,9 +24,9 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::mpsc;
-use std::thread::JoinHandle;
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 
 /// One repository inside the managed worktree assigned to a Thread.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -92,188 +92,139 @@ pub struct ToolChangeScope {
     pub opaque_dependencies: bool,
 }
 
+/// Serializes checkpoint and ledger writes across all directories in a profile.
 #[derive(Clone)]
 pub struct TurnChangeLedger {
-    inner: Arc<LedgerInner>,
-}
-
-struct LedgerInner {
     sender: mpsc::Sender<LedgerCommand>,
-    worker: Mutex<Option<JoinHandle<()>>>,
-}
-
-impl Drop for LedgerInner {
-    fn drop(&mut self) {
-        let _ = self.sender.send(LedgerCommand::Shutdown);
-        if let Ok(worker) = self.worker.get_mut()
-            && let Some(worker) = worker.take()
-        {
-            let _ = worker.join();
-        }
-    }
 }
 
 impl TurnChangeLedger {
-    /// Starts one in-process worker that serializes Git checkpoints and durable ledger writes.
-    pub fn start(store: Arc<dyn TurnChangeStore>) -> Result<Self, TurnChangeLedgerError> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| TurnChangeLedgerError::Runtime(error.to_string()))?;
-        let (sender, receiver) = mpsc::channel();
-        let worker = std::thread::Builder::new()
-            .name("git-turn-changes".into())
-            .spawn(move || {
-                let worker = LedgerWorker {
-                    store,
-                    git: GitClient::system(),
-                };
-                runtime.block_on(async {
-                    while let Ok(command) = receiver.recv() {
-                        match command {
-                            LedgerCommand::CaptureMessage {
-                                event_id,
-                                repositories,
-                                refresh,
-                                response,
-                            } => {
-                                let _ = response.send(
-                                    worker
-                                        .capture_message(&event_id, repositories, refresh)
-                                        .await,
-                                );
-                            }
-                            LedgerCommand::ReleaseMessage {
-                                checkpoint,
-                                response,
-                            } => {
-                                let _ = response.send(worker.release_message(&checkpoint).await);
-                            }
-                            LedgerCommand::Begin(request, response) => {
-                                let _ = response.send(worker.begin(request).await);
-                            }
-                            LedgerCommand::Seal(request, response) => {
-                                let _ = response.send(worker.seal(request).await);
-                            }
-                            LedgerCommand::Refresh {
-                                session_id,
-                                thread_id,
-                                turn_id,
-                                response,
-                            } => {
-                                let _ = response.send(
-                                    worker
-                                        .refresh(
-                                            &session_id,
-                                            &thread_id,
-                                            &turn_id,
-                                            &BTreeMap::new(),
-                                        )
-                                        .await,
-                                );
-                            }
-                            LedgerCommand::RecordScope(scope, response) => {
-                                let _ = response.send(worker.record_scope(scope).await);
-                            }
-                            LedgerCommand::RecordAmbiguousWrite {
-                                session_id,
-                                thread_id,
-                                turn_id,
-                                warning,
-                                response,
-                            } => {
-                                let _ = response.send(
-                                    worker
-                                        .record_ambiguous_write(
-                                            &session_id,
-                                            &thread_id,
-                                            &turn_id,
-                                            warning,
-                                        )
-                                        .await,
-                                );
-                            }
-                            LedgerCommand::MarkIncomplete {
-                                session_id,
-                                thread_id,
-                                turn_id,
-                                warning,
-                                response,
-                            } => {
-                                let _ = response.send(
-                                    worker
-                                        .mark_incomplete(&session_id, &thread_id, &turn_id, warning)
-                                        .await,
-                                );
-                            }
-                            LedgerCommand::Shutdown => break,
-                        }
+    /// A single worker finishes each admitted write even if its caller goes away.
+    /// Dropping the last sender closes the queue after all pending writes drain.
+    pub fn start(executor: &Handle, store: Arc<dyn TurnChangeStore>) -> Self {
+        let (sender, mut receiver) = mpsc::channel(1);
+        executor.spawn(async move {
+            let worker = LedgerWorker {
+                store,
+                git: GitClient::system(),
+            };
+            while let Some(command) = receiver.recv().await {
+                match command {
+                    LedgerCommand::CaptureMessage {
+                        event_id,
+                        repositories,
+                        refresh,
+                        response,
+                    } => {
+                        let _ = response.send(
+                            worker
+                                .capture_message(&event_id, repositories, refresh)
+                                .await,
+                        );
                     }
-                });
-            })
-            .map_err(|error| TurnChangeLedgerError::Runtime(error.to_string()))?;
-        Ok(Self {
-            inner: Arc::new(LedgerInner {
-                sender,
-                worker: Mutex::new(Some(worker)),
-            }),
-        })
+                    LedgerCommand::ReleaseMessage {
+                        checkpoint,
+                        response,
+                    } => {
+                        let _ = response.send(worker.release_message(&checkpoint).await);
+                    }
+                    LedgerCommand::Begin(request, response) => {
+                        let _ = response.send(worker.begin(request).await);
+                    }
+                    LedgerCommand::Seal(request, response) => {
+                        let _ = response.send(worker.seal(request).await);
+                    }
+                    LedgerCommand::Refresh {
+                        session_id,
+                        thread_id,
+                        turn_id,
+                        response,
+                    } => {
+                        let _ = response.send(
+                            worker
+                                .refresh(&session_id, &thread_id, &turn_id, &BTreeMap::new())
+                                .await,
+                        );
+                    }
+                    LedgerCommand::RecordScope(scope, response) => {
+                        let _ = response.send(worker.record_scope(scope).await);
+                    }
+                    LedgerCommand::RecordAmbiguousWrite {
+                        session_id,
+                        thread_id,
+                        turn_id,
+                        warning,
+                        response,
+                    } => {
+                        let _ = response.send(
+                            worker
+                                .record_ambiguous_write(&session_id, &thread_id, &turn_id, warning)
+                                .await,
+                        );
+                    }
+                    LedgerCommand::MarkIncomplete {
+                        session_id,
+                        thread_id,
+                        turn_id,
+                        warning,
+                        response,
+                    } => {
+                        let _ = response.send(
+                            worker
+                                .mark_incomplete(&session_id, &thread_id, &turn_id, warning)
+                                .await,
+                        );
+                    }
+                }
+            }
+        });
+        Self { sender }
     }
 
-    pub fn begin_turn(
+    pub async fn begin_turn(
         &self,
         request: TurnChangeBeginRequest,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
         self.call(|response| LedgerCommand::Begin(request, response))
+            .await
     }
 
-    pub fn capture_message(
+    pub async fn capture_message(
         &self,
         event_id: String,
         repositories: Vec<MessageCaptureTarget>,
         refresh: Option<MessageCaptureTurn>,
     ) -> Result<MessageCapture, TurnChangeLedgerError> {
-        let (response, receiver) = mpsc::sync_channel(1);
-        self.inner
-            .sender
-            .send(LedgerCommand::CaptureMessage {
-                event_id,
-                repositories,
-                refresh,
-                response,
-            })
-            .map_err(|_| TurnChangeLedgerError::WorkerStopped)?;
-        receiver
-            .recv()
-            .map_err(|_| TurnChangeLedgerError::WorkerStopped)?
+        self.call(|response| LedgerCommand::CaptureMessage {
+            event_id,
+            repositories,
+            refresh,
+            response,
+        })
+        .await
     }
 
-    pub fn release_message(
+    pub async fn release_message(
         &self,
         checkpoint: ash_protocol::RepositoryCheckpoint,
     ) -> Result<(), TurnChangeLedgerError> {
-        let (response, receiver) = mpsc::sync_channel(1);
-        self.inner
-            .sender
-            .send(LedgerCommand::ReleaseMessage {
-                checkpoint,
-                response,
-            })
-            .map_err(|_| TurnChangeLedgerError::WorkerStopped)?;
-        receiver
-            .recv()
-            .map_err(|_| TurnChangeLedgerError::WorkerStopped)?
+        self.call(|response| LedgerCommand::ReleaseMessage {
+            checkpoint,
+            response,
+        })
+        .await
     }
 
-    pub fn seal_turn(
+    pub async fn seal_turn(
         &self,
         request: TurnChangeSealRequest,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
         self.call(|response| LedgerCommand::Seal(request, response))
+            .await
     }
 
     /// Refreshes the net diff shown for an open Turn without making it committable.
-    pub fn refresh_turn(
+    pub async fn refresh_turn(
         &self,
         session_id: SessionId,
         thread_id: ThreadId,
@@ -285,16 +236,18 @@ impl TurnChangeLedger {
             turn_id,
             response,
         })
+        .await
     }
 
-    pub fn record_tool_scope(
+    pub async fn record_tool_scope(
         &self,
         scope: ToolChangeScope,
     ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
         self.call(|response| LedgerCommand::RecordScope(scope, response))
+            .await
     }
 
-    pub fn record_ambiguous_write(
+    pub async fn record_ambiguous_write(
         &self,
         session_id: SessionId,
         thread_id: ThreadId,
@@ -308,9 +261,10 @@ impl TurnChangeLedger {
             warning,
             response,
         })
+        .await
     }
 
-    pub fn mark_turn_incomplete(
+    pub async fn mark_turn_incomplete(
         &self,
         session_id: SessionId,
         thread_id: ThreadId,
@@ -324,69 +278,60 @@ impl TurnChangeLedger {
             warning,
             response,
         })
+        .await
     }
 
-    fn call(
+    async fn call<T>(
         &self,
-        command: impl FnOnce(
-            mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
-        ) -> LedgerCommand,
-    ) -> Result<Vec<TurnChangeSet>, TurnChangeLedgerError> {
-        let (sender, receiver) = mpsc::sync_channel(1);
-        self.inner
-            .sender
+        command: impl FnOnce(LedgerReply<T>) -> LedgerCommand,
+    ) -> Result<T, TurnChangeLedgerError> {
+        let (sender, receiver) = oneshot::channel();
+        self.sender
             .send(command(sender))
+            .await
             .map_err(|_| TurnChangeLedgerError::WorkerStopped)?;
         receiver
-            .recv()
+            .await
             .map_err(|_| TurnChangeLedgerError::WorkerStopped)?
     }
 }
+
+type LedgerReply<T> = oneshot::Sender<Result<T, TurnChangeLedgerError>>;
 
 enum LedgerCommand {
     CaptureMessage {
         event_id: String,
         repositories: Vec<MessageCaptureTarget>,
         refresh: Option<MessageCaptureTurn>,
-        response: mpsc::SyncSender<Result<MessageCapture, TurnChangeLedgerError>>,
+        response: LedgerReply<MessageCapture>,
     },
     ReleaseMessage {
         checkpoint: ash_protocol::RepositoryCheckpoint,
-        response: mpsc::SyncSender<Result<(), TurnChangeLedgerError>>,
+        response: LedgerReply<()>,
     },
-    Begin(
-        TurnChangeBeginRequest,
-        mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
-    ),
-    Seal(
-        TurnChangeSealRequest,
-        mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
-    ),
+    Begin(TurnChangeBeginRequest, LedgerReply<Vec<TurnChangeSet>>),
+    Seal(TurnChangeSealRequest, LedgerReply<Vec<TurnChangeSet>>),
     Refresh {
         session_id: SessionId,
         thread_id: ThreadId,
         turn_id: TurnId,
-        response: mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
+        response: LedgerReply<Vec<TurnChangeSet>>,
     },
-    RecordScope(
-        ToolChangeScope,
-        mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
-    ),
+    RecordScope(ToolChangeScope, LedgerReply<Vec<TurnChangeSet>>),
     RecordAmbiguousWrite {
         session_id: SessionId,
         thread_id: ThreadId,
         turn_id: TurnId,
         warning: String,
-        response: mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
+        response: LedgerReply<Vec<TurnChangeSet>>,
     },
     MarkIncomplete {
         session_id: SessionId,
         thread_id: ThreadId,
         turn_id: TurnId,
         warning: String,
-        response: mpsc::SyncSender<Result<Vec<TurnChangeSet>, TurnChangeLedgerError>>,
+        response: LedgerReply<Vec<TurnChangeSet>>,
     },
-    Shutdown,
 }
 
 struct LedgerWorker {
@@ -991,8 +936,6 @@ pub enum TurnChangeLedgerError {
     InvalidRequest(String),
     #[error("Turn change worker stopped")]
     WorkerStopped,
-    #[error("Turn change runtime failed: {0}")]
-    Runtime(String),
     #[error(transparent)]
     Domain(#[from] crate::TurnChangeError),
     #[error(transparent)]

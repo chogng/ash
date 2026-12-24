@@ -14,10 +14,8 @@ use ash_app_server_protocol::protocol::session::SessionRequestResult;
 use ash_app_server_protocol::protocol::session::SessionStartTurnParams;
 use ash_app_server_protocol::protocol::session::SessionSubscribeParams;
 use ash_app_server_protocol::protocol::turn::InputItem;
-use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
-use ash_client::OperationStreamSink;
 use ash_protocol::CommandId;
 use ash_protocol::ModelId;
 use ash_protocol::ModelRef;
@@ -52,26 +50,32 @@ fn embedded_options(profile: &Path, name: &str) -> InProcessClientOptions {
 struct FixtureModel;
 
 impl OperationClient for FixtureModel {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ash_client::ClientError> {
-        panic!(
-            "unexpected non-streaming fixture request: {}",
-            request.url()
-        );
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ash_client::ClientError> {
-        assert_eq!(request.url(), "http://localhost:11434/v1/chat/completions");
-        sink.emit(b"data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Ash: hello\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    assert_eq!(request.url(), "http://localhost:11434/v1/chat/completions");
+                    sink.emit(b"data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Ash: hello\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!(
+                        "unexpected non-streaming fixture request: {}",
+                        request.url()
+                    );
+                }
+            }
+        })
     }
 }
 
-#[test]
-fn dropping_memory_recording_stops_backend_without_closing_its_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_memory_recording_stops_backend_without_closing_its_connection() {
     use ash_app_server_protocol::protocol::memory_diagnostics::MemoryDiagnosticsSessionParams;
     use ash_memory_diagnostics::MemoryMetric;
     use ash_memory_diagnostics::MemoryMetricKind;
@@ -80,6 +84,7 @@ fn dropping_memory_recording_stops_backend_without_closing_its_connection() {
     let profile = tempfile::tempdir().unwrap();
     let session =
         AppServerSession::start_embedded(embedded_options(profile.path(), "memory-drop-test"))
+            .await
             .unwrap();
     let mut client = session.client();
     let recording = MemoryRecording::start(
@@ -94,30 +99,34 @@ fn dropping_memory_recording_stops_backend_without_closing_its_connection() {
             }]
         },
     )
+    .await
     .unwrap();
     let session_id = recording.session_id().to_owned();
     drop(recording);
     assert_eq!(
         client
             .read_memory_diagnostics(MemoryDiagnosticsSessionParams { session_id })
+            .await
             .unwrap()
             .status,
         MemoryStatus::Stopped
     );
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     drop(client);
     profile.close().unwrap();
 }
 
-#[test]
-fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
     let profile = tempfile::tempdir().unwrap();
     let mut session =
-        AppServerSession::start_embedded(embedded_options(profile.path(), "session-test")).unwrap();
+        AppServerSession::start_embedded(embedded_options(profile.path(), "session-test"))
+            .await
+            .unwrap();
     assert_eq!(session.process_id(), None);
-    let events = session.take_events().unwrap();
+    let mut events = session.take_events().unwrap();
     let mut client = session.client();
-    let revision = client.read_config().unwrap().revision;
+    let revision = client.read_config().await.unwrap().revision;
     client
         .configure_provider(
             serde_json::from_value(serde_json::json!({
@@ -131,6 +140,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
             }))
             .unwrap(),
         )
+        .await
         .unwrap();
     let created_session = client
         .create_session(SessionCreateParams {
@@ -145,6 +155,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
             title: "session".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     let created_thread = client
         .request_session(SessionRequestParams {
@@ -155,6 +166,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
                 title: "thread".into(),
             },
         })
+        .await
         .unwrap();
     let SessionRequestResult::Thread(created_thread) = created_thread else {
         panic!("Session request did not return a Thread result");
@@ -164,6 +176,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
             session_id: created_session.session.session_id.clone(),
             thread_turn_limit: None,
         })
+        .await
         .unwrap();
     client
         .request_session(SessionRequestParams {
@@ -187,6 +200,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
                 }],
             }),
         })
+        .await
         .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -194,7 +208,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
     let completed = loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(!remaining.is_zero(), "completion notification timed out");
-        let event = events.recv_timeout(remaining).expect("event arrives");
+        let event = events.recv_timeout(remaining).await.expect("event arrives");
         if let AppServerEvent::Notification(ServerNotification::SessionThreadUpdate(update)) = event
         {
             match update.update {
@@ -215,13 +229,13 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
     assert!(completed);
     assert_eq!(output.as_deref(), Some("Ash: hello"));
 
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(1);
     let close_reason = loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(!remaining.is_zero(), "shutdown notification timed out");
         if let AppServerEvent::ConnectionClosed(reason) =
-            events.recv_timeout(remaining).expect("event arrives")
+            events.recv_timeout(remaining).await.expect("event arrives")
         {
             break reason;
         }
@@ -231,8 +245,8 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
     profile.close().unwrap();
 }
 
-#[test]
-fn failed_memory_evidence_remains_visible_after_backend_cleanup() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_memory_evidence_remains_visible_after_backend_cleanup() {
     use ash_app_server_protocol::protocol::memory_diagnostics::MemoryDiagnosticsSessionParams;
     use ash_memory_diagnostics::MemoryMetric;
     use ash_memory_diagnostics::MemoryMetricKind;
@@ -241,6 +255,7 @@ fn failed_memory_evidence_remains_visible_after_backend_cleanup() {
     let profile = tempfile::tempdir().unwrap();
     let session =
         AppServerSession::start_embedded(embedded_options(profile.path(), "memory-failure-test"))
+            .await
             .unwrap();
     let mut client = session.client();
     let recording = MemoryRecording::start(
@@ -258,6 +273,7 @@ fn failed_memory_evidence_remains_visible_after_backend_cleanup() {
             ]
         },
     )
+    .await
     .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -265,6 +281,7 @@ fn failed_memory_evidence_remains_visible_after_backend_cleanup() {
             .read_memory_diagnostics(MemoryDiagnosticsSessionParams {
                 session_id: recording.session_id().into(),
             })
+            .await
             .unwrap();
         if recording.report().is_err() && report.status == MemoryStatus::Stopped {
             break;
@@ -276,13 +293,13 @@ fn failed_memory_evidence_remains_visible_after_backend_cleanup() {
         std::thread::sleep(Duration::from_millis(10));
     }
     drop(recording);
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     drop(client);
     profile.close().unwrap();
 }
 
-#[test]
-fn memory_recording_collects_product_counters_exports_and_stops_for_rust_products() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn memory_recording_collects_product_counters_exports_and_stops_for_rust_products() {
     use ash_memory_diagnostics::MemoryMetric;
     use ash_memory_diagnostics::MemoryMetricKind;
     use ash_memory_diagnostics::MemoryOrigin;
@@ -292,6 +309,7 @@ fn memory_recording_collects_product_counters_exports_and_stops_for_rust_product
         let profile = tempfile::tempdir().unwrap();
         let session =
             AppServerSession::start_embedded(embedded_options(profile.path(), "memory-test"))
+                .await
                 .unwrap();
         let mut client = session.client();
         let mut recording =
@@ -302,6 +320,7 @@ fn memory_recording_collects_product_counters_exports_and_stops_for_rust_product
                     unavailable: None,
                 }]
             })
+            .await
             .unwrap();
         assert_eq!(recording.status().unwrap(), MemoryStatus::Recording);
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -333,27 +352,29 @@ fn memory_recording_collects_product_counters_exports_and_stops_for_rust_product
             assert!(Instant::now() < deadline, "client evidence did not arrive");
             std::thread::sleep(Duration::from_millis(10));
         }
-        let report = recording.stop().unwrap();
+        let report = recording.stop().await.unwrap();
         assert_eq!(report.status, MemoryStatus::Stopped);
         assert_eq!(recording.status().unwrap(), MemoryStatus::Stopped);
-        assert_eq!(report, recording.stop().unwrap());
+        assert_eq!(report, recording.stop().await.unwrap());
         let export = client
             .export_memory_bytes(recording.session_id().to_owned())
+            .await
             .unwrap();
         let value: serde_json::Value = serde_json::from_slice(&export).unwrap();
         assert_eq!(value["report"]["status"], "stopped");
         drop(recording);
-        session.shutdown().unwrap();
+        session.shutdown().await.unwrap();
         drop(client);
         profile.close().unwrap();
     }
 }
 
-#[test]
-fn request_handle_clones_share_initialization_and_request_ids() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn request_handle_clones_share_initialization_and_request_ids() {
     let profile = tempfile::tempdir().unwrap();
-    let session =
-        AppServerSession::start_embedded(embedded_options(profile.path(), "clone-test")).unwrap();
+    let session = AppServerSession::start_embedded(embedded_options(profile.path(), "clone-test"))
+        .await
+        .unwrap();
     let mut first = session.client();
     let mut second = session.client();
 
@@ -361,31 +382,32 @@ fn request_handle_clones_share_initialization_and_request_ids() {
         first.initialization().unwrap(),
         second.initialization().unwrap()
     );
-    first.list_sessions().unwrap();
-    second.list_sessions().unwrap();
+    first.list_sessions().await.unwrap();
+    second.list_sessions().await.unwrap();
 
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
     drop((first, second));
     profile.close().unwrap();
 }
 
-#[test]
-fn shutdown_rejects_requests_from_surviving_client_clones() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_rejects_requests_from_surviving_client_clones() {
     let profile = tempfile::tempdir().unwrap();
     let mut session =
         AppServerSession::start_embedded(embedded_options(profile.path(), "shutdown-test"))
+            .await
             .unwrap();
-    let events = session.take_events().unwrap();
+    let mut events = session.take_events().unwrap();
     let mut client = session.client();
 
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
 
     assert!(matches!(
-        client.list_sessions(),
+        client.list_sessions().await,
         Err(ClientError::Transport(message)) if message.contains("closed")
     ));
     assert_eq!(
-        events.recv_timeout(Duration::from_secs(1)).unwrap(),
+        events.recv_timeout(Duration::from_secs(1)).await.unwrap(),
         AppServerEvent::ConnectionClosed(ConnectionCloseReason::Shutdown)
     );
     drop(client);

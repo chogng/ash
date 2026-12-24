@@ -600,11 +600,11 @@ impl ThreadController {
     ///
     /// The task must keep all model and tool work inside the supplied cancellation scope. Returning
     /// releases the active operation; a later interaction continuation may enqueue another task.
-    pub async fn enqueue_turn_execution(
+    pub async fn enqueue_turn_execution<F: Future<Output = ()> + Send + 'static>(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
-        task: impl FnOnce(super::mailbox::ThreadExecutionContext) + Send + 'static,
+        task: impl FnOnce(super::mailbox::ThreadExecutionContext) -> F + Send + 'static,
     ) -> Result<(), CoreError> {
         self.require_execution_target(thread_id).await?;
         self.execution_mailboxes

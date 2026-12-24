@@ -91,7 +91,7 @@ fn ide_context_rejects_symlinks_that_escape_directory_grants() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_workspace() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -102,7 +102,7 @@ async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_th
     use ash_file_access::Permission;
     use ash_file_access::Permissions;
 
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let directory = tempfile::tempdir().unwrap();
     let root = Dir::open_local(directory.path())
         .unwrap()
@@ -133,25 +133,25 @@ async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_th
     );
     let mut editor = server.product_host_connection();
     let mut tui = server.product_host_connection();
-    crate::tests::initialize(&server, &mut editor);
-    crate::tests::initialize(&server, &mut tui);
+    crate::tests::initialize(&server, &mut editor).await;
+    crate::tests::initialize(&server, &mut tui).await;
     let registered = crate::tests::call(
         &server,
         &mut editor,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"ide/request","params":{"type":"register","title":"IDE","roots":[root]}}),
-    );
+    ).await;
     assert!(registered.get("error").is_none(), "{registered}");
     let connected = crate::tests::call(
         &server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"ide/request","params":{"type":"connect","windowId":registered["result"]["window"]["id"]}}),
-    );
+    ).await;
     assert!(connected.get("error").is_none(), "{connected}");
     let session = crate::tests::call(
         &server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/create","params":{"commandId":"context-permission-test","title":"Context","access":"workspace", "executionTarget":null}}),
-    );
+    ).await;
     assert!(session.get("error").is_none(), "{session}");
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread_id = server
@@ -165,26 +165,30 @@ async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_th
         .thread_id;
     let params = serde_json::json!({"type":"context","sessionId":session_id,"threadId":thread_id});
     let notifications = server.connection_notifications(&editor);
-    std::thread::scope(|scope| {
-        let read = scope.spawn(|| {
-            let response = server.handle_json(
+    {
+        let (read, ()) = tokio::join!(
+            async {
+                let response = server.handle_json(
                 &mut tui,
                 &serde_json::json!({"jsonrpc":"2.0","id":4,"method":"ide/request","params":params})
                     .to_string(),
-            );
-            notifications.close();
-            response
-        });
-        while notifications.wait() {
-            for raw in notifications.drain() {
-                let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
-                if request["method"] != "ide/hostRequest" {
-                    continue;
+            ).await;
+                notifications.close();
+                response
+            },
+            async {
+                while notifications.wait().await {
+                    for raw in notifications.drain() {
+                        let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                        if request["method"] != "ide/hostRequest" {
+                            continue;
+                        }
+                        server.handle_product_host_response(&editor, serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{"type":"context","context":{"activeFile":{"path":denied,"version":2,"selections":[{"startLine":1,"startColumn":1,"endLine":1,"endColumn":8,"text":"private","truncated":false}]},"openTabs":[allowed,denied],"dirtyFiles":[denied]}}})).unwrap();
+                    }
                 }
-                server.handle_product_host_response(&editor, serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{"type":"context","context":{"activeFile":{"path":denied,"version":2,"selections":[{"startLine":1,"startColumn":1,"endLine":1,"endColumn":8,"text":"private","truncated":false}]},"openTabs":[allowed,denied],"dirtyFiles":[denied]}}})).unwrap();
             }
-        }
-        let response: serde_json::Value = serde_json::from_str(&read.join().unwrap()).unwrap();
+        );
+        let response: serde_json::Value = serde_json::from_str(&read).unwrap();
         assert!(response.get("error").is_none(), "{response}");
         assert_eq!(
             response["result"]["context"]["activeFile"],
@@ -198,7 +202,7 @@ async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_th
             response["result"]["context"]["dirtyFiles"],
             serde_json::json!([])
         );
-    });
+    };
     let outside = tempfile::tempdir().unwrap();
     server.environment_runtime.write().unwrap().selected_grant = Some(Grant::for_environment(
         Dir::open_local(outside.path()).unwrap(),
@@ -209,7 +213,8 @@ async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_th
         &server,
         &mut tui,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"ide/request","params":params}),
-    );
+    )
+    .await;
     assert!(response.get("error").is_none(), "{response}");
     assert_eq!(
         response["result"]["window"]["id"],
@@ -218,11 +223,11 @@ async fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_th
     assert_eq!(response["result"]["context"], serde_json::Value::Null);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
     use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
-    let mut server = crate::tests::server();
+    let mut server = crate::tests::server().await;
     let session_id = ash_protocol::SessionId::new("handoff-session").unwrap();
     let thread_id = ash_protocol::ThreadId::new("handoff-thread").unwrap();
     server
@@ -241,39 +246,42 @@ async fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_sourc
         .await
         .unwrap();
     server.queue = Some(Arc::new(
-        ash_async_utils::block_on(queue::QueueStore::open(&root.path().join("queue.sqlite")))
+        queue::QueueStore::open(&root.path().join("queue.sqlite"))
+            .await
             .unwrap(),
     ));
     let mut tui = server.product_host_connection();
-    crate::tests::initialize(&server, &mut tui);
+    crate::tests::initialize(&server, &mut tui).await;
     let request = serde_json::json!({
         "type":"openConversation","sessionId":session_id,"threadId":thread_id,"transferRunning":true
     });
-    let call = |connection: &mut ConnectionState, id, params| {
+    let call = async |connection: &mut ConnectionState, id, params| {
         crate::tests::call(
             &server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":"ide/request","params":params}),
         )
+        .await
     };
     let wrong = call(
         &mut tui,
         2,
         serde_json::json!({"type":"openConversation","sessionId":"wrong-session","threadId":thread_id}),
-    );
+    ).await;
     assert!(wrong.get("error").is_some(), "{wrong}");
-    let missing = call(&mut tui, 3, request.clone());
+    let missing = call(&mut tui, 3, request.clone()).await;
     assert_eq!(missing["result"]["type"], "conversationUnavailable");
-    let handoff = |tui: &mut ConnectionState, id| {
+    let handoff = async |tui: &mut ConnectionState, id| {
         let mut editor = server.product_host_connection();
-        crate::tests::initialize(&server, &mut editor);
+        crate::tests::initialize(&server, &mut editor).await;
         let registered = call(
             &mut editor,
             2,
             serde_json::json!({
                 "type": "register", "title": "IDE", "roots": [root.path()],
             }),
-        );
+        )
+        .await;
         assert!(registered.get("error").is_none(), "{registered}");
         let connected = call(
             tui,
@@ -281,80 +289,97 @@ async fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_sourc
             serde_json::json!({
                 "type": "connect", "windowId": registered["result"]["window"]["id"],
             }),
-        );
+        )
+        .await;
         assert!(connected.get("error").is_none(), "{connected}");
         let notifications = server.connection_notifications(&editor);
-        let response =
-            std::thread::scope(|scope| {
-                let request = request.clone();
-                let open = scope.spawn(|| {
-                    let response = call(tui, id, request);
+        let response = {
+            let request = request.clone();
+            let (open, ()) = tokio::join!(
+                async {
+                    let response = call(tui, id, request).await;
                     notifications.close();
                     response
-                });
-                let mut opened = false;
-                while notifications.wait() {
-                    for raw in notifications.drain() {
-                        let event: Value = serde_json::from_str(&raw).unwrap();
-                        if event["method"] != "ide/hostRequest" {
-                            continue;
-                        }
-                        assert_eq!(event["params"]["type"], "openConversation");
-                        assert_eq!(event["params"]["sessionId"], session_id.as_str());
-                        assert_eq!(event["params"]["threadId"], thread_id.as_str());
-                        server.handle_product_host_response(&editor, serde_json::json!({
+                },
+                async {
+                    let mut opened = false;
+                    while notifications.wait().await {
+                        for raw in notifications.drain() {
+                            let event: Value = serde_json::from_str(&raw).unwrap();
+                            if event["method"] != "ide/hostRequest" {
+                                continue;
+                            }
+                            assert_eq!(event["params"]["type"], "openConversation");
+                            assert_eq!(event["params"]["sessionId"], session_id.as_str());
+                            assert_eq!(event["params"]["threadId"], thread_id.as_str());
+                            server.handle_product_host_response(&editor, serde_json::json!({
                         "jsonrpc": "2.0", "id": event["id"], "result": { "type": "opened" },
                     })).unwrap();
-                        opened = true;
+                            opened = true;
+                        }
                     }
+                    assert!(opened, "the desktop did not receive the same conversation");
                 }
-                assert!(opened, "the desktop did not receive the same conversation");
-                open.join().unwrap()
-            });
-        server.close_connection(editor);
+            );
+            open
+        };
+        server.close_connection(editor).await;
         response
     };
-    assert_eq!(handoff(&mut tui, 8)["result"]["type"], "conversationOpened");
+    assert_eq!(
+        handoff(&mut tui, 8).await["result"]["type"],
+        "conversationOpened"
+    );
     let store = server.queue.as_ref().unwrap();
     let command_id = ash_protocol::CommandId::new("handoff-queued").unwrap();
-    let message = ash_async_utils::block_on(store.enqueue(&queue::QueueInput {
-        artifact_host: None,
-        window: None,
-        task_command: None,
-        command_interpretation: ash_protocol::CommandInterpretation::Product,
-        command_id: command_id.clone(),
-        session_id: session_id.clone(),
-        thread_id: thread_id.clone(),
-        directory: Some(root.path().to_string_lossy().into_owned()),
-        input: vec![ash_protocol::UserInput::Text {
-            text: "queued task".into(),
-        }],
-        model: None,
-        model_routing: None,
-        reasoning_effort: None,
-        tool_mode: ash_protocol::ToolMode::Direct,
-        approval_mode: ash_protocol::ApprovalMode::Manual,
-        steer_turn: None,
-    }))
-    .unwrap();
+    let message = store
+        .enqueue(&queue::QueueInput {
+            artifact_host: None,
+            window: None,
+            task_command: None,
+            command_interpretation: ash_protocol::CommandInterpretation::Product,
+            command_id: command_id.clone(),
+            session_id: session_id.clone(),
+            thread_id: thread_id.clone(),
+            directory: Some(root.path().to_string_lossy().into_owned()),
+            input: vec![ash_protocol::UserInput::Text {
+                text: "queued task".into(),
+            }],
+            model: None,
+            model_routing: None,
+            reasoning_effort: None,
+            tool_mode: ash_protocol::ToolMode::Direct,
+            approval_mode: ash_protocol::ApprovalMode::Manual,
+            steer_turn: None,
+        })
+        .await
+        .unwrap();
     assert_eq!(
-        handoff(&mut tui, 4)["result"]["type"],
+        handoff(&mut tui, 4).await["result"]["type"],
         "conversationOpenedKeepSource"
     );
-    ash_async_utils::block_on(store.edit(
-        &session_id,
-        &thread_id,
-        &command_id,
-        message.revision,
-        &queue::QueueEdit::Pause,
-    ))
-    .unwrap();
+    store
+        .edit(
+            &session_id,
+            &thread_id,
+            &command_id,
+            message.revision,
+            &queue::QueueEdit::Pause,
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        handoff(&mut tui, 5)["result"]["type"],
+        handoff(&mut tui, 5).await["result"]["type"],
         "conversationOpenedKeepSource"
     );
-    ash_async_utils::block_on(store.cancel(&session_id, &thread_id, &command_id, None)).unwrap();
-    assert_eq!(handoff(&mut tui, 6)["result"]["type"], "conversationOpened");
+    store
+        .cancel(&session_id, &thread_id, &command_id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        handoff(&mut tui, 6).await["result"]["type"],
+        "conversationOpened"
+    );
     let sibling = ash_protocol::ThreadId::new("handoff-background-thread").unwrap();
     server
         .threads()
@@ -397,8 +422,8 @@ async fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_sourc
         .await
         .unwrap();
     assert_eq!(
-        handoff(&mut tui, 7)["result"]["type"],
+        handoff(&mut tui, 7).await["result"]["type"],
         "conversationOpenedKeepSource"
     );
-    server.close_connection(tui);
+    server.close_connection(tui).await;
 }

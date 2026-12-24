@@ -49,49 +49,53 @@ struct InterruptibleModel {
 }
 
 impl ModelService for InterruptibleModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let call = self.calls.fetch_add(1, Ordering::Relaxed);
-        if call == 0 {
-            self.entered.send(cancellation.clone()).unwrap();
-            self.release
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
-        }
-        // Providers can return successfully after cancellation; Core must reject that response.
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(if call == 0 {
-                "late response".into()
-            } else {
-                "fresh response".into()
-            })],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let call = self.calls.fetch_add(1, Ordering::Relaxed);
+            if call == 0 {
+                self.entered.send(cancellation.clone()).unwrap();
+                self.release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+            }
+            // Providers can return successfully after cancellation; Core must reject that response.
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(if call == 0 {
+                    "late response".into()
+                } else {
+                    "fresh response".into()
+                })],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
 struct ExecutionFinishedSignal(mpsc::Sender<core_api::TurnExecutionFinished>);
 
+#[async_trait::async_trait]
 impl core_api::TurnExecutionObserver for ExecutionFinishedSignal {
-    fn will_execute(&self, _: &core_api::TurnExecutionStarted) -> Result<(), CoreError> {
+    async fn will_execute(&self, _: &core_api::TurnExecutionStarted) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn did_finish(&self, event: &core_api::TurnExecutionFinished) {
+    async fn did_finish(&self, event: &core_api::TurnExecutionFinished) {
         let _ = self.0.send(event.clone());
     }
 }
 
-#[test]
-fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
     for documents in [true, false] {
         let profile = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir().unwrap();
@@ -110,6 +114,7 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
                 .with_agent_model_service(model),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         // The injected model executes locally; model discovery and authentication are
         // unrelated to the document-source contract exercised by this admission.
@@ -129,7 +134,8 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
                     "clientInfo":{"name":"isolated-document-owner", "version":"1"},
                     "capabilities":capabilities
                 }}),
-            );
+            )
+            .await;
             assert!(initialized.get("result").is_some(), "{initialized}");
         }
         let created = crate::tests::call(
@@ -139,7 +145,8 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
                 "commandId":"isolated-document-session", "title":"Isolated editor",
                 "access":"workspace", "executionTarget":{"type":"local", "root":source.path()}
             }}),
-        );
+        )
+        .await;
         assert!(created.get("result").is_some(), "{created}");
         let session = created["result"]["session"]["sessionId"].as_str().unwrap();
         let thread = ThreadId::new(session).unwrap();
@@ -167,7 +174,8 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
             &server,
             &mut owner,
             json!({"jsonrpc":"2.0", "id":3, "method":"session/request", "params":params}),
-        );
+        )
+        .await;
         assert!(started.get("result").is_some(), "{started}");
         let turn =
             ash_protocol::TurnId::new(started["result"]["value"]["turnId"].as_str().unwrap())
@@ -185,10 +193,11 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
             &server,
             &mut other,
             json!({"jsonrpc":"2.0", "id":4, "method":"session/request", "params":params}),
-        );
+        )
+        .await;
         let replay_owner = server.client_host.binding(&thread, &turn).unwrap().unwrap();
         let owner_id = owner.connection_id;
-        server.close_connection(owner);
+        server.close_connection(owner).await;
         let after_disconnect = ash_tools::TextDocumentEditorProvider::for_turn(
             server.text_document_host.as_ref(),
             &thread,
@@ -209,11 +218,11 @@ fn explicit_product_turn_in_isolated_checkout_keeps_its_document_owner() {
         assert_eq!(has_editor, documents);
         assert_eq!(stays_unavailable, documents);
         assert_eq!(stays_disk, !documents);
-        server.close_connection(other);
+        server.close_connection(other).await;
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn() {
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
@@ -228,6 +237,8 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
     )));
     let mut server =
         crate::AppServer::new(threads.clone(), model.clone(), ash_app_server_diff::compute)
+            .await
+            .unwrap()
             .with_ephemeral_environment_state();
     let executor = server
         .turn_executor_snapshot()
@@ -235,36 +246,37 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
     server.turn_backend.install_executor(executor.clone());
     server.environment_runtime_mut().turn_executor = executor.clone();
     let mut connection = server.connection();
-    crate::tests::initialize(&server, &mut connection);
-    let mut call = |id, method, params| {
+    crate::tests::initialize(&server, &mut connection).await;
+    let mut call = async |id, method, params| {
         crate::tests::call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}),
         )
+        .await
     };
     let session = call(
         2,
         "session/create",
         json!({"commandId":"interrupt-session", "title":"Interrupt", "access":"workspace", "executionTarget":null}),
-    );
+    ).await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = call(
         3,
         "session/request",
         json!({"commandId":"interrupt-thread", "sessionId":session_id, "request":{"type":"createThread", "title":"Interrupt"}}),
-    );
+    ).await;
     let thread_id = ThreadId::new(thread["result"]["value"]["threadId"].as_str().unwrap()).unwrap();
     let start = json!({"commandId":"interrupt-start", "sessionId":session_id, "request":{
         "type":"startTurn", "threadId":thread_id, "expectedSequence":1,
         "input":[{"type":"text", "text":"Wait for interruption"}]
     }});
-    let started = call(4, "session/request", start.clone());
+    let started = call(4, "session/request", start.clone()).await;
     let turn_id =
         ash_protocol::TurnId::new(started["result"]["value"]["turnId"].as_str().unwrap()).unwrap();
     let cancellation = entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(
-        call(5, "session/request", start.clone())["result"],
+        call(5, "session/request", start.clone()).await["result"],
         started["result"]
     );
     executor.resume(&thread_id, &turn_id).await.unwrap();
@@ -278,7 +290,7 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
         .record_reasoning(&thread_id, &turn_id, "Still working".into())
         .await
         .unwrap();
-    let interrupted = call(6, "session/request", interrupt.clone());
+    let interrupted = call(6, "session/request", interrupt.clone()).await;
     let original_io_cancelled = cancellation.is_cancelled();
     release_tx.send(()).unwrap();
     assert_eq!(
@@ -296,10 +308,15 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
         core_api::TurnExecutionTerminalState::Interrupted
     );
     assert_eq!(
-        call(7, "session/request", interrupt.clone())["result"],
+        call(7, "session/request", interrupt.clone()).await["result"],
         interrupted["result"]
     );
-    assert!(call(8, "session/request", start).get("error").is_some());
+    assert!(
+        call(8, "session/request", start)
+            .await
+            .get("error")
+            .is_some()
+    );
     let fresh = call(
         9,
         "session/request",
@@ -308,7 +325,8 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
             "expectedSequence":threads.read_thread(&thread_id).await.unwrap().sequence,
             "input":[{"type":"text", "text":"Start again"}]
         }}),
-    );
+    )
+    .await;
     assert_eq!(fresh["result"]["type"], "turn", "{fresh}");
     let fresh_finished = finished_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(
@@ -321,7 +339,7 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
     );
     let before_retry = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(
-        call(10, "session/request", interrupt)["result"],
+        call(10, "session/request", interrupt).await["result"],
         interrupted["result"]
     );
     let snapshot = threads.read_thread(&thread_id).await.unwrap();
@@ -334,14 +352,13 @@ async fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_
     assert_eq!(model.calls.load(Ordering::Relaxed), 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     use crate::tool_composition::ToolSource;
     use crate::tool_composition::compose_test_tools;
     use ash_core::ToolAuthorization;
     use ash_core::ToolService;
     use ash_protocol::ToolDefinition;
-    use ash_protocol::ToolExecutionOutput;
     use ash_tools::ToolExposure;
 
     struct RoleTools;
@@ -359,17 +376,24 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
                 .collect()
         }
 
-        fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-            panic!("selecting a role does not prepare tool calls")
+        fn prepare_with_facts<'a>(
+            &'a self,
+            _: &'a ToolCall,
+            _: &'a ash_core::ToolExecutionFacts,
+        ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+            Box::pin(async move { panic!("selecting a role does not prepare tool calls") })
         }
 
-        fn execute(
-            &self,
-            _: &ToolCall,
-            _: &ToolAuthorization,
-            _: &CancellationToken,
-        ) -> Result<ToolExecutionOutput, CoreError> {
-            panic!("selecting a role does not execute tools")
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ToolCall,
+            _: &'a ToolAuthorization,
+            _: &'a CancellationToken,
+            _: &'a ash_core::ToolExecutionFacts,
+            _: std::sync::Arc<dyn ash_core::ToolInteractionService>,
+            _: &'a mut dyn ash_core::ToolOutputSink,
+        ) -> ash_core::ToolServiceFuture<'a> {
+            Box::pin(async move { panic!("selecting a role does not execute tools") })
         }
     }
 
@@ -378,12 +402,13 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
             "role-test".into()
         }
 
-        fn decide(
-            &self,
-            _: &ActionReviewRequest,
-            _: &CancellationToken,
-        ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-            panic!("selecting a role does not authorize tool calls")
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+            Box::pin(async move { panic!("selecting a role does not authorize tool calls") })
         }
     }
 
@@ -417,6 +442,8 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
         Arc::new(TextModel),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_tool_service(combined.tools, combined.policy);
     let contributions = super::dir_contributions::DirContributions::discover(
         root.path(),
@@ -425,30 +452,37 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
         None,
         super::agent_environment_source::RepositoryInspection::Allowed,
     )
+    .await
     .unwrap();
     server.environment_runtime_mut()._dir_contributions = Some(contributions);
     let mut connection = server.connection();
-    let mut call = |id: u64, method: &str, params: Value| -> Value {
-        serde_json::from_str(&server.handle_json(
-            &mut connection,
-            &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}).to_string(),
-        ))
+    let mut call = async |id: u64, method: &str, params: Value| -> Value {
+        serde_json::from_str(
+            &server
+                .handle_json(
+                    &mut connection,
+                    &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params})
+                        .to_string(),
+                )
+                .await,
+        )
         .unwrap()
     };
     let initialized = call(
         1,
         "initialize",
         json!({"clientInfo":{"name":"test", "version":"1"}, "capabilities":{}}),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
-    let listed = call(2, "agent/roles/list", json!({}));
+    let listed = call(2, "agent/roles/list", json!({})).await;
     assert_eq!(listed["result"]["agents"][0]["name"], "reviewer");
     assert_eq!(
         listed["result"]["agents"][0]["description"],
         "Reviews changes"
     );
     let source = listed["result"]["agents"][0]["source"].clone();
-    let catalog = call(20, "agent/roles/catalog", json!({}));
+    let catalog = call(20, "agent/roles/catalog", json!({})).await;
     let definitions = catalog["result"]["agents"].as_array().unwrap();
     let packaged = definitions
         .iter()
@@ -479,7 +513,7 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
     assert_eq!(catalog["result"]["diagnostics"], json!([]));
     // A malformed saved definition is reported without hiding valid packaged roles.
     std::fs::write(root.path().join(".ash/agents/broken.md"), "invalid").unwrap();
-    let invalid = call(21, "agent/roles/catalog", json!({}));
+    let invalid = call(21, "agent/roles/catalog", json!({})).await;
     assert_eq!(
         invalid["result"]["diagnostics"].as_array().unwrap().len(),
         1
@@ -494,7 +528,7 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
         3,
         "session/create",
         json!({"commandId":"selected-reviewer", "title":"Review", "access":"workspace", "executionTarget":null, "agent":{"type":"exact", "source":source, "name":"reviewer"}}),
-    );
+    ).await;
     assert!(created.get("result").is_some(), "{created}");
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = threads
@@ -520,9 +554,9 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
             .any(|name| name.as_str() == "app_only")
     );
     grant.revoke();
-    let revoked = call(4, "agent/roles/list", json!({}));
+    let revoked = call(4, "agent/roles/list", json!({})).await;
     assert_eq!(revoked["result"]["agents"], json!([]));
-    let revoked_catalog = call(22, "agent/roles/catalog", json!({}));
+    let revoked_catalog = call(22, "agent/roles/catalog", json!({})).await;
     assert!(
         revoked_catalog["result"]["agents"]
             .as_array()
@@ -533,7 +567,7 @@ async fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_sessi
     assert_eq!(revoked_catalog["result"]["diagnostics"], json!([]));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn recovered_spawn_starts_a_new_child_turn_once() {
     for documents in [false, true] {
         recovered_spawn_with_document_context(documents).await;
@@ -548,7 +582,9 @@ async fn recovered_spawn_with_document_context(documents: bool) {
         Arc::clone(&threads),
         Arc::new(TextModel),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let parent = threads
         .start_thread(
             &ash_core::NoThreadWorktreeBinder,
@@ -609,6 +645,7 @@ async fn recovered_spawn_with_document_context(documents: bool) {
                 })
             },
         )
+        .await
         .unwrap();
     let spawned = server
         .multi_agent
@@ -677,30 +714,33 @@ async fn recovered_spawn_with_document_context(documents: bool) {
 struct TextModel;
 
 impl ModelService for TextModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let prompt = request
-            .input
-            .iter()
-            .find_map(|input| match input {
-                InputItem::Message(message) => message.content.iter().find_map(|content| {
-                    let ContentPart::Text(text) = content else {
-                        return None;
-                    };
-                    Some(text.clone())
-                }),
-                InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let prompt = request
+                .input
+                .iter()
+                .find_map(|input| match input {
+                    InputItem::Message(message) => message.content.iter().find_map(|content| {
+                        let ContentPart::Text(text) = content else {
+                            return None;
+                        };
+                        Some(text.clone())
+                    }),
+                    InputItem::ToolResult(_) | InputItem::Reasoning(_) => None,
+                })
+                .unwrap_or_else(|| "done".into());
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(prompt)],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
             })
-            .unwrap_or_else(|| "done".into());
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(prompt)],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
         })
     }
 }
@@ -708,56 +748,60 @@ impl ModelService for TextModel {
 struct GuidanceModel(std::sync::mpsc::Sender<ModelRequest>);
 
 impl ModelService for GuidanceModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.0.send(request.clone()).unwrap();
-        let worker = request.input.iter().any(|item| {
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.0.send(request.clone()).unwrap();
+            let worker = request.input.iter().any(|item| {
             matches!(item, InputItem::Message(message) if message.content.iter().any(|part| matches!(part, ContentPart::Text(text) if text == "worker task")))
         });
-        let spawn_returned = request.input.iter().any(|item| matches!(item, InputItem::ToolResult(result) if result.name.as_str() == SPAWN_AGENT_TOOL_NAME));
-        let output = if worker || spawn_returned {
-            ResponseItem::Text("verified".into())
-        } else {
-            ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("initial-guidance-spawn").unwrap(),
-                name: ToolName::new(SPAWN_AGENT_TOOL_NAME).unwrap(),
-                arguments: json!({"task":"worker task", "agent":{"type":"default"}}),
+            let spawn_returned = request.input.iter().any(|item| matches!(item, InputItem::ToolResult(result) if result.name.as_str() == SPAWN_AGENT_TOOL_NAME));
+            let output = if worker || spawn_returned {
+                ResponseItem::Text("verified".into())
+            } else {
+                ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("initial-guidance-spawn").unwrap(),
+                    name: ToolName::new(SPAWN_AGENT_TOOL_NAME).unwrap(),
+                    arguments: json!({"task":"worker task", "agent":{"type":"default"}}),
+                })
+            };
+            Ok(ModelResponse {
+                output: vec![output],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
             })
-        };
-        Ok(ModelResponse {
-            output: vec![output],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
         })
     }
 }
 
 struct SelectedModel(ash_protocol::ModelRef);
+#[async_trait::async_trait]
 impl crate::model_catalog::ModelCatalog for SelectedModel {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("this catalog fixture does not accept preference writes")
     }
 
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
         Ok(Vec::new())
     }
-    fn current_access(
+    async fn current_access(
         &self,
         _: &ash_protocol::ModelRef,
     ) -> Result<ash_protocol::ModelAccess, CoreError> {
         Ok(ash_protocol::ModelAccess::Unknown)
     }
-    fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, CoreError> {
         Ok(Some(self.0.clone()))
     }
 }
@@ -767,19 +811,22 @@ impl core_api::ActionPolicyService for AllowCoordination {
     fn revision(&self) -> String {
         local_policy_revision().as_str().to_owned()
     }
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-        assert_eq!(request.provenance().source_id(), SPAWN_AGENT_TOOL_NAME);
-        Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
-            grant_id: ash_action_policy::GrantId::new("test-coordination"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+        Box::pin(async move {
+            assert_eq!(request.provenance().source_id(), SPAWN_AGENT_TOOL_NAME);
+            Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
+                grant_id: ash_action_policy::GrantId::new("test-coordination"),
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_execution() {
     for (provider, name, import_source, instruction_path, scope) in [
         (
@@ -877,7 +924,9 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
             threads.clone(),
             Arc::new(GuidanceModel(sender)),
             ash_app_server_diff::compute,
-        );
+        )
+        .await
+        .unwrap();
         // Defer only child scheduling so this test can inspect the durable spawn before running it.
         let service = MultiAgentToolService::new(
             server.multi_agent.clone(),
@@ -908,6 +957,7 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
                 Some(home),
                 super::agent_environment_source::RepositoryInspection::Allowed,
             )
+            .await
             .unwrap();
             runtime._dir_contributions = Some(contributions.clone());
             runtime.turn_executor = runtime
@@ -920,12 +970,17 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
         server.model_catalog = Arc::new(SelectedModel(model.clone()));
         let mut connection = server.connection();
         let mut id = 0;
-        let mut call = |method: &str, params: Value| -> Value {
+        let mut call = async |method: &str, params: Value| -> Value {
             id += 1;
-            let response: Value = serde_json::from_str(&server.handle_json(
-                &mut connection,
-                &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}).to_string(),
-            ))
+            let response: Value = serde_json::from_str(
+                &server
+                    .handle_json(
+                        &mut connection,
+                        &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params})
+                            .to_string(),
+                    )
+                    .await,
+            )
             .unwrap();
             assert!(response.get("error").is_none(), "{response}");
             response["result"].clone()
@@ -933,11 +988,12 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
         call(
             "initialize",
             json!({"clientInfo":{"name":"test", "version":"1"}, "capabilities":{}}),
-        );
+        )
+        .await;
         let created = call(
             "session/create",
             json!({"commandId":"initial-guidance-root", "title":"guided root", "access":"workspace", "executionTarget":null, "agent":{"type":"default"}}),
-        );
+        ).await;
         let session = created["session"]["sessionId"].as_str().unwrap();
         let session_id = ash_protocol::SessionId::new(session).unwrap();
         server
@@ -982,11 +1038,11 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
         let preview = call(
             "instructions/importPreview",
             json!({"scope":scope,"source":import_source,"directory":{"sessionId":session,"path":root.path()},"sources":[]}),
-        );
+        ).await;
         let imported = call(
             "instructions/import",
             json!({"scope":scope,"source":import_source,"directory":{"sessionId":session,"path":root.path()},"sources":[],"digest":preview["digest"]}),
-        );
+        ).await;
         assert_eq!(
             imported["items"][0]["status"], "imported",
             "{provider}/{name}: {imported}"
@@ -994,7 +1050,7 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
         call(
             "session/request",
             json!({"commandId":"initial-guidance-turn", "sessionId":session, "request":{"type":"startTurn", "threadId":session, "expectedSequence":1, "input":[{"type":"text", "text":"start a worker"}]}}),
-        );
+        ).await;
         let first = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         let continued = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         let parent_id = ThreadId::new(session).unwrap();
@@ -1079,13 +1135,11 @@ async fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_t
             assert_eq!(body.matches("## Tool permissions").count(), 1);
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while [parent_id.clone(), child_id.clone()].iter().any(|id| {
-            ash_async_utils::block_on(threads.read_thread(id))
-                .unwrap()
-                .turns[0]
-                .status
+        while threads.read_thread(&parent_id).await.unwrap().turns[0].status
+            != TurnStatus::Completed
+            || threads.read_thread(&child_id).await.unwrap().turns[0].status
                 != TurnStatus::Completed
-        }) {
+        {
             assert!(Instant::now() < deadline, "guided turns must complete");
             std::thread::yield_now();
         }
@@ -1115,30 +1169,33 @@ impl TurnExecutionBackend for NoopTurnBackend {
 
 struct BrowserModel;
 impl ModelService for BrowserModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let output = if request
-            .input
-            .iter()
-            .any(|item| matches!(item, InputItem::ToolResult(_)))
-        {
-            ResponseItem::Text("done".into())
-        } else {
-            ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("open-browser").unwrap(),
-                name: ToolName::new("browser_open").unwrap(),
-                arguments: json!({"url":"https://example.test/"}),
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let output = if request
+                .input
+                .iter()
+                .any(|item| matches!(item, InputItem::ToolResult(_)))
+            {
+                ResponseItem::Text("done".into())
+            } else {
+                ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("open-browser").unwrap(),
+                    name: ToolName::new("browser_open").unwrap(),
+                    arguments: json!({"url":"https://example.test/"}),
+                })
+            };
+            Ok(ModelResponse {
+                output: vec![output],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
             })
-        };
-        Ok(ModelResponse {
-            output: vec![output],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
         })
     }
 }
@@ -1148,19 +1205,22 @@ impl core_api::ActionPolicyService for ApproveBrowser {
     fn revision(&self) -> String {
         local_policy_revision().as_str().to_owned()
     }
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-        assert_eq!(request.provenance().source_id(), "browser_open");
-        Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
-            grant_id: ash_action_policy::GrantId::new("test-browser-approval"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+        Box::pin(async move {
+            assert_eq!(request.provenance().source_id(), "browser_open");
+            Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
+                grant_id: ash_action_policy::GrantId::new("test-browser-approval"),
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
@@ -1169,7 +1229,9 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
         threads.clone(),
         Arc::new(BrowserModel),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let tools = Arc::new(crate::browser_tool::BrowserToolService::new(
         server.browser_host.clone(),
     ));
@@ -1179,19 +1241,20 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
         ash_protocol::ModelId::new("gpt-6-astra").unwrap(),
     )));
     let next_id = std::cell::Cell::new(0);
-    let call = |connection: &mut super::ConnectionState, method: &str, params: Value| -> Value {
-        next_id.set(next_id.get() + 1);
-        let response: Value = serde_json::from_str(
+    let call =
+        async |connection: &mut super::ConnectionState, method: &str, params: Value| -> Value {
+            next_id.set(next_id.get() + 1);
+            let response: Value = serde_json::from_str(
             &server.handle_json(
                 connection,
                 &json!({"jsonrpc":"2.0","id":next_id.get(),"method":method,"params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap();
-        assert!(response.get("error").is_none(), "{response}");
-        response["result"].clone()
-    };
+            assert!(response.get("error").is_none(), "{response}");
+            response["result"].clone()
+        };
     let mut first = server.connection();
     let mut second = server.connection();
     let mut web = server.connection();
@@ -1200,25 +1263,26 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
             connection,
             "initialize",
             json!({"clientInfo":{"name":"desktop-test","version":"1"},"capabilities":{"browser":{"version":3,"observe":true,"input":true}}}),
-        );
+        ).await;
     }
     call(
         &mut web,
         "initialize",
         json!({"clientInfo":{"name":"web-test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     for (index, connection) in [&mut second, &mut web].into_iter().enumerate() {
         let created = call(
             connection,
             "session/create",
             json!({"commandId":format!("browser-session-{index}"),"title":"Browser task","access":"workspace", "executionTarget":null,"agent":{"type":"default"}}),
-        );
+        ).await;
         let session = created["session"]["sessionId"].as_str().unwrap();
         call(
             connection,
             "session/request",
             json!({"commandId":format!("browser-turn-{index}"),"sessionId":session,"request":{"type":"startTurn","threadId":session,"expectedSequence":1,"input":[{"type":"text","text":"open a page"}]}}),
-        );
+        ).await;
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut created_page = false;
         let mut network_params = None;
@@ -1238,11 +1302,11 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
                             .is_some_and(|token| !token.is_empty())
                     );
                     assert_eq!(
-                        call(&mut first, "browser/network/authorize", params.clone())["allowed"],
+                        call(&mut first, "browser/network/authorize", params.clone()).await["allowed"],
                         false
                     );
                     assert_eq!(
-                        call(connection, "browser/network/authorize", params.clone())["allowed"],
+                        call(connection, "browser/network/authorize", params.clone()).await["allowed"],
                         true
                     );
                     let policy = server.network_policy.clone();
@@ -1252,12 +1316,12 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
                     let mut redirect = params.clone();
                     redirect["url"] = json!("https://redirect.test/");
                     assert_eq!(
-                        call(connection, "browser/network/authorize", redirect)["allowed"],
+                        call(connection, "browser/network/authorize", redirect).await["allowed"],
                         false
                     );
                     policy.update(ash_http_client::NetworkAccess::Hosts(Default::default()));
                     assert_eq!(
-                        call(connection, "browser/network/authorize", params.clone())["allowed"],
+                        call(connection, "browser/network/authorize", params.clone()).await["allowed"],
                         false
                     );
                     policy.update(ash_http_client::NetworkAccess::Any);
@@ -1294,14 +1358,14 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
         assert_eq!(created_page, index == 0);
         if let Some(params) = network_params {
             assert_eq!(
-                call(connection, "browser/network/authorize", params)["allowed"],
+                call(connection, "browser/network/authorize", params).await["allowed"],
                 false
             );
         }
     }
-    server.close_connection(first);
-    server.close_connection(second);
-    server.close_connection(web);
+    server.close_connection(first).await;
+    server.close_connection(second).await;
+    server.close_connection(web).await;
 }
 
 #[path = "directory_runtime_binding_tests.rs"]

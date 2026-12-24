@@ -32,8 +32,8 @@ fn agent_tools_hook_role_records_an_event_without_system_node_or_a_running_serve
     assert!(!dir.path().join("profile").exists());
 }
 
-#[test]
-fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
     use ash_app_server_protocol::protocol::git::GitBranchCreateParams;
     use ash_app_server_protocol::protocol::git::GitBranchSwitchParams;
     use ash_app_server_protocol::protocol::git::GitHeadDto;
@@ -80,13 +80,14 @@ fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     let mut client = session.client();
-    let status = client.git_status().unwrap();
+    let status = client.git_status().await.unwrap();
     assert!(matches!(status.head, GitHeadDto::Branch { ref name, .. } if name == "main"));
     assert_eq!(status.changes.len(), 1);
     assert_eq!(status.changes[0].path, "note.txt");
-    let diff = client.git_text_diff().unwrap();
+    let diff = client.git_text_diff().await.unwrap();
     assert_eq!(diff.diffs.len(), 1);
     assert_eq!(diff.diffs[0].original, "before\n");
     assert_eq!(diff.diffs[0].modified, "after\n");
@@ -96,6 +97,7 @@ fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
             repository_id: None,
             name: "topic".into(),
         })
+        .await
         .unwrap();
     client
         .switch_git_branch(GitBranchSwitchParams {
@@ -104,11 +106,13 @@ fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
             repository_id: None,
             name: "topic".into(),
         })
+        .await
         .unwrap();
     assert_eq!(git(&["branch", "--show-current"]), "topic");
     assert!(
         client
             .list_git_branches()
+            .await
             .unwrap()
             .branches
             .iter()
@@ -118,11 +122,11 @@ fn git_foundation_serves_tui_reads_and_mutations_without_editor_extensions() {
         std::fs::read_to_string(directory.join("note.txt")).unwrap(),
         "after\n"
     );
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
 }
 
-#[test]
-fn app_server_serves_an_explicit_dir_over_stdio() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_serves_an_explicit_dir_over_stdio() {
     let build = build_identity::current();
     let version = std::process::Command::new(env!("CARGO_BIN_EXE_ash-app-server"))
         .arg("--version")
@@ -154,6 +158,7 @@ fn app_server_serves_an_explicit_dir_over_stdio() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     let mut client = session.client();
 
@@ -161,13 +166,13 @@ fn app_server_serves_an_explicit_dir_over_stdio() {
         client.initialization().unwrap().server_info.user_home,
         dirs::home_dir().and_then(|path| path.into_os_string().into_string().ok())
     );
-    assert!(client.list_sessions().unwrap().sessions.is_empty());
-    assert_eq!(client.read_diagnostics().unwrap().build, build);
-    session.shutdown().unwrap();
+    assert!(client.list_sessions().await.unwrap().sessions.is_empty());
+    assert_eq!(client.read_diagnostics().await.unwrap().build, build);
+    session.shutdown().await.unwrap();
 }
 
-#[test]
-fn app_server_without_dir_does_not_inherit_its_current_directory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_without_dir_does_not_inherit_its_current_directory() {
     let root = tempdir().unwrap();
     let profile = root.path().join("profile");
     let command = StdioAppServerCommand::new(env!("CARGO_BIN_EXE_ash-app-server"))
@@ -183,26 +188,27 @@ fn app_server_without_dir_does_not_inherit_its_current_directory() {
         },
         ClientCapabilities::default(),
     )
+    .await
     .unwrap();
     let mut client = session.client();
 
     assert_eq!(
-        client.git_status().unwrap_err(),
+        client.git_status().await.unwrap_err(),
         ClientError::Server {
             code: -32060,
             message: "GitWorkspaceUnavailable".into(),
         }
     );
-    session.shutdown().unwrap();
+    session.shutdown().await.unwrap();
 }
 
-#[test]
-fn memories_round_trip_through_a_real_process_and_survive_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn memories_round_trip_through_a_real_process_and_survive_restart() {
     use ash_app_server_protocol::protocol::memory::*;
     use ash_protocol::CommandId;
     let root = tempdir().unwrap();
     let profile = root.path().join("memory-profile");
-    let start = || {
+    let start = async || {
         AppServerSession::start_stdio(
             StdioAppServerCommand::new(env!("CARGO_BIN_EXE_ash-app-server"))
                 .with_argument("--listen")
@@ -215,14 +221,16 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             },
             ClientCapabilities::default(),
         )
+        .await
         .unwrap()
     };
-    let first = start();
+    let first = start().await;
     assert!(first.process_id().is_some());
     let mut client = first.client();
     let scope = memories::MemoryScope::Profile;
     let initial = client
         .memory_scopes(MemoryScopesParams { thread_id: None })
+        .await
         .unwrap();
     assert_eq!(initial.scopes.len(), 1);
     assert_eq!(
@@ -238,6 +246,7 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             body: "Persist this Rust memory across restarts".into(),
             origin: None,
         })
+        .await
         .unwrap();
     let updated = client
         .update_memory(MemoryUpdateParams {
@@ -248,6 +257,7 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             title: "Rust process test".into(),
             body: "Edited Rust memory 跨进程".into(),
         })
+        .await
         .unwrap();
     client
         .update_memory_policy(MemoryPolicyUpdateParams {
@@ -257,9 +267,10 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             automatic_read: memories::MemoryReadMode::FirstInvocation,
             model_write: memories::MemoryWriteMode::Enabled,
         })
+        .await
         .unwrap();
-    first.shutdown().unwrap();
-    let second = start();
+    first.shutdown().await.unwrap();
+    let second = start().await;
     let mut client = second.client();
     assert_eq!(
         client
@@ -267,6 +278,7 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
                 memory_id: updated.memory.memory_id.clone(),
                 scope: scope.clone()
             })
+            .await
             .unwrap(),
         updated.memory
     );
@@ -274,6 +286,7 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
         .read_memory_policy(MemoryPolicyReadParams {
             scope: scope.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(policy.model_write, memories::MemoryWriteMode::Enabled);
     let hit = client
@@ -283,6 +296,7 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             cursor: None,
             limit: None,
         })
+        .await
         .unwrap()
         .matches
         .remove(0);
@@ -291,6 +305,7 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             .read_memory_citation(MemoryCitationReadParams {
                 citation: hit.citation.clone()
             })
+            .await
             .unwrap()
             .body,
         hit.excerpt
@@ -302,12 +317,15 @@ fn memories_round_trip_through_a_real_process_and_survive_restart() {
             memory_id: updated.memory.memory_id,
             expected_revision: 2,
         })
+        .await
         .unwrap();
     assert!(matches!(
-        client.read_memory_citation(MemoryCitationReadParams {
-            citation: hit.citation
-        }),
+        client
+            .read_memory_citation(MemoryCitationReadParams {
+                citation: hit.citation
+            })
+            .await,
         Err(ClientError::Server { code: -32131, .. })
     ));
-    second.shutdown().unwrap();
+    second.shutdown().await.unwrap();
 }

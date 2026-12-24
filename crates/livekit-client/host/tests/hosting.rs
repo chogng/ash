@@ -4,15 +4,27 @@ use ash_http_client::HttpClientError;
 use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use ash_http_client::ProxyPolicy;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 struct NoDownload;
 impl HttpClient for NoDownload {
-    fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        panic!("offline hosting must not download an already available package");
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            panic!("offline hosting must not download an already available package");
+        })
     }
 }
 
@@ -32,7 +44,7 @@ async fn local_host_installs_sfu_then_connects_media_and_releases_services() {
             relative,
             relative,
             realtime_voice::recognizer::RecognitionMode::Dictation
-        ),
+        ).await,
         Err(ref error) if error == "invalid media capability response"
     ));
     assert!(!store.exists());
@@ -58,7 +70,7 @@ async fn local_host_installs_sfu_then_connects_media_and_releases_services() {
         deployment.url(),
         call::MemberCredential::generate(),
         Arc::new(
-            UreqHttpClient::with_config(
+            ReqwestHttpClient::with_config(
                 HttpClientConfig::default().with_proxy_policy(ProxyPolicy::Direct),
             )
             .unwrap(),
@@ -106,13 +118,13 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
             )
             .unwrap(),
         );
-    let http = UreqHttpClient::with_config(config).unwrap();
+    let http = ReqwestHttpClient::with_config(config).unwrap();
     assert!(!store.exists());
     let audio = resolve(home.path(), "ash-voice-host", &http);
     let provider = resolve(home.path(), "ash-livekit-client", &NoDownload);
     assert!(audio.starts_with(store.canonicalize().unwrap()));
     assert_eq!(resolve(home.path(), "ash-voice-host", &NoDownload), audio);
-    let sources = livekit_client::screen_sources(&provider).unwrap();
+    let sources = livekit_client::screen_sources(&provider).await.unwrap();
     assert!(
         sources
             .iter()
@@ -127,7 +139,7 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
             relative,
             relative,
             realtime_voice::recognizer::RecognitionMode::Dictation
-        ),
+        ).await,
         Err(ref error) if error == "invalid media capability response"
     ));
     assert!(!store.join("livekit").exists());
@@ -150,7 +162,7 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
         deployment.url(),
         call::MemberCredential::generate(),
         Arc::new(
-            UreqHttpClient::with_config(
+            ReqwestHttpClient::with_config(
                 HttpClientConfig::default().with_proxy_policy(ProxyPolicy::Direct),
             )
             .unwrap(),
@@ -191,7 +203,7 @@ async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_unin
     let http = ash_http_client::ReqwestHttpClient::with_network(network).unwrap();
     let provider = resolve(home.path(), "ash-livekit-client", &http);
     assert_eq!(resolve(home.path(), "ash-voice-host", &http), audio);
-    livekit_client::screen_sources(&provider).unwrap();
+    livekit_client::screen_sources(&provider).await.unwrap();
     let invalid = std::path::Path::new("relative.onnx");
     assert!(matches!(
         realtime_voice::recognizer::Recognizer::open(
@@ -200,7 +212,7 @@ async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_unin
             invalid,
             invalid,
             realtime_voice::recognizer::RecognitionMode::Dictation
-        ),
+        ).await,
         Err(ref error) if error == "invalid media capability response"
     ));
     assert!(!home.path().join("capabilities").exists());
@@ -223,7 +235,7 @@ async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_unin
         deployment.url(),
         call::MemberCredential::generate(),
         Arc::new(
-            UreqHttpClient::with_config(
+            ReqwestHttpClient::with_config(
                 HttpClientConfig::default().with_proxy_policy(ProxyPolicy::Direct),
             )
             .unwrap(),

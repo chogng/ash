@@ -17,41 +17,43 @@ use protocol::ProcessInvocationKind;
 
 struct StaticModel(&'static str);
 
-#[test]
-fn model_receives_bounded_history_without_losing_user_authority_or_action() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_receives_bounded_history_without_losing_user_authority_or_action() {
     use protocol::ReviewContext;
     use protocol::ReviewEvidence;
     use protocol::ReviewEvidenceKind;
     use protocol::ReviewEvidenceTrust;
     struct Inspect;
     impl ReviewModel for Inspect {
-        fn complete(
-            &self,
-            request: &ReviewModelRequest,
-            _: &async_utils::CancellationToken,
-        ) -> Result<String, ReviewModelError> {
-            let input: serde_json::Value = serde_json::from_str(request.input_json()).unwrap();
-            assert_eq!(
-                input["context"]["user_intent"],
-                "Inspect only; do not publish."
-            );
-            assert_eq!(input["context"]["omitted_evidence"], 1);
-            assert_eq!(
-                input["context"]["evidence"][0]["content"],
-                "Inspect only; do not publish."
-            );
-            assert_eq!(
-                input["context"]["evidence"][1]["content"],
-                "prepared payload"
-            );
-            assert!(request.input_json().contains("call the configured API"));
-            assert!(
-                request.input_json().len()
-                    + request.system_prompt().len()
-                    + request.response_schema_json().len()
-                    <= MAX_MODEL_INPUT_TOKENS * 3
-            );
-            Ok(r#"{"recommendation":"deny","reason":"inspection only"}"#.into())
+        fn complete_async<'a>(
+            &'a self,
+            request: &'a ReviewModelRequest,
+            _: &'a async_utils::CancellationToken,
+        ) -> crate::ReviewFuture<'a> {
+            Box::pin(async move {
+                let input: serde_json::Value = serde_json::from_str(request.input_json()).unwrap();
+                assert_eq!(
+                    input["context"]["user_intent"],
+                    "Inspect only; do not publish."
+                );
+                assert_eq!(input["context"]["omitted_evidence"], 1);
+                assert_eq!(
+                    input["context"]["evidence"][0]["content"],
+                    "Inspect only; do not publish."
+                );
+                assert_eq!(
+                    input["context"]["evidence"][1]["content"],
+                    "prepared payload"
+                );
+                assert!(request.input_json().contains("call the configured API"));
+                assert!(
+                    request.input_json().len()
+                        + request.system_prompt().len()
+                        + request.response_schema_json().len()
+                        <= MAX_MODEL_INPUT_TOKENS * 3
+                );
+                Ok(r#"{"recommendation":"deny","reason":"inspection only"}"#.into())
+            })
         }
     }
     let context = ReviewContext::new(
@@ -78,13 +80,14 @@ fn model_receives_bounded_history_without_losing_user_authority_or_action() {
         ],
     );
     LlmActionClassifier::new(Inspect)
-        .classify(
+        .classify_async(
             &request(SandboxCompatibility::NotApplicable {
                 reason: "remote API".into(),
             })
             .with_context(context),
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
 }
 
@@ -104,75 +107,81 @@ fn model_input_distinguishes_managed_network_from_unrestricted_network() {
 }
 
 impl ReviewModel for StaticModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        _: &async_utils::CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        Ok(self.0.to_owned())
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        _: &'a async_utils::CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move { Ok(self.0.to_owned()) })
     }
 }
 
 struct OwnedModel(String);
 
 impl ReviewModel for OwnedModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        _: &async_utils::CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        Ok(self.0.clone())
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        _: &'a async_utils::CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move { Ok(self.0.clone()) })
     }
 }
 
 struct CancellingModel(CancellationSource);
 
 impl ReviewModel for CancellingModel {
-    fn complete(
-        &self,
-        _: &ReviewModelRequest,
-        _: &async_utils::CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        self.0.cancel();
-        Err(ReviewModelError::Invocation(
-            "provider observed cancellation".to_owned(),
-        ))
+    fn complete_async<'a>(
+        &'a self,
+        _: &'a ReviewModelRequest,
+        _: &'a async_utils::CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
+            self.0.cancel();
+            Err(ReviewModelError::Invocation(
+                "provider observed cancellation".to_owned(),
+            ))
+        })
     }
 }
 
 struct ContractCheckingModel;
 
 impl ReviewModel for ContractCheckingModel {
-    fn complete(
-        &self,
-        request: &ReviewModelRequest,
-        _: &async_utils::CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        serde_json::from_str::<serde_json::Value>(request.response_schema_json()).unwrap();
-        assert_eq!(request.maximum_response_bytes(), MAX_MODEL_RESPONSE_BYTES);
-        Ok(r#"{"recommendation":"deny","reason":"unsafe"}"#.to_owned())
+    fn complete_async<'a>(
+        &'a self,
+        request: &'a ReviewModelRequest,
+        _: &'a async_utils::CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
+            serde_json::from_str::<serde_json::Value>(request.response_schema_json()).unwrap();
+            assert_eq!(request.maximum_response_bytes(), MAX_MODEL_RESPONSE_BYTES);
+            Ok(r#"{"recommendation":"deny","reason":"unsafe"}"#.to_owned())
+        })
     }
 }
 
 struct SandboxDenialInputCheckingModel;
 
 impl ReviewModel for SandboxDenialInputCheckingModel {
-    fn complete(
-        &self,
-        request: &ReviewModelRequest,
-        _: &async_utils::CancellationToken,
-    ) -> Result<String, ReviewModelError> {
-        let input: serde_json::Value = serde_json::from_str(request.input_json()).unwrap();
-        assert_eq!(input["phase"]["kind"], "sandbox_denial");
-        assert_eq!(
-            input["phase"]["detail"]["reason"],
-            "network access was denied"
-        );
-        assert_eq!(
-            input["phase"]["detail"]["output"],
-            "connect: operation not permitted"
-        );
-        Ok(r#"{"recommendation":"deny","reason":"test"}"#.to_owned())
+    fn complete_async<'a>(
+        &'a self,
+        request: &'a ReviewModelRequest,
+        _: &'a async_utils::CancellationToken,
+    ) -> crate::ReviewFuture<'a> {
+        Box::pin(async move {
+            let input: serde_json::Value = serde_json::from_str(request.input_json()).unwrap();
+            assert_eq!(input["phase"]["kind"], "sandbox_denial");
+            assert_eq!(
+                input["phase"]["detail"]["reason"],
+                "network access was denied"
+            );
+            assert_eq!(
+                input["phase"]["detail"]["output"],
+                "connect: operation not permitted"
+            );
+            Ok(r#"{"recommendation":"deny","reason":"test"}"#.to_owned())
+        })
     }
 }
 
@@ -198,8 +207,8 @@ fn request_with_summary(
     )
 }
 
-#[test]
-fn binds_model_advice_to_the_host_action_and_action_policy_revision() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binds_model_advice_to_the_host_action_and_action_policy_revision() {
     let model = StaticModel(
         r#"{
             "recommendation":"approve",
@@ -215,7 +224,8 @@ fn binds_model_advice_to_the_host_action_and_action_policy_revision() {
     });
 
     let assessment = classifier
-        .classify(&request, &CancellationSource::new().token())
+        .classify_async(&request, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert_eq!(assessment.action_digest(), request.action().digest());
@@ -230,8 +240,8 @@ fn binds_model_advice_to_the_host_action_and_action_policy_revision() {
     ));
 }
 
-#[test]
-fn identical_assessments_receive_the_same_audit_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn identical_assessments_receive_the_same_audit_identity() {
     let classifier = LlmActionClassifier::new(StaticModel(
         r#"{"recommendation":"deny","reason":"unsafe"}"#,
     ));
@@ -240,49 +250,54 @@ fn identical_assessments_receive_the_same_audit_identity() {
     });
 
     let first = classifier
-        .classify(&request, &CancellationSource::new().token())
+        .classify_async(&request, &CancellationSource::new().token())
+        .await
         .unwrap();
     let second = classifier
-        .classify(&request, &CancellationSource::new().token())
+        .classify_async(&request, &CancellationSource::new().token())
+        .await
         .unwrap();
 
     assert_eq!(first.assessment_id(), second.assessment_id());
     assert_eq!(first.assessment_id().as_str().len(), 64);
 }
 
-#[test]
-fn semantically_identical_responses_receive_the_same_audit_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn semantically_identical_responses_receive_the_same_audit_identity() {
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network is unavailable".to_owned(),
     });
     let compact = LlmActionClassifier::new(StaticModel(
         r#"{"recommendation":"deny","reason":"unsafe"}"#,
     ))
-    .classify(&request, &CancellationSource::new().token())
+    .classify_async(&request, &CancellationSource::new().token())
+    .await
     .unwrap();
     let reordered = LlmActionClassifier::new(StaticModel(
         r#"{ "reason": "unsafe", "recommendation": "deny" }"#,
     ))
-    .classify(&request, &CancellationSource::new().token())
+    .classify_async(&request, &CancellationSource::new().token())
+    .await
     .unwrap();
 
     assert_eq!(compact.assessment_id(), reordered.assessment_id());
 }
 
-#[test]
-fn model_request_exposes_a_valid_schema_and_response_budget() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_request_exposes_a_valid_schema_and_response_budget() {
     let classifier = LlmActionClassifier::new(ContractCheckingModel);
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network is unavailable".to_owned(),
     });
 
     classifier
-        .classify(&request, &CancellationSource::new().token())
+        .classify_async(&request, &CancellationSource::new().token())
+        .await
         .unwrap();
 }
 
-#[test]
-fn model_request_identifies_review_after_a_confirmed_sandbox_denial() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_request_identifies_review_after_a_confirmed_sandbox_denial() {
     let classifier = LlmActionClassifier::new(SandboxDenialInputCheckingModel);
     let request = request(SandboxCompatibility::Supported(
         sandboxing::SandboxPolicy::new(
@@ -296,12 +311,13 @@ fn model_request_identifies_review_after_a_confirmed_sandbox_denial() {
     ));
 
     classifier
-        .classify(&request, &CancellationSource::new().token())
+        .classify_async(&request, &CancellationSource::new().token())
+        .await
         .unwrap();
 }
 
-#[test]
-fn rejects_capabilities_not_present_in_the_resolved_action() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_capabilities_not_present_in_the_resolved_action() {
     let model = StaticModel(
         r#"{
             "recommendation":"approve",
@@ -317,13 +333,15 @@ fn rejects_capabilities_not_present_in_the_resolved_action() {
     });
 
     assert!(matches!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::InvalidResponse(_))
     ));
 }
 
-#[test]
-fn rejects_incomplete_approval_recommendation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_incomplete_approval_recommendation() {
     let model = StaticModel(r#"{"recommendation":"approve","reason":"missing fields"}"#);
     let classifier = LlmActionClassifier::new(model);
     let request = request(SandboxCompatibility::NotApplicable {
@@ -331,13 +349,15 @@ fn rejects_incomplete_approval_recommendation() {
     });
 
     assert!(matches!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::InvalidResponse(_))
     ));
 }
 
-#[test]
-fn rejects_unknown_response_fields_instead_of_ignoring_them() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_unknown_response_fields_instead_of_ignoring_them() {
     let model = StaticModel(
         r#"{
             "recommendation":"deny",
@@ -351,13 +371,15 @@ fn rejects_unknown_response_fields_instead_of_ignoring_them() {
     });
 
     assert!(matches!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::InvalidResponse(_))
     ));
 }
 
-#[test]
-fn cancellation_prevents_the_review_model_from_starting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_prevents_the_review_model_from_starting() {
     let classifier = LlmActionClassifier::new(StaticModel(
         r#"{"recommendation":"deny","reason":"unused"}"#,
     ));
@@ -368,13 +390,13 @@ fn cancellation_prevents_the_review_model_from_starting() {
     });
 
     assert_eq!(
-        classifier.classify(&request, &source.token()),
+        classifier.classify_async(&request, &source.token()).await,
         Err(AutoReviewError::Cancelled)
     );
 }
 
-#[test]
-fn rejects_unknown_fields_inside_capabilities() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_unknown_fields_inside_capabilities() {
     let classifier = LlmActionClassifier::new(StaticModel(
         r#"{
             "recommendation":"approve",
@@ -393,13 +415,15 @@ fn rejects_unknown_fields_inside_capabilities() {
     });
 
     assert!(matches!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::InvalidResponse(_))
     ));
 }
 
-#[test]
-fn rejects_revised_capabilities_that_broaden_the_action() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_revised_capabilities_that_broaden_the_action() {
     let classifier = LlmActionClassifier::new(StaticModel(
         r#"{
             "recommendation":"revise_action",
@@ -415,13 +439,15 @@ fn rejects_revised_capabilities_that_broaden_the_action() {
     });
 
     assert!(matches!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::InvalidResponse(_))
     ));
 }
 
-#[test]
-fn cancellation_during_model_completion_is_not_reported_as_a_model_failure() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_during_model_completion_is_not_reported_as_a_model_failure() {
     let source = CancellationSource::new();
     let classifier = LlmActionClassifier::new(CancellingModel(source.clone()));
     let request = request(SandboxCompatibility::Unsupported {
@@ -429,13 +455,13 @@ fn cancellation_during_model_completion_is_not_reported_as_a_model_failure() {
     });
 
     assert_eq!(
-        classifier.classify(&request, &source.token()),
+        classifier.classify_async(&request, &source.token()).await,
         Err(AutoReviewError::Cancelled)
     );
 }
 
-#[test]
-fn rejects_oversized_model_input_before_invocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_oversized_model_input_before_invocation() {
     let classifier = LlmActionClassifier::new(StaticModel(
         r#"{"recommendation":"deny","reason":"unused"}"#,
     ));
@@ -447,20 +473,24 @@ fn rejects_oversized_model_input_before_invocation() {
     );
 
     assert!(matches!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::RequestTooLarge { .. })
     ));
 }
 
-#[test]
-fn rejects_oversized_model_output() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_oversized_model_output() {
     let classifier = LlmActionClassifier::new(OwnedModel("x".repeat(MAX_MODEL_RESPONSE_BYTES + 1)));
     let request = request(SandboxCompatibility::Unsupported {
         reason: "network is unavailable".to_owned(),
     });
 
     assert_eq!(
-        classifier.classify(&request, &CancellationSource::new().token()),
+        classifier
+            .classify_async(&request, &CancellationSource::new().token())
+            .await,
         Err(AutoReviewError::ResponseTooLarge {
             bytes: MAX_MODEL_RESPONSE_BYTES + 1
         })

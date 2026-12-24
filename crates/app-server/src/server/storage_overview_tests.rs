@@ -61,7 +61,7 @@ fn storage_measures_only_the_active_project_folder_without_double_counting() {
     assert_eq!(measure(&profile), (100, 50, 0));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() {
     let profile = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
@@ -92,8 +92,12 @@ async fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_h
             .unwrap();
         assert!(output.status.success(), "{output:?}");
     }
-    let profile_runtime = Arc::new(crate::LocalProfileRuntime::open(profile.path()).unwrap());
-    let open = |directory: &Path| {
+    let profile_runtime = Arc::new(
+        crate::LocalProfileRuntime::open(profile.path())
+            .await
+            .unwrap(),
+    );
+    let open = async |directory: &Path| {
         crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
                 .without_built_in_skills()
@@ -101,10 +105,11 @@ async fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_h
                 .with_dir_root(directory),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let storage_host = open(repo.path());
-    let restore_host = open(other_directory.path());
+    let storage_host = open(repo.path()).await;
+    let restore_host = open(other_directory.path()).await;
     let thread = storage_host
         .start_thread(StartThreadRequest {
             access: SessionAccess::Workspace,
@@ -260,7 +265,7 @@ async fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_h
     assert_eq!(remaining["items"][0]["title"], "Active worktree");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn worktree_root_change_cannot_overtake_checkout_creation() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -270,6 +275,7 @@ async fn worktree_root_change_cannot_overtake_checkout_creation() {
             .with_dir_root(directory.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let connection = server.product_host_connection();
     let cancellation = CancellationSource::new();

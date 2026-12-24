@@ -235,13 +235,14 @@ struct Boundary {
 }
 
 /// Starts an authenticated browser endpoint and a separately scoped JSONL connection per socket.
-pub async fn start_browser_listener<H, M>(
+pub async fn start_browser_listener<H, M, F>(
     options: BrowserOptions,
     handler: H,
     metadata: M,
 ) -> io::Result<BrowserListener>
 where
-    H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
+    H: Fn(WebSocketReader, WebSocketWriter) -> F + Send + Sync + 'static,
+    F: std::future::Future<Output = ()> + Send + 'static,
     M: Fn(String) -> String + Send + Sync + 'static,
 {
     let mut draining = options.draining;
@@ -345,7 +346,7 @@ where
     })
 }
 
-async fn handle<H, M>(
+async fn handle<H, M, F>(
     mut request: Request<Incoming>,
     boundary: Arc<Boundary>,
     handler: Arc<H>,
@@ -354,7 +355,8 @@ async fn handle<H, M>(
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<Response<Body>, Infallible>
 where
-    H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
+    H: Fn(WebSocketReader, WebSocketWriter) -> F + Send + Sync + 'static,
+    F: std::future::Future<Output = ()> + Send + 'static,
     M: Fn(String) -> String + Send + Sync + 'static,
 {
     if header(&request, "host") != Some(boundary.host.as_str()) {

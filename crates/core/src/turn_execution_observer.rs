@@ -6,10 +6,11 @@ use core_api::TurnExecutionStarted;
 /// Observer used when the host does not offer Turn change capture.
 pub struct NoTurnExecutionObserver;
 
+#[async_trait::async_trait]
 impl TurnExecutionObserver for NoTurnExecutionObserver {
-    fn will_execute(&self, _: &TurnExecutionStarted) -> Result<(), CoreError> {
+    async fn will_execute(&self, _: &TurnExecutionStarted) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn did_finish(&self, _: &TurnExecutionFinished) {}
+    async fn did_finish(&self, _: &TurnExecutionFinished) {}
 }

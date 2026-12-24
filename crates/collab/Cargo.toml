@@ -11,6 +11,7 @@ name = "ash_collab"
 path = "src/lib.rs"
 
 [dependencies]
+tokio = { workspace=true,features=["sync"] }
 ash-sqlite.workspace = true
 ash-collab-text.workspace = true
 base64 = { workspace = true }

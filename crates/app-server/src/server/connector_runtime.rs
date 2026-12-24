@@ -10,12 +10,11 @@ impl ConnectorWatcher {
     pub(crate) fn start(authority: &ConnectorAuthority, updates: Arc<UpdateBroker>) -> Self {
         let (changes, unsubscribe) = authority.subscribe_cancellable();
         let worker = crate::server::subscription_worker::SubscriptionWorker::start(
-            "ash-connector-notifications",
+            changes,
             unsubscribe,
-            move || {
-                for change in changes {
-                    updates.publish_connectors_changed(change.get());
-                }
+            move |change| {
+                updates.publish_connectors_changed(change.get());
+                std::future::ready(())
             },
         );
         Self { _worker: worker }

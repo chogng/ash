@@ -11,6 +11,7 @@ name = "ash_rmcp_client"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 ash-utils-process = { workspace = true, features = ["process-tree"] }
 rmcp = { workspace = true, features = [
     "client",
@@ -24,12 +25,12 @@ futures = { workspace = true }
 sse-stream = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["macros", "process", "time"] }
+tokio = { workspace = true, features = ["macros", "process", "sync", "time"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
 rmcp = { workspace = true, features = ["server", "transport-async-rw"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

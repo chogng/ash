@@ -43,7 +43,7 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut AppServerClient<T>,
     command: Command,
     catalog: &ModelListResult,
@@ -52,32 +52,38 @@ where
     T: JsonRpcTransport,
 {
     match command {
-        Command::SetModel { preference } => set_model(client, &preference, catalog),
+        Command::SetModel { preference } => set_model(client, &preference, catalog).await,
         Command::Configure {
             preference,
             revision,
             option,
-        } => configure_model(client, &preference, revision, option, catalog),
-        Command::Pin { preference, pinned } => set_pin(client, &preference, pinned, catalog),
-        Command::DecreaseEffort => reasoning_effort::update(
-            client,
-            reasoning_effort::Change::Step(reasoning_effort::Direction::Decrease),
-            catalog,
-        ),
-        Command::IncreaseEffort => reasoning_effort::update(
-            client,
-            reasoning_effort::Change::Step(reasoning_effort::Direction::Increase),
-            catalog,
-        ),
+        } => configure_model(client, &preference, revision, option, catalog).await,
+        Command::Pin { preference, pinned } => set_pin(client, &preference, pinned, catalog).await,
+        Command::DecreaseEffort => {
+            reasoning_effort::update(
+                client,
+                reasoning_effort::Change::Step(reasoning_effort::Direction::Decrease),
+                catalog,
+            )
+            .await
+        }
+        Command::IncreaseEffort => {
+            reasoning_effort::update(
+                client,
+                reasoning_effort::Change::Step(reasoning_effort::Direction::Increase),
+                catalog,
+            )
+            .await
+        }
         Command::SetEffort { effort } => {
-            reasoning_effort::update(client, reasoning_effort::Change::Set(effort), catalog)
+            reasoning_effort::update(client, reasoning_effort::Change::Set(effort), catalog).await
         }
         Command::OpenEffortPicker => unreachable!("effort picker is opened by AppDriver"),
     }
     .map_err(|error| error.to_string())
 }
 
-pub(crate) fn set_model<T>(
+pub(crate) async fn set_model<T>(
     client: &mut AppServerClient<T>,
     arguments: &str,
     catalog: &ModelListResult,
@@ -85,7 +91,7 @@ pub(crate) fn set_model<T>(
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
     if arguments.is_empty() {
         return Err(ModelCommandError(
             "model selection requires a model or 'clear'".into(),
@@ -168,32 +174,34 @@ where
         )
     };
 
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        advisor: Default::default(),
-        time_context: Default::default(),
-        features: Default::default(),
-        command_id: new_command_id("model"),
-        expected_revision: config.revision,
-        model,
-        model_reasoning_effort,
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Missing,
-        gui: Patch::Missing,
-        tui: Patch::Missing,
-    })?;
-    let config = client.read_config()?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            advisor: Default::default(),
+            time_context: Default::default(),
+            features: Default::default(),
+            command_id: new_command_id("model"),
+            expected_revision: config.revision,
+            model,
+            model_reasoning_effort,
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Missing,
+            gui: Patch::Missing,
+            tui: Patch::Missing,
+        })
+        .await?;
+    let config = client.read_config().await?;
     let summary = ModelSummary::from_catalog(
         config.model.clone(),
         config.model_reasoning_effort,
@@ -222,7 +230,7 @@ fn model_label(model: Option<&ModelRefDto>, effort: Option<ReasoningEffort>) -> 
     }
 }
 
-fn configure_model<T: JsonRpcTransport>(
+async fn configure_model<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     preference: &str,
     revision: u64,
@@ -230,7 +238,7 @@ fn configure_model<T: JsonRpcTransport>(
     catalog: &ModelListResult,
 ) -> Result<ModelUpdate, ModelCommandError> {
     use super::ModelOption;
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
     if config.revision != revision {
         return Err(ModelCommandError(
             "Model settings changed; reopen /model and try again".into(),
@@ -253,34 +261,38 @@ fn configure_model<T: JsonRpcTransport>(
                     "Acceleration option is unavailable for this model connection".into(),
                 ));
             }
-            client.update_model_preferences(
-                ash_app_server_protocol::protocol::model::ModelPreferencesUpdateParams {
-                    command_id: new_command_id("model-options"),
-                    expected_revision: revision,
-                    model: entry.model.clone(),
-                    acceleration: selected.map_or(Patch::Null, Patch::Value),
-                    long_context: None,
-                    ultra: None,
-                },
-            )?;
+            client
+                .update_model_preferences(
+                    ash_app_server_protocol::protocol::model::ModelPreferencesUpdateParams {
+                        command_id: new_command_id("model-options"),
+                        expected_revision: revision,
+                        model: entry.model.clone(),
+                        acceleration: selected.map_or(Patch::Null, Patch::Value),
+                        long_context: None,
+                        ultra: None,
+                    },
+                )
+                .await?;
         }
         ModelOption::LongContext(enabled) => {
-            client.update_model_preferences(
-                ash_app_server_protocol::protocol::model::ModelPreferencesUpdateParams {
-                    command_id: new_command_id("model-options"),
-                    expected_revision: revision,
-                    model: entry.model.clone(),
-                    acceleration: Patch::Missing,
-                    long_context: Some(enabled),
-                    ultra: None,
-                },
-            )?;
+            client
+                .update_model_preferences(
+                    ash_app_server_protocol::protocol::model::ModelPreferencesUpdateParams {
+                        command_id: new_command_id("model-options"),
+                        expected_revision: revision,
+                        model: entry.model.clone(),
+                        acceleration: Patch::Missing,
+                        long_context: Some(enabled),
+                        ultra: None,
+                    },
+                )
+                .await?;
         }
     }
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
     // Input capacity includes output reservation and compaction policy; only the backend
     // computes it. Refresh effective catalog metadata after changing its budget preference.
-    let catalog = client.list_models()?;
+    let catalog = client.list_models().await?;
     let summary = ModelSummary::from_catalog(
         config.model.clone(),
         config.model_reasoning_effort,
@@ -296,7 +308,7 @@ fn configure_model<T: JsonRpcTransport>(
     })
 }
 
-fn write_pins<T: JsonRpcTransport>(
+async fn write_pins<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     config: ash_app_server_protocol::protocol::config::ConfigReadResult,
     pins: Vec<ModelRefDto>,
@@ -307,40 +319,42 @@ fn write_pins<T: JsonRpcTransport>(
         serde_json::to_value(pins).map_err(|error| ModelCommandError(error.to_string()))?,
     );
     crate::config::TuiSettings::from_tui(&tui).map_err(ModelCommandError)?;
-    client.update_config(ConfigUpdateParams {
-        execution: ash_protocol::Patch::Missing,
-        trace: Patch::Missing,
-        context: ash_protocol::Patch::Missing,
-        advisor: Default::default(),
-        time_context: Default::default(),
-        features: Default::default(),
-        command_id: new_command_id("pin-model"),
-        expected_revision: config.revision,
-        model: Patch::Missing,
-        model_reasoning_effort: Patch::Missing,
-        thread_title_model: Patch::Missing,
-        thread_recap_model: Patch::Missing,
-        thread_recap_enabled: Patch::Missing,
-        code_review_model: Patch::Missing,
-        commit_message_model: Patch::Missing,
-        commit_message_enabled: Patch::Missing,
-        commit_message_instructions: Patch::Missing,
-        approval_review_model: Patch::Missing,
-        tool_mode: Patch::Missing,
-        grep_backend: Patch::Missing,
-        git: Patch::Missing,
-        gui: Patch::Missing,
-        tui: Patch::Value(tui),
-    })?;
+    client
+        .update_config(ConfigUpdateParams {
+            execution: ash_protocol::Patch::Missing,
+            trace: Patch::Missing,
+            context: ash_protocol::Patch::Missing,
+            advisor: Default::default(),
+            time_context: Default::default(),
+            features: Default::default(),
+            command_id: new_command_id("pin-model"),
+            expected_revision: config.revision,
+            model: Patch::Missing,
+            model_reasoning_effort: Patch::Missing,
+            thread_title_model: Patch::Missing,
+            thread_recap_model: Patch::Missing,
+            thread_recap_enabled: Patch::Missing,
+            code_review_model: Patch::Missing,
+            commit_message_model: Patch::Missing,
+            commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
+            approval_review_model: Patch::Missing,
+            tool_mode: Patch::Missing,
+            grep_backend: Patch::Missing,
+            git: Patch::Missing,
+            gui: Patch::Missing,
+            tui: Patch::Value(tui),
+        })
+        .await?;
     Ok(())
 }
-fn set_pin<T: JsonRpcTransport>(
+async fn set_pin<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     preference: &str,
     pinned: bool,
     catalog: &ModelListResult,
 ) -> Result<ModelUpdate, ModelCommandError> {
-    let config = client.read_config()?;
+    let config = client.read_config().await?;
     let mut pins = super::picker::pinned_models(&config.tui).map_err(ModelCommandError)?;
     let (provider, model) = preference
         .split_once('/')
@@ -362,8 +376,8 @@ fn set_pin<T: JsonRpcTransport>(
     } else {
         pins.retain(|pin| pin != &model);
     }
-    write_pins(client, config, pins)?;
-    let config = client.read_config()?;
+    write_pins(client, config, pins).await?;
+    let config = client.read_config().await?;
     let summary = ModelSummary::from_catalog(
         config.model.clone(),
         config.model_reasoning_effort,
@@ -385,16 +399,21 @@ fn set_pin<T: JsonRpcTransport>(
         catalog: None,
     })
 }
-pub(crate) fn remove_provider_pins<T: JsonRpcTransport>(
+pub(crate) async fn remove_provider_pins<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     provider: &str,
 ) -> Result<(), String> {
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     let mut pins = super::picker::pinned_models(&config.tui)?;
     let before = pins.len();
     pins.retain(|pin| pin.provider != provider);
     if pins.len() != before {
-        write_pins(client, config, pins).map_err(|error| error.to_string())?;
+        write_pins(client, config, pins)
+            .await
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

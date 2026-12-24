@@ -11,22 +11,20 @@ name = "ash_skills_extension"
 path = "src/lib.rs"
 
 [dependencies]
+ash-async-utils = { workspace = true, features = ["runtime"] }
+async-trait.workspace = true
 blocking = { workspace = true }
 diagnostics = { workspace = true }
 ash-utils-string = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 ash-config = { workspace = true }
 ash-extension-api = { workspace = true }
 ash-file-watcher = { workspace = true }
 ash-protocol = { workspace = true }
 ash-skills = { workspace = true }
 ash-tools = { workspace = true }
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
-ash-async-utils = { workspace = true }
 
 [build-dependencies]
 ash-tool-catalog.workspace = true

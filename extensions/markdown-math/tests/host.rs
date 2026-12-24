@@ -65,12 +65,8 @@ struct Running {
     authority: Arc<Authority>,
     launcher: Arc<Launcher>,
 }
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.host.shutdown().unwrap();
-    }
-}
-fn start() -> Running {
+
+async fn start() -> Running {
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_ash-markdown-math"));
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let launcher = Arc::new(Launcher {
@@ -110,7 +106,7 @@ fn start() -> Running {
         RestartPolicy::default(),
     )
     .unwrap();
-    let snapshot = host.start().unwrap();
+    let snapshot = host.start().await.unwrap();
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
     assert_eq!(snapshot.registrations.len(), 1);
     Running {
@@ -136,9 +132,9 @@ fn formulas(values: &[&str]) -> Value {
     json!({"formulas":values.iter().map(|source| json!({"source":source,"display":"inline"})).collect::<Vec<_>>()})
 }
 
-#[test]
-fn real_process_shares_document_macros_and_resets_them_between_requests() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_process_shares_document_macros_and_resets_them_between_requests() {
+    let running = start().await;
     let result = running
         .host
         .invoke(invocation(json!({
@@ -149,6 +145,7 @@ fn real_process_shares_document_macros_and_resets_them_between_requests() {
                 {"source":"\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}","display":"block"}
             ]
         })))
+        .await
         .unwrap()
         .payload;
     let html = result["results"].as_array().unwrap();
@@ -160,6 +157,7 @@ fn real_process_shares_document_macros_and_resets_them_between_requests() {
         let isolated = running
             .host
             .invoke(invocation(formulas(&[r"\ashfoo", r"\RR"])))
+            .await
             .unwrap()
             .payload;
         assert!(
@@ -171,11 +169,17 @@ fn real_process_shares_document_macros_and_resets_them_between_requests() {
                     && html["diagnostic"]["code"] == "invalidFormula")
         );
     }
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn invalid_untrusted_and_expanding_input_stays_inert_and_leaves_process_usable() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_untrusted_and_expanding_input_stays_inert_and_leaves_process_usable() {
+    let running = start().await;
     let output = running
         .host
         .invoke(invocation(formulas(&[
@@ -185,6 +189,7 @@ fn invalid_untrusted_and_expanding_input_stays_inert_and_leaves_process_usable()
             r"\frac{1}{",
             r"\def\loop{\loop}\loop",
         ])))
+        .await
         .unwrap()
         .payload;
     let html = output["results"].as_array().unwrap();
@@ -202,7 +207,7 @@ fn invalid_untrusted_and_expanding_input_stays_inert_and_leaves_process_usable()
     assert_eq!(html[4]["diagnostic"]["code"], "invalidFormula");
     let malformed = json!({"formulas":[],"trust":true});
     assert!(matches!(
-        running.host.invoke(invocation(malformed)),
+        running.host.invoke(invocation(malformed)).await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::InvalidRequest,
             ..
@@ -210,7 +215,7 @@ fn invalid_untrusted_and_expanding_input_stays_inert_and_leaves_process_usable()
     ));
     let oversized = formulas(&[&"x".repeat(256 * 1024 + 1)]);
     assert!(matches!(
-        running.host.invoke(invocation(oversized)),
+        running.host.invoke(invocation(oversized)).await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::QuotaExceeded,
             ..
@@ -220,24 +225,32 @@ fn invalid_untrusted_and_expanding_input_stays_inert_and_leaves_process_usable()
         running
             .host
             .invoke(invocation(formulas(&["E=mc^2"])))
+            .await
             .unwrap()
             .payload["results"][0]["html"]
             .as_str()
             .unwrap()
             .contains("<math")
     );
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn process_cancellation_crash_recovery_and_revocation_preserve_authority() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn process_cancellation_crash_recovery_and_revocation_preserve_authority() {
+    let running = start().await;
     let pending = running
         .host
         .begin_invoke(invocation(formulas(&vec![r"\frac{x+1}{y+2}"; 4096])))
+        .await
         .unwrap();
     pending.cancel(CancelReason::Caller).unwrap();
     assert!(matches!(
-        pending.wait(),
+        pending.wait().await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::Cancelled,
             ..
@@ -253,23 +266,36 @@ fn process_cancellation_crash_recovery_and_revocation_preserve_authority() {
         .unwrap()
         .terminate()
         .unwrap();
-    let recovered = running.host.reconcile().unwrap();
+    let recovered = running.host.reconcile().await.unwrap();
     assert_eq!(recovered.status, ExtensionHostStatus::Ready);
     assert_ne!(previous, recovered.incarnation);
-    assert!(running.host.invoke(invocation(formulas(&["x+1"]))).is_ok());
+    assert!(
+        running
+            .host
+            .invoke(invocation(formulas(&["x+1"])))
+            .await
+            .is_ok()
+    );
     running.authority.0.store(false, Ordering::Release);
     assert!(matches!(
-        running.host.invoke(invocation(formulas(&["x+1"]))),
+        running.host.invoke(invocation(formulas(&["x+1"]))).await,
         Err(ExtensionHostError::AuthorityDenied)
     ));
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn formula_errors_return_structured_diagnostics_without_erasing_siblings() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn formula_errors_return_structured_diagnostics_without_erasing_siblings() {
+    let running = start().await;
     let output = running
         .host
         .invoke(invocation(formulas(&["x+1", r"\frac{1}{", "y+2"])))
+        .await
         .unwrap()
         .payload;
     let results = output["results"].as_array().unwrap();
@@ -282,15 +308,22 @@ fn formula_errors_return_structured_diagnostics_without_erasing_siblings() {
     assert!(message.len() <= 2048);
     assert_eq!(results[2]["status"], "rendered");
     assert!(results[1].get("html").is_none());
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn output_budget_preserves_successes_and_macro_effects_of_source_fallbacks() {
-    let running = start();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn output_budget_preserves_successes_and_macro_effects_of_source_fallbacks() {
+    let running = start().await;
     let huge = format!(r"\gdef\kept{{q}}{}", "x+".repeat(4000));
     let output = running
         .host
         .invoke(invocation(formulas(&[&huge, r"\kept"])))
+        .await
         .unwrap()
         .payload;
     assert_eq!(
@@ -303,6 +336,7 @@ fn output_budget_preserves_successes_and_macro_effects_of_source_fallbacks() {
     let output = running
         .host
         .invoke(invocation(formulas(&vec![r"\frac{x+1}{y+2}"; 1024])))
+        .await
         .unwrap()
         .payload;
     assert!(serde_json::to_vec(&output).unwrap().len() <= 512 * 1024);
@@ -318,4 +352,10 @@ fn output_budget_preserves_successes_and_macro_effects_of_source_fallbacks() {
         results.iter().all(|result| result["status"] == "rendered"
             || result["diagnostic"]["code"] == "outputLimit")
     );
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }

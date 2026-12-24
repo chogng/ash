@@ -1,4 +1,5 @@
-fn main() {
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() {
     if let Some(executable) = std::env::var_os("ASH_JS_DEBUG_NODE_RUNTIME") {
         let result = run_node_runtime(executable.into());
         if let Err(error) = result {
@@ -11,7 +12,10 @@ fn main() {
         ash_debug_javascript::auto_attach_helper();
         return;
     }
-    if external_ext_sdk::run_stdio(ash_debug_javascript::Extension::default()).is_err() {
+    if external_ext_sdk::run_stdio(ash_debug_javascript::Extension::default())
+        .await
+        .is_err()
+    {
         std::process::exit(1);
     }
 }

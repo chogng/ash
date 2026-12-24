@@ -17,14 +17,14 @@ pub(crate) enum LightweightTask {
 }
 
 impl LightweightTask {
-    pub(crate) fn resolve<'a>(
+    pub(crate) async fn resolve<'a>(
         self,
         config: &ResolvedConfig,
         catalog: &dyn ModelCatalog,
         service: &'a dyn ModelService,
         conversation: &ModelRef,
     ) -> Option<LightweightModelService<'a>> {
-        let selected = self.selection(config, catalog, conversation)?;
+        let selected = self.selection(config, catalog, conversation).await?;
         Some(LightweightModelService::new(
             service,
             selected.model,
@@ -32,7 +32,7 @@ impl LightweightTask {
         ))
     }
 
-    fn selection(
+    async fn selection(
         self,
         config: &ResolvedConfig,
         catalog: &dyn ModelCatalog,
@@ -63,7 +63,7 @@ impl LightweightTask {
         // A saved destination is authoritative even if catalog discovery is unavailable.
         // Never silently reroute user content to a different provider after a failure.
         if let Some(model) = model {
-            let entries = catalog.list().unwrap_or_default();
+            let entries = catalog.list().await.unwrap_or_default();
             let entry = entries.iter().find(|entry| entry.model == model);
             // Two model IDs under the same provider can route to different subscriptions.
             if matches!(self, Self::ActivityTitle)
@@ -85,19 +85,24 @@ impl LightweightTask {
         }
         let candidates = catalog
             .lightweight_candidates(&conversation.provider)
+            .await
             .ok()?;
-        let entry = candidates.iter().find(|entry| {
-            entry.model.provider == conversation.provider
+        for entry in &candidates {
+            if entry.model.provider == conversation.provider
                 && entry.retirement.is_none()
                 && entry.discovered != Some(false)
                 && catalog
                     .current_access(&entry.model)
+                    .await
                     .is_ok_and(|access| access != ModelAccess::Unknown)
-        })?;
-        Some(TaskModelSelection {
-            model: entry.model.clone(),
-            reasoning_effort: lightweight_effort(Some(entry), effort),
-        })
+            {
+                return Some(TaskModelSelection {
+                    model: entry.model.clone(),
+                    reasoning_effort: lightweight_effort(Some(entry), effort),
+                });
+            }
+        }
+        None
     }
 }
 

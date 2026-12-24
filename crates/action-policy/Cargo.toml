@@ -19,5 +19,8 @@ ash-async-utils = { workspace = true }
 ash-execpolicy = { workspace = true }
 ash-sandboxing = { workspace = true }
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
 [lints]
 workspace = true

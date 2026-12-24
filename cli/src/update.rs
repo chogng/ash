@@ -9,7 +9,6 @@ use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -28,7 +27,7 @@ const MAX_SIGNED_RELEASE_BYTES: usize = 64 * 1024;
 const MAX_ARCHIVE_BYTES: usize = 1024 * 1024 * 1024;
 
 pub(super) struct AutomaticUpdater {
-    clients: mpsc::Sender<ash_app_server_client::AppServerRequestHandle>,
+    clients: tokio::sync::mpsc::UnboundedSender<ash_app_server_client::AppServerRequestHandle>,
 }
 
 impl AutomaticUpdater {
@@ -36,12 +35,9 @@ impl AutomaticUpdater {
         client: ash_app_server_client::AppServerRequestHandle,
     ) -> Option<(Self, ash_tui::TuiNotices)> {
         ManagedInstall::current().ok()?;
-        let (clients, receiver) = mpsc::channel();
+        let (clients, receiver) = tokio::sync::mpsc::unbounded_channel();
         let (notices, notice_receiver) = mpsc::channel();
-        thread::Builder::new()
-            .name("ash-auto-update".into())
-            .spawn(move || automatic_loop(client, receiver, notices))
-            .ok()?;
+        tokio::spawn(automatic_loop(client, receiver, notices));
         Some((Self { clients }, ash_tui::TuiNotices::new(notice_receiver)))
     }
 
@@ -50,14 +46,17 @@ impl AutomaticUpdater {
     }
 }
 
-fn automatic_loop(
+async fn automatic_loop(
     mut client: ash_app_server_client::AppServerRequestHandle,
-    clients: mpsc::Receiver<ash_app_server_client::AppServerRequestHandle>,
+    mut clients: tokio::sync::mpsc::UnboundedReceiver<
+        ash_app_server_client::AppServerRequestHandle,
+    >,
     notices: mpsc::Sender<String>,
 ) {
     loop {
         if let Ok(policy) = client
             .read_config()
+            .await
             .map_err(|error| error.to_string())
             .and_then(|config| {
                 ash_product_update::UpdatePolicy::from_setting(config.tui.0.get("autoUpdate"))
@@ -65,7 +64,14 @@ fn automatic_loop(
             })
             && policy != ash_product_update::UpdatePolicy::Never
         {
-            match run(UpdateMode::Automatic, policy, &HttpTransport) {
+            let Ok(outcome) = tokio::task::spawn_blocking(move || {
+                run(UpdateMode::Automatic, policy, &HttpTransport)
+            })
+            .await
+            else {
+                return;
+            };
+            match outcome {
                 Ok(UpdateOutcome::Installed { current, .. }) => {
                     let _ = notices.send(format!(
                         "Ash {current} is ready · restart to use the update"
@@ -80,10 +86,9 @@ fn automatic_loop(
                 Ok(UpdateOutcome::Current(_) | UpdateOutcome::SkippedRecentCheck) => {}
             }
         }
-        match clients.recv_timeout(SCHEDULE_INTERVAL) {
-            Ok(next) => client = next,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        tokio::select! {
+            next=clients.recv()=>match next{Some(next)=>client=next,None=>return},
+            _=tokio::time::sleep(SCHEDULE_INTERVAL)=>{}
         }
     }
 }
@@ -261,7 +266,7 @@ pub(super) fn select_package(root: &Path, package: &Path) -> Result<(), String> 
                 Ok(()) => break,
                 Err(error) if matches!(error.raw_os_error(), Some(5 | 32 | 33)) && attempt < 10 => {
                     attempt += 1;
-                    thread::sleep(Duration::from_millis(attempt * attempt * 50));
+                    std::thread::sleep(Duration::from_millis(attempt * attempt * 50));
                 }
                 Err(error) => {
                     return Err(crate::nls::format(

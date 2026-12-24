@@ -30,8 +30,9 @@ struct FixedActivationContributor {
     activation: FrozenSkillActivation,
 }
 
+#[async_trait::async_trait]
 impl SkillActivationContributor for FixedActivationContributor {
-    fn contribute(
+    async fn contribute(
         &self,
         _: SkillActivationContext<'_>,
     ) -> Result<Vec<FrozenSkillActivation>, ExtensionError> {
@@ -49,9 +50,10 @@ fn duplicate_skill_activations_from_extensions_are_rejected() {
     builder.skill_activation_contributor(Arc::new(FixedActivationContributor { activation }));
     let registry = builder.build();
 
-    let error = registry
-        .contribute_skill_activations(SkillActivationContext::new(&[]))
-        .unwrap_err();
+    let error = async_utils::block_on(
+        registry.contribute_skill_activations(SkillActivationContext::new(&[])),
+    )
+    .unwrap_err();
 
     assert!(error.to_string().contains("multiple extensions activated"));
 }

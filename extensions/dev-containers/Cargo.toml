@@ -22,6 +22,7 @@ ash-sandboxing.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 dunce.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [target.'cfg(unix)'.dependencies]
 tokio = { workspace = true, features = ["io-util"] }

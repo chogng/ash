@@ -27,28 +27,29 @@ impl<'a> ModelRequestProcessor<'a> {
             secret_processor,
         }
     }
-    pub(super) fn model_list(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn model_list(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ModelListParams = decode(params)?;
         // The catalog resolves connection readiness from credentials. Preserve a typed storage
         // failure before that domain resolution turns it into a general model error.
         self.secret_processor.check_availability()?;
         let snapshot = match params.picker {
-            Some(read) => self.model_catalog.picker_snapshot(read),
-            None => self.model_catalog.catalog_snapshot(),
+            Some(read) => self.model_catalog.picker_snapshot(read).await,
+            None => self.model_catalog.catalog_snapshot().await,
         };
         result(&snapshot.map_err(core_error)?)
     }
-    pub(super) fn model_availability(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn model_availability(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ModelAvailabilityParams = decode(params)?;
         self.secret_processor.check_availability()?;
         result(
             &self
                 .model_catalog
                 .execution_availability(params.model.as_ref())
+                .await
                 .map_err(core_error)?,
         )
     }
-    pub(super) fn model_preferences_update(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn model_preferences_update(&self, params: &Value) -> Result<Value, RpcError> {
         use crate::model_catalog::ModelPreferencesCommand;
         use crate::model_catalog::ModelPreferencesError;
         let params: ModelPreferencesUpdateParams = decode(params)?;
@@ -64,6 +65,7 @@ impl<'a> ModelRequestProcessor<'a> {
                     ultra: params.ultra,
                 },
             })
+            .await
             .map_err(|error| match error {
                 ModelPreferencesError::Catalog(error) => core_error(error),
                 ModelPreferencesError::InvalidPreferences(error) => RpcError {
@@ -74,12 +76,12 @@ impl<'a> ModelRequestProcessor<'a> {
             })?;
         result(&super::config_operations::config_command_result(outcome))
     }
-    pub(super) fn provider_models_list(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn provider_models_list(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::provider::ProviderModelsListParams =
             decode(params)?;
         let provider = ash_protocol::ModelConnectionId::new(params.connection)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let response = match self.model_catalog.refresh(&provider) {
+        let response = match self.model_catalog.refresh(&provider).await {
             Ok(models) if models.is_empty() => ProviderModelsListResult::Empty,
             Ok(models) => ProviderModelsListResult::Models { models },
             Err(error) => ProviderModelsListResult::Failed {

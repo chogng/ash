@@ -38,7 +38,7 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut AppServerClient<T>,
     resource: &ThemeResource,
     command: Command,
@@ -47,8 +47,8 @@ where
     T: JsonRpcTransport,
 {
     match command {
-        Command::OpenPicker => open_picker(client, resource, false),
-        Command::OpenCustomPicker => open_picker(client, resource, true),
+        Command::OpenPicker => open_picker(client, resource, false).await,
+        Command::OpenCustomPicker => open_picker(client, resource, true).await,
         Command::SetCustom { preference } | Command::Set { preference } => {
             let command = format!("/theme {preference}");
             let selection = resource.resolve(&preference)?;
@@ -56,13 +56,15 @@ where
                 command,
                 label: selection.label,
                 theme: selection.theme,
-                result: set_preference(client, preference).map_err(|error| error.to_string()),
+                result: set_preference(client, preference)
+                    .await
+                    .map_err(|error| error.to_string()),
             })
         }
     }
 }
 
-fn open_picker<T>(
+async fn open_picker<T>(
     client: &mut AppServerClient<T>,
     resource: &ThemeResource,
     custom: bool,
@@ -70,7 +72,10 @@ fn open_picker<T>(
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     let catalog = resource.catalog(preference(&config)?)?;
     let choices = if custom {
         custom_theme_choices(&catalog)

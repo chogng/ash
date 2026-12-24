@@ -2,8 +2,8 @@ use super::extension_catalog_error;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_external_ext::packages::ExtensionPackagesError;
 
-#[test]
-fn retired_gallery_requests_follow_unknown_method_rejection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retired_gallery_requests_follow_unknown_method_rejection() {
     use crate::local::ProviderModelService;
     use crate::server::AppServer;
     use ash_core::InMemoryThreadStore;
@@ -16,14 +16,19 @@ fn retired_gallery_requests_follow_unknown_method_rejection() {
         ))),
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let mut connection = server.connection();
     let initialize = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "clientInfo":{"name":"test","version":"1"},"capabilities":{}
     }});
-    let initialized: serde_json::Value =
-        serde_json::from_str(&server.handle_json(&mut connection, &initialize.to_string()))
-            .unwrap();
+    let initialized: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(&mut connection, &initialize.to_string())
+            .await,
+    )
+    .unwrap();
     assert!(initialized.get("result").is_some(), "{initialized}");
     assert!(
         initialized["result"]["capabilities"]["contracts"]
@@ -31,8 +36,12 @@ fn retired_gallery_requests_follow_unknown_method_rejection() {
             .is_none()
     );
     let unknown = serde_json::json!({"jsonrpc":"2.0","id":2,"method":"test/unknownExtensionEndpoint","params":{}});
-    let baseline: serde_json::Value =
-        serde_json::from_str(&server.handle_json(&mut connection, &unknown.to_string())).unwrap();
+    let baseline: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(&mut connection, &unknown.to_string())
+            .await,
+    )
+    .unwrap();
     assert_eq!(baseline["error"]["code"], -32601);
     for (index, method) in ["extensions/gallery", "extensions/gallery/resource/open"]
         .iter()
@@ -40,9 +49,12 @@ fn retired_gallery_requests_follow_unknown_method_rejection() {
     {
         let request =
             serde_json::json!({"jsonrpc":"2.0","id":index + 3,"method":method,"params":{}});
-        let response: serde_json::Value =
-            serde_json::from_str(&server.handle_json(&mut connection, &request.to_string()))
-                .unwrap();
+        let response: serde_json::Value = serde_json::from_str(
+            &server
+                .handle_json(&mut connection, &request.to_string())
+                .await,
+        )
+        .unwrap();
         assert_eq!(response["error"], baseline["error"], "{response}");
     }
 }
@@ -99,8 +111,8 @@ fn stale_extension_generations_have_a_distinct_rpc_error() {
     );
 }
 
-#[test]
-fn extension_catalog_exposes_its_authorized_package_location_and_execution_platform() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_catalog_exposes_its_authorized_package_location_and_execution_platform() {
     use crate::local::ProviderModelService;
     use crate::server::AppServer;
     use ash_core::InMemoryThreadStore;
@@ -119,6 +131,8 @@ fn extension_catalog_exposes_its_authorized_package_location_and_execution_platf
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_extension_roots(vec![ExtensionRoot::user(root.path())]);
     let catalog = server
         .extension_processor()
@@ -174,8 +188,8 @@ fn extension_catalog_exposes_its_authorized_package_location_and_execution_platf
     assert_eq!(stale["status"], "updated");
 }
 
-#[test]
-fn extension_catalog_serves_built_in_language_pack_resources_from_the_rust_snapshot() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_catalog_serves_built_in_language_pack_resources_from_the_rust_snapshot() {
     use crate::local::ProviderModelService;
     use crate::server::AppServer;
     use ash_core::InMemoryThreadStore;
@@ -202,6 +216,8 @@ fn extension_catalog_serves_built_in_language_pack_resources_from_the_rust_snaps
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_extension_roots(vec![ExtensionRoot::built_in(root.path())]);
     let catalog = server
         .extension_processor()

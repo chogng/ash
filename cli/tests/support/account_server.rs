@@ -40,7 +40,7 @@ impl KeyringMode {
     }
 }
 
-pub fn run() {
+pub async fn run() {
     let keyring: Arc<dyn SecretStore> =
         match std::env::var("ASH_CLI_ACCOUNT_FIXTURE_KEYRING").as_deref() {
             Ok("available") => Arc::new(MemorySecretStore::default()),
@@ -61,6 +61,7 @@ pub fn run() {
                 .with_plugin_authority(plugins, secrets)
                 .unwrap(),
         )
+        .await
         .unwrap(),
     );
     let mut endpoint = ManagedEndpoint::bind(
@@ -88,8 +89,10 @@ pub fn run() {
                 .insert(id, connection.writer.shutdown_handle());
             let streams = shutdown_streams.clone();
             let server = server.clone();
-            workers.push(thread::spawn(move || {
-                let result = server.serve_product_host_jsonl(connection.reader, connection.writer);
+            workers.push(tokio::spawn(async move {
+                let result = server
+                    .serve_product_host_jsonl(connection.reader, connection.writer)
+                    .await;
                 // Release the shutdown lease with its worker so the CLI proxy observes output EOF.
                 streams.lock().unwrap().remove(&id);
                 result
@@ -103,7 +106,7 @@ pub fn run() {
         stream.close();
     }
     for worker in workers {
-        let _ = worker.join().unwrap();
+        let _ = worker.await.unwrap();
     }
 }
 

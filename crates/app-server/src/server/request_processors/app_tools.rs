@@ -317,12 +317,14 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 return self
                     .automation_processor
                     .automation_list(automation_access().scope)
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationView { id } => {
                 return self
                     .automation_processor
                     .automation_view(&id, automation_access().scope)
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationRuns { id } => {
@@ -332,6 +334,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         AutomationRunsParams { id, limit: 20 },
                         automation_access().scope,
                     )
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationSave {
@@ -371,6 +374,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         },
                         access.scope,
                     )
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationDelete {
@@ -386,6 +390,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         },
                         automation_access().scope,
                     )
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationRun { id } => {
@@ -398,12 +403,14 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         },
                         automation_access().scope,
                     )
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationStop { run_id } => {
                 return self
                     .automation_processor
                     .automation_stop(AutomationStopParams { run_id }, automation_access().scope)
+                    .await
                     .map_err(rpc_error);
             }
             AppToolOperation::CreateArtifact {
@@ -882,7 +889,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     ));
                 }
                 return match target
-                    .request_async(&request, cancellation)
+                    .request(&request, cancellation)
                     .await
                     .map_err(host_error)?
                 {

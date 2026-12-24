@@ -79,8 +79,10 @@ impl EventPump {
 
         let client_queue = Arc::clone(&queue);
         let client_stop = Arc::clone(&stop);
-        let client = match ClientEventSource::start(events, Arc::clone(&stop), move |event| {
-            client_queue.push_client(event, &client_stop)
+        let client = match ClientEventSource::start(events, move |event| {
+            let queue = client_queue.clone();
+            let stop = client_stop.clone();
+            async move { queue.push_client(event, &stop).await }
         }) {
             Ok(client) => client,
             Err(error) => {
@@ -147,21 +149,21 @@ impl EventPump {
         request
     }
 
-    pub(super) fn recv(&self) -> Result<RuntimeEvent, io::Error> {
+    pub(super) async fn recv(&self) -> Result<RuntimeEvent, io::Error> {
         if let Some(notice) = self.notice() {
             return Ok(notice);
         }
-        self.queue.recv(None)?.ok_or_else(queue_closed)
+        self.queue.recv(None).await?.ok_or_else(queue_closed)
     }
 
-    pub(super) fn recv_timeout(
+    pub(super) async fn recv_timeout(
         &self,
         timeout: Duration,
     ) -> Result<Option<RuntimeEvent>, io::Error> {
         if let Some(notice) = self.notice() {
             return Ok(Some(notice));
         }
-        self.queue.recv(Some(timeout))
+        self.queue.recv(Some(timeout)).await
     }
 
     fn notice(&self) -> Option<RuntimeEvent> {
@@ -176,7 +178,7 @@ impl EventPump {
             .map(RuntimeEvent::HostNotice)
     }
 
-    pub(super) fn shutdown(mut self) -> Result<(), io::Error> {
+    pub(super) async fn shutdown(mut self) -> Result<(), io::Error> {
         self.stop.store(true, Ordering::Release);
         self.queue.close();
         let resources_result = match &mut self.process_resources {
@@ -184,7 +186,7 @@ impl EventPump {
             ProcessResourcesRuntime::Unavailable { .. } => Ok(()),
         };
         let terminal_result = self.terminal.join();
-        let client_result = self.client.join();
+        let client_result = self.client.join().await;
         resources_result.and(terminal_result).and(client_result)
     }
 }
@@ -222,7 +224,8 @@ fn next_process_resource_request(
 #[derive(Default)]
 struct RuntimeQueue {
     state: Mutex<RuntimeQueueState>,
-    available: Condvar,
+    available: tokio::sync::Notify,
+    client_space: tokio::sync::Notify,
     space: Condvar,
 }
 
@@ -244,12 +247,27 @@ impl RuntimeQueue {
         self.push(event, stop, QueueLane::Terminal)
     }
 
-    fn push_client(&self, event: ClientEvent, stop: &AtomicBool) -> bool {
+    async fn push_client(&self, event: ClientEvent, stop: &AtomicBool) -> bool {
         let lane = match event {
             ClientEvent::ThreadTranscriptUpdated(_) => QueueLane::ClientData,
             _ => QueueLane::ClientControl,
         };
-        self.push(RuntimeEvent::Client(event), stop, lane)
+        loop {
+            let ready = self.client_space.notified();
+            {
+                let mut state = self.state.lock().unwrap();
+                if state.closed || stop.load(Ordering::Acquire) {
+                    return false;
+                }
+                let queue = lane.queue(&mut state);
+                if queue.len() < EVENT_QUEUE_CAPACITY {
+                    queue.push_back(RuntimeEvent::Client(event));
+                    self.available.notify_one();
+                    return true;
+                }
+            }
+            ready.await;
+        }
     }
 
     fn push_process_resources(&self, reading: ProcessResourcesReading, stop: &AtomicBool) -> bool {
@@ -317,36 +335,37 @@ impl RuntimeQueue {
         true
     }
 
-    fn recv(&self, timeout: Option<Duration>) -> Result<Option<RuntimeEvent>, io::Error> {
-        let mut state = self.state.lock().unwrap();
-        if let Some(timeout) = timeout {
-            let (next, wait) = self
-                .available
-                .wait_timeout_while(state, timeout, |state| state.is_empty())
-                .unwrap();
-            state = next;
-            if wait.timed_out() && state.is_empty() {
-                return Ok(None);
+    async fn recv(&self, timeout: Option<Duration>) -> Result<Option<RuntimeEvent>, io::Error> {
+        let receive = async {
+            loop {
+                let ready = self.available.notified();
+                {
+                    let mut state = self.state.lock().unwrap();
+                    if let Some(event) = state.pop() {
+                        self.space.notify_all();
+                        self.client_space.notify_one();
+                        return Ok(Some(event));
+                    }
+                    if state.closed {
+                        return Err(queue_closed());
+                    }
+                }
+                ready.await;
             }
-        } else {
-            state = self
-                .available
-                .wait_while(state, |state| state.is_empty())
-                .unwrap();
+        };
+        match timeout {
+            Some(timeout) => tokio::time::timeout(timeout, receive)
+                .await
+                .unwrap_or(Ok(None)),
+            None => receive.await,
         }
-
-        let event = state.pop();
-        self.space.notify_all();
-        if event.is_none() && state.closed {
-            return Err(queue_closed());
-        }
-        Ok(event)
     }
 
     fn close(&self) {
         let mut state = self.state.lock().unwrap();
         state.closed = true;
-        self.available.notify_all();
+        self.available.notify_one();
+        self.client_space.notify_one();
         self.space.notify_all();
     }
 }
@@ -398,16 +417,6 @@ fn mouse_kind(event: &RuntimeEvent) -> Option<MouseEventKind> {
 }
 
 impl RuntimeQueueState {
-    fn is_empty(&self) -> bool {
-        !self.termination_requested
-            && self.terminal.is_empty()
-            && self.client_control.is_empty()
-            && self.client_data.is_empty()
-            && self.process_resources.is_none()
-            && !self.tick_pending
-            && !self.closed
-    }
-
     fn pop(&mut self) -> Option<RuntimeEvent> {
         if std::mem::take(&mut self.termination_requested) {
             return Some(RuntimeEvent::TerminationRequested);

@@ -30,7 +30,7 @@ sha2 = { workspace = true }
 tar = { workspace = true }
 tcp-tunnel = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["io-std", "io-util", "macros", "sync"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "sync", "rt-multi-thread", "time"] }
 url = { workspace = true }
 ash-app-server-client = { workspace = true }
 ash-app-server-protocol = { workspace = true }

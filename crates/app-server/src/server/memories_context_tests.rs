@@ -14,7 +14,7 @@ use memories::Memories;
 use memories::MemoryReadMode;
 use memories::UpdateMemoryPolicyRequest;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automatic_memories_follow_session_projects_and_current_directory_grants() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
@@ -203,7 +203,10 @@ async fn automatic_memories_follow_session_projects_and_current_directory_grants
         ["chat-project", "dir", "profile", "project"]
     );
     assert_eq!(
-        scopes.scopes(&chat.session_id, &chat.thread_id).unwrap(),
+        scopes
+            .scopes(&chat.session_id, &chat.thread_id)
+            .await
+            .unwrap(),
         [
             MemoryScope::ChatProject {
                 project_id: project.clone()
@@ -242,6 +245,7 @@ async fn automatic_memories_follow_session_projects_and_current_directory_grants
     assert!(
         scopes
             .scopes(&chat.session_id, &chat.thread_id)
+            .await
             .unwrap()
             .is_empty()
     );
@@ -314,8 +318,9 @@ struct RevokingModel {
     invoked: std::sync::Mutex<Vec<String>>,
 }
 
+#[async_trait::async_trait]
 impl core_api::ModelService for RevokingModel {
-    fn context_budget(
+    async fn context_budget(
         &self,
         _: core_api::ModelSelection<'_>,
     ) -> Result<ash_core::ContextBudget, core_api::CoreError> {
@@ -326,70 +331,80 @@ impl core_api::ModelService for RevokingModel {
             ash_core::ContextCompactionLimit::Tokens(ash_core::ContextTokenCount::new(12_000)),
         ))
     }
-    fn input_token_measurement_capability(
+    async fn input_token_measurement_capability(
         &self,
         _: core_api::ModelSelection<'_>,
     ) -> Result<ash_core::ContextTokenMeasurementCapability, core_api::CoreError> {
         Ok(ash_core::ContextTokenMeasurementCapability::Remote)
     }
-    fn measure_input(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_core::ContextTokenMeasurementOutcome, core_api::CoreError> {
-        let mut measured = self.measured.lock().unwrap();
-        measured.push(serde_json::to_string(request).unwrap());
-        if measured.len() == 1 {
-            ash_async_utils::block_on(self.memories.update_policy(UpdateMemoryPolicyRequest {
-                command_id: CommandId::new("revoke-during-prepare").unwrap(),
-                scope: MemoryScope::Profile,
-                expected_revision: 1,
-                automatic_read: MemoryReadMode::Disabled,
-                model_write: memories::MemoryWriteMode::Disabled,
-            }))
-            .unwrap();
-        }
-        let count = if measured.len() == 1 { 12_000 } else { 1_000 };
-        Ok(ash_core::ContextTokenMeasurementOutcome::Measured(
-            ash_context_engine::ContextTokenMeasurement::exact(
-                ash_core::ContextTokenCount::new(count),
-                ash_context_engine::ContextTokenMeasurementSource::provider_preflight(
-                    "memory-test",
-                )
-                .unwrap(),
-            ),
-        ))
+    fn measure_input_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> core_api::MeasurementFuture<'a> {
+        Box::pin(async move {
+            let first = {
+                let mut measured = self.measured.lock().unwrap();
+                measured.push(serde_json::to_string(request).unwrap());
+                measured.len() == 1
+            };
+            if first {
+                self.memories
+                    .update_policy(UpdateMemoryPolicyRequest {
+                        command_id: CommandId::new("revoke-during-prepare").unwrap(),
+                        scope: MemoryScope::Profile,
+                        expected_revision: 1,
+                        automatic_read: MemoryReadMode::Disabled,
+                        model_write: memories::MemoryWriteMode::Disabled,
+                    })
+                    .await
+                    .unwrap();
+            }
+            let count = if first { 12_000 } else { 1_000 };
+            Ok(ash_core::ContextTokenMeasurementOutcome::Measured(
+                ash_context_engine::ContextTokenMeasurement::exact(
+                    ash_core::ContextTokenCount::new(count),
+                    ash_context_engine::ContextTokenMeasurementSource::provider_preflight(
+                        "memory-test",
+                    )
+                    .unwrap(),
+                ),
+            ))
+        })
     }
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ash_protocol::ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_protocol::ModelResponse, core_api::CoreError> {
-        self.invoked
-            .lock()
-            .unwrap()
-            .push(serde_json::to_string(request).unwrap());
-        let text = if request
-            .instructions
-            .as_deref()
-            .is_some_and(|text| text.contains("durable context checkpoint"))
-        {
-            "measured checkpoint"
-        } else {
-            "done"
-        };
-        Ok(ash_protocol::ModelResponse {
-            output: vec![ash_protocol::ResponseItem::Text(text.into())],
-            usage: None,
-            billing: None,
-            stop_reason: ash_protocol::StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ash_protocol::ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.invoked
+                .lock()
+                .unwrap()
+                .push(serde_json::to_string(request).unwrap());
+            let text = if request
+                .instructions
+                .as_deref()
+                .is_some_and(|text| text.contains("durable context checkpoint"))
+            {
+                "measured checkpoint"
+            } else {
+                "done"
+            };
+            Ok(ash_protocol::ModelResponse {
+                output: vec![ash_protocol::ResponseItem::Text(text.into())],
+                usage: None,
+                billing: None,
+                stop_reason: ash_protocol::StopReason::Completed,
+            })
         })
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memories_are_recollected_after_preflight_compaction_and_revocation() {
     let root = tempfile::tempdir().unwrap();
     let memories = Arc::new(Memories::new(Arc::new(
@@ -571,7 +586,7 @@ fn enabled_memories(path: &std::path::Path) -> Arc<ash_config::ConfigStore> {
     config
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
     let root = tempfile::tempdir().unwrap();
     let config = enabled_memories(root.path());
@@ -604,7 +619,7 @@ async fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
     let session = created.session_id;
     let thread = created.thread_id;
     assert_eq!(
-        scopes.scopes(&session, &thread).unwrap(),
+        scopes.scopes(&session, &thread).await.unwrap(),
         [MemoryScope::Profile]
     );
     for (id, enabled) in [("off", false), ("on", true)] {
@@ -625,12 +640,13 @@ async fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
             })
             .unwrap();
         assert_eq!(
-            scopes.scopes(&session, &thread).unwrap().is_empty(),
+            scopes.scopes(&session, &thread).await.unwrap().is_empty(),
             !enabled
         );
         assert_eq!(
             scopes
                 .available_scopes(SessionAccess::Workspace, &session, &thread)
+                .await
                 .unwrap(),
             [MemoryScope::Profile]
         );

@@ -21,7 +21,7 @@ use std::time::Duration;
 impl super::AppServer {
     /// One-shot profile operations. Only authenticated editor hosts can manage
     /// product-bound archives. No path, executable or download URL is supplied by a client.
-    pub(super) fn agent_tools(
+    pub(super) async fn agent_tools(
         &self,
         connection: &ConnectionState,
         update: Option<AgentToolsUpdateParams>,
@@ -74,7 +74,7 @@ impl super::AppServer {
                     let client = ReqwestHttpClient::with_network(network).map_err(|_| {
                         RpcError::new(-32010, AppServerErrorName::CoreOperationFailed)
                     })?;
-                    tool.reinstall(&client).map_err(unavailable)?;
+                    tool.reinstall(&client).await.map_err(unavailable)?;
                 }
             }
         }

@@ -296,18 +296,20 @@ impl Shared {
                     );
                     return;
                 }
-                thread::spawn(move || {
-                    let id = call.cell_id.clone();
-                    let call_id = call.runtime_tool_call_id.clone();
-                    let result =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match invoker {
-                            Some(invoker) => invoker.invoke(call),
-                            None => Err("Code Mode cell is closed".into()),
-                        }))
-                        .unwrap_or_else(|_| Err("Code Mode tool callback panicked".into()));
-                    shared.complete(id, call_id, result);
+                let id = call.cell_id.clone();
+                let call_id = call.runtime_tool_call_id.clone();
+                let reply = ash_code_mode_protocol::ToolCompletion::new(move |result| {
                     shared.workers.fetch_sub(1, Ordering::AcqRel);
+                    shared.complete(id, call_id, result);
                 });
+                if let Some(invoker) = invoker {
+                    // A failed adapter must not stop the host reader or strand the promise.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        invoker.invoke(call, reply);
+                    }));
+                } else {
+                    reply.complete(Err("Code Mode cell is closed".into()));
+                }
             }
             HostToClient::Notification(notification) => {
                 let invoker = self

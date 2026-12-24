@@ -15,7 +15,12 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-type Operation = fn(&Client<'_>, &CancellationToken) -> Result<(), RequestError>;
+type Operation = for<'a> fn(
+    &'a Client<'a>,
+    &'a CancellationToken,
+) -> std::pin::Pin<
+    Box<dyn Future<Output = Result<(), RequestError>> + Send + 'a>,
+>;
 
 fn turn_query() -> BTreeMap<String, Vec<String>> {
     BTreeMap::from([("thread-1".into(), vec!["turn-1".into()])])
@@ -29,8 +34,8 @@ fn task_query() -> Vec<TaskUsageThread> {
     }]
 }
 
-#[test]
-fn status_and_decode_errors_never_include_upstream_content() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_and_decode_errors_never_include_upstream_content() {
     for (status, body, expected) in [
         (401, "secret credential", RequestError::HttpStatus(401)),
         (429, "private quota detail", RequestError::HttpStatus(429)),
@@ -53,6 +58,7 @@ fn status_and_decode_errors_never_include_upstream_content() {
         let error = Client::new(&client, &target, RouteStyle::ChatGpt)
             .unwrap()
             .read_rate_limits(&CancellationSource::new().token())
+            .await
             .unwrap_err();
         assert_eq!(error, expected);
         assert!(!format!("{error:?} {error}").contains(body));
@@ -60,8 +66,8 @@ fn status_and_decode_errors_never_include_upstream_content() {
     }
 }
 
-#[test]
-fn cancellation_prevents_a_request_and_transport_errors_are_redacted() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_prevents_a_request_and_transport_errors_are_redacted() {
     let client = Transport {
         response: Err(ClientError::Transport("Bearer secret".into())),
         requests: Mutex::new(Vec::new()),
@@ -71,12 +77,14 @@ fn cancellation_prevents_a_request_and_transport_errors_are_redacted() {
     let cancelled = CancellationSource::new();
     cancelled.cancel();
     assert_eq!(
-        backend.read_rate_limits(&cancelled.token()),
+        backend.read_rate_limits(&cancelled.token()).await,
         Err(RequestError::Cancelled)
     );
     assert!(client.requests.lock().unwrap().is_empty());
     assert_eq!(
-        backend.read_rate_limits(&CancellationSource::new().token()),
+        backend
+            .read_rate_limits(&CancellationSource::new().token())
+            .await,
         Err(RequestError::Transport)
     );
 }
@@ -100,85 +108,113 @@ fn ambiguous_or_unsecured_base_urls_are_rejected_before_sending_credentials() {
     assert!(client.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() {
     let operations: &[(&str, HttpMethod, &str, Operation)] = &[
         (
             "accounts/check",
             HttpMethod::Get,
             r#"{"accounts":[]}"#,
-            |backend, token| backend.read_accounts(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.read_accounts(token).await.map(|_| ()) })
+            },
         ),
         (
             "profiles/me",
             HttpMethod::Get,
             r#"{"stats":{}}"#,
-            |backend, token| backend.read_account_profile(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.read_account_profile(token).await.map(|_| ()) })
+            },
         ),
         ("config/bundle", HttpMethod::Get, "{}", |backend, token| {
-            backend.read_config_bundle(token).map(|_| ())
+            Box::pin(async move { backend.read_config_bundle(token).await.map(|_| ()) })
         }),
         ("settings/user", HttpMethod::Get, "{}", |backend, token| {
-            backend.read_user_settings(token).map(|_| ())
+            Box::pin(async move { backend.read_user_settings(token).await.map(|_| ()) })
         }),
         (
             "workspace-messages",
             HttpMethod::Get,
             r#"{"messages":[]}"#,
-            |backend, token| backend.list_workspace_messages(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.list_workspace_messages(token).await.map(|_| ()) })
+            },
         ),
         (
             "rate-limit-reset-credits",
             HttpMethod::Get,
             r#"{"credits":[],"available_count":0}"#,
-            |backend, token| backend.list_reset_credits(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.list_reset_credits(token).await.map(|_| ()) })
+            },
         ),
         (
             "rate-limit-reset-credits/consume",
             HttpMethod::Post,
             r#"{"code":"reset","windows_reset":2}"#,
             |backend, token| {
-                backend
-                    .consume_reset_credit("request-1", ResetCreditSelection::Available, token)
-                    .map(|_| ())
+                Box::pin(async move {
+                    backend
+                        .consume_reset_credit("request-1", ResetCreditSelection::Available, token)
+                        .await
+                        .map(|_| ())
+                })
             },
         ),
         (
             "usage",
             HttpMethod::Get,
             r#"{"plan_type":"plus"}"#,
-            |backend, token| backend.read_rate_limit_status(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.read_rate_limit_status(token).await.map(|_| ()) })
+            },
         ),
         (
             "usage",
             HttpMethod::Get,
             r#"{"plan_type":"plus"}"#,
-            |backend, token| backend.read_rate_limits_with_reserve(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move {
+                    backend
+                        .read_rate_limits_with_reserve(token)
+                        .await
+                        .map(|_| ())
+                })
+            },
         ),
         (
             "tasks/list",
             HttpMethod::Get,
             r#"{"items":[]}"#,
             |backend, token| {
-                backend
-                    .list_tasks(&TaskListQuery::default(), token)
-                    .map(|_| ())
+                Box::pin(async move {
+                    backend
+                        .list_tasks(&TaskListQuery::default(), token)
+                        .await
+                        .map(|_| ())
+                })
             },
         ),
         (
             "tasks/task-1",
             HttpMethod::Get,
             r#"{"task":{"id":"task-1","title":"Task","archived":false,"external_pull_requests":[]}}"#,
-            |backend, token| backend.read_task("task-1", token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.read_task("task-1", token).await.map(|_| ()) })
+            },
         ),
         (
             "tasks/task-1/turns/turn-1/sibling_turns",
             HttpMethod::Get,
             r#"{"sibling_turns":[]}"#,
             |backend, token| {
-                backend
-                    .list_sibling_turns("task-1", "turn-1", token)
-                    .map(|_| ())
+                Box::pin(async move {
+                    backend
+                        .list_sibling_turns("task-1", "turn-1", token)
+                        .await
+                        .map(|_| ())
+                })
             },
         ),
         (
@@ -186,38 +222,60 @@ fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() 
             HttpMethod::Post,
             r#"{"task":{"id":"task-1"}}"#,
             |backend, token| {
-                backend
-                    .create_task(json!({"input_items":[]}).as_object().unwrap(), token)
-                    .map(|_| ())
+                Box::pin(async move {
+                    backend
+                        .create_task(json!({"input_items":[]}).as_object().unwrap(), token)
+                        .await
+                        .map(|_| ())
+                })
             },
         ),
         (
             "usage/thread_usage/query",
             HttpMethod::Post,
             r#"{"threads":[]}"#,
-            |backend, token| backend.read_thread_usage(&["thread-1"], token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move {
+                    backend
+                        .read_thread_usage(&["thread-1"], token)
+                        .await
+                        .map(|_| ())
+                })
+            },
         ),
         (
             "usage/thread_usage/query_v2",
             HttpMethod::Post,
             r#"{"threads":[]}"#,
-            |backend, token| backend.read_task_usage(&task_query(), token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move {
+                    backend
+                        .read_task_usage(&task_query(), token)
+                        .await
+                        .map(|_| ())
+                })
+            },
         ),
         (
             "usage/thread-estimates/query",
             HttpMethod::Post,
             r#"{"threads":[]}"#,
             |backend, token| {
-                backend
-                    .query_chatgpt_turn_costs(&turn_query(), token)
-                    .map(|_| ())
+                Box::pin(async move {
+                    backend
+                        .query_chatgpt_turn_costs(&turn_query(), token)
+                        .await
+                        .map(|_| ())
+                })
             },
         ),
         (
             "usage/plan_limit_history",
             HttpMethod::Get,
             r#"{"coverage_complete":false,"periods":[]}"#,
-            |backend, token| backend.read_plan_limit_history(token).map(|_| ()),
+            |backend, token| {
+                Box::pin(async move { backend.read_plan_limit_history(token).await.map(|_| ()) })
+            },
         ),
     ];
     for (route, prefix) in [
@@ -229,7 +287,9 @@ fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() 
             let client = Transport::response(200, body);
             let backend = Client::new(&client, &target, route).unwrap();
             let token = CancellationSource::new().token();
-            run(&backend, &token).unwrap_or_else(|error| panic!("{path}: {error}"));
+            run(&backend, &token)
+                .await
+                .unwrap_or_else(|error| panic!("{path}: {error}"));
             {
                 let requests = client.requests.lock().unwrap();
                 assert_eq!(requests.len(), 1, "{path}");
@@ -259,7 +319,7 @@ fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() 
             let cancelled = CancellationSource::new();
             cancelled.cancel();
             assert_eq!(
-                run(&backend, &cancelled.token()),
+                run(&backend, &cancelled.token()).await,
                 Err(RequestError::Cancelled),
                 "{path}"
             );
@@ -267,7 +327,7 @@ fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() 
             for status in [302, 401, 429, 503] {
                 let client = Transport::response(status, "private account response");
                 let backend = Client::new(&client, &target, route).unwrap();
-                let error = run(&backend, &token).unwrap_err();
+                let error = run(&backend, &token).await.unwrap_err();
                 assert_eq!(error, RequestError::HttpStatus(status), "{path}");
                 assert!(!format!("{error:?} {error}").contains("private"));
                 assert_eq!(client.requests.lock().unwrap().len(), 1);
@@ -276,7 +336,7 @@ fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() 
                 let client = Transport::response(200, "<html>private</html>");
                 let backend = Client::new(&client, &target, route).unwrap();
                 assert_eq!(
-                    run(&backend, &token),
+                    run(&backend, &token).await,
                     Err(RequestError::InvalidResponse),
                     "{path}"
                 );
@@ -285,21 +345,33 @@ fn business_endpoints_use_both_routes_auth_cancellation_and_redacted_failures() 
     }
 }
 
-#[test]
-fn cancellation_after_dispatch_does_not_turn_a_write_into_a_retry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_after_dispatch_does_not_turn_a_write_into_a_retry() {
     struct CancellingClient {
         source: CancellationSource,
         requests: Mutex<Vec<ClientRequest>>,
     }
     impl OperationClient for CancellingClient {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            self.source.cancel();
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                br#"{"task":{"id":"task-1"}}"#.to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ::client::ClientRequest,
+            _: &'a ::client::CancellationToken,
+            sink: Option<&'a mut dyn ::client::OperationStreamSink>,
+        ) -> ::client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(::client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                self.requests.lock().unwrap().push(request.clone());
+                self.source.cancel();
+                Ok(ClientResponse::new(
+                    200,
+                    Vec::new(),
+                    br#"{"task":{"id":"task-1"}}"#.to_vec(),
+                ))
+            })
         }
     }
     let client = CancellingClient {
@@ -309,10 +381,12 @@ fn cancellation_after_dispatch_does_not_turn_a_write_into_a_retry() {
     let target = target(BASE_URL);
     let backend = Client::new(&client, &target, RouteStyle::ChatGpt).unwrap();
     assert_eq!(
-        backend.create_task(
-            json!({"input_items":[]}).as_object().unwrap(),
-            &client.source.token()
-        ),
+        backend
+            .create_task(
+                json!({"input_items":[]}).as_object().unwrap(),
+                &client.source.token()
+            )
+            .await,
         Err(RequestError::Cancelled)
     );
     assert_eq!(client.requests.lock().unwrap().len(), 1);

@@ -27,6 +27,7 @@ pub(crate) use calibration::calibrated_budget;
 pub(crate) use calibration::next_context_calibrations;
 pub(crate) use compaction::CHECKPOINT_ID_BYTES;
 pub(crate) use compaction::CHECKPOINT_ID_PREFIX;
+pub use compaction::CompactionUsageRecorder;
 pub use compaction::ContextCompactionRequest;
 pub use compaction::ContextCompactionResult;
 pub use compaction::ContextCompactionService;

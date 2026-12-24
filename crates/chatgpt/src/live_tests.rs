@@ -4,7 +4,7 @@ use ash_client::ClientRequest;
 use ash_client::OperationClient;
 use ash_client::RetryPolicy;
 use ash_http_client::HttpHeader;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_secrets::MemorySecretStore;
 use sha2::Digest;
 use std::sync::Arc;
@@ -15,12 +15,14 @@ use zeroize::Zeroizing;
 const TEST_MODEL: &str = "gpt-5.6-luna";
 const TEST_EFFORT: &str = "low";
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Reads real ChatGPT quota with existing Codex auth; no model call, refresh, or writes"]
-fn live_codex_usage_is_read_only() {
+async fn live_codex_usage_is_read_only() {
     let home = super::codex_home().expect("Codex home must resolve");
     let before = auth_digest(&home);
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = Arc::new(AshClient::new(Arc::new(
+        ReqwestHttpClient::with_config(Default::default()).unwrap(),
+    )));
     let auth = ChatGptOAuth::with_client(
         home.clone(),
         Arc::new(MemorySecretStore::default()),
@@ -29,16 +31,19 @@ fn live_codex_usage_is_read_only() {
     );
     let credential = auth
         .load_credential()
+        .await
         .expect("Codex auth must be readable")
         .expect("an existing Codex login is required");
     let account_id = credential
         .account_id
         .as_deref()
         .expect("ChatGPT account identity is required");
-    let result = super::ChatGptAccount::new(auth).read_rate_limits(
-        account_id,
-        &ash_async_utils::CancellationSource::new().token(),
-    );
+    let result = super::ChatGptAccount::new(auth)
+        .read_rate_limits(
+            account_id,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await;
     assert!(
         before == auth_digest(&home),
         "source auth.json changed during quota query"
@@ -57,12 +62,14 @@ fn live_codex_usage_is_read_only() {
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Uses the user's existing Codex subscription: Luna / low only, no refresh or writes"]
-fn live_codex_auth_is_read_only_and_luna_low_completes() {
+async fn live_codex_auth_is_read_only_and_luna_low_completes() {
     let home = super::codex_home().expect("Codex home must resolve");
     let before = auth_digest(&home);
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = Arc::new(AshClient::new(Arc::new(
+        ReqwestHttpClient::with_config(Default::default()).unwrap(),
+    )));
     let runtime = ChatGptOAuth::with_client(
         home.clone(),
         Arc::new(MemorySecretStore::default()),
@@ -71,6 +78,7 @@ fn live_codex_auth_is_read_only_and_luna_low_completes() {
     );
     let target = runtime
         .api_target()
+        .await
         .expect("an unexpired Codex ChatGPT login is required; update it in Codex if expired")
         .into_api_target();
     let mut headers = target.headers().to_vec();
@@ -93,6 +101,7 @@ fn live_codex_auth_is_read_only_and_luna_low_completes() {
     .unwrap();
     let response = client
         .execute(&request)
+        .await
         .expect("Luna / low request must complete without an automatic retry");
     // Never include response bodies, raw credentials, or authorization headers in failures.
     assert!(
@@ -129,9 +138,9 @@ fn live_codex_auth_is_read_only_and_luna_low_completes() {
 
 /// Returns transport SDP only; this does not prove model authorization or a usable voice session.
 /// The caller owns the peer and must close it after reading the answer.
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Creates one real subscription voice call using caller-provided silent SDP; no auth refresh or writes"]
-fn live_codex_voice_call_accepts_silent_webrtc_offer() {
+async fn live_codex_voice_call_accepts_silent_webrtc_offer() {
     let offer_path = std::env::var_os("ASH_TEST_VOICE_OFFER")
         .expect("a caller-owned WebRTC offer file is required");
     let answer_path = std::env::var_os("ASH_TEST_VOICE_ANSWER")
@@ -149,7 +158,9 @@ fn live_codex_voice_call_accepts_silent_webrtc_offer() {
         .expect("answer destination must be new and writable");
     let home = super::codex_home().expect("Codex home must resolve");
     let before = auth_digest(&home);
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = Arc::new(AshClient::new(Arc::new(
+        ReqwestHttpClient::with_config(Default::default()).unwrap(),
+    )));
     let auth = ChatGptOAuth::with_client(
         home.clone(),
         Arc::new(MemorySecretStore::default()),
@@ -158,6 +169,7 @@ fn live_codex_voice_call_accepts_silent_webrtc_offer() {
     );
     let target = auth
         .api_target()
+        .await
         .expect("an unexpired Codex login is required; refresh it in Codex if necessary")
         .into_api_target();
     let mut headers = target.headers().to_vec();
@@ -185,6 +197,7 @@ fn live_codex_voice_call_accepts_silent_webrtc_offer() {
     .unwrap();
     let response = client
         .execute(&request)
+        .await
         .expect("voice handshake transport must complete");
     assert!(
         before == auth_digest(&home),
@@ -216,9 +229,9 @@ fn auth_digest(home: &std::path::Path) -> Option<[u8; 32]> {
     }
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Sends caller-provided synthetic PCM to the ChatGPT dictation stream; no microphone or auth writes"]
-fn live_codex_subscription_dictation_transcribes_synthetic_audio() {
+async fn live_codex_subscription_dictation_transcribes_synthetic_audio() {
     let (language, marker) = match std::env::var("ASH_TEST_DICTATION_LANGUAGE").as_deref() {
         Ok("zh") => ("zh", "语音输入"),
         Ok("en") | Err(_) => ("en", "coding assistant"),
@@ -233,14 +246,18 @@ fn live_codex_subscription_dictation_transcribes_synthetic_audio() {
         .collect::<Vec<_>>();
     let home = super::codex_home().unwrap();
     let before = auth_digest(&home);
-    let client = Arc::new(AshClient::new(Arc::new(UreqHttpClient::new().unwrap())));
+    let client = Arc::new(AshClient::new(Arc::new(
+        ReqwestHttpClient::with_config(Default::default()).unwrap(),
+    )));
     let auth = ChatGptOAuth::with_client(
         home.clone(),
         Arc::new(MemorySecretStore::default()),
         client,
         super::ChatGptAuthManagement::Codex,
     );
-    let dictation = super::ChatGptDictation::new(auth).expect("Codex dictation admission required");
+    let dictation = super::ChatGptDictation::new(auth)
+        .await
+        .expect("Codex dictation admission required");
     let network =
         ash_http_client::OutboundNetworkSnapshot::new(ash_http_client::HttpClientConfig::new())
             .unwrap();

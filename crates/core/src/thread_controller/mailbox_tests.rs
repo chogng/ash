@@ -12,10 +12,11 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queued_executions_capture_their_own_trace_context() {
     use opentelemetry::Context;
     use opentelemetry::trace::{
@@ -32,9 +33,13 @@ async fn queued_executions_capture_their_own_trace_context() {
     let (tx, rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("blocker").unwrap(), move |_| {
-            release_rx.recv().unwrap();
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("blocker").unwrap(),
+            move |_| async move {
+                release_rx.recv().unwrap();
+            },
+        )
         .await
         .unwrap();
     for id in 1..=2 {
@@ -51,7 +56,7 @@ async fn queued_executions_capture_their_own_trace_context() {
             .enqueue(
                 &thread_id,
                 &TurnId::new(format!("turn-{id}")).unwrap(),
-                move |_| {
+                move |_| async move {
                     tx.send(Context::current().span().span_context().clone())
                         .unwrap();
                 },
@@ -61,10 +66,14 @@ async fn queued_executions_capture_their_own_trace_context() {
         drop(guard);
     }
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("untraced").unwrap(), move |_| {
-            tx.send(Context::current().span().span_context().clone())
-                .unwrap();
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("untraced").unwrap(),
+            move |_| async move {
+                tx.send(Context::current().span().span_context().clone())
+                    .unwrap();
+            },
+        )
         .await
         .unwrap();
     release_tx.send(()).unwrap();
@@ -76,7 +85,7 @@ async fn queued_executions_capture_their_own_trace_context() {
     assert!(!rx.recv_timeout(Duration::from_secs(5)).unwrap().is_valid());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn idle_lane_evicts_projection_and_a_later_load_gets_a_new_incarnation() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -105,9 +114,11 @@ async fn idle_lane_evicts_projection_and_a_later_load_gets_a_new_incarnation() {
     let (completed_tx, completed_rx) = mpsc::channel();
 
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("turn").unwrap(), move |_| {
-            completed_tx.send(()).unwrap()
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("turn").unwrap(),
+            move |_| async move { completed_tx.send(()).unwrap() },
+        )
         .await
         .unwrap();
     completed_rx.recv_timeout(Duration::from_secs(1)).unwrap();
@@ -126,7 +137,7 @@ async fn idle_lane_evicts_projection_and_a_later_load_gets_a_new_incarnation() {
     assert_eq!(threads.read_thread(&thread_id).await.unwrap().title, "test");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queued_work_from_a_stale_incarnation_is_rejected() {
     let loaded_threads = Arc::new(LoadedThreads::new(Arc::new(InMemoryThreadStore::default())));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -145,7 +156,7 @@ async fn queued_work_from_a_stale_incarnation_is_rejected() {
         .enqueue(
             &thread_id,
             &TurnId::new("first").unwrap(),
-            move |execution| {
+            move |execution| async move {
                 entered_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 stale_context_tx.send(execution.check_current()).unwrap();
@@ -156,9 +167,11 @@ async fn queued_work_from_a_stale_incarnation_is_rejected() {
     entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     let stale_ran_in_task = stale_ran.clone();
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("stale").unwrap(), move |_| {
-            stale_ran_in_task.store(true, Ordering::Relaxed)
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("stale").unwrap(),
+            move |_| async move { stale_ran_in_task.store(true, Ordering::Relaxed) },
+        )
         .await
         .unwrap();
 
@@ -177,7 +190,7 @@ async fn queued_work_from_a_stale_incarnation_is_rejected() {
     assert!(!stale_ran.load(Ordering::Relaxed));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_thread_is_fifo_and_rejects_work_beyond_its_bounded_backlog() {
     let loaded_threads = Arc::new(LoadedThreads::new(Arc::new(InMemoryThreadStore::default())));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -192,24 +205,32 @@ async fn one_thread_is_fifo_and_rejects_work_beyond_its_bounded_backlog() {
     let order = Arc::new(Mutex::new(Vec::new()));
     let first_order = order.clone();
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("first").unwrap(), move |_| {
-            entered_tx.send(()).unwrap();
-            release_rx.recv().unwrap();
-            first_order.lock().unwrap().push("first");
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("first").unwrap(),
+            move |_| async move {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                first_order.lock().unwrap().push("first");
+            },
+        )
         .await
         .unwrap();
     entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     let second_order = order.clone();
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("second").unwrap(), move |_| {
-            second_order.lock().unwrap().push("second");
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("second").unwrap(),
+            move |_| async move {
+                second_order.lock().unwrap().push("second");
+            },
+        )
         .await
         .unwrap();
 
     assert!(matches!(
-        mailboxes.enqueue(&thread_id, &TurnId::new("third").unwrap(), |_| {}).await,
+        mailboxes.enqueue(&thread_id, &TurnId::new("third").unwrap(), |_| async {}).await,
         Err(CoreError::Execution(message)) if message.contains("mailbox is full")
     ));
     release_tx.send(()).unwrap();
@@ -219,7 +240,7 @@ async fn one_thread_is_fifo_and_rejects_work_beyond_its_bounded_backlog() {
     assert_eq!(*order.lock().unwrap(), ["first", "second"]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repeated_turn_wakeup_preserves_the_running_operation_and_its_cancellation() {
     let loaded_threads = Arc::new(LoadedThreads::new(Arc::new(InMemoryThreadStore::default())));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -233,7 +254,7 @@ async fn repeated_turn_wakeup_preserves_the_running_operation_and_its_cancellati
     let (context_tx, context_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     mailboxes
-        .enqueue(&thread_id, &turn_id, move |execution| {
+        .enqueue(&thread_id, &turn_id, move |execution| async move {
             context_tx.send(execution).unwrap();
             release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         })
@@ -243,7 +264,7 @@ async fn repeated_turn_wakeup_preserves_the_running_operation_and_its_cancellati
     let duplicate_ran = Arc::new(AtomicBool::new(false));
     let duplicate = duplicate_ran.clone();
     mailboxes
-        .enqueue(&thread_id, &turn_id, move |execution| {
+        .enqueue(&thread_id, &turn_id, move |execution| async move {
             if execution.check_current().is_ok() {
                 duplicate.store(true, Ordering::SeqCst);
             }
@@ -264,7 +285,7 @@ async fn repeated_turn_wakeup_preserves_the_running_operation_and_its_cancellati
     assert!(!duplicate_ran.load(Ordering::SeqCst));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_repeated_turn_enqueue_keeps_the_original_cancellation_handle() {
     let loaded_threads = Arc::new(LoadedThreads::new(Arc::new(InMemoryThreadStore::default())));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -278,7 +299,7 @@ async fn failed_repeated_turn_enqueue_keeps_the_original_cancellation_handle() {
     let (context_tx, context_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     mailboxes
-        .enqueue(&thread_id, &turn_id, move |execution| {
+        .enqueue(&thread_id, &turn_id, move |execution| async move {
             context_tx.send(execution).unwrap();
             release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         })
@@ -286,10 +307,16 @@ async fn failed_repeated_turn_enqueue_keeps_the_original_cancellation_handle() {
         .unwrap();
     let running = context_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("queued").unwrap(), |_| {})
+        .enqueue(
+            &thread_id,
+            &TurnId::new("queued").unwrap(),
+            |_| async move {},
+        )
         .await
         .unwrap();
-    let rejected = mailboxes.enqueue(&thread_id, &turn_id, |_| {}).await;
+    let rejected = mailboxes
+        .enqueue(&thread_id, &turn_id, |_| async move {})
+        .await;
     mailboxes.cancel(&thread_id, &turn_id);
     let cancelled = running.cancellation().is_cancelled();
     release_tx.send(()).unwrap();
@@ -302,7 +329,7 @@ async fn failed_repeated_turn_enqueue_keeps_the_original_cancellation_handle() {
     assert!(cancelled);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_latest_queued_wakeup_for_a_turn_runs() {
     let loaded_threads = Arc::new(LoadedThreads::new(Arc::new(InMemoryThreadStore::default())));
     let thread_id = ThreadId::new("thread").unwrap();
@@ -315,10 +342,14 @@ async fn only_the_latest_queued_wakeup_for_a_turn_runs() {
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     mailboxes
-        .enqueue(&thread_id, &TurnId::new("blocker").unwrap(), move |_| {
-            entered_tx.send(()).unwrap();
-            release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        })
+        .enqueue(
+            &thread_id,
+            &TurnId::new("blocker").unwrap(),
+            move |_| async move {
+                entered_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            },
+        )
         .await
         .unwrap();
     entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
@@ -329,7 +360,7 @@ async fn only_the_latest_queued_wakeup_for_a_turn_runs() {
             .enqueue(
                 &thread_id,
                 &TurnId::new("turn").unwrap(),
-                move |execution| {
+                move |execution| async move {
                     if execution.check_current().is_ok() {
                         recorded.lock().unwrap().push(wakeup);
                     }

@@ -1,11 +1,11 @@
 use super::*;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference() {
     let model = Arc::new(RecordingModel::default());
-    let server = server_with_model(model.clone());
+    let server = server_with_model(model.clone()).await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let bytes = include_bytes!("../../utils/audio/tests/fixtures/tone.wav");
     let started = call(
         &server,
@@ -14,7 +14,8 @@ async fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference()
             "jsonrpc":"2.0", "id":2, "method":"attachment/upload/start",
             "params":{"mediaType":"wav","encodedBytes":bytes.len()}
         }),
-    );
+    )
+    .await;
     let upload_id = started["result"]["uploadId"]
         .as_str()
         .expect("audio upload must start");
@@ -26,7 +27,7 @@ async fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference()
                 "jsonrpc":"2.0", "id":10 + index, "method":"attachment/upload/write",
                 "params":{"uploadId":upload_id,"offset":index * 8192,"dataBase64":base64::engine::general_purpose::STANDARD.encode(chunk)}
             }),
-        );
+        ).await;
         assert_eq!(
             written["result"]["nextOffset"],
             index * 8192 + chunk.len(),
@@ -39,13 +40,13 @@ async fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference()
         serde_json::json!({
             "jsonrpc":"2.0", "id":20, "method":"attachment/upload/finish", "params":{"uploadId":upload_id}
         }),
-    );
+    ).await;
     let attachment = finished["result"]["attachment"].clone();
     assert_eq!(attachment["durationMs"], 1000, "{finished}");
     assert_eq!(attachment["mediaType"], "wav");
-    let session = create_session(&server, &mut connection, 30, "audio-session");
+    let session = create_session(&server, &mut connection, 30, "audio-session").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 31, "audio-thread", session_id, 1);
+    let thread = create_thread(&server, &mut connection, 31, "audio-thread", session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let response = call(
         &server,
@@ -57,7 +58,7 @@ async fn uploaded_audio_reaches_the_model_and_history_keeps_only_the_reference()
                 "input":[{"type":"text","text":"Listen"},{"type":"audioAttachment","attachment":attachment},{"type":"text","text":"Describe"}]
             }}
         }),
-    );
+    ).await;
     assert!(response.get("error").is_none(), "{response}");
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed).await;
     let snapshot = server

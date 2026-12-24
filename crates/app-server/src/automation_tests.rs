@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-fn create_run(
+async fn create_run(
     store: &AutomationStore,
     directory: &std::path::Path,
     session: AutomationSession,
@@ -23,18 +23,22 @@ fn create_run(
             "session":session, "schedule":{"type":"interval", "anchor":0, "minutes":60}}
     }))
     .unwrap();
-    store.write(&request, now).unwrap();
-    store.run_now("test", "manual", now).unwrap()
+    store.write(&request, now).await.unwrap();
+    store.run_now("test", "manual", now).await.unwrap()
 }
 
-#[test]
-fn automation_run_reads_return_current_state_and_reject_missing_or_invalid_ids() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automation_run_reads_return_current_state_and_reject_missing_or_invalid_ids() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(Arc::clone(&store));
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(Arc::clone(&store));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let mut run = create_run(&store, dir.path(), AutomationSession::New);
+    initialize(&server, &mut connection).await;
+    let mut run = create_run(&store, dir.path(), AutomationSession::New).await;
     for (request_id, status) in [
         (2, AutomationRunStatus::Pending),
         (3, AutomationRunStatus::Completed),
@@ -43,12 +47,12 @@ fn automation_run_reads_return_current_state_and_reject_missing_or_invalid_ids()
         if status.is_finished() {
             run.finished_at = Some(ash_automation::now().unwrap());
         }
-        store.observe(&run).unwrap();
+        store.observe(&run).await.unwrap();
         let response = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0", "id":request_id, "method":"automation/run/read", "params":{"runId":run.id}}),
-        );
+        ).await;
         assert_eq!(
             response["result"],
             serde_json::to_value(&run).unwrap(),
@@ -59,37 +63,42 @@ fn automation_run_reads_return_current_state_and_reject_missing_or_invalid_ids()
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":4, "method":"automation/run/read", "params":{"runId":"missing"}}),
-    );
+    ).await;
     assert_eq!(missing["error"]["message"], "AutomationNotFound");
     for (request_id, params) in [(5, json!({})), (6, json!({"runId":1}))] {
         let invalid = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0", "id":request_id, "method":"automation/run/read", "params":params}),
-        );
+        ).await;
         assert_eq!(invalid["error"]["message"], "InvalidParams");
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automation_session_deletion_stops_runs_even_before_first_observation() {
     for recorded in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let profile = tempfile::tempdir().unwrap();
-        let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
+        let store = Arc::new(
+            AutomationStore::open(&dir.path().join("state.db"))
+                .await
+                .unwrap(),
+        );
         let server = super::directory_test_server_with_model(
             profile.path(),
             dir.path(),
             Arc::new(super::AppServerInteractiveModel::default()),
         )
+        .await
         .with_tool_service(
             Arc::new(super::AppServerInteractiveTool),
             Arc::new(super::ShellTestPolicy),
         )
         .with_automation_store(Arc::clone(&store));
         let mut connection = server.connection();
-        super::initialize_directory_test_connection(&server, &mut connection);
-        let mut observed = create_run(&store, dir.path(), AutomationSession::New);
+        super::initialize_directory_test_connection(&server, &mut connection).await;
+        let mut observed = create_run(&store, dir.path(), AutomationSession::New).await;
         let deadline = Instant::now() + Duration::from_secs(5);
         while observed.status != AutomationRunStatus::NeedsInput && Instant::now() < deadline {
             observed = server
@@ -104,7 +113,7 @@ async fn automation_session_deletion_stops_runs_even_before_first_observation() 
             "{observed:?}"
         );
         if recorded {
-            store.observe(&observed).unwrap();
+            store.observe(&observed).await.unwrap();
         }
         let deleted = call(
             &server,
@@ -113,43 +122,50 @@ async fn automation_session_deletion_stops_runs_even_before_first_observation() 
                 "commandId":"delete", "sessionId":observed.session_id,
                 "request":{"type":"delete"}
             }}),
-        );
+        )
+        .await;
         assert_eq!(deleted["result"]["type"], "deleted", "{deleted}");
-        assert!(store.active_runs().unwrap().is_empty());
-        let stopped = store.runs("test", 50).unwrap().remove(0);
+        assert!(store.active_runs().await.unwrap().is_empty());
+        let stopped = store.runs("test", 50).await.unwrap().remove(0);
         assert_eq!(stopped.status, AutomationRunStatus::Stopped);
         assert!(stopped.finished_at.is_some());
         // A scheduler observation taken before deletion cannot revive the terminal run.
-        store.observe(&observed).unwrap();
-        assert!(store.active_runs().unwrap().is_empty());
-        assert_eq!(store.stop_run(&stopped.id).unwrap(), stopped);
+        store.observe(&observed).await.unwrap();
+        assert!(store.active_runs().await.unwrap().is_empty());
+        assert_eq!(store.stop_run(&stopped.id).await.unwrap(), stopped);
         let next = store
             .run_now("test", "next", ash_automation::now().unwrap())
+            .await
             .unwrap();
-        let stopping = store.stop_run(&next.id).unwrap();
+        let stopping = store.stop_run(&next.id).await.unwrap();
         let stopped = server
             .advance_automation_run(&stopping, ash_automation::now().unwrap())
             .await
             .unwrap();
-        store.observe(&stopped).unwrap();
+        store.observe(&stopped).await.unwrap();
         let deleted = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0", "id":3, "method":"automation/delete",
                 "params":{"id":"test", "expectedRevision":1}}),
-        );
+        )
+        .await;
         assert!(deleted.get("error").is_none(), "{deleted}");
     }
 }
 
-#[test]
-fn automation_session_deletion_stops_pending_continuations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automation_session_deletion_stops_pending_continuations() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(Arc::clone(&store));
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(Arc::clone(&store));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let session = super::create_session(&server, &mut connection, 2, "target");
+    initialize(&server, &mut connection).await;
+    let session = super::create_session(&server, &mut connection, 2, "target").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let run = create_run(
         &store,
@@ -158,7 +174,8 @@ fn automation_session_deletion_stops_pending_continuations() {
             session_id: ash_protocol::SessionId::new(session_id).unwrap(),
             thread_id: ash_protocol::ThreadId::new(session_id).unwrap(),
         },
-    );
+    )
+    .await;
     let now = ash_automation::now().unwrap();
     let mut unrelated_definition = run.definition.clone();
     unrelated_definition.session = AutomationSession::New;
@@ -173,8 +190,9 @@ fn automation_session_deletion_stops_pending_continuations() {
             },
             now,
         )
+        .await
         .unwrap();
-    let unrelated = store.run_now("unrelated", "unrelated", now).unwrap();
+    let unrelated = store.run_now("unrelated", "unrelated", now).await.unwrap();
     server.drain_notifications(&mut connection);
     let deleted = call(
         &server,
@@ -182,9 +200,10 @@ fn automation_session_deletion_stops_pending_continuations() {
         json!({"jsonrpc":"2.0", "jsonrpc":"2.0", "id":3, "method":"session/request", "params":{
             "commandId":"delete", "sessionId":session_id, "request":{"type":"delete"}
         }}),
-    );
+    )
+    .await;
     assert_eq!(deleted["result"]["type"], "deleted", "{deleted}");
-    assert_eq!(store.active_runs().unwrap(), vec![unrelated]);
+    assert_eq!(store.active_runs().await.unwrap(), vec![unrelated]);
     assert!(
         server
             .drain_notifications(&mut connection)
@@ -192,17 +211,19 @@ fn automation_session_deletion_stops_pending_continuations() {
             .any(|notification| notification.contains("\"method\":\"automation/changed\""))
     );
     assert_eq!(
-        store.stop_run(&run.id).unwrap().status,
+        store.stop_run(&run.id).await.unwrap().status,
         AutomationRunStatus::Stopped
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automation_missing_target_is_terminal_including_after_a_stop_request() {
     for stopping in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
-        let server = server();
+        let store = AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap();
+        let server = server().await;
         let mut run = create_run(
             &store,
             dir.path(),
@@ -210,31 +231,36 @@ async fn automation_missing_target_is_terminal_including_after_a_stop_request() 
                 session_id: ash_protocol::SessionId::new("deleted").unwrap(),
                 thread_id: ash_protocol::ThreadId::new("deleted").unwrap(),
             },
-        );
+        )
+        .await;
         // Also exercise a run whose target was already observed before it disappeared.
         if stopping {
             run.session_id = Some(ash_protocol::SessionId::new("deleted").unwrap());
             run.thread_id = Some(ash_protocol::ThreadId::new("deleted").unwrap());
-            store.observe(&run).unwrap();
-            run = store.stop_run(&run.id).unwrap();
+            store.observe(&run).await.unwrap();
+            run = store.stop_run(&run.id).await.unwrap();
         }
         let now = ash_automation::now().unwrap();
         let observed = server.advance_automation_run(&run, now).await.unwrap();
         assert_eq!(observed.status, AutomationRunStatus::Stopped);
         assert_eq!(observed.finished_at, Some(now));
-        store.observe(&observed).unwrap();
-        assert!(store.active_runs().unwrap().is_empty());
-        store.run_now("test", "next", now).unwrap();
+        store.observe(&observed).await.unwrap();
+        assert!(store.active_runs().await.unwrap().is_empty());
+        store.run_now("test", "next", now).await.unwrap();
     }
 }
 
-#[test]
-fn automation_preview_validates_rules_without_creating_plans_or_runs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automation_preview_validates_rules_without_creating_plans_or_runs() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(Arc::clone(&store));
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(Arc::clone(&store));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let result = call(
         &server,
         &mut connection,
@@ -242,14 +268,15 @@ fn automation_preview_validates_rules_without_creating_plans_or_runs() {
             "jsonrpc":"2.0", "id":2, "method":"automation/preview",
             "params":{"schedule":{"type":"interval","anchor":0,"minutes":60}}
         }),
-    );
+    )
+    .await;
     let times = result["result"]["occurrences"].as_array().unwrap();
     assert_eq!(times.len(), 3);
     assert_eq!(
         times[1].as_u64().unwrap() - times[0].as_u64().unwrap(),
         3_600_000
     );
-    assert!(store.list().unwrap().is_empty());
+    assert!(store.list().await.unwrap().is_empty());
     let invalid = call(
         &server,
         &mut connection,
@@ -257,19 +284,23 @@ fn automation_preview_validates_rules_without_creating_plans_or_runs() {
             "jsonrpc":"2.0", "id":3, "method":"automation/preview",
             "params":{"schedule":{"type":"weekly","timezone":"Invalid/Zone","weekdays":[1],"hour":9,"minute":0}}
         }),
-    );
+    ).await;
     assert_eq!(invalid["error"]["message"], "InvalidParams");
 }
 
-#[test]
-fn automation_commands_are_shared_across_connections_and_reject_stale_edits() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automation_commands_are_shared_across_connections_and_reject_stale_edits() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(store);
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(store);
     let mut first = server.connection();
     let mut second = server.connection();
-    initialize(&server, &mut first);
-    initialize(&server, &mut second);
+    initialize(&server, &mut first).await;
+    initialize(&server, &mut second).await;
     let params = json!({
         "commandId": "create", "id": "build", "expectedRevision": 0, "status": "paused",
         "definition": {"title": "Check build", "prompt": "Say hello", "directory": dir.path(),
@@ -279,13 +310,15 @@ fn automation_commands_are_shared_across_connections_and_reject_stale_edits() {
         &server,
         &mut first,
         json!({"jsonrpc":"2.0", "id":2, "method":"automation/write", "params":params}),
-    );
+    )
+    .await;
     assert_eq!(created["result"]["revision"], 1, "{created}");
     let list = call(
         &server,
         &mut second,
         json!({"jsonrpc":"2.0", "id":2, "method":"automation/list", "params":{}}),
-    );
+    )
+    .await;
     assert_eq!(list["result"]["automations"], json!([created["result"]]));
     let mut stale = params;
     stale["commandId"] = json!("stale");
@@ -293,19 +326,24 @@ fn automation_commands_are_shared_across_connections_and_reject_stale_edits() {
         &server,
         &mut second,
         json!({"jsonrpc":"2.0", "id":3, "method":"automation/write", "params":stale}),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "AutomationConflict");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(Arc::clone(&store));
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(Arc::clone(&store));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let now = ash_automation::now().unwrap();
-    let code = create_run(&store, dir.path(), AutomationSession::New);
+    let code = create_run(&store, dir.path(), AutomationSession::New).await;
     let mut definition = serde_json::to_value(&code.definition).unwrap();
     definition["session"] = json!({"type":"newChat"});
     definition["directory"] = json!("");
@@ -317,7 +355,8 @@ async fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":2, "method":"automation/write", "params":params}),
-    );
+    )
+    .await;
     assert_eq!(
         created["result"]["definition"]["session"]["type"], "newChat",
         "{created}"
@@ -328,7 +367,8 @@ async fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
             &mut connection,
             json!({"jsonrpc":"2.0", "id":request_id, "method":"automation/list",
                 "params":if include_chat { json!({"includeChat":true}) } else { json!({}) }}),
-        );
+        )
+        .await;
         assert_eq!(
             list["result"]["automations"].as_array().unwrap().len(),
             expected_count,
@@ -342,10 +382,11 @@ async fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":5, "method":"automation/write", "params":params}),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "InvalidParams");
 
-    let run = store.run_now("chat", "run-chat", now).unwrap();
+    let run = store.run_now("chat", "run-chat", now).await.unwrap();
     let started = server.advance_automation_run(&run, now).await.unwrap();
     let retry = server.advance_automation_run(&run, now).await.unwrap();
     assert_eq!(retry.session_id, started.session_id);
@@ -356,37 +397,43 @@ async fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":6, "method":"session/read", "params":{"sessionId":session_id}}),
-    );
+    ).await;
     let session = &saved["result"]["session"];
     assert_eq!(session["access"], "profile", "{saved}");
     assert!(session["executionTarget"].is_null(), "{saved}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
     scheduled_project_session("newChat").await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scheduled_code_links_the_project_without_a_folder() {
     scheduled_project_session("new").await;
 }
 
 async fn scheduled_project_session(kind: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
     let server = server()
+        .await
         .with_local_projects(&dir.path().join("projects.db"))
+        .await
         .unwrap()
         .with_automation_store(Arc::clone(&store));
     let mut host = server.product_host_connection();
-    initialize(&server, &mut host);
+    initialize(&server, &mut host).await;
     let project = call(
         &server,
         &mut host,
         json!({"jsonrpc":"2.0", "id":2, "method":"project/create",
         "params":{"commandId":"create-project","projectId":"brief","name":"Brief","description":""}}),
-    );
+    ).await;
     assert_eq!(
         project["result"]["project"]["projectId"], "brief",
         "{project}"
@@ -399,16 +446,16 @@ async fn scheduled_project_session(kind: &str) {
             "schedule":{"type":"interval","anchor":0,"minutes":60}}
     }});
     let mut client = server.connection();
-    initialize(&server, &mut client);
+    initialize(&server, &mut client).await;
     assert_eq!(
-        call(&server, &mut client, request.clone())["error"]["message"],
+        call(&server, &mut client, request.clone()).await["error"]["message"],
         "PermissionRequired"
     );
-    let created = call(&server, &mut host, request);
+    let created = call(&server, &mut host, request).await;
     assert_eq!(created["result"]["definition"]["model"], model, "{created}");
     assert_eq!(created["result"]["definition"]["reasoningEffort"], "high");
     let now = ash_automation::now().unwrap();
-    let run = store.run_now("chat", "run-chat", now).unwrap();
+    let run = store.run_now("chat", "run-chat", now).await.unwrap();
     let started = server.advance_automation_run(&run, now).await.unwrap();
     assert!(started.turn_id.is_some(), "{started:?}");
     let retry = server.advance_automation_run(&run, now).await.unwrap();
@@ -418,7 +465,8 @@ async fn scheduled_project_session(kind: &str) {
         &mut host,
         json!({"jsonrpc":"2.0", "id":4, "method":"project/read",
         "params":{"projectId":"brief"}}),
-    );
+    )
+    .await;
     assert_eq!(
         project["result"]["project"]["sessionIds"],
         json!([started.session_id]),
@@ -436,11 +484,15 @@ async fn scheduled_project_session(kind: &str) {
     );
 }
 
-#[test]
-fn code_only_clients_cannot_access_chat_plans_or_run_receipts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn code_only_clients_cannot_access_chat_plans_or_run_receipts() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(Arc::clone(&store));
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(Arc::clone(&store));
     let mut cli = server.connection();
     let initialized = call(
         &server,
@@ -449,10 +501,11 @@ fn code_only_clients_cannot_access_chat_plans_or_run_receipts() {
             "jsonrpc":"2.0", "id":1, "method":"initialize",
             "params":{"clientInfo":{"name":"ash-cli","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let now = ash_automation::now().unwrap();
-    let code = create_run(&store, dir.path(), AutomationSession::New);
+    let code = create_run(&store, dir.path(), AutomationSession::New).await;
     let mut definition = code.definition.clone();
     definition.session = AutomationSession::NewChat;
     definition.directory.clear();
@@ -467,17 +520,19 @@ fn code_only_clients_cannot_access_chat_plans_or_run_receipts() {
             },
             now,
         )
+        .await
         .unwrap();
-    let chat = store.run_now("chat", "chat-manual", now).unwrap();
+    let chat = store.run_now("chat", "chat-manual", now).await.unwrap();
 
     let mut request_id = 1;
-    let mut rpc = |method, params| {
+    let mut rpc = async |method, params| {
         request_id += 1;
         call(
             &server,
             &mut cli,
             json!({"jsonrpc":"2.0", "id":request_id, "method":method, "params":params}),
         )
+        .await
     };
     for (method, params) in [
         (
@@ -497,43 +552,49 @@ fn code_only_clients_cannot_access_chat_plans_or_run_receipts() {
         ("automation/run/read", json!({"runId":chat.id})),
         ("automation/stop", json!({"runId":chat.id})),
     ] {
-        let denied = rpc(method, params);
+        let denied = rpc(method, params).await;
         assert_eq!(denied["error"]["message"], "AutomationNotFound", "{denied}");
     }
-    assert_eq!(store.get_run(&chat.id).unwrap(), chat);
-    let catalogue = rpc("automation/list", json!({"includeChat":true}));
+    assert_eq!(store.get_run(&chat.id).await.unwrap(), chat);
+    let catalogue = rpc("automation/list", json!({"includeChat":true})).await;
     assert_eq!(
         catalogue["result"]["automations"].as_array().unwrap().len(),
         1
     );
-    let visible = rpc("automation/run/read", json!({"runId":code.id}));
+    let visible = rpc("automation/run/read", json!({"runId":code.id})).await;
     assert_eq!(visible["result"]["id"], code.id);
 
     let mut completed = chat;
     completed.status = AutomationRunStatus::Completed;
     completed.finished_at = Some(now);
-    store.observe(&completed).unwrap();
-    store.delete("chat", 1).unwrap();
-    let history = rpc("automation/runs", json!({"id":"chat", "limit":10}));
+    store.observe(&completed).await.unwrap();
+    store.delete("chat", 1).await.unwrap();
+    let history = rpc("automation/runs", json!({"id":"chat", "limit":10})).await;
     assert_eq!(history["result"]["runs"], json!([]));
-    let denied = rpc("automation/run/read", json!({"runId":completed.id}));
+    let denied = rpc("automation/run/read", json!({"runId":completed.id})).await;
     assert_eq!(denied["error"]["message"], "AutomationNotFound", "{denied}");
     let denied = rpc(
         "automation/run",
         json!({"id":"chat", "commandId":"chat-manual"}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "AutomationNotFound", "{denied}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automation_retry_reconciles_the_same_accepted_turn() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
     let server = super::directory_test_server(profile.path(), dir.path())
+        .await
         .with_automation_store(Arc::clone(&store));
     let mut connection = server.connection();
-    super::initialize_directory_test_connection(&server, &mut connection);
+    super::initialize_directory_test_connection(&server, &mut connection).await;
     let created = call(
         &server,
         &mut connection,
@@ -542,13 +603,13 @@ async fn automation_retry_reconciles_the_same_accepted_turn() {
             "definition":{"title":"Hello", "prompt":"Say hello", "directory":dir.path(), "session":{"type":"new"},
                 "schedule":{"type":"interval", "anchor":0, "minutes":60}}
         }}),
-    );
+    ).await;
     assert!(created.get("error").is_none(), "{created}");
     let dispatched = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":3, "method":"automation/run", "params":{"id":"hello", "commandId":"manual"}}),
-    );
+    ).await;
     let original: AutomationRun = serde_json::from_value(dispatched["result"].clone()).unwrap();
     let first = server
         .advance_automation_run(&original, ash_automation::now().unwrap())
@@ -578,20 +639,24 @@ async fn automation_retry_reconciles_the_same_accepted_turn() {
     assert!(observed.started_at <= observed.finished_at);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automation_stopped_before_dispatch_does_not_create_a_conversation() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
-    let server = server().with_automation_store(Arc::clone(&store));
+    let store = Arc::new(
+        AutomationStore::open(&dir.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
+    let server = server().await.with_automation_store(Arc::clone(&store));
     let now = ash_automation::now().unwrap();
     let request: ash_automation::AutomationWrite = serde_json::from_value(json!({
         "command_id": "create", "id": "stopped", "expected_revision": 0, "status": "paused",
         "definition": { "title": "Stopped", "prompt": "Must not run", "directory": dir.path(),
             "session": { "type": "new" }, "schedule": { "type": "interval", "anchor": 0, "minutes": 60 } }
     })).unwrap();
-    store.write(&request, now).unwrap();
-    let run = store.run_now("stopped", "manual", now).unwrap();
-    let stopping = store.stop_run(&run.id).unwrap();
+    store.write(&request, now).await.unwrap();
+    let run = store.run_now("stopped", "manual", now).await.unwrap();
+    let stopping = store.stop_run(&run.id).await.unwrap();
     let stopped = server.advance_automation_run(&stopping, now).await.unwrap();
     assert_eq!(stopped.status, AutomationRunStatus::Stopped);
     assert!(stopped.thread_id.is_none());
@@ -599,13 +664,17 @@ async fn automation_stopped_before_dispatch_does_not_create_a_conversation() {
     assert_eq!(stopped.finished_at, Some(now));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automation_uses_its_directory_after_another_profile_environment_opens() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let other_directory = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(crate::LocalProfileRuntime::open(profile.path()).unwrap());
-    let open = |directory: &std::path::Path| {
+    let runtime = Arc::new(
+        crate::LocalProfileRuntime::open(profile.path())
+            .await
+            .unwrap(),
+    );
+    let open = async |directory: &std::path::Path| {
         crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(&runtime))
@@ -616,10 +685,11 @@ async fn automation_uses_its_directory_after_another_profile_environment_opens()
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let automation_server = open(directory.path());
-    let _other_server = open(other_directory.path());
+    let automation_server = open(directory.path()).await;
+    let _other_server = open(other_directory.path()).await;
     let store = runtime.automation_store();
     let now = ash_automation::now().unwrap();
     let request: ash_automation::AutomationWrite = serde_json::from_value(json!({
@@ -627,8 +697,8 @@ async fn automation_uses_its_directory_after_another_profile_environment_opens()
         "definition": {"title": "Own directory", "prompt": "Say hello", "directory": directory.path(),
             "session": {"type": "new"}, "schedule": {"type": "interval", "anchor": 0, "minutes": 60}}
     })).unwrap();
-    store.write(&request, now).unwrap();
-    let mut observed = store.run_now("directory", "manual", now).unwrap();
+    store.write(&request, now).await.unwrap();
+    let mut observed = store.run_now("directory", "manual", now).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while !observed.status.is_finished() && Instant::now() < deadline {
         observed = automation_server
@@ -649,23 +719,25 @@ async fn automation_uses_its_directory_after_another_profile_environment_opens()
 struct FollowUpAccounts {
     revision: std::sync::atomic::AtomicU64,
 }
+#[async_trait::async_trait]
 impl github::GitHubCredentialProvider for FollowUpAccounts {
-    fn authorization(&self) -> Result<github::GitHubAuthorization, ash_login::LoginError> {
+    async fn authorization(&self) -> Result<github::GitHubAuthorization, ash_login::LoginError> {
         Ok(github::GitHubAuthorization {
             host: "github.com".into(),
             account_id: "account".into(),
             grant_id: "grant".into(),
         })
     }
-    fn token(
+    async fn token(
         &self,
         _: &github::GitHubAuthorization,
     ) -> Result<ash_secrets::SecretValue, ash_login::LoginError> {
         Ok(ash_secrets::SecretValue::new(b"fixture-only".to_vec()))
     }
 }
+#[async_trait::async_trait]
 impl github::GitHubAccountManager for FollowUpAccounts {
-    fn accounts(&self) -> Result<Vec<github::GitHubAccount>, ash_login::LoginError> {
+    async fn accounts(&self) -> Result<Vec<github::GitHubAccount>, ash_login::LoginError> {
         Ok(vec![github::GitHubAccount {
             id: "account".into(),
             host: "github.com".into(),
@@ -674,7 +746,7 @@ impl github::GitHubAccountManager for FollowUpAccounts {
             credential_revision: 1 + self.revision.load(std::sync::atomic::Ordering::SeqCst),
         }])
     }
-    fn connect_token(
+    async fn connect_token(
         &self,
         _: &str,
         _: ash_secrets::SecretValue,
@@ -803,7 +875,7 @@ impl github::GitHubProvider for FollowUpApi {
     }
 }
 
-fn follow_up_plan(
+async fn follow_up_plan(
     store: &AutomationStore,
     directory: &std::path::Path,
     session_id: &str,
@@ -817,16 +889,19 @@ fn follow_up_plan(
             "condition":{"type":"gitHubChecks","host":"github.com","owner":"team","repository":"repo", "number":7,
                 "accountId":"account","credentialRevision":"1"}}
     })).unwrap();
-    store.write(&request, now).unwrap();
-    store.run_now("follow-up", "first-check", now).unwrap()
+    store.write(&request, now).await.unwrap();
+    store
+        .run_now("follow-up", "first-check", now)
+        .await
+        .unwrap()
 }
 
-fn open_follow_up_server(
+async fn open_follow_up_server(
     profile: &std::path::Path,
     directory: &std::path::Path,
     api: Arc<FollowUpApi>,
 ) -> (crate::AppServer, Arc<AutomationStore>) {
-    let runtime = Arc::new(crate::LocalProfileRuntime::open(profile).unwrap());
+    let runtime = Arc::new(crate::LocalProfileRuntime::open(profile).await.unwrap());
     let store = runtime.automation_store();
     let server = crate::open_app_server(
         crate::AppServerOptions::new(profile)
@@ -838,6 +913,7 @@ fn open_follow_up_server(
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap()
     .with_github_accounts(Arc::new(FollowUpAccounts::default()))
     .with_github_provider(Arc::new(FollowUpAccounts::default()), api)
@@ -845,16 +921,16 @@ fn open_follow_up_server(
     (server, store)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn symphony_review_uses_linked_ci_evidence_and_never_merges() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let api = Arc::new(FollowUpApi::default());
-    let (server, _) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+    let (server, _) = open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
     let store = ash_symphony::Store::open(&profile.path().join("state.sqlite3")).unwrap();
     let mut connection = server.connection();
-    super::initialize_directory_test_connection(&server, &mut connection);
-    let created = super::create_session(&server, &mut connection, 2, "issue-session");
+    super::initialize_directory_test_connection(&server, &mut connection).await;
+    let created = super::create_session(&server, &mut connection, 2, "issue-session").await;
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = ash_protocol::ThreadId::new(session).unwrap();
     let id = store
@@ -916,17 +992,17 @@ async fn symphony_review_uses_linked_ci_evidence_and_never_merges() {
     assert_eq!(api.merges.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
-fn artifact_follow_up_plan(
+async fn artifact_follow_up_plan(
     server: &crate::AppServer,
     store: &AutomationStore,
     directory: &std::path::Path,
     id: &str,
     prompt: &str,
 ) -> AutomationRun {
-    artifact_follow_up_plan_with_policy(server, store, directory, id, prompt, None)
+    artifact_follow_up_plan_with_policy(server, store, directory, id, prompt, None).await
 }
 
-fn artifact_follow_up_plan_with_policy(
+async fn artifact_follow_up_plan_with_policy(
     server: &crate::AppServer,
     store: &AutomationStore,
     directory: &std::path::Path,
@@ -940,16 +1016,17 @@ fn artifact_follow_up_plan_with_policy(
         &mut connection,
         json!({"jsonrpc":"2.0", "id":1,
         "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}}}),
-    );
+    )
+    .await;
     assert!(initialized.get("error").is_none(), "{initialized}");
     let created = if behavior.is_some() {
         call(
             server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":id,"title":"Agent Merge","access":"workspace","executionTarget":{"type":"local","root":directory}}}),
-        )
+        ).await
     } else {
-        super::create_session(server, &mut connection, 2, id)
+        super::create_session(server, &mut connection, 2, id).await
     };
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let reference = json!({"repository":{"host":"github.com","owner":"team","name":"repo"},"number":7,"isArtifact":true});
@@ -958,14 +1035,15 @@ fn artifact_follow_up_plan_with_policy(
         &mut connection,
         json!({"jsonrpc":"2.0","id":3,
         "method":"github/session/pullRequest/attach","params":{"sessionId":session,"reference":reference}}),
-    );
+    ).await;
     assert!(attached.get("error").is_none(), "{attached}");
     let listed = call(
         server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":4,
         "method":"github/session/pullRequests","params":{"sessionId":session}}),
-    );
+    )
+    .await;
     let artifact = listed["result"]["references"][0]["artifactId"]
         .as_str()
         .unwrap();
@@ -989,14 +1067,15 @@ fn artifact_follow_up_plan_with_policy(
             "schedule":{"type":"interval","anchor":0,"minutes":1},
             "condition":{"type":"gitHubChecks","host":"github.com","owner":"team","repository":"repo","number":7,
                 "accountId":"account","credentialRevision":"1","artifactId":artifact,"agentMerge":policy}}}}),
-    );
+    ).await;
     assert_eq!(authorized["result"]["status"], "enabled", "{authorized}");
     store
         .run_now(id, &format!("check-{id}"), ash_automation::now().unwrap())
+        .await
         .unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn agent_merge_resumes_after_restart_and_only_merges_an_authorized_head() {
     use std::sync::atomic::Ordering::SeqCst;
     for (behavior, changed, expect_merge) in [
@@ -1008,7 +1087,8 @@ async fn agent_merge_resumes_after_restart_and_only_merges_an_authorized_head() 
         let profile = tempfile::tempdir().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let api = Arc::new(FollowUpApi::default());
-        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+        let (server, store) =
+            open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
         let run = artifact_follow_up_plan_with_policy(
             &server,
             &store,
@@ -1016,22 +1096,24 @@ async fn agent_merge_resumes_after_restart_and_only_merges_an_authorized_head() 
             "monitor",
             "Fix reported failures",
             Some(behavior),
-        );
+        )
+        .await;
         drop(server);
         drop(store);
         api.green.store(true, SeqCst);
         api.head.store(usize::from(changed), SeqCst);
-        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+        let (server, store) =
+            open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
         let now = ash_automation::now().unwrap();
         let observed = server.advance_automation_run(&run, now).await.unwrap();
-        store.observe(&observed).unwrap();
+        store.observe(&observed).await.unwrap();
         assert_eq!(
             api.merges.load(SeqCst),
             usize::from(expect_merge),
             "{behavior} {observed:?}"
         );
         assert!(observed.turn_id.is_none());
-        let plan = store.get("monitor").unwrap().unwrap();
+        let plan = store.get("monitor").await.unwrap().unwrap();
         if changed {
             assert!(matches!(
                 plan.definition.condition,
@@ -1053,7 +1135,7 @@ async fn agent_merge_resumes_after_restart_and_only_merges_an_authorized_head() 
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn agent_merge_repairs_failed_checks_on_its_thread_once() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -1061,7 +1143,8 @@ async fn agent_merge_repairs_failed_checks_on_its_thread_once() {
         profile.path(),
         directory.path(),
         Arc::new(FollowUpApi::default()),
-    );
+    )
+    .await;
     let run = artifact_follow_up_plan_with_policy(
         &server,
         &store,
@@ -1069,7 +1152,8 @@ async fn agent_merge_repairs_failed_checks_on_its_thread_once() {
         "repair",
         "Fix reported failures",
         Some("never"),
-    );
+    )
+    .await;
     let AutomationSession::Continue { thread_id, .. } = &run.definition.session else {
         unreachable!()
     };
@@ -1085,16 +1169,17 @@ async fn agent_merge_repairs_failed_checks_on_its_thread_once() {
             .context
             .contains("Compiler diagnostics")
     );
-    store.observe(&observed).unwrap();
+    store.observe(&observed).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
-    while !store.get_run(&run.id).unwrap().status.is_finished() {
+    while !store.get_run(&run.id).await.unwrap().status.is_finished() {
         assert!(Instant::now() < deadline);
         store
             .observe(&server.advance_automation_run(&run, now).await.unwrap())
+            .await
             .unwrap();
         std::thread::sleep(Duration::from_millis(10));
     }
-    let again = store.run_now("repair", "second-poll", now).unwrap();
+    let again = store.run_now("repair", "second-poll", now).await.unwrap();
     let observed = server.advance_automation_run(&again, now).await.unwrap();
     assert_eq!(observed.status, AutomationRunStatus::Skipped);
     assert_eq!(
@@ -1109,19 +1194,20 @@ async fn agent_merge_repairs_failed_checks_on_its_thread_once() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact() {
     for same_turn in [false, true] {
         let profile = tempfile::tempdir().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let (server, store) =
-            open_follow_up_server(profile.path(), dir.path(), Arc::new(FollowUpApi::default()));
+            open_follow_up_server(profile.path(), dir.path(), Arc::new(FollowUpApi::default()))
+                .await;
         let mut connection = server.connection();
         let initialized = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"form","version":"1"}}}),
-        );
+        ).await;
         assert!(
             initialized["result"]["capabilities"]["contracts"]["agentMerge"].is_object(),
             "{initialized}"
@@ -1130,7 +1216,7 @@ async fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact()
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create","title":"PR form","access":"workspace","executionTarget":{"type":"local","root":dir.path()}}}),
-        );
+        ).await;
         let session = created["result"]["session"]["sessionId"].as_str().unwrap();
         let thread = ash_protocol::ThreadId::new(session).unwrap();
         let now = ash_automation::now().unwrap();
@@ -1142,10 +1228,10 @@ async fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact()
             "definition":{"title":"Agent Merge","prompt":"Repair this PR","directory":created["result"]["session"]["executionTarget"]["root"],"session":{"type":"continue","sessionId":session,"threadId":session},
             "schedule":{"type":"interval","anchor":now,"minutes":1},"condition":{"type":"gitHubPullRequestCreation","host":"github.com","owner":"team","repository":"repo","accountId":"account","credentialRevision":"1","commandId":"form-turn",
             "agentMerge":{"headRepository":"team/repo","headBranch":"topic","baseBranch":"main","approvedHead":"a".repeat(40),"mergePullRequest":"never"}}}}}),
-        );
+        ).await;
         assert!(plan["result"].is_object(), "{plan}");
         // A pending queue item can outlive the form. Polling before admission creates no Turn.
-        let early = store.run_now("form", "early", now).unwrap();
+        let early = store.run_now("form", "early", now).await.unwrap();
         let skipped = server.advance_automation_run(&early, now).await.unwrap();
         assert_eq!(skipped.status, AutomationRunStatus::Skipped);
         assert!(
@@ -1157,13 +1243,13 @@ async fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact()
                 .turns
                 .is_empty()
         );
-        store.observe(&skipped).unwrap();
+        store.observe(&skipped).await.unwrap();
         let result = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"form-turn","sessionId":session,
         "request":{"type":"startTurn","expectedSequence":server.threads().read_thread(&thread).await.unwrap().sequence,"threadId":session,"input":[{"type":"text","text":"Prepare a PR"}]}}}),
-        );
+        ).await;
         assert!(result["result"].is_object(), "{result}");
         let turn = ash_protocol::TurnId::new(result["result"]["value"]["turnId"].as_str().unwrap())
             .unwrap();
@@ -1182,11 +1268,12 @@ async fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact()
             .record_agent_pull_request(&thread, &repo, 7, &thread, &source)
             .await
             .unwrap();
-        let run = store.run_now("form", "bind", now).unwrap();
+        let run = store.run_now("form", "bind", now).await.unwrap();
         store
             .observe(&server.advance_automation_run(&run, now).await.unwrap())
+            .await
             .unwrap();
-        let plan = store.get("form").unwrap().unwrap();
+        let plan = store.get("form").await.unwrap().unwrap();
         if same_turn {
             assert_eq!(plan.status, ash_protocol::AutomationStatus::Enabled);
             assert!(matches!(
@@ -1200,48 +1287,59 @@ async fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact()
             ));
         } else {
             assert_eq!(plan.status, ash_protocol::AutomationStatus::Paused);
-            assert!(store.run_now("form", "blocked", now).is_err());
+            assert!(store.run_now("form", "blocked", now).await.is_err());
         }
     }
 }
 
 /// Model selection runs after the dispatcher's artifact check and before Core admission.
-/// Blocking here exercises that production window without a scheduler timing dependency.
+/// Pausing here exercises that production window without a scheduler timing dependency.
 struct FollowUpAdmissionCatalog {
-    before_default: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    before_default: std::sync::Mutex<Option<futures::future::BoxFuture<'static, ()>>>,
 }
 
+#[async_trait::async_trait]
 impl crate::model_catalog::ModelCatalog for FollowUpAdmissionCatalog {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("this fixture does not accept preference writes")
     }
 
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, core_api::CoreError>
     {
         Ok(Vec::new())
     }
 
-    fn current_access(
+    async fn current_access(
         &self,
         _: &ash_protocol::ModelRef,
     ) -> Result<ash_protocol::ModelAccess, core_api::CoreError> {
         Ok(ash_protocol::ModelAccess::Unknown)
     }
 
-    fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, core_api::CoreError> {
-        if let Some(callback) = self.before_default.lock().unwrap().take() {
-            callback();
+    async fn configured_default(
+        &self,
+    ) -> Result<Option<ash_protocol::ModelRef>, core_api::CoreError> {
+        Ok(None)
+    }
+
+    async fn configured_default_for_turn(
+        &self,
+        _: Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<Option<ash_protocol::ModelRef>, core_api::CoreError> {
+        let work = self.before_default.lock().unwrap().take();
+        if let Some(work) = work {
+            work.await;
         }
         Ok(None)
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() {
     for reattach in [false, true] {
         for prompt in ["Fix CI", "/team Fix CI"] {
@@ -1249,10 +1347,12 @@ async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() 
             let directory = tempfile::tempdir().unwrap();
             let api = Arc::new(FollowUpApi::default());
             let (server, store) =
-                open_follow_up_server(profile.path(), directory.path(), api.clone());
-            let run = artifact_follow_up_plan(&server, &store, directory.path(), "revoked", prompt);
+                open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
+            let run =
+                artifact_follow_up_plan(&server, &store, directory.path(), "revoked", prompt).await;
             let independent =
-                artifact_follow_up_plan(&server, &store, directory.path(), "independent", "Fix CI");
+                artifact_follow_up_plan(&server, &store, directory.path(), "independent", "Fix CI")
+                    .await;
             let AutomationSession::Continue {
                 session_id,
                 thread_id,
@@ -1269,42 +1369,37 @@ async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() 
             let invoked = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let reached = invoked.clone();
             let server = server.with_model_catalog(Arc::new(FollowUpAdmissionCatalog {
-                before_default: std::sync::Mutex::new(Some(Box::new(move || {
-                    ash_async_utils::block_on(async {
-                        let repository = github::Repository::new(
-                            "github.com".into(),
-                            "team".into(),
-                            "repo".into(),
-                        )
+                before_default: std::sync::Mutex::new(Some(Box::pin(async move {
+                    let repository =
+                        github::Repository::new("github.com".into(), "team".into(), "repo".into())
+                            .unwrap();
+                    let generation = references
+                        .pull_request_artifact_id(&source, &repository, 7)
+                        .await
+                        .unwrap()
                         .unwrap();
-                        let generation = references
-                            .pull_request_artifact_id(&source, &repository, 7)
+                    assert!(
+                        references
+                            .detach_pull_request(&source, &repository, 7)
                             .await
                             .unwrap()
-                            .unwrap();
+                    );
+                    if reattach {
                         assert!(
                             references
-                                .detach_pull_request(&source, &repository, 7)
+                                .record_pull_request(&source, &repository, 7)
                                 .await
                                 .unwrap()
                         );
-                        if reattach {
-                            assert!(
-                                references
-                                    .record_pull_request(&source, &repository, 7)
-                                    .await
-                                    .unwrap()
-                            );
-                            assert_ne!(
-                                references
-                                    .pull_request_artifact_id(&source, &repository, 7)
-                                    .await
-                                    .unwrap(),
-                                Some(generation)
-                            );
-                        }
-                        reached.store(true, std::sync::atomic::Ordering::SeqCst);
-                    })
+                        assert_ne!(
+                            references
+                                .pull_request_artifact_id(&source, &repository, 7)
+                                .await
+                                .unwrap(),
+                            Some(generation)
+                        );
+                    }
+                    reached.store(true, std::sync::atomic::Ordering::SeqCst);
                 }))),
             }));
             let observed = server
@@ -1329,6 +1424,7 @@ async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() 
             assert_eq!(
                 store
                     .list()
+                    .await
                     .unwrap()
                     .into_iter()
                     .find(|plan| plan.id == run.automation_id)
@@ -1336,7 +1432,7 @@ async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() 
                     .status,
                 ash_protocol::AutomationStatus::Paused
             );
-            store.observe(&observed).unwrap();
+            store.observe(&observed).await.unwrap();
             let healthy = server
                 .advance_automation_run(&independent, ash_automation::now().unwrap())
                 .await
@@ -1352,7 +1448,8 @@ async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() 
             drop(server);
             drop(store);
             // Recovery must neither revive revoked consent nor duplicate a valid receipt.
-            let (server, store) = open_follow_up_server(profile.path(), directory.path(), api);
+            let (server, store) =
+                open_follow_up_server(profile.path(), directory.path(), api).await;
             assert_eq!(
                 server
                     .advance_automation_run(&run, ash_automation::now().unwrap())
@@ -1385,12 +1482,12 @@ async fn artifact_follow_up_detached_after_dispatch_check_cannot_admit_a_turn() 
                     .len(),
                 1
             );
-            assert!(store.get_run(&run.id).unwrap().turn_id.is_none());
+            assert!(store.get_run(&run.id).await.unwrap().turn_id.is_none());
         }
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queued_pr_workflows_from_before_admission_guards_recover_only_with_original_authority() {
     for (detach, reattach, already_accepted) in [
         (false, false, false),
@@ -1401,15 +1498,17 @@ async fn queued_pr_workflows_from_before_admission_guards_recover_only_with_orig
         let profile = tempfile::tempdir().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let api = Arc::new(FollowUpApi::default());
-        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+        let (server, store) =
+            open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
         let run =
-            artifact_follow_up_plan(&server, &store, directory.path(), "legacy", "/team Fix CI");
+            artifact_follow_up_plan(&server, &store, directory.path(), "legacy", "/team Fix CI")
+                .await;
         let event = ash_protocol::AutomationEvent {
             key: "legacy-ci-failure".into(),
             context: "Build failed".into(),
         };
         let text = format!("{}\n\n{}", run.definition.prompt, event.context);
-        assert!(store.claim_event(&run.id, event).unwrap());
+        assert!(store.claim_event(&run.id, event).await.unwrap());
         let AutomationSession::Continue { thread_id, .. } = &run.definition.session else {
             unreachable!();
         };
@@ -1498,7 +1597,7 @@ async fn queued_pr_workflows_from_before_admission_guards_recover_only_with_orig
         drop(server);
         drop(store);
 
-        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api);
+        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api).await;
         let accepted = server
             .agent_runtime()
             .accepted_turn(thread_id, &command)
@@ -1528,23 +1627,25 @@ async fn queued_pr_workflows_from_before_admission_guards_recover_only_with_orig
                 .unwrap();
             assert_eq!(observed.status, AutomationRunStatus::Stopped);
             assert!(observed.turn_id.is_none());
-            store.observe(&observed).unwrap();
+            store.observe(&observed).await.unwrap();
             assert_eq!(
-                store.get(&run.automation_id).unwrap().unwrap().status,
+                store.get(&run.automation_id).await.unwrap().unwrap().status,
                 ash_protocol::AutomationStatus::Paused
             );
         }
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_follow_up_stop_and_configuration_changes_still_revoke_pending_dispatch() {
     for change_configuration in [false, true] {
         let profile = tempfile::tempdir().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let api = Arc::new(FollowUpApi::default());
-        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
-        let run = artifact_follow_up_plan(&server, &store, directory.path(), "stopped", "Fix CI");
+        let (server, store) =
+            open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
+        let run =
+            artifact_follow_up_plan(&server, &store, directory.path(), "stopped", "Fix CI").await;
         let stopping = store.clone();
         let original = run.clone();
         *api.before_checks.lock().unwrap() = Some(Box::pin(async move {
@@ -1562,9 +1663,10 @@ async fn artifact_follow_up_stop_and_configuration_changes_still_revoke_pending_
                         },
                         ash_automation::now().unwrap(),
                     )
+                    .await
                     .unwrap();
             } else {
-                stopping.stop_run(&original.id).unwrap();
+                stopping.stop_run(&original.id).await.unwrap();
             }
         }));
         let observed = server
@@ -1588,43 +1690,45 @@ async fn artifact_follow_up_stop_and_configuration_changes_still_revoke_pending_
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn artifact_follow_up_revokes_the_old_generation_after_restart() {
-    let initialize = |server: &crate::AppServer, connection: &mut crate::ConnectionState| {
+    let initialize = async |server: &crate::AppServer, connection: &mut crate::ConnectionState| {
         let response = call(
             server,
             connection,
             json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
                 "params":{"clientInfo":{"name":"test","version":"1"}}}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{response}");
     };
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let api = Arc::new(FollowUpApi::default());
-    let open = || open_follow_up_server(profile.path(), directory.path(), api.clone());
-    let (server, store) = open();
+    let open = async || open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
+    let (server, store) = open().await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let created = super::create_session(&server, &mut connection, 2, "artifact source");
+    initialize(&server, &mut connection).await;
+    let created = super::create_session(&server, &mut connection, 2, "artifact source").await;
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let reference = json!({"repository":{"host":"github.com","owner":"team","name":"repo"},"number":7,"isArtifact":true});
-    let attach = |server: &crate::AppServer, connection: &mut crate::ConnectionState, id| {
+    let attach = async |server: &crate::AppServer, connection: &mut crate::ConnectionState, id| {
         let response = call(
             server,
             connection,
             json!({"jsonrpc":"2.0","id":id,
             "method":"github/session/pullRequest/attach","params":{"sessionId":session,"reference":reference}}),
-        );
+        ).await;
         assert!(response.get("error").is_none(), "{response}");
     };
-    attach(&server, &mut connection, 3);
+    attach(&server, &mut connection, 3).await;
     let listed = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":4,
         "method":"github/session/pullRequests","params":{"sessionId":session}}),
-    );
+    )
+    .await;
     let artifact = listed["result"]["references"][0]["artifactId"]
         .as_str()
         .unwrap();
@@ -1639,36 +1743,40 @@ async fn artifact_follow_up_revokes_the_old_generation_after_restart() {
         &mut connection,
         json!({"jsonrpc":"2.0","id":5,
         "method":"automation/write","params":params}),
-    );
+    )
+    .await;
     assert_eq!(authorized["result"]["status"], "enabled", "{authorized}");
     let now = ash_automation::now().unwrap();
     let run = store
         .run_now("artifact-follow-up", "first-check", now)
+        .await
         .unwrap();
     let detached = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":6,
         "method":"github/session/pullRequest/detach","params":{"sessionId":session,"reference":reference}}),
-    );
+    ).await;
     assert!(detached.get("error").is_none(), "{detached}");
-    attach(&server, &mut connection, 7);
+    attach(&server, &mut connection, 7).await;
     drop(connection);
     drop(server);
     drop(store);
-    let (reopened, store) = open();
+    let (reopened, store) = open().await;
     let mut connection = reopened.connection();
-    initialize(&reopened, &mut connection);
+    initialize(&reopened, &mut connection).await;
     let observed = reopened.advance_automation_run(&run, now).await.unwrap();
     assert_eq!(observed.status, AutomationRunStatus::Stopped);
     assert!(observed.turn_id.is_none());
     assert_eq!(
-        store.list().unwrap()[0].status,
+        store.list().await.unwrap()[0].status,
         ash_protocol::AutomationStatus::Paused
     );
-    store.observe(&observed).unwrap();
+    store.observe(&observed).await.unwrap();
     assert!(matches!(
-        store.run_now("artifact-follow-up", "run-after-revocation", now),
+        store
+            .run_now("artifact-follow-up", "run-after-revocation", now)
+            .await,
         Err(ash_automation::AutomationError::Invalid(_))
     ));
     params["commandId"] = json!("reauthorize-retired-artifact");
@@ -1678,46 +1786,48 @@ async fn artifact_follow_up_revokes_the_old_generation_after_restart() {
         &mut connection,
         json!({"jsonrpc":"2.0","id":8,
         "method":"automation/write","params":params}),
-    );
+    )
+    .await;
     assert_eq!(rejected["error"]["message"], "InvalidParams", "{rejected}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_sequence_conflict_retries_the_reserved_head_even_after_restart() {
-    let initialize = |server: &crate::AppServer, connection: &mut crate::ConnectionState| {
+    let initialize = async |server: &crate::AppServer, connection: &mut crate::ConnectionState| {
         let response = call(
             server,
             connection,
             json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
                 "params":{"clientInfo":{"name":"test","version":"1"}}}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{response}");
     };
     for restart in [false, true] {
         let profile = tempfile::tempdir().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let api = Arc::new(FollowUpApi::default());
-        let open = || {
+        let open = async || {
             let (server, store) =
-                open_follow_up_server(profile.path(), directory.path(), api.clone());
+                open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
             (Arc::new(server), store)
         };
-        let (server, store) = open();
+        let (server, store) = open().await;
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
-        let created = super::create_session(&server, &mut connection, 2, "source");
+        initialize(&server, &mut connection).await;
+        let created = super::create_session(&server, &mut connection, 2, "source").await;
         let session_id = created["result"]["session"]["sessionId"]
             .as_str()
             .unwrap()
             .to_owned();
-        let original = follow_up_plan(&store, directory.path(), &session_id);
+        let original = follow_up_plan(&store, directory.path(), &session_id).await;
         let user_server = server.clone();
         let user_session = session_id.clone();
         *api.before_checks.lock().unwrap() = Some(Box::pin(async move {
             // Complete a real user Turn after automation captured the sequence, but
             // before GitHub returns its checks. No timing sleeps control this race.
             let mut connection = user_server.connection();
-            initialize(&user_server, &mut connection);
+            initialize(&user_server, &mut connection).await;
             let response = call(
                 &user_server,
                 &mut connection,
@@ -1726,7 +1836,8 @@ async fn pr_follow_up_sequence_conflict_retries_the_reserved_head_even_after_res
                     "request":{"type":"startTurn", "threadId":user_session, "expectedSequence":1,
                         "input":[{"type":"text", "text":"User message during the GitHub check"}]}
                 }}),
-            );
+            )
+            .await;
             assert!(response.get("error").is_none(), "{response}");
             super::wait_for_latest_turn(
                 &user_server,
@@ -1747,24 +1858,29 @@ async fn pr_follow_up_sequence_conflict_retries_the_reserved_head_even_after_res
         assert!(rejected.turn_id.is_none());
         assert!(rejected.finished_at.is_none());
         assert!(rejected.event.is_some());
-        store.observe(&rejected).unwrap();
+        store.observe(&rejected).await.unwrap();
         assert!(matches!(
-            store.run_now(
-                "follow-up",
-                "concurrent-check",
-                ash_automation::now().unwrap()
-            ),
+            store
+                .run_now(
+                    "follow-up",
+                    "concurrent-check",
+                    ash_automation::now().unwrap()
+                )
+                .await,
             Err(ash_automation::AutomationError::Busy)
         ));
         let (server, store) = if restart {
             drop(connection);
             drop(server);
             drop(store);
-            open()
+            open().await
         } else {
             (server, store)
         };
-        assert_eq!(store.get_run(&original.id).unwrap().event, rejected.event);
+        assert_eq!(
+            store.get_run(&original.id).await.unwrap().event,
+            rejected.event
+        );
         let retried = server
             .advance_automation_run(&original, ash_automation::now().unwrap())
             .await
@@ -1779,9 +1895,10 @@ async fn pr_follow_up_sequence_conflict_retries_the_reserved_head_even_after_res
             .unwrap();
         assert_eq!(completed.status, AutomationRunStatus::Completed);
         assert_eq!(completed.turn_id, retried.turn_id);
-        store.observe(&completed).unwrap();
+        store.observe(&completed).await.unwrap();
         let next = store
             .run_now("follow-up", "same-head", ash_automation::now().unwrap())
+            .await
             .unwrap();
         let skipped = server
             .advance_automation_run(&next, ash_automation::now().unwrap())
@@ -1790,13 +1907,14 @@ async fn pr_follow_up_sequence_conflict_retries_the_reserved_head_even_after_res
         assert_eq!(skipped.status, AutomationRunStatus::Skipped);
         assert!(skipped.turn_id.is_none());
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let thread = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0", "id":4, "method":"session/thread/read",
                 "params":{"sessionId":session_id,"threadId":session_id}}),
-        );
+        )
+        .await;
         assert_eq!(
             thread["result"]["thread"]["turns"]
                 .as_array()
@@ -1833,7 +1951,7 @@ impl ash_core::TurnExecutionBackend for FollowUpStartFailure {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_accepted_start_errors_keep_the_receipt_and_head_reserved_across_restart() {
     for error in [
         core_api::CoreError::Execution("backend outcome unavailable".into()),
@@ -1849,23 +1967,24 @@ async fn pr_follow_up_accepted_start_errors_keep_the_receipt_and_head_reserved_a
             starts: std::sync::atomic::AtomicUsize::new(0),
             error,
         });
-        let open = || {
+        let open = async || {
             let (server, store) =
-                open_follow_up_server(profile.path(), directory.path(), api.clone());
+                open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
             (server.with_turn_backend(backend.clone()), store)
         };
-        let (server, store) = open();
+        let (server, store) = open().await;
         let mut connection = server.connection();
         let initialized = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0", "id":1,
             "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}}}),
-        );
+        )
+        .await;
         assert!(initialized.get("error").is_none(), "{initialized}");
-        let created = super::create_session(&server, &mut connection, 2, "source");
+        let created = super::create_session(&server, &mut connection, 2, "source").await;
         let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
-        let original = follow_up_plan(&store, directory.path(), session_id);
+        let original = follow_up_plan(&store, directory.path(), session_id).await;
         let first = server
             .advance_automation_run(&original, ash_automation::now().unwrap())
             .await
@@ -1874,20 +1993,21 @@ async fn pr_follow_up_accepted_start_errors_keep_the_receipt_and_head_reserved_a
         assert!(first.turn_id.is_some());
         // Lose the scheduler observation: recovery must use the acceptance receipt,
         // including when the backend reported the same error as a rejected admission.
-        assert!(store.get_run(&original.id).unwrap().turn_id.is_none());
+        assert!(store.get_run(&original.id).await.unwrap().turn_id.is_none());
         drop(connection);
         drop(server);
         drop(store);
-        let (server, store) = open();
+        let (server, store) = open().await;
         let recovered = server
             .advance_automation_run(&original, ash_automation::now().unwrap())
             .await
             .unwrap();
         assert_eq!(recovered.status, AutomationRunStatus::Failed);
         assert_eq!(recovered.turn_id, first.turn_id);
-        store.observe(&recovered).unwrap();
+        store.observe(&recovered).await.unwrap();
         let next = store
             .run_now("follow-up", "same-head", ash_automation::now().unwrap())
+            .await
             .unwrap();
         let skipped = server
             .advance_automation_run(&next, ash_automation::now().unwrap())
@@ -1901,52 +2021,57 @@ async fn pr_follow_up_accepted_start_errors_keep_the_receipt_and_head_reserved_a
 
 struct UncertainFollowUpCatalog;
 
+#[async_trait::async_trait]
 impl crate::model_catalog::ModelCatalog for UncertainFollowUpCatalog {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: crate::model_catalog::ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, crate::model_catalog::ModelPreferencesError> {
         unreachable!("this fixture does not accept preference writes")
     }
 
-    fn list(
+    async fn list(
         &self,
     ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, core_api::CoreError>
     {
         Ok(Vec::new())
     }
 
-    fn current_access(
+    async fn current_access(
         &self,
         _: &ash_protocol::ModelRef,
     ) -> Result<ash_protocol::ModelAccess, core_api::CoreError> {
         Ok(ash_protocol::ModelAccess::Unknown)
     }
 
-    fn configured_default(&self) -> Result<Option<ash_protocol::ModelRef>, core_api::CoreError> {
+    async fn configured_default(
+        &self,
+    ) -> Result<Option<ash_protocol::ModelRef>, core_api::CoreError> {
         Err(core_api::CoreError::Execution(
             "command outcome unavailable".into(),
         ))
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_unclassified_start_error_without_acceptance_keeps_the_head_reserved() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let api = Arc::new(FollowUpApi::default());
-    let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+    let (server, store) =
+        open_follow_up_server(profile.path(), directory.path(), api.clone()).await;
     let mut connection = server.connection();
     let initialized = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0", "id":1,
         "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}}}),
-    );
+    )
+    .await;
     assert!(initialized.get("error").is_none(), "{initialized}");
-    let created = super::create_session(&server, &mut connection, 2, "source");
+    let created = super::create_session(&server, &mut connection, 2, "source").await;
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
-    let original = follow_up_plan(&store, directory.path(), session_id);
+    let original = follow_up_plan(&store, directory.path(), session_id).await;
     let server = server.with_model_catalog(Arc::new(UncertainFollowUpCatalog));
     let failed = server
         .advance_automation_run(&original, ash_automation::now().unwrap())
@@ -1964,13 +2089,13 @@ async fn pr_follow_up_unclassified_start_error_without_acceptance_keeps_the_head
             .turns
             .is_empty()
     );
-    store.observe(&failed).unwrap();
+    store.observe(&failed).await.unwrap();
     drop(connection);
     drop(server);
     drop(store);
     // No receipt plus an unclassified error is insufficient evidence to release a
     // claim. Even a healthy execution owner after restart must deduplicate this head.
-    let (server, store) = open_follow_up_server(profile.path(), directory.path(), api);
+    let (server, store) = open_follow_up_server(profile.path(), directory.path(), api).await;
     let recovered = server
         .advance_automation_run(&original, ash_automation::now().unwrap())
         .await
@@ -1978,6 +2103,7 @@ async fn pr_follow_up_unclassified_start_error_without_acceptance_keeps_the_head
     assert_eq!(recovered, failed);
     let next = store
         .run_now("follow-up", "same-head", ash_automation::now().unwrap())
+        .await
         .unwrap();
     let skipped = server
         .advance_automation_run(&next, ash_automation::now().unwrap())
@@ -1996,13 +2122,17 @@ async fn pr_follow_up_unclassified_start_error_without_acceptance_keeps_the_head
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplicates_the_head() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let api = Arc::new(FollowUpApi::default());
-    let open = || {
-        let runtime = Arc::new(crate::LocalProfileRuntime::open(profile.path()).unwrap());
+    let open = async || {
+        let runtime = Arc::new(
+            crate::LocalProfileRuntime::open(profile.path())
+                .await
+                .unwrap(),
+        );
         let store = runtime.automation_store();
         let server = crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
@@ -2014,13 +2144,14 @@ async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplica
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
         .with_github_accounts(Arc::new(FollowUpAccounts::default()))
         .with_github_provider(Arc::new(FollowUpAccounts::default()), api.clone())
         .unwrap();
         (server, store)
     };
-    let (server, store) = open();
+    let (server, store) = open().await;
     let mut connection = server.connection();
     let initialized = call(
         &server,
@@ -2028,18 +2159,18 @@ async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplica
         json!({
             "jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}}
         }),
-    );
+    ).await;
     assert_eq!(
         initialized["result"]["capabilities"]["contracts"]["automationConditions"]["version"],
         1
     );
 
-    let created = super::create_session(&server, &mut connection, 2, "source");
+    let created = super::create_session(&server, &mut connection, 2, "source").await;
     let session_id = created["result"]["session"]["sessionId"]
         .as_str()
         .unwrap()
         .to_owned();
-    let original = follow_up_plan(&store, directory.path(), &session_id);
+    let original = follow_up_plan(&store, directory.path(), &session_id).await;
     let first = server
         .advance_automation_run(&original, ash_automation::now().unwrap())
         .await
@@ -2050,7 +2181,7 @@ async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplica
         Some(session_id.as_str())
     );
     // Simulate losing the scheduler observation after the Turn was accepted. Only the event reservation is saved.
-    assert!(store.get_run(&original.id).unwrap().turn_id.is_none());
+    assert!(store.get_run(&original.id).await.unwrap().turn_id.is_none());
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut observed = first.clone();
     while !observed.status.is_finished() && Instant::now() < deadline {
@@ -2064,16 +2195,17 @@ async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplica
     drop(connection);
     drop(server);
     drop(store);
-    let (server, store) = open();
+    let (server, store) = open().await;
     let recovered = server
         .advance_automation_run(&original, ash_automation::now().unwrap())
         .await
         .unwrap();
     assert_eq!(recovered.turn_id, first.turn_id);
     assert_eq!(recovered.status, AutomationRunStatus::Completed);
-    store.observe(&recovered).unwrap();
+    store.observe(&recovered).await.unwrap();
     let next = store
         .run_now("follow-up", "same-head", ash_automation::now().unwrap())
+        .await
         .unwrap();
     let skipped = server
         .advance_automation_run(&next, ash_automation::now().unwrap())
@@ -2081,10 +2213,11 @@ async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplica
         .unwrap();
     assert_eq!(skipped.status, AutomationRunStatus::Skipped);
     assert!(skipped.turn_id.is_none());
-    store.observe(&skipped).unwrap();
+    store.observe(&skipped).await.unwrap();
     api.head.store(1, std::sync::atomic::Ordering::SeqCst);
     let next = store
         .run_now("follow-up", "new-head", ash_automation::now().unwrap())
+        .await
         .unwrap();
     let dispatched = server
         .advance_automation_run(&next, ash_automation::now().unwrap())
@@ -2094,25 +2227,30 @@ async fn pr_follow_up_restart_recovers_the_original_turn_and_next_poll_deduplica
     assert_ne!(dispatched.turn_id, recovered.turn_id);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_stop_during_provider_read_prevents_any_agent_turn() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&directory.path().join("automation.db")).unwrap());
+    let store = Arc::new(
+        AutomationStore::open(&directory.path().join("automation.db"))
+            .await
+            .unwrap(),
+    );
     let api = Arc::new(FollowUpApi::default());
     let server = server()
+        .await
         .with_automation_store(store.clone())
         .with_github_accounts(Arc::new(FollowUpAccounts::default()))
         .with_github_provider(Arc::new(FollowUpAccounts::default()), api.clone())
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let created = super::create_session(&server, &mut connection, 2, "source");
+    initialize(&server, &mut connection).await;
+    let created = super::create_session(&server, &mut connection, 2, "source").await;
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
-    let run = follow_up_plan(&store, directory.path(), session_id);
+    let run = follow_up_plan(&store, directory.path(), session_id).await;
     let stopping_store = store.clone();
     let run_id = run.id.clone();
     *api.before_checks.lock().unwrap() = Some(Box::pin(async move {
-        stopping_store.stop_run(&run_id).unwrap();
+        stopping_store.stop_run(&run_id).await.unwrap();
     }));
     let observed = server
         .advance_automation_run(&run, ash_automation::now().unwrap())
@@ -2120,27 +2258,32 @@ async fn pr_follow_up_stop_during_provider_read_prevents_any_agent_turn() {
         .unwrap();
     assert_eq!(observed.status, AutomationRunStatus::Stopped);
     assert!(observed.turn_id.is_none());
-    assert!(store.get_run(&run.id).unwrap().event.is_none());
-    store.observe(&observed).unwrap();
+    assert!(store.get_run(&run.id).await.unwrap().event.is_none());
+    store.observe(&observed).await.unwrap();
     let deleted = call(
         &server,
         &mut connection,
         json!({
             "jsonrpc":"2.0", "id":3, "method":"session/request", "params":{"commandId":"delete-source", "sessionId":session_id, "request":{"type":"delete"}}
         }),
-    );
+    ).await;
     assert!(deleted.get("error").is_none(), "{deleted}");
     assert_eq!(
-        store.list().unwrap()[0].status,
+        store.list().await.unwrap()[0].status,
         ash_protocol::AutomationStatus::Paused
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_stops_the_accepted_turn_without_starting_another() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&directory.path().join("automation.db")).unwrap());
+    let store = Arc::new(
+        AutomationStore::open(&directory.path().join("automation.db"))
+            .await
+            .unwrap(),
+    );
     let server = super::server_with_model(Arc::new(super::AppServerInteractiveModel::default()))
+        .await
         .with_tool_service(
             Arc::new(super::AppServerInteractiveTool),
             Arc::new(super::ShellTestPolicy),
@@ -2153,10 +2296,10 @@ async fn pr_follow_up_stops_the_accepted_turn_without_starting_another() {
         )
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let created = super::create_session(&server, &mut connection, 2, "source");
+    initialize(&server, &mut connection).await;
+    let created = super::create_session(&server, &mut connection, 2, "source").await;
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
-    let run = follow_up_plan(&store, directory.path(), session_id);
+    let run = follow_up_plan(&store, directory.path(), session_id).await;
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut observed = run;
     while observed.status != AutomationRunStatus::NeedsInput && Instant::now() < deadline {
@@ -2164,7 +2307,7 @@ async fn pr_follow_up_stops_the_accepted_turn_without_starting_another() {
             .advance_automation_run(&observed, ash_automation::now().unwrap())
             .await
             .unwrap();
-        store.observe(&observed).unwrap();
+        store.observe(&observed).await.unwrap();
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(observed.status, AutomationRunStatus::NeedsInput);
@@ -2174,14 +2317,16 @@ async fn pr_follow_up_stops_the_accepted_turn_without_starting_another() {
         &mut connection,
         json!({ "jsonrpc":"2.0", "id":3,
         "method":"automation/stop", "params":{"runId":observed.id} }),
-    );
+    )
+    .await;
     assert!(stopped.get("error").is_none(), "{stopped}");
     let thread = call(
         &server,
         &mut connection,
         json!({ "jsonrpc":"2.0", "id":4,
         "method":"session/thread/read", "params":{"sessionId":session_id,"threadId":session_id} }),
-    );
+    )
+    .await;
     let status = thread["result"]["thread"]["turns"]
         .as_array()
         .unwrap()
@@ -2200,29 +2345,34 @@ async fn pr_follow_up_stops_the_accepted_turn_without_starting_another() {
             .advance_automation_run(&observed, ash_automation::now().unwrap())
             .await
             .unwrap();
-        store.observe(&observed).unwrap();
+        store.observe(&observed).await.unwrap();
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(observed.status, AutomationRunStatus::Stopped);
     assert_eq!(observed.turn_id, original_turn);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pr_follow_up_account_change_during_observation_cannot_grant_a_repair() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(AutomationStore::open(&directory.path().join("automation.db")).unwrap());
+    let store = Arc::new(
+        AutomationStore::open(&directory.path().join("automation.db"))
+            .await
+            .unwrap(),
+    );
     let api = Arc::new(FollowUpApi::default());
     let accounts = Arc::new(FollowUpAccounts::default());
     let server = server()
+        .await
         .with_automation_store(store.clone())
         .with_github_accounts(accounts.clone())
         .with_github_provider(accounts.clone(), api.clone())
         .unwrap();
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
-    let created = super::create_session(&server, &mut connection, 2, "source");
+    initialize(&server, &mut connection).await;
+    let created = super::create_session(&server, &mut connection, 2, "source").await;
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
-    let run = follow_up_plan(&store, directory.path(), session_id);
+    let run = follow_up_plan(&store, directory.path(), session_id).await;
     *api.before_checks.lock().unwrap() = Some(Box::pin(async move {
         accounts
             .revision
@@ -2233,12 +2383,13 @@ async fn pr_follow_up_account_change_during_observation_cannot_grant_a_repair() 
         .await
         .unwrap_err();
     assert!(error.contains("account changed"), "{error}");
-    assert!(store.get_run(&run.id).unwrap().event.is_none());
+    assert!(store.get_run(&run.id).await.unwrap().event.is_none());
     let thread = call(
         &server,
         &mut connection,
         json!({ "jsonrpc":"2.0", "id":3,
         "method":"session/thread/read", "params":{"sessionId":session_id,"threadId":session_id} }),
-    );
+    )
+    .await;
     assert_eq!(thread["result"]["thread"]["turns"], json!([]));
 }

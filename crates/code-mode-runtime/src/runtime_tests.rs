@@ -15,9 +15,18 @@ pub(super) struct RecordingInvoker {
 }
 
 impl ToolInvoker for RecordingInvoker {
-    fn invoke(&self, call: NestedToolCall) -> Result<serde_json::Value, String> {
-        self.calls.lock().unwrap().push(call);
-        Ok(serde_json::json!({"value": "from-tool"}))
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        call: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        std::thread::spawn(move || {
+            let result = (|| -> Result<serde_json::Value, String> {
+                self.calls.lock().unwrap().push(call);
+                Ok(serde_json::json!({"value": "from-tool"}))
+            })();
+            reply.complete(result);
+        });
     }
 
     fn notify(&self, _: RuntimeNotification) -> Result<(), String> {
@@ -365,20 +374,29 @@ impl ConcurrentInvoker {
 }
 
 impl ToolInvoker for ConcurrentInvoker {
-    fn invoke(&self, _: NestedToolCall) -> Result<serde_json::Value, String> {
-        let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
-        self.maximum_active.fetch_max(active, Ordering::AcqRel);
-        self.gate.1.notify_all();
-        let guard = self.gate.0.lock().unwrap();
-        let _ = self
-            .gate
-            .1
-            .wait_timeout_while(guard, Duration::from_millis(500), |_| {
-                self.active.load(Ordering::Acquire) < 2
-            })
-            .unwrap();
-        self.active.fetch_sub(1, Ordering::AcqRel);
-        Ok(serde_json::json!({"value": "from-tool"}))
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        _: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        std::thread::spawn(move || {
+            let result = (|| -> Result<serde_json::Value, String> {
+                let active = self.active.fetch_add(1, Ordering::AcqRel) + 1;
+                self.maximum_active.fetch_max(active, Ordering::AcqRel);
+                self.gate.1.notify_all();
+                let guard = self.gate.0.lock().unwrap();
+                let _ = self
+                    .gate
+                    .1
+                    .wait_timeout_while(guard, Duration::from_millis(500), |_| {
+                        self.active.load(Ordering::Acquire) < 2
+                    })
+                    .unwrap();
+                self.active.fetch_sub(1, Ordering::AcqRel);
+                Ok(serde_json::json!({"value": "from-tool"}))
+            })();
+            reply.complete(result);
+        });
     }
 }
 
@@ -738,21 +756,30 @@ struct CancellableInvoker {
 }
 
 impl ToolInvoker for CancellableInvoker {
-    fn invoke(&self, _: NestedToolCall) -> Result<serde_json::Value, String> {
-        let mut state = self.state.lock().unwrap();
-        state.0 = true;
-        self.changed.notify_all();
-        while !state.1 {
-            let waited = self
-                .changed
-                .wait_timeout(state, Duration::from_secs(5))
-                .unwrap();
-            state = waited.0;
-            if waited.1.timed_out() {
-                return Err("cancellation never arrived".into());
-            }
-        }
-        Err("cancelled".into())
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        _: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        std::thread::spawn(move || {
+            let result = (|| -> Result<serde_json::Value, String> {
+                let mut state = self.state.lock().unwrap();
+                state.0 = true;
+                self.changed.notify_all();
+                while !state.1 {
+                    let waited = self
+                        .changed
+                        .wait_timeout(state, Duration::from_secs(5))
+                        .unwrap();
+                    state = waited.0;
+                    if waited.1.timed_out() {
+                        return Err("cancellation never arrived".into());
+                    }
+                }
+                Err("cancelled".into())
+            })();
+            reply.complete(result);
+        });
     }
 
     fn notify(&self, _: RuntimeNotification) -> Result<(), String> {

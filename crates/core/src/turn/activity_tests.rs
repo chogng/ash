@@ -48,14 +48,19 @@ struct ObservingModel {
 }
 
 impl ModelService for ObservingModel {
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.activity.assert_active(1);
-        self.model.invoke(selection, request, cancellation)
+    fn execute_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.activity.assert_active(1);
+            self.model
+                .execute_async(selection, request, cancellation, None)
+                .await
+        })
     }
 }
 
@@ -97,19 +102,32 @@ impl ToolService for ApprovedWeatherTool {
         WeatherTool.definitions()
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        WeatherTool.prepare(call)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            WeatherTool
+                .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                .await
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        assert!(matches!(authorization, ToolAuthorization::ApprovedOnce(_)));
-        assert_eq!(call.arguments["city"], "Paris");
-        Ok(ToolExecutionOutput::Success("sunny".into()))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            assert!(matches!(authorization, ToolAuthorization::ApprovedOnce(_)));
+            assert_eq!(call.arguments["city"], "Paris");
+            Ok(ToolExecutionOutput::Success("sunny".into()))
+        })
     }
 }
 
@@ -118,18 +136,21 @@ impl ActionPolicyService for AskPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::AskUser(
-            ash_action_policy::ApprovalRequest::new(
-                request.action().digest().clone(),
-                request.action().required_capabilities().clone(),
-                "approval needed",
-            ),
-        ))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::AskUser(
+                ash_action_policy::ApprovalRequest::new(
+                    request.action().digest().clone(),
+                    request.action().required_capabilities().clone(),
+                    "approval needed",
+                ),
+            ))
+        })
     }
 }
 
@@ -310,13 +331,16 @@ async fn approval_wait_releases_activity_and_resume_reacquires_it() {
 struct PanickingModel;
 
 impl ModelService for PanickingModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        panic!("provider panicked");
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            panic!("provider panicked");
+        })
     }
 }
 

@@ -16,18 +16,18 @@ pub trait TraceExportSource {
         &mut self,
         session_id: &SessionId,
         after: BTreeMap<ThreadId, u64>,
-    ) -> Result<TracePage, Self::Error>;
+    ) -> impl Future<Output = Result<TracePage, Self::Error>> + Send;
     fn diagnostic_page(
         &mut self,
         session_id: &SessionId,
         after: u64,
-    ) -> Result<DiagnosticPage, Self::Error>;
+    ) -> impl Future<Output = Result<DiagnosticPage, Self::Error>> + Send;
     fn payload(
         &mut self,
         session_id: &SessionId,
         capture_id: &str,
         payload_id: &str,
-    ) -> Result<Value, Self::Error>;
+    ) -> impl Future<Output = Result<Value, Self::Error>> + Send;
 }
 
 /// A failed source read or a capture replaced while its pages were being collected.
@@ -49,17 +49,19 @@ impl<E: std::fmt::Display> std::fmt::Display for TraceExportError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for TraceExportError<E> {}
 
 /// Builds one self-contained artifact and derives its graph from exactly the exported evidence.
-pub fn export_session_trace<S: TraceExportSource>(
+pub async fn export_session_trace<S: TraceExportSource>(
     source: &mut S,
     session_id: &SessionId,
 ) -> Result<RolloutTrace, TraceExportError<S::Error>> {
     let mut page = source
         .trace_page(session_id, BTreeMap::new())
+        .await
         .map_err(TraceExportError::Source)?;
     let mut trace = page.trace;
     while page.has_more {
         page = source
             .trace_page(session_id, page.cursors)
+            .await
             .map_err(TraceExportError::Source)?;
         for thread in page.trace.threads {
             if let Some(existing) = trace
@@ -80,11 +82,13 @@ pub fn export_session_trace<S: TraceExportSource>(
     }
     let mut page = source
         .diagnostic_page(session_id, 0)
+        .await
         .map_err(TraceExportError::Source)?;
     let mut diagnostics = page.diagnostics;
     while page.has_more {
         page = source
             .diagnostic_page(session_id, page.cursor)
+            .await
             .map_err(TraceExportError::Source)?;
         if page.diagnostics.capture_id != diagnostics.capture_id {
             return Err(TraceExportError::CaptureChanged);
@@ -106,11 +110,14 @@ pub fn export_session_trace<S: TraceExportSource>(
         if diagnostics.payloads.contains_key(&reference.payload_id) {
             continue;
         }
-        let payload = diagnostics.capture_id.as_deref().and_then(|capture_id| {
+        let payload = if let Some(capture_id) = diagnostics.capture_id.as_deref() {
             source
                 .payload(session_id, capture_id, &reference.payload_id)
+                .await
                 .ok()
-        });
+        } else {
+            None
+        };
         match payload {
             Some(payload) => {
                 diagnostics

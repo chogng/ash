@@ -122,8 +122,20 @@ fn split_sse_frames_bind_recipient_turn_and_unicode_and_bound_memory() {
 fn remote_failures_and_cancelled_calls_do_not_read_a_local_board() {
     struct Broken;
     impl HttpClient for Broken {
-        fn execute(&self, _: &HttpRequest) -> std::result::Result<HttpResponse, HttpClientError> {
-            Err(HttpClientError::Transport("service unavailable".into()))
+        fn send_async<'a>(
+            &'a self,
+            _: &'a http_client::HttpRequest,
+            _: &'a http_client::CancellationToken,
+            sink: Option<&'a mut (dyn http_client::HttpBodySink + Send)>,
+        ) -> http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(http_client::HttpClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Err(HttpClientError::Transport("service unavailable".into()))
+            })
         }
     }
     let client = RemoteMessageBoard::new(

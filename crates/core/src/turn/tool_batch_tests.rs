@@ -31,52 +31,65 @@ impl ToolService for BatchTools {
         call.id.as_str() != "exclusive"
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        WeatherTool.prepare(call)
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            WeatherTool
+                .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                .await
+        })
     }
 
-    fn execute(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        let id = call.id.as_str();
-        if id == "panic" {
-            panic!("test tool task failure");
-        }
-        if id.starts_with("runtime-") {
-            let handle = tokio::runtime::Handle::try_current().expect("Tokio blocking task");
-            assert_eq!(
-                handle.runtime_flavor(),
-                tokio::runtime::RuntimeFlavor::MultiThread
-            );
-            assert!(tokio::task::try_id().is_some());
-        }
-        if id == "first" {
-            self.entered.increment();
-            self.ready
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(5))
-                .expect("second reader must run before first returns");
-        }
-        if id == "cancel" {
-            self.entered.wait_for(1);
-        }
-        self.finished.lock().unwrap().push(id.to_owned());
-        if id.starts_with("fail-") {
-            return Ok(ToolExecutionOutput::Failure("failure".into()));
-        }
-        if id == "cancel" {
-            self.cancellation.cancel();
-            self.second.send(()).unwrap();
-        }
-        if id == "second" {
-            self.second.send(()).unwrap();
-            return Ok(ToolExecutionOutput::Failure("second failed".into()));
-        }
-        Ok(ToolExecutionOutput::Success(id.into()))
+    fn execute_async<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            let id = call.id.as_str();
+            if id == "panic" {
+                panic!("test tool task failure");
+            }
+            if id.starts_with("runtime-") {
+                let handle = tokio::runtime::Handle::try_current().expect("Tokio blocking task");
+                assert_eq!(
+                    handle.runtime_flavor(),
+                    tokio::runtime::RuntimeFlavor::MultiThread
+                );
+                assert!(tokio::task::try_id().is_some());
+            }
+            if id == "first" {
+                self.entered.increment();
+                self.ready
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("second reader must run before first returns");
+            }
+            if id == "cancel" {
+                self.entered.wait_for(1);
+            }
+            self.finished.lock().unwrap().push(id.to_owned());
+            if id.starts_with("fail-") {
+                return Ok(ToolExecutionOutput::Failure("failure".into()));
+            }
+            if id == "cancel" {
+                self.cancellation.cancel();
+                self.second.send(()).unwrap();
+            }
+            if id == "second" {
+                self.second.send(()).unwrap();
+                return Ok(ToolExecutionOutput::Failure("second failed".into()));
+            }
+            Ok(ToolExecutionOutput::Success(id.into()))
+        })
     }
 }
 
@@ -202,22 +215,27 @@ impl ActionPolicyService for AskFor {
         SandboxActionPolicyService.revision()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        if request.action().digest() == &self.0 {
-            Ok(ExecutionDecision::AskUser(
-                ash_action_policy::ApprovalRequest::new(
-                    request.action().digest().clone(),
-                    request.action().required_capabilities().clone(),
-                    "confirm weather",
-                ),
-            ))
-        } else {
-            SandboxActionPolicyService.decide(request, cancellation)
-        }
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            if request.action().digest() == &self.0 {
+                Ok(ExecutionDecision::AskUser(
+                    ash_action_policy::ApprovalRequest::new(
+                        request.action().digest().clone(),
+                        request.action().required_capabilities().clone(),
+                        "confirm weather",
+                    ),
+                ))
+            } else {
+                SandboxActionPolicyService
+                    .decide_async(None, request, cancellation)
+                    .await
+            }
+        })
     }
 }
 
@@ -234,7 +252,7 @@ async fn approval_allows_independent_readers_and_resume_skips_completed_calls() 
         threads.clone(),
         model.clone(),
         tools.clone(),
-        Arc::new(AskFor(digest("approval"))),
+        Arc::new(AskFor(digest("approval").await)),
     );
     let token = CancellationSource::new().token();
     assert!(matches!(
@@ -340,11 +358,17 @@ async fn a_group_cannot_dispatch_past_the_repeated_failure_limit() {
     assert!(!finished.iter().any(|id| id == "fail-6"));
 }
 
-fn digest(id: &str) -> ActionDigest {
+async fn digest(id: &str) -> ActionDigest {
     let ResponseItem::ToolCall(call) = &response(&[id]).output[0] else {
         unreachable!()
     };
-    WeatherTool.prepare(call).unwrap().action().digest().clone()
+    WeatherTool
+        .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+        .await
+        .unwrap()
+        .action()
+        .digest()
+        .clone()
 }
 
 #[derive(Default)]
@@ -382,29 +406,38 @@ impl ActionPolicyService for ConcurrentChecks {
         SandboxActionPolicyService.revision()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        self.checks.increment();
-        self.checks.wait_for(READERS.len());
-        if request.action().digest() == &digest("slow") {
-            self.starts.wait_for(READERS.len() - 1);
-        }
-        SandboxActionPolicyService.decide(request, cancellation)
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            self.checks.increment();
+            self.checks.wait_for(READERS.len());
+            if request.action().digest() == &digest("slow").await {
+                self.starts.wait_for(READERS.len() - 1);
+            }
+            SandboxActionPolicyService
+                .decide_async(None, request, cancellation)
+                .await
+        })
     }
 }
 
+#[async_trait::async_trait]
 impl crate::TurnExecutionObserver for ConcurrentChecks {
-    fn will_execute(&self, _: &crate::TurnExecutionStarted) -> Result<(), CoreError> {
+    async fn will_execute(&self, _: &crate::TurnExecutionStarted) -> Result<(), CoreError> {
         Ok(())
     }
-    fn did_finish(&self, _: &crate::TurnExecutionFinished) {}
+    async fn did_finish(&self, _: &crate::TurnExecutionFinished) {}
 
-    fn tool_will_execute(&self, _: &crate::TurnToolExecutionStarted) -> Result<(), CoreError> {
+    async fn tool_will_execute(
+        &self,
+        _: &crate::TurnToolExecutionStarted,
+    ) -> Result<(), CoreError> {
         self.starts.increment();
-        self.starts.wait_for(READERS.len());
+        core_api::run_sync_callback(|| self.starts.wait_for(READERS.len()));
         Ok(())
     }
 }
@@ -482,39 +515,51 @@ impl ActionPolicyService for CancelAtStart {
         SandboxActionPolicyService.revision()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        token: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        SandboxActionPolicyService.decide(request, token)
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        token: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            SandboxActionPolicyService
+                .decide_async(None, request, token)
+                .await
+        })
     }
 
-    fn validate_execution(
-        &self,
-        _: &ActionReviewRequest,
+    fn validate_execution_async<'a>(
+        &'a self,
+        _: &'a core_api::ActionPolicyContext<'_>,
+        _: &'a ActionReviewRequest,
         _: ash_protocol::ToolExecutionAuthority,
-        _: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        if self.before_registration {
-            self.cancellation.cancel();
-        }
-        Ok(())
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ()> {
+        Box::pin(async move {
+            if self.before_registration {
+                self.cancellation.cancel();
+            }
+            Ok(())
+        })
     }
 }
 
+#[async_trait::async_trait]
 impl crate::TurnExecutionObserver for CancelAtStart {
-    fn will_execute(&self, _: &crate::TurnExecutionStarted) -> Result<(), CoreError> {
+    async fn will_execute(&self, _: &crate::TurnExecutionStarted) -> Result<(), CoreError> {
         Ok(())
     }
-    fn did_finish(&self, _: &crate::TurnExecutionFinished) {}
+    async fn did_finish(&self, _: &crate::TurnExecutionFinished) {}
 
-    fn tool_will_execute(&self, _: &crate::TurnToolExecutionStarted) -> Result<(), CoreError> {
+    async fn tool_will_execute(
+        &self,
+        _: &crate::TurnToolExecutionStarted,
+    ) -> Result<(), CoreError> {
         self.cancellation.cancel();
         Ok(())
     }
 
-    fn tool_did_finish(&self, event: &crate::TurnToolExecutionFinished) {
+    async fn tool_did_finish(&self, event: &crate::TurnToolExecutionFinished) {
         assert!(!event.outcome_unknown);
         assert!(!event.completed_without_review);
         self.finishes.fetch_add(1, Ordering::SeqCst);
@@ -623,14 +668,6 @@ impl ActionPolicyService for AsyncHandlers {
         SandboxActionPolicyService.revision()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        panic!("synchronous policy called")
-    }
-
     fn decide_async<'a>(
         &'a self,
         context: Option<&'a core_api::ActionPolicyContext<'_>>,
@@ -640,7 +677,9 @@ impl ActionPolicyService for AsyncHandlers {
         Box::pin(async move {
             assert!(context.is_some());
             Self::meet(&self.decisions).await;
-            SandboxActionPolicyService.decide(request, token)
+            SandboxActionPolicyService
+                .decide_async(None, request, token)
+                .await
         })
     }
 
@@ -669,16 +708,16 @@ impl ToolService for AsyncHandlers {
     fn supports_parallel(&self, _: &ToolCall) -> bool {
         true
     }
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        WeatherTool.prepare(call)
-    }
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        panic!("synchronous tool called")
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            WeatherTool
+                .prepare_with_facts(call, &crate::ToolExecutionFacts::default())
+                .await
+        })
     }
 
     fn execute_async<'a>(

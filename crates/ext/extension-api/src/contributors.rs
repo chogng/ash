@@ -44,8 +44,9 @@ impl<'a> SkillActivationContext<'a> {
 ///
 /// Implementations must preserve user-visible selection order, enforce their own availability and
 /// compatibility policy, and return content-bound activations. They must not mutate Thread state.
+#[async_trait::async_trait]
 pub trait SkillActivationContributor: Send + Sync {
-    fn contribute(
+    async fn contribute(
         &self,
         input: SkillActivationContext<'_>,
     ) -> Result<Vec<FrozenSkillActivation>, ExtensionError>;

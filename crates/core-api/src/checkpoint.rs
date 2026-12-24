@@ -11,6 +11,7 @@ pub trait CheckpointCapture: Send + Sync {
 }
 
 /// Captures file evidence without reading or mutating Core's locked Thread state.
+#[async_trait::async_trait]
 pub trait MessageCheckpointSource: Send + Sync {
     fn restore<'a>(
         &'a self,
@@ -24,17 +25,22 @@ pub trait MessageCheckpointSource: Send + Sync {
                 + 'a,
         >,
     >;
-    fn capture(
+    async fn capture(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         item: &ThreadItem,
         event_id: &str,
     ) -> Result<Box<dyn CheckpointCapture>, CoreError>;
-    fn release(&self, checkpoint: &ash_protocol::RepositoryCheckpoint) -> Result<(), CoreError>;
+    async fn release(
+        &self,
+        checkpoint: &ash_protocol::RepositoryCheckpoint,
+    ) -> Result<(), CoreError>;
 }
 
-/// Applied file transaction whose uncommitted drop restores the previous directory state.
+/// Applied workspace changes awaiting a durable history decision.
+#[async_trait::async_trait]
 pub trait WorkspaceRestoration: Send {
     fn commit(&mut self);
+    async fn rollback(&mut self) -> Result<(), CoreError>;
 }

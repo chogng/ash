@@ -58,7 +58,7 @@ pub(super) struct Options {
     json: bool,
 }
 
-pub(super) fn run(options: Options) -> Result<(), CliError> {
+pub(super) async fn run(options: Options) -> Result<(), CliError> {
     let mut report = Report {
         build: build_identity::current(),
         checks: Vec::new(),
@@ -84,7 +84,7 @@ pub(super) fn run(options: Options) -> Result<(), CliError> {
             }
         }),
     );
-    match management::connect() {
+    match management::connect().await {
         Ok(session) => {
             report.record(
                 "app-server connection",
@@ -95,6 +95,7 @@ pub(super) fn run(options: Options) -> Result<(), CliError> {
                 "configuration",
                 client
                     .read_config()
+                    .await
                     .map(|config| {
                         format!(
                             "revision {}; {} providers; {} MCP servers",
@@ -105,7 +106,7 @@ pub(super) fn run(options: Options) -> Result<(), CliError> {
                     })
                     .map_err(CliError::failure),
             );
-            match client.read_accounts() {
+            match client.read_accounts().await {
                 Ok(accounts) if accounts.accounts.is_empty() => report.checks.push(Check {
                     name: "accounts",
                     status: Status::Warning,
@@ -121,7 +122,7 @@ pub(super) fn run(options: Options) -> Result<(), CliError> {
                         .map_err(CliError::failure),
                 ),
             }
-            match client.read_diagnostics() {
+            match client.read_diagnostics().await {
                 Ok(snapshot) => report.checks.push(Check {
                     name: "runtime diagnostics",
                     status: Status::Passed,
@@ -134,6 +135,7 @@ pub(super) fn run(options: Options) -> Result<(), CliError> {
                 "connection shutdown",
                 session
                     .shutdown()
+                    .await
                     .map(|()| "closed".into())
                     .map_err(CliError::failure),
             );

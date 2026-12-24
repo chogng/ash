@@ -16,15 +16,15 @@ use crate::management;
 use crate::nls;
 use crate::print_json;
 
-pub(super) fn run(
+pub(super) async fn run(
     id: String,
     client_id: Option<String>,
     client_metadata_url: Option<String>,
     scopes: Vec<String>,
 ) -> Result<(), CliError> {
     let interrupt = InterruptSignal::register()?;
-    management::with_client(|client| {
-        let config = client.read_config()?;
+    management::with_client(async |client| {
+        let config = client.read_config().await?;
         let server = config
             .mcp_servers
             .get(&id)
@@ -60,10 +60,12 @@ pub(super) fn run(
             &interrupt,
             open_browser,
         )
+        .await
     })
+    .await
 }
 
-fn sign_in<T: ash_app_server_client::JsonRpcTransport>(
+async fn sign_in<T: ash_app_server_client::JsonRpcTransport>(
     client: &mut ash_app_server_client::AppServerClient<T>,
     params: McpOAuthStartParams,
     listener: &TcpListener,
@@ -73,13 +75,13 @@ fn sign_in<T: ash_app_server_client::JsonRpcTransport>(
     let redirect = params.redirect_uri.clone();
     let callback_url = url::Url::parse(&redirect).map_err(CliError::failure)?;
     let path = callback_url.path();
-    let started = client.start_mcp_oauth(params)?;
+    let started = client.start_mcp_oauth(params).await?;
     eprintln!(
         "{}",
         nls::format(nls::Message::McpLoginUrl, &started.authorization_url)
     );
     open(&started.authorization_url);
-    let outcome = (|| {
+    let outcome = (async || {
         let deadline = Instant::now() + Duration::from_secs(600);
         loop {
             if interrupt.cancellation().load(Ordering::SeqCst) || Instant::now() >= deadline {
@@ -90,7 +92,7 @@ fn sign_in<T: ash_app_server_client::JsonRpcTransport>(
             let (mut stream, _) = match listener.accept() {
                 Ok(value) => value,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(20));
+                    tokio::time::sleep(Duration::from_millis(20)).await;
                     continue;
                 }
                 Err(error) => return Err(CliError::failure(error)),
@@ -130,7 +132,7 @@ fn sign_in<T: ash_app_server_client::JsonRpcTransport>(
                 state,
                 code,
                 issuer,
-            ));
+            )).await;
             let (status, body) = if completed.is_ok() {
                 ("200 OK", nls::text(nls::Message::McpCallbackComplete))
             } else {
@@ -146,11 +148,13 @@ fn sign_in<T: ash_app_server_client::JsonRpcTransport>(
             );
             return print_json(&completed?);
         }
-    })();
+    })().await;
     if outcome.is_err() {
-        let _ = client.cancel_mcp_oauth(McpOAuthCancelParams {
-            flow_id: started.flow_id,
-        });
+        let _ = client
+            .cancel_mcp_oauth(McpOAuthCancelParams {
+                flow_id: started.flow_id,
+            })
+            .await;
     }
     outcome
 }

@@ -29,6 +29,7 @@ use core_api::BrowserTargetId;
 use core_api::BrowserTextInputTarget;
 use core_api::CreateBrowserTargetRequest;
 use core_api::CreateBrowserTargetResult;
+use network_proxy::NetworkPolicy as _;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
@@ -38,14 +39,15 @@ use std::time::Duration;
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 /// Reads file content through the execution environment's live, path-scoped authority.
-pub(crate) type BrowserFileReader = dyn Fn(
-        &ash_protocol::ThreadId,
-        &ash_protocol::TurnId,
-        &[String],
-        &CancellationToken,
-    )
-        -> Result<Vec<ash_app_server_protocol::protocol::browser::BrowserUploadFile>, BrowserError>
-    + Send
+pub(crate) type BrowserFileReader = dyn for<'a> Fn(
+        &'a ash_protocol::ThreadId,
+        &'a ash_protocol::TurnId,
+        &'a [String],
+        &'a CancellationToken,
+    ) -> futures::future::BoxFuture<
+        'a,
+        Result<Vec<ash_app_server_protocol::protocol::browser::BrowserUploadFile>, BrowserError>,
+    > + Send
     + Sync;
 
 #[derive(Default)]
@@ -186,7 +188,7 @@ impl BrowserHost {
         Ok(BrowserNetworkLease { host: self })
     }
 
-    pub(crate) fn authorize_network(
+    pub(crate) async fn authorize_network(
         &self,
         owner: u64,
         params: &ash_app_server_protocol::protocol::browser::BrowserNetworkAuthorizeParams,
@@ -229,7 +231,9 @@ impl BrowserHost {
         };
         cancellation.check().is_ok()
             && matches!(
-                policy.decide_blocking(target.with_method(&params.method), &cancellation),
+                policy
+                    .decide(target.with_method(&params.method), cancellation.clone())
+                    .await,
                 network_proxy::NetworkDecision::Allow
             )
             && cancellation.check().is_ok()
@@ -326,7 +330,7 @@ impl BrowserHost {
                 .any(|(id, owner)| *id != connection_id && owner.supports_tools()))
     }
 
-    pub(crate) fn set_sharing(
+    pub(crate) async fn set_sharing(
         &self,
         connection_id: u64,
         params: &BrowserSharingSetParams,
@@ -362,7 +366,8 @@ impl BrowserHost {
             host_requests::BrowserSharingSet,
             params,
             cancellation,
-        )?;
+        )
+        .await?;
         let mut state = self
             .state
             .lock()
@@ -404,7 +409,7 @@ impl BrowserHost {
         )
     }
 
-    fn request<M: HostRequest>(
+    async fn request<M: HostRequest>(
         &self,
         owner: u64,
         method: M,
@@ -412,7 +417,8 @@ impl BrowserHost {
         cancellation: &CancellationToken,
     ) -> Result<M::Response, BrowserError> {
         self.clients
-            .request(owner, method, params, cancellation)
+            .request_async(owner, method, params, cancellation)
+            .await
             .map_err(browser_host_error)
     }
 
@@ -556,23 +562,26 @@ enum BrowserHostOperation {
     Lifecycle,
 }
 
+#[async_trait::async_trait]
 impl BrowserCapability for BrowserHost {
-    fn list_canvases(
+    async fn list_canvases(
         &self,
         session: &ash_protocol::SessionId,
         cancellation: &CancellationToken,
     ) -> Result<Option<Vec<core_api::BrowserCanvasDefinition>>, BrowserError> {
         use ash_app_server_protocol::protocol::browser::BrowserCanvasListParams;
         use ash_app_server_protocol::protocol::browser::BrowserCanvasListResult;
-        let result: BrowserCanvasListResult = self.request(
-            self.create_owner()?,
-            host_requests::BrowserCanvasList,
-            &BrowserCanvasListParams {
-                session_id: session.clone(),
-                thread_id: self.thread_id()?.to_string(),
-            },
-            cancellation,
-        )?;
+        let result: BrowserCanvasListResult = self
+            .request(
+                self.create_owner()?,
+                host_requests::BrowserCanvasList,
+                &BrowserCanvasListParams {
+                    session_id: session.clone(),
+                    thread_id: self.thread_id()?.to_string(),
+                },
+                cancellation,
+            )
+            .await?;
         if result.canvases.as_ref().is_some_and(|definitions| {
             definitions.len() > 256
                 || definitions.iter().any(|definition| {
@@ -614,21 +623,22 @@ impl BrowserCapability for BrowserHost {
         }))
     }
 
-    fn create_target(
+    async fn create_target(
         &self,
         request: CreateBrowserTargetRequest,
         cancellation: &CancellationToken,
     ) -> Result<CreateBrowserTargetResult, BrowserError> {
         let owner = self.create_owner()?;
-        let result: BrowserCreateResult = self.request(
-            owner,
-            host_requests::BrowserCreate,
-            &BrowserCreateParams {
-                thread_id: self.thread_id()?.to_string(),
-                network_token: self.network_token.clone(),
-                url: request.url,
-                canvas: request.canvas.as_ref().map(|canvas| {
-                    ash_app_server_protocol::protocol::browser::BrowserCanvasPresentation {
+        let result: BrowserCreateResult = self
+            .request(
+                owner,
+                host_requests::BrowserCreate,
+                &BrowserCreateParams {
+                    thread_id: self.thread_id()?.to_string(),
+                    network_token: self.network_token.clone(),
+                    url: request.url,
+                    canvas: request.canvas.as_ref().map(|canvas| {
+                        ash_app_server_protocol::protocol::browser::BrowserCanvasPresentation {
                         session_id: canvas.session_id.clone(),
                         instance_id: canvas.instance_id.clone(),
                         title: canvas.title.clone(),
@@ -639,10 +649,11 @@ impl BrowserCapability for BrowserHost {
                             }
                         }),
                     }
-                }),
-            },
-            cancellation,
-        )?;
+                    }),
+                },
+                cancellation,
+            )
+            .await?;
         if result.target_id.trim().is_empty() || result.target_id.len() > 256 {
             return Err(BrowserError::Failed(
                 "browser host returned an invalid target ID".into(),
@@ -675,26 +686,28 @@ impl BrowserCapability for BrowserHost {
         })
     }
 
-    fn observe(
+    async fn observe(
         &self,
         request: BrowserObserveRequest,
         cancellation: &CancellationToken,
     ) -> Result<BrowserObservation, BrowserError> {
         let owner = self.target_owner(&request.target_id, BrowserHostOperation::Observe)?;
         let expected_target_id = request.target_id.clone();
-        let result: BrowserObserveResult = self.request(
-            owner,
-            host_requests::BrowserObserve,
-            &BrowserObserveParams {
-                thread_id: self.thread_id()?.to_string(),
-                network_token: self.network_token.clone(),
-                target_id: request.target_id.0,
-                include_accessibility_tree: request.include_accessibility_tree,
-                include_dom_snapshot: request.include_dom_snapshot,
-                include_screenshot: request.include_screenshot,
-            },
-            cancellation,
-        )?;
+        let result: BrowserObserveResult = self
+            .request(
+                owner,
+                host_requests::BrowserObserve,
+                &BrowserObserveParams {
+                    thread_id: self.thread_id()?.to_string(),
+                    network_token: self.network_token.clone(),
+                    target_id: request.target_id.0,
+                    include_accessibility_tree: request.include_accessibility_tree,
+                    include_dom_snapshot: request.include_dom_snapshot,
+                    include_screenshot: request.include_screenshot,
+                },
+                cancellation,
+            )
+            .await?;
         if result.target_id != expected_target_id.0 {
             return Err(BrowserError::Failed(
                 "browser host changed target identity".into(),
@@ -704,7 +717,7 @@ impl BrowserCapability for BrowserHost {
         self.register_screenshot(owner, result)
     }
 
-    fn perform(
+    async fn perform(
         &self,
         action: BrowserAction,
         cancellation: &CancellationToken,
@@ -742,14 +755,17 @@ impl BrowserCapability for BrowserHost {
                     .unwrap_or(serde_json::Value::Null),
             )
             .map_err(|_| BrowserError::Failed("invalid browser upload paths".into()))?;
-            Some((self.file_reader)(
-                self.thread_id()?,
-                self.turn_id
-                    .as_ref()
-                    .ok_or(BrowserError::CapabilityUnavailable)?,
-                &paths,
-                cancellation,
-            )?)
+            Some(
+                (self.file_reader)(
+                    self.thread_id()?,
+                    self.turn_id
+                        .as_ref()
+                        .ok_or(BrowserError::CapabilityUnavailable)?,
+                    &paths,
+                    cancellation,
+                )
+                .await?,
+            )
         } else {
             None
         };
@@ -760,7 +776,7 @@ impl BrowserCapability for BrowserHost {
         };
         let result: BrowserPerformResult = self
             .clients
-            .request_with_timeout(
+            .request_with_timeout_async(
                 owner,
                 host_requests::BrowserPerform,
                 &BrowserPerformParams {
@@ -772,6 +788,7 @@ impl BrowserCapability for BrowserHost {
                 cancellation,
                 timeout,
             )
+            .await
             .map_err(browser_host_error)?;
         if result.target_id != target_id.0 {
             return Err(BrowserError::Failed(
@@ -858,7 +875,7 @@ impl BrowserCapability for BrowserHost {
         })
     }
 
-    fn list_targets(
+    async fn list_targets(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Vec<BrowserObservation>, BrowserError> {
@@ -877,7 +894,8 @@ impl BrowserCapability for BrowserHost {
                     thread_id: self.thread_id()?.to_string(),
                 },
                 cancellation,
-            )?;
+            )
+            .await?;
         if response.pages.len() > 256
             || response
                 .pages
@@ -934,21 +952,23 @@ impl BrowserCapability for BrowserHost {
         Ok(pages)
     }
 
-    fn close_target(
+    async fn close_target(
         &self,
         target_id: BrowserTargetId,
         cancellation: &CancellationToken,
     ) -> Result<(), BrowserError> {
         let owner = self.target_owner(&target_id, BrowserHostOperation::Lifecycle)?;
-        let _: () = self.request(
-            owner,
-            host_requests::BrowserClose,
-            &BrowserCloseParams {
-                thread_id: self.thread_id()?.to_string(),
-                target_id: target_id.0.clone(),
-            },
-            cancellation,
-        )?;
+        let _: () = self
+            .request(
+                owner,
+                host_requests::BrowserClose,
+                &BrowserCloseParams {
+                    thread_id: self.thread_id()?.to_string(),
+                    target_id: target_id.0.clone(),
+                },
+                cancellation,
+            )
+            .await?;
         self.state
             .lock()
             .map_err(|_| BrowserError::Failed("browser host state lock poisoned".into()))?

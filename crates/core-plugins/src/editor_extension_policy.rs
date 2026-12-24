@@ -98,6 +98,7 @@ struct State {
 /// and capability leases remain with Manager; this owner never mutates the verified package.
 pub struct EditorExtensionPolicy {
     path: PathBuf,
+    revisions: tokio::sync::watch::Sender<u64>,
     state: Mutex<State>,
 }
 
@@ -307,6 +308,7 @@ impl EditorExtensionPolicy {
         }
         let policy = Self {
             path,
+            revisions: tokio::sync::watch::Sender::new(durable.revision),
             state: Mutex::new(State {
                 durable,
                 subscribers: Vec::new(),
@@ -335,6 +337,11 @@ impl EditorExtensionPolicy {
             .expect("editor policy poisoned")
             .durable
             .revision
+    }
+
+    /// Observers that invalidate older activations only need the newest durable revision.
+    pub fn subscribe_revision(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.revisions.subscribe()
     }
 
     pub fn subscribe(&self) -> mpsc::Receiver<u64> {
@@ -450,6 +457,7 @@ impl EditorExtensionPolicy {
         write_atomically(&self.path, &bytes).map_err(|_| EditorExtensionPolicyError::Storage)?;
         let revision = next.revision;
         state.durable = next;
+        self.revisions.send_replace(revision);
         // Publish after durable commit. The subscribed fleet cancels old invocations and
         // retires their processes before a policy RPC reports successful revocation.
         state

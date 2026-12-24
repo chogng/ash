@@ -1,10 +1,12 @@
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::Mutex;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::unbounded_channel;
 
-/// Ordered change notifications. A worker can block on its receiver until its
-/// owner removes that sender, without keeping the publisher alive.
+/// Delivers every committed change in order without retaining the publisher.
 pub struct ChangeSubscribers<T> {
-    senders: Mutex<Vec<Arc<Sender<T>>>>,
+    senders: Mutex<Vec<Arc<UnboundedSender<T>>>>,
 }
 
 impl<T: Copy + Send + 'static> ChangeSubscribers<T> {
@@ -16,8 +18,10 @@ impl<T: Copy + Send + 'static> ChangeSubscribers<T> {
 
     /// Calling the closure disconnects only this receiver after queued changes.
     /// Discarding it leaves the subscription active until the receiver goes away.
-    pub fn subscribe(self: &Arc<Self>) -> (Receiver<T>, impl FnOnce() + Send + Sync + use<T>) {
-        let (sender, receiver) = mpsc::channel();
+    pub fn subscribe(
+        self: &Arc<Self>,
+    ) -> (UnboundedReceiver<T>, impl FnOnce() + Send + Sync + use<T>) {
+        let (sender, receiver) = unbounded_channel();
         let sender = Arc::new(sender);
         let key = Arc::downgrade(&sender);
         let subscribers = Arc::downgrade(self);

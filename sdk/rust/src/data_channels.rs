@@ -18,7 +18,7 @@ pub struct DataChannels {
 }
 
 impl DataChannels {
-    /// Drives the callback on the invocation thread while the input loop handles cancellation.
+    /// Runs the typed callback on the extension host while input and cancellation remain active.
     pub fn register_async<Req, Res, F>(
         &mut self,
         id: impl Into<String>,
@@ -27,11 +27,23 @@ impl DataChannels {
     where
         Req: DeserializeOwned,
         Res: Serialize,
-        F: Future<Output = Result<Res, ExtensionError>>,
+        F: Future<Output = Result<Res, ExtensionError>> + Send + 'static,
     {
-        self.register(id, move |request, token| {
-            async_io::block_on(callback(request, token))
-        })
+        let callback = Arc::new(callback);
+        self.insert(
+            id.into(),
+            Arc::new(move |payload, token| {
+                let callback = Arc::clone(&callback);
+                Box::pin(async move {
+                    let request = serde_json::from_value(payload).map_err(|_| {
+                        ExtensionError::invalid_request("invalid capability request")
+                    })?;
+                    serde_json::to_value(callback(request, token).await?).map_err(|_| {
+                        ExtensionError::new(HostErrorCode::Internal, "invalid capability response")
+                    })
+                })
+            }),
+        )
     }
 
     pub fn register<Req, Res>(
@@ -43,7 +55,19 @@ impl DataChannels {
         Req: DeserializeOwned,
         Res: Serialize,
     {
-        let id = id.into();
+        self.insert(
+            id.into(),
+            crate::native_callback(Arc::new(move |payload, token| {
+                let request = serde_json::from_value(payload)
+                    .map_err(|_| ExtensionError::invalid_request("invalid capability request"))?;
+                serde_json::to_value(callback(request, token)?).map_err(|_| {
+                    ExtensionError::new(HostErrorCode::Internal, "invalid capability response")
+                })
+            })),
+        )
+    }
+
+    fn insert(&mut self, id: String, callback: crate::Callback) -> Result<(), ExtensionError> {
         if self.registrations.contains_key(&id) {
             return Err(ExtensionError::new(
                 HostErrorCode::ActivationFailed,
@@ -58,18 +82,7 @@ impl DataChannels {
         };
         self.registrations.insert(
             id,
-            Registration::new(
-                descriptor,
-                "receiveData",
-                Arc::new(move |payload, token| {
-                    let request = serde_json::from_value(payload).map_err(|_| {
-                        ExtensionError::invalid_request("invalid capability request")
-                    })?;
-                    serde_json::to_value(callback(request, token)?).map_err(|_| {
-                        ExtensionError::new(HostErrorCode::Internal, "invalid capability response")
-                    })
-                }),
-            ),
+            Registration::asynchronous(descriptor, "receiveData", callback),
         );
         Ok(())
     }

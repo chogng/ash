@@ -85,7 +85,7 @@ impl ChatGptPlanOAuth {
     }
 
     /// Resolves only the selected Ash credential; rotating refreshes are serialized across processes.
-    pub fn api_target(&self) -> Result<ResolvedApiTarget, ChatGptError> {
+    pub async fn api_target(&self) -> Result<ResolvedApiTarget, ChatGptError> {
         let _guard = self.store.lock()?;
         let mut state = self.store.load()?;
         let id = state
@@ -102,7 +102,7 @@ impl ChatGptPlanOAuth {
             .ok_or_else(|| failure("Continue with ChatGPT to renew this account"))?;
         if tokens.expires_at <= storage::now() + 300 && tokens.earliest_refresh_at <= storage::now()
         {
-            match self.authorization.refresh(registration) {
+            match self.authorization.refresh(registration).await {
                 Ok(()) => self.store.save(&state)?,
                 Err(error) => {
                     // Only a confirmed terminal grant rejection clears credentials. Network failures
@@ -190,6 +190,7 @@ impl ChatGptPlanOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for ChatGptPlanOAuth {
     fn provider_id(&self) -> &'static str {
         CHATGPT_PLAN_PROVIDER_ID
@@ -198,7 +199,7 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
         AccountMultiplicity::Multiple
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         let _guard = self.store.lock().map_err(login_error)?;
         let state = self.store.load().map_err(login_error)?;
         Ok(state
@@ -206,7 +207,7 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
             .and_then(|id| state.accounts.get(&id).map(Registration::snapshot)))
     }
 
-    fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
+    async fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
         let _guard = self.store.lock().map_err(login_error)?;
         Ok(self
             .store
@@ -218,7 +219,7 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
             .collect())
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         let LoginMethod::ChatGptPlanBrowser { account_id } = request.method else {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -261,8 +262,8 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
         let this = self.self_weak.clone();
         let authorization = self.authorization.clone();
         let login_id = request.login_id.clone();
-        std::thread::spawn(move || {
-            let result = authorization.authorize(grant, &token);
+        tokio::spawn(async move {
+            let result = authorization.authorize(grant, &token).await;
             if let Some(this) = this.upgrade() {
                 this.finish(login_id, result, expected_revision);
             }
@@ -273,7 +274,7 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
         })
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let attempt = self.attempts.lock().map_err(lock_error)?.remove(login_id);
         Ok(match attempt {
             Some(attempt) => {
@@ -284,7 +285,7 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
         })
     }
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         if account.provider != CHATGPT_PLAN_PROVIDER_ID {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -298,7 +299,7 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
         let Some(registration) = state.accounts.get_mut(&account.account_id) else {
             return Ok(());
         };
-        let revoked = self.authorization.revoke(registration);
+        let revoked = self.authorization.revoke(registration).await;
         registration.tokens = None;
         registration.revision += 1;
         state.selection_revision += 1;

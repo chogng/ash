@@ -453,7 +453,7 @@ contextWindow = 128000
         find_named(&self.root, name)
     }
 
-    pub fn connect(&self) -> AppServerSession {
+    pub async fn connect(&self) -> AppServerSession {
         let mut command = StdioAppServerCommand::new(&self.ash)
             .with_argument("app-server")
             .with_argument("connect");
@@ -469,15 +469,16 @@ contextWindow = 128000
             },
             ash_tui::client_capabilities(),
         )
+        .await
         .unwrap()
     }
 
-    pub fn sessions(&self) -> Vec<ash_protocol::Session> {
-        let session = self.connect();
+    pub async fn sessions(&self) -> Vec<ash_protocol::Session> {
+        let session = self.connect().await;
         eprintln!("PTY inspector: listing sessions");
-        let sessions = session.client().list_sessions().unwrap().sessions;
+        let sessions = session.client().list_sessions().await.unwrap().sessions;
         eprintln!("PTY inspector: shutting down");
-        session.shutdown().unwrap();
+        session.shutdown().await.unwrap();
         eprintln!("PTY inspector: closed");
         sessions
     }
@@ -489,8 +490,8 @@ contextWindow = 128000
             .output()
     }
 
-    pub fn only_thread(&self) -> (String, String) {
-        let sessions = self.sessions();
+    pub async fn only_thread(&self) -> (String, String) {
+        let sessions = self.sessions().await;
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].threads.len(), 1);
         (

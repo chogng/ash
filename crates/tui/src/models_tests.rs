@@ -145,7 +145,10 @@ struct ConfigTransport {
 }
 
 impl ash_app_server_client::JsonRpcTransport for ConfigTransport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ash_app_server_client::ClientError> {
+    async fn round_trip(
+        &mut self,
+        request: &str,
+    ) -> Result<String, ash_app_server_client::ClientError> {
         use ash_app_server_protocol::protocol::config::ConfigCommandDispositionDto;
         use ash_app_server_protocol::protocol::config::ConfigCommandResult;
         use ash_app_server_protocol::protocol::config::ConfigUpdateParams;
@@ -183,8 +186,8 @@ impl ash_app_server_client::JsonRpcTransport for ConfigTransport {
     }
 }
 
-#[test]
-fn effort_steps_use_supported_values_and_stop_at_boundaries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn effort_steps_use_supported_values_and_stop_at_boundaries() {
     let mut selected = entry("openai", "test-model", ModelAccess::ApiKey);
     selected.supported_reasoning_efforts = [
         ReasoningEffort::Low,
@@ -218,7 +221,9 @@ fn effort_steps_use_supported_values_and_stop_at_boundaries() {
         (super::Command::DecreaseEffort, ReasoningEffort::Low, 3),
         (super::Command::IncreaseEffort, ReasoningEffort::High, 4),
     ] {
-        let update = super::execute(&mut client, command, &catalog).unwrap();
+        let update = super::execute(&mut client, command, &catalog)
+            .await
+            .unwrap();
         assert_eq!(update.summary.model(), Some(&model));
         assert_eq!(update.summary.model_reasoning_effort(), Some(expected));
         assert_eq!(update.config.model_reasoning_effort, Some(expected));
@@ -233,18 +238,23 @@ fn effort_steps_use_supported_values_and_stop_at_boundaries() {
             },
             &catalog
         )
+        .await
         .is_err()
     );
     assert_eq!(transport.state.lock().unwrap().1.len(), 4);
     transport.state.lock().unwrap().0.model_reasoning_effort = Some(ReasoningEffort::Medium);
-    let config = client.read_config().unwrap();
+    let config = client.read_config().await.unwrap();
     let (_, displayed) = super::reasoning_effort::selected_efforts(&config, &catalog).unwrap();
     assert_eq!(displayed, Some(ReasoningEffort::High));
     for command in [
         super::Command::DecreaseEffort,
         super::Command::IncreaseEffort,
     ] {
-        assert!(super::execute(&mut client, command, &catalog).is_err());
+        assert!(
+            super::execute(&mut client, command, &catalog)
+                .await
+                .is_err()
+        );
     }
     assert_eq!(transport.state.lock().unwrap().1.len(), 4);
     let update = super::execute(
@@ -254,6 +264,7 @@ fn effort_steps_use_supported_values_and_stop_at_boundaries() {
         },
         &catalog,
     )
+    .await
     .unwrap();
     assert_eq!(
         update.summary.model_reasoning_effort(),
@@ -266,8 +277,8 @@ fn effort_steps_use_supported_values_and_stop_at_boundaries() {
     assert_eq!(selection.visible_items().len(), 3);
 }
 
-#[test]
-fn effort_without_a_default_initializes_the_first_supported_level() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn effort_without_a_default_initializes_the_first_supported_level() {
     for command in [
         super::Command::DecreaseEffort,
         super::Command::IncreaseEffort,
@@ -288,14 +299,18 @@ fn effort_without_a_default_initializes_the_first_supported_level() {
             state: std::sync::Arc::new(std::sync::Mutex::new((config, vec![]))),
         };
         let mut client = ash_app_server_client::AppServerClient::new(transport.clone());
-        let update = super::execute(&mut client, command.clone(), &catalog).unwrap();
+        let update = super::execute(&mut client, command.clone(), &catalog)
+            .await
+            .unwrap();
         assert_eq!(
             update.config.model_reasoning_effort,
             Some(ReasoningEffort::Low)
         );
         assert!(matches!(update.notice, super::ModelNotice::Silent));
         assert_eq!(transport.state.lock().unwrap().1.len(), 1);
-        let update = super::execute(&mut client, command, &catalog).unwrap();
+        let update = super::execute(&mut client, command, &catalog)
+            .await
+            .unwrap();
         assert_eq!(
             update.config.model_reasoning_effort,
             Some(ReasoningEffort::Low)
@@ -305,8 +320,8 @@ fn effort_without_a_default_initializes_the_first_supported_level() {
     }
 }
 
-#[test]
-fn effort_unsupported_models_do_not_write_config() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn effort_unsupported_models_do_not_write_config() {
     for has_model in [false, true] {
         let mut config = crate::test_support::empty_config_snapshot();
         config.model = has_model.then(|| ModelRefDto {
@@ -326,7 +341,9 @@ fn effort_unsupported_models_do_not_write_config() {
             super::Command::DecreaseEffort,
             super::Command::IncreaseEffort,
         ] {
-            let error = super::execute(&mut client, command, &catalog).unwrap_err();
+            let error = super::execute(&mut client, command, &catalog)
+                .await
+                .unwrap_err();
             assert!(
                 error.contains(if has_model {
                     "does not support"
@@ -340,8 +357,8 @@ fn effort_unsupported_models_do_not_write_config() {
     }
 }
 
-#[test]
-fn reasoning_effort_uses_each_provider_and_models_catalog_levels_and_order() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reasoning_effort_uses_each_provider_and_models_catalog_levels_and_order() {
     use crate::thread::composer::options::ComposerOption;
     use crate::widgets::list_selection::ListSelectionItemId;
 
@@ -419,10 +436,14 @@ fn reasoning_effort_uses_each_provider_and_models_catalog_levels_and_order() {
             selection.selected_visible_index(),
             levels.iter().position(|level| *level == default)
         );
-        let update = super::execute(&mut client, super::Command::IncreaseEffort, &catalog).unwrap();
+        let update = super::execute(&mut client, super::Command::IncreaseEffort, &catalog)
+            .await
+            .unwrap();
         assert_eq!(update.config.model, config.model);
         assert_eq!(update.config.model_reasoning_effort, Some(next));
-        let update = super::execute(&mut client, super::Command::DecreaseEffort, &catalog).unwrap();
+        let update = super::execute(&mut client, super::Command::DecreaseEffort, &catalog)
+            .await
+            .unwrap();
         assert_eq!(update.config.model_reasoning_effort, Some(default));
         assert_eq!(update.summary.model_reasoning_effort(), Some(default));
         let unsupported = catalog
@@ -441,6 +462,7 @@ fn reasoning_effort_uses_each_provider_and_models_catalog_levels_and_order() {
                 },
                 &catalog,
             )
+            .await
             .is_err()
         );
         assert_eq!(transport.state.lock().unwrap().1.len(), writes);
@@ -453,7 +475,9 @@ fn reasoning_effort_uses_each_provider_and_models_catalog_levels_and_order() {
                 state.0.model_reasoning_effort = Some(effort);
                 state.0.clone()
             };
-            let update = super::execute(&mut client, command, &catalog).unwrap();
+            let update = super::execute(&mut client, command, &catalog)
+                .await
+                .unwrap();
             assert!(matches!(update.notice, super::ModelNotice::Silent));
             assert_eq!(update.config.model, config.model);
             assert_eq!(update.config.model_reasoning_effort, Some(effort));

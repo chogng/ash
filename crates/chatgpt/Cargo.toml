@@ -11,6 +11,7 @@ name = "ash_chatgpt"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 async-fs.workspace = true
 futures-lite.workspace = true
 async-io = { workspace = true }
@@ -37,7 +38,10 @@ ash-login = { workspace = true }
 ash-keyring-store = { workspace = true }
 ash-secrets = { workspace = true }
 ash-websocket-client = { workspace = true }
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

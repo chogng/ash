@@ -14,7 +14,6 @@ use ash_symphony::Workflow;
 use github::IssueSyncData;
 use github::IssueSyncQuery;
 use std::collections::BTreeMap;
-use tokio_util::context::RuntimeExt as _;
 
 /// Coordinates the existing owners needed by the symphony tracker adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
@@ -23,8 +22,11 @@ pub(super) trait SymphonyTrackerRequestProcessorContext: Send + Sync {
         &self,
     ) -> Result<&super::github_processor::GitHubRequestProcessor, RpcError>;
 
-    fn github_client(&self, cancellation: &CancellationToken) -> Result<github::GitHub, RpcError> {
-        self.github_processor()?.client(cancellation)
+    async fn github_client(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<github::GitHub, RpcError> {
+        self.github_processor()?.client(cancellation).await
     }
 }
 
@@ -68,6 +70,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         let github = self
             .context
             .github_client(cancellation)
+            .await
             .map_err(PublishError::Rejected)?;
         if !github
             .authorization()
@@ -78,15 +81,8 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
                 github::Error::AuthenticationRequired,
             )));
         }
-        let runtime = super::request_dispatch::runtime().map_err(|err| {
-            PublishError::Rejected(RpcError::with_details(
-                -32070,
-                AppServerErrorName::GitHubUnavailable,
-                err.to_string(),
-            ))
-        })?;
-        let issue = runtime
-            .wrap(github.create_issue(&repository, request))
+        let issue = github
+            .create_issue(&repository, request)
             .await
             .map_err(|err| match err {
                 github::Error::SubmissionUncertain => PublishError::Uncertain,
@@ -104,8 +100,8 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         let Tracker::Github { repo } = &workflow.tracker else {
             return Ok(IssueBatch::default());
         };
-        self.read_tracker(repo, cancellation, async |reader, repository| {
-            poll_issues(reader, repository, repo, workflow, input, cancellation).await
+        self.read_tracker(repo, cancellation, |reader, repository| async move {
+            poll_issues(&reader, &repository, repo, workflow, input, cancellation).await
         })
         .await?
     }
@@ -119,33 +115,29 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         let Tracker::Github { repo } = &workflow.tracker else {
             return Ok(None);
         };
-        self.read_tracker(repo, cancellation, async |reader, repository| {
-            refresh_issue(reader, repository, repo, id).await
+        self.read_tracker(repo, cancellation, |reader, repository| async move {
+            refresh_issue(&reader, &repository, repo, id).await
         })
         .await
     }
 
-    async fn read_tracker<T>(
+    async fn read_tracker<T, F: Future<Output = github::Result<T>> + Send>(
         &self,
         repo: &str,
         cancellation: &CancellationToken,
-        read: impl AsyncFn(&github::IssueReader, &github::Repository) -> github::Result<T>,
+        read: impl Fn(github::IssueReader, github::Repository) -> F + Send + Sync,
     ) -> Result<T, String> {
         let (owner, name) = repo.split_once('/').ok_or("symphony.pullInvalid")?;
         let processor = self.context.github_processor().map_err(pull_error)?;
-        let runtime = super::request_dispatch::runtime().map_err(|_| "symphony.pullUnavailable")?;
         let read = &read;
-        runtime
-            .wrap(
-                processor.read_repository(None, None, cancellation, |reader| async move {
-                    let host = reader
-                        .authorization()
-                        .map_or("github.com", |grant| &grant.host);
-                    let repository =
-                        github::Repository::new(host.into(), owner.into(), name.into())?;
-                    read(&reader, &repository).await
-                }),
-            )
+        processor
+            .read_repository(None, None, cancellation, |reader| async move {
+                let host = reader
+                    .authorization()
+                    .map_or("github.com", |grant| &grant.host);
+                let repository = github::Repository::new(host.into(), owner.into(), name.into())?;
+                read(reader, repository).await
+            })
             .await
             .map_err(pull_error)
     }

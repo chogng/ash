@@ -115,15 +115,17 @@ fn projects_only_requested_structural_selection_scopes() {
     );
 }
 
-#[test]
-fn parser_sessions_reuse_one_document_per_connection_and_release_on_close() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parser_sessions_reuse_one_document_per_connection_and_release_on_close() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let first = server.connection();
     let second = server.connection();
     server
@@ -241,7 +243,7 @@ fn parser_sessions_reuse_one_document_per_connection_and_release_on_close() {
             .len(),
         1
     );
-    server.close_connection(second);
+    server.close_connection(second).await;
     assert!(
         server
             .syntax_processor
@@ -250,18 +252,20 @@ fn parser_sessions_reuse_one_document_per_connection_and_release_on_close() {
             .unwrap()
             .is_empty()
     );
-    server.close_connection(first);
+    server.close_connection(first).await;
 }
 
-#[test]
-fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let first = server.connection();
     let second = server.connection();
     let source = ash_async_utils::CancellationSource::new();
@@ -326,7 +330,7 @@ fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection() {
             .syntax_query(&first, &query("facts", 5), &token)
             .is_err()
     );
-    server.close_connection(first);
+    server.close_connection(first).await;
     assert!(
         server
             .syntax_processor
@@ -335,18 +339,20 @@ fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection() {
             .unwrap()
             .is_empty()
     );
-    server.close_connection(second);
+    server.close_connection(second).await;
 }
 
-#[test]
-fn viewport_brackets_use_utf16_columns_after_unicode_prefixes_near_eof() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn viewport_brackets_use_utf16_columns_after_unicode_prefixes_near_eof() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let connection = server.connection();
     let cancellation = ash_async_utils::CancellationSource::new();
     let line = "const label = '😀'; function café() { return [1]; }";
@@ -376,18 +382,20 @@ fn viewport_brackets_use_utf16_columns_after_unicode_prefixes_near_eof() {
             json!({"start":{"lineIndex":4096,"columnIndex":end},"end":{"lineIndex":4096,"columnIndex":end+1}})
         );
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn shared_facts_transmit_small_patches_and_reset_missing_or_changed_bases() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_facts_transmit_small_patches_and_reset_missing_or_changed_bases() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let connection = server.connection();
     let source = ash_async_utils::CancellationSource::new();
     let token = source.token();
@@ -494,19 +502,21 @@ fn shared_facts_transmit_small_patches_and_reset_missing_or_changed_bases() {
             .len(),
         1000
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "Manual isolated Rust structural-result latency measurement"]
-fn shared_facts_latency_probe() {
+async fn shared_facts_latency_probe() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let connection = server.connection();
     let source = ash_async_utils::CancellationSource::new();
     let mut rows = Vec::new();
@@ -592,7 +602,7 @@ fn shared_facts_latency_probe() {
         "SYNTAX_FACTS_SAMPLES={}",
         serde_json::to_string(&rows).unwrap()
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
 #[derive(Clone, Default)]
@@ -639,15 +649,17 @@ fn shift_fact_range(range: &mut [usize; 4], edit: [usize; 6]) {
     *range = [start[0], start[1], end[0], end[1]];
 }
 
-#[test]
-fn shared_fact_patches_match_full_results_with_skipped_versions_and_unicode_boundaries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_fact_patches_match_full_results_with_skipped_versions_and_unicode_boundaries() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let connection = server.connection();
     let cancellation = ash_async_utils::CancellationSource::new();
     for (id, language, text) in [
@@ -766,18 +778,20 @@ fn shared_fact_patches_match_full_results_with_skipped_versions_and_unicode_boun
             );
         }
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn shared_markdown_snapshot_updates_send_only_effective_utf16_fact_edits() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_markdown_snapshot_updates_send_only_effective_utf16_fact_edits() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(
             InMemoryThreadStore::default(),
         ))),
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
-    );
+    )
+    .await
+    .unwrap();
     let connection = server.connection();
     let cancellation = ash_async_utils::CancellationSource::new();
     let original = (0..20_000)
@@ -884,5 +898,5 @@ fn shared_markdown_snapshot_updates_send_only_effective_utf16_fact_edits() {
         assert_eq!(current.folds, cold.folds.items);
         assert_eq!(current.diagnostics, cold.diagnostics.items);
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }

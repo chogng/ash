@@ -6,14 +6,11 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -50,7 +47,6 @@ struct DirRuntimeKey {
 struct DirRuntime {
     server: OnceLock<Arc<AppServer>>,
     opening: Mutex<DirectoryOpening>,
-    changed: Condvar,
     last_used: AtomicU64,
     idle_since: Mutex<Option<Instant>>,
 }
@@ -62,7 +58,6 @@ enum DirectoryOpening {
     Running {
         waiters: BTreeMap<u64, tokio::sync::oneshot::Sender<io::Result<Arc<AppServer>>>>,
     },
-    Failed(String),
 }
 
 enum DirectoryWaiter {
@@ -92,37 +87,53 @@ impl Drop for DirectoryAdmission {
 }
 
 pub(crate) struct ProfileAppServerRegistry {
+    // Finish admitted opens before releasing directory services and the profile runtime.
+    startup: DirectoryStartup,
     adapters: crate::HostAdapters,
     host: ConnectionOptions,
     profile_runtime: Arc<LocalProfileRuntime>,
     servers: Arc<Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>>,
-    startup: DirectoryStartup,
-}
-
-/// Windows directory capabilities prevent renaming or deleting their root. Retire unused
-/// workspaces after the connection's routes and workers have released their references.
-#[cfg(windows)]
-pub(super) struct RetireDisconnectedDirectories(pub(super) Arc<ProfileAppServerRegistry>);
-
-#[cfg(windows)]
-impl Drop for RetireDisconnectedDirectories {
-    fn drop(&mut self) {
-        if let Err(error) = prune_idle_directories(&self.0.servers, 0) {
-            eprintln!("managed directory retirement failed: {error}");
-        }
-    }
 }
 
 impl ProfileAppServerRegistry {
     #[cfg(test)]
-    pub(crate) fn open(
+    pub(crate) async fn open(
         host: ConnectionOptions,
         adapters: crate::HostAdapters,
     ) -> Result<Self, String> {
-        Self::open_with_terminal_host(host, adapters, None, build_info::BuildInfo::new(None, None))
+        Self::open_with_terminal_host(
+            crate::host_runtime::HostRuntime::current().map_err(|error| error.to_string())?,
+            host,
+            adapters,
+            None,
+            build_info::BuildInfo::new(None, None),
+        )
+        .await
     }
 
-    pub(super) fn open_with_terminal_host(
+    pub(super) async fn shutdown(&self) {
+        let worker = self.startup.worker.lock().unwrap().take();
+        if let Some(worker) = worker {
+            worker.shutdown().await;
+        }
+        let servers = std::mem::take(&mut *self.servers.lock().unwrap());
+        for directory in servers.into_values() {
+            if let Some(server) = directory.server.get() {
+                server.shutdown().await;
+            }
+        }
+    }
+
+    /// Release directory capabilities after the connection's routes have closed.
+    #[cfg(windows)]
+    pub(super) async fn retire_disconnected(&self) {
+        if let Err(error) = prune_idle_directories(&self.servers, 0).await {
+            log::warn!("managed directory retirement failed: {error}");
+        }
+    }
+
+    pub(super) async fn open_with_terminal_host(
+        runtime: crate::host_runtime::HostRuntime,
         host: ConnectionOptions,
         adapters: crate::HostAdapters,
         terminal_host: Option<PathBuf>,
@@ -133,7 +144,9 @@ impl ProfileAppServerRegistry {
                 .map_err(|error| error.to_string())?;
         }
         let mut profile_runtime =
-            LocalProfileRuntime::open(host.profile_root()).map_err(|error| error.to_string())?;
+            LocalProfileRuntime::open_on(host.profile_root().to_owned(), runtime)
+                .await
+                .map_err(|error| error.to_string())?;
         if let Some(exporter) = crate::trace::from_environment()? {
             profile_runtime = profile_runtime.with_trace_exporter(exporter);
         }
@@ -146,7 +159,7 @@ impl ProfileAppServerRegistry {
             Arc::clone(&profile_runtime),
             Arc::clone(&servers),
             adapters,
-        )?;
+        );
         Ok(Self {
             adapters,
             host,
@@ -156,18 +169,15 @@ impl ProfileAppServerRegistry {
         })
     }
 
-    pub(crate) fn server_for(&self, prelude: ConnectionOptions) -> Result<Arc<AppServer>, String> {
-        server_for(
-            &self.host,
-            &self.profile_runtime,
-            &self.servers,
-            prelude,
-            self.adapters,
-        )
+    pub(crate) async fn server_for(
+        &self,
+        prelude: ConnectionOptions,
+    ) -> Result<Arc<AppServer>, String> {
+        self.open_directory(prelude).await.map_err(io_error)
     }
 
     /// A Web listener owns its directory set; it must never mutate the cached Desktop runtime.
-    pub(crate) fn open_web_workspace(
+    pub(crate) async fn open_web_workspace(
         &self,
         options: &ConnectionOptions,
     ) -> Result<Arc<AppServer>, String> {
@@ -177,10 +187,11 @@ impl ProfileAppServerRegistry {
             self.adapters,
             DirectoryRuntimeScope::WebSession,
         )
+        .await
         .map(AppServer::into_shared)
     }
 
-    pub(crate) fn open_native_web_workspace(
+    pub(crate) async fn open_native_web_workspace(
         &self,
         options: &ConnectionOptions,
         grant: ash_file_access::Grant,
@@ -195,6 +206,7 @@ impl ProfileAppServerRegistry {
                 authority_revision,
             },
         )
+        .await
         .map(AppServer::into_shared)
     }
 
@@ -215,6 +227,13 @@ impl ProfileAppServerRegistry {
         cancellation
             .check()
             .map_err(|_| io::Error::other("Directory connection closed"))?;
+        self.open_directory(self.local_options(root))
+            .with_cancellation(cancellation.clone())
+            .await
+            .map_err(|_| io::Error::other("Directory connection closed"))?
+    }
+
+    async fn open_directory(&self, options: ConnectionOptions) -> io::Result<Arc<AppServer>> {
         self.startup
             .waiters
             .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
@@ -229,18 +248,14 @@ impl ProfileAppServerRegistry {
         };
         self.startup
             .input
-            .as_ref()
-            .expect("registry owns startup sender")
             .try_send(DirectoryRequest {
-                options: self.local_options(root),
+                options,
                 waiter,
                 id: self.startup.next_waiter_id.fetch_add(1, Ordering::Relaxed),
             })
             .map_err(|_| io::Error::other("Directory startup capacity exhausted"))?;
         received
-            .with_cancellation(cancellation.clone())
             .await
-            .map_err(|_| io::Error::other("Directory connection closed"))?
             .map_err(|_| io::Error::other("Directory startup worker closed"))?
     }
 
@@ -311,8 +326,10 @@ impl ProfileAppServerRegistry {
         self.profile_runtime.local_thread_session(thread_id).await
     }
 
-    pub(crate) fn remote_profiles(&self) -> Result<Vec<super::gateway::RemoteEndpoint>, String> {
-        let imported = self.profile_runtime.imported_history_hosts()?;
+    pub(crate) async fn remote_profiles(
+        &self,
+    ) -> Result<Vec<super::gateway::RemoteEndpoint>, String> {
+        let imported = self.profile_runtime.imported_history_hosts().await?;
         let mut profiles: Vec<super::gateway::RemoteEndpoint> =
             RemoteConnectionProfileStore::from_profile_root(self.host.profile_root())
                 .connections()
@@ -410,6 +427,7 @@ impl ProfileAppServerRegistry {
 
     pub(crate) fn start_queue(self: &Arc<Self>) -> Result<queue::QueueRuntime, String> {
         queue::QueueRuntime::start(
+            self.profile_runtime.executor(),
             self.profile_runtime
                 .queue_store()
                 .map_err(|error| error.to_string())?,
@@ -448,8 +466,12 @@ impl ProfileAppServerRegistry {
     }
 
     pub(crate) fn start_symphony(self: &Arc<Self>) -> Result<ash_symphony::Runtime, String> {
-        ash_symphony::Runtime::start(self.profile_runtime.symphony_store(), self.clone())
-            .map_err(|error| error.to_string())
+        ash_symphony::Runtime::start(
+            self.profile_runtime.executor(),
+            self.profile_runtime.symphony_store(),
+            self.clone(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     pub(crate) fn symphony_needs_host(&self) -> Result<bool, String> {
@@ -463,16 +485,18 @@ impl ProfileAppServerRegistry {
         self: &Arc<Self>,
     ) -> Result<ash_automation::AutomationRuntime, String> {
         ash_automation::AutomationRuntime::start(
+            self.profile_runtime.executor(),
             self.profile_runtime.automation_store(),
             self.clone(),
         )
         .map_err(|error| error.to_string())
     }
 
-    pub(crate) fn automation_needs_host(&self) -> Result<bool, String> {
+    pub(crate) async fn automation_needs_host(&self) -> Result<bool, String> {
         self.profile_runtime
             .automation_store()
             .needs_host()
+            .await
             .map_err(|error| error.to_string())
     }
 }
@@ -483,11 +507,10 @@ struct DirectoryRequest {
     id: u64,
 }
 
-/// Initialization belongs to the profile; a renderer owns only its cancellable wait. This
-/// fixed pool also bounds cold-directory work across windows, including canonicalization.
+/// The profile owns cold starts. Each renderer owns only its cancellable wait.
 struct DirectoryStartup {
-    input: Option<mpsc::SyncSender<DirectoryRequest>>,
-    workers: Vec<thread::JoinHandle<()>>,
+    input: tokio::sync::mpsc::Sender<DirectoryRequest>,
+    worker: Mutex<Option<crate::host_runtime::Worker>>,
     waiters: Arc<AtomicUsize>,
     next_waiter_id: AtomicU64,
 }
@@ -498,75 +521,66 @@ impl DirectoryStartup {
         profile: Arc<LocalProfileRuntime>,
         servers: Arc<Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>>,
         adapters: crate::HostAdapters,
-    ) -> Result<Self, String> {
-        let (input, incoming) = mpsc::sync_channel::<DirectoryRequest>(32);
-        let incoming = Arc::new(Mutex::new((incoming, Instant::now() + DIRECTORY_SWEEP)));
-        let mut startup = Self {
-            input: Some(input),
-            workers: Vec::new(),
+    ) -> Self {
+        const MAX_OPENING: usize = 4;
+        let (input, mut incoming) = tokio::sync::mpsc::channel::<DirectoryRequest>(32);
+        let executor = profile.executor().clone();
+        let worker = crate::host_runtime::spawn_worker(&executor, |stop| async move {
+            let mut jobs = tokio::task::JoinSet::new();
+            let mut sweep = tokio::time::interval_at(
+                tokio::time::Instant::now() + DIRECTORY_SWEEP,
+                DIRECTORY_SWEEP,
+            );
+            sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    Some(result) = jobs.join_next(), if !jobs.is_empty() => {
+                        if let Err(error) = result {
+                            log::warn!("Directory startup worker failed: {error}");
+                        }
+                    }
+                    _ = sweep.tick(), if jobs.len() < MAX_OPENING => {
+                        let servers = Arc::clone(&servers);
+                        jobs.spawn(async move {
+                            let grace = if ash_memory_diagnostics::system_memory_is_low() {
+                                Duration::ZERO
+                            } else {
+                                DIRECTORY_IDLE_TIMEOUT
+                            };
+                            if let Err(error) = retire_directories(&servers, 0, Instant::now(), grace).await {
+                                log::warn!("Idle directory cleanup failed: {error}");
+                            }
+                        });
+                    }
+                    request = incoming.recv(), if jobs.len() < MAX_OPENING => {
+                        let Some(request) = request else { break; };
+                        if matches!(*request.waiter.lock().unwrap(), DirectoryWaiter::Released) {
+                            continue;
+                        }
+                        let host = host.clone();
+                        let profile = Arc::clone(&profile);
+                        let servers = Arc::clone(&servers);
+                        // Directory resolution can block on canonicalization and native services.
+                        jobs.spawn(async move {
+                            open_queued_directory(host, profile, servers, request, adapters).await;
+                        });
+                    }
+                }
+            }
+            drop(incoming);
+            while let Some(result) = jobs.join_next().await {
+                if let Err(error) = result {
+                    log::warn!("Directory startup worker failed during shutdown: {error}");
+                }
+            }
+        });
+        Self {
+            input,
+            worker: Mutex::new(Some(worker)),
             waiters: Arc::new(AtomicUsize::new(0)),
             next_waiter_id: AtomicU64::new(0),
-        };
-        for index in 0..4 {
-            let incoming = Arc::clone(&incoming);
-            let host = host.clone();
-            let profile = Arc::clone(&profile);
-            let servers = Arc::clone(&servers);
-            startup.workers.push(
-                thread::Builder::new()
-                    .name(format!("ash-directory-startup-{index}"))
-                    .spawn(move || {
-                        loop {
-                            // One shared deadline for the pool, even when other directories keep opening.
-                            let request = {
-                                let mut queue = incoming.lock().unwrap();
-                                let wait = queue.1.saturating_duration_since(Instant::now());
-                                let result = if wait.is_zero() {
-                                    Err(mpsc::RecvTimeoutError::Timeout)
-                                } else {
-                                    queue.0.recv_timeout(wait)
-                                };
-                                if matches!(result, Err(mpsc::RecvTimeoutError::Timeout)) {
-                                    queue.1 = Instant::now() + DIRECTORY_SWEEP;
-                                }
-                                result
-                            };
-                            let request = match request {
-                                Ok(request) => request,
-                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                                Err(mpsc::RecvTimeoutError::Timeout) => {
-                                    let grace = if ash_memory_diagnostics::system_memory_is_low() {
-                                        Duration::ZERO
-                                    } else {
-                                        DIRECTORY_IDLE_TIMEOUT
-                                    };
-                                    if let Err(error) =
-                                        retire_directories(&servers, 0, Instant::now(), grace)
-                                    {
-                                        log::warn!("Idle directory cleanup failed: {error}");
-                                    }
-                                    continue;
-                                }
-                            };
-                            if matches!(*request.waiter.lock().unwrap(), DirectoryWaiter::Released)
-                            {
-                                continue;
-                            }
-                            open_queued_directory(&host, &profile, &servers, request, adapters);
-                        }
-                    })
-                    .map_err(|error| error.to_string())?,
-            );
-        }
-        Ok(startup)
-    }
-}
-
-impl Drop for DirectoryStartup {
-    fn drop(&mut self) {
-        self.input.take();
-        for worker in self.workers.drain(..) {
-            let _ = worker.join();
         }
     }
 }
@@ -607,7 +621,6 @@ fn resolve_directory(
         DIRECTORY_ACCESS_SEQUENCE.fetch_add(1, Ordering::Relaxed),
         Ordering::Relaxed,
     );
-    prune_idle_directories(servers, IDLE_DIRECTORY_CACHE_CAPACITY).map_err(io::Error::other)?;
     let options = ConnectionOptions::new(
         host.profile_root(),
         dir_root,
@@ -621,14 +634,14 @@ fn resolve_directory(
 /// Connections and directory admissions hold strong references; detached terminals and Agent
 /// work also protect their services. Expensive idle checks and service destruction stay outside
 /// the registry lock so another window can continue opening its directory.
-fn prune_idle_directories(
+async fn prune_idle_directories(
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     capacity: usize,
 ) -> Result<(), String> {
-    retire_directories(servers, capacity, Instant::now(), Duration::ZERO)
+    retire_directories(servers, capacity, Instant::now(), Duration::ZERO).await
 }
 
-fn retire_directories(
+async fn retire_directories(
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     capacity: usize,
     now: Instant,
@@ -655,23 +668,23 @@ fn retire_directories(
     if candidates.len() <= capacity {
         return Ok(());
     }
-    let mut idle = candidates
-        .into_iter()
-        .filter(|(_, runtime)| {
-            let server = runtime.server.get().expect("ready directory candidate");
-            let available = server.active_terminal_count() == 0
-                && matches!(
-                    ash_async_utils::block_on(server.queue_needs_host()),
-                    Ok(false)
-                );
+    let mut idle = Vec::new();
+    for (key, runtime) in candidates {
+        let server = runtime.server.get().expect("ready directory candidate");
+        let available = server.active_terminal_count() == 0
+            && matches!(server.queue_needs_host().await, Ok(false));
+        {
             let mut since = runtime.idle_since.lock().unwrap();
             if !available {
                 *since = None;
-                return false;
+                continue;
             }
-            now.saturating_duration_since(*since.get_or_insert(now)) >= grace
-        })
-        .collect::<Vec<_>>();
+            if now.saturating_duration_since(*since.get_or_insert(now)) < grace {
+                continue;
+            }
+        }
+        idle.push((key, runtime));
+    }
     idle.sort_by_key(|(_, runtime)| runtime.last_used.load(Ordering::Relaxed));
     let excess = idle.len().saturating_sub(capacity);
     let mut retired = Vec::new();
@@ -700,7 +713,12 @@ fn retire_directories(
             }
         }
     }
-    drop(retired);
+    drop(idle);
+    for directory in retired {
+        if let Some(server) = directory.server.get() {
+            server.shutdown().await;
+        }
+    }
     Ok(())
 }
 
@@ -717,10 +735,6 @@ fn finish_directory(
     // The attempt state owns pending subscribers. A successful service is published
     // once separately, so profile queries never wait for a cold directory's startup.
     let result = result.map(|server| Arc::clone(runtime.server.get_or_init(|| server)));
-    if let Err(error) = &result {
-        *opening = DirectoryOpening::Failed(error.clone());
-    }
-    runtime.changed.notify_all();
     drop(opening);
     for waiter in waiters.into_values() {
         let _ = waiter.send(result.clone().map_err(io::Error::other));
@@ -728,54 +742,45 @@ fn finish_directory(
     result
 }
 
-fn server_for(
-    host: &ConnectionOptions,
-    profile_runtime: &Arc<LocalProfileRuntime>,
-    servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
-    prelude: ConnectionOptions,
+async fn initialize_directory(
+    runtime: &DirRuntime,
+    options: &ConnectionOptions,
+    profile_runtime: Arc<LocalProfileRuntime>,
     adapters: crate::HostAdapters,
 ) -> Result<Arc<AppServer>, String> {
-    let _directory = ash_app_server_daemon::startup_trace::StartupTrace::span("directory-open");
-    let (runtime, options) = resolve_directory(host, servers, prelude).map_err(io_error)?;
-    let mut opening = runtime
-        .opening
-        .lock()
-        .map_err(|_| "Directory startup lock poisoned".to_string())?;
-    if matches!(*opening, DirectoryOpening::Running { .. }) {
-        while matches!(*opening, DirectoryOpening::Running { .. }) {
-            opening = runtime.changed.wait(opening).unwrap();
-        }
-        if let DirectoryOpening::Failed(error) = &*opening {
-            return Err(error.clone());
+    // A panicking native adapter must not strand concurrent opens or poison future attempts.
+    use futures::FutureExt as _;
+    let result = std::panic::AssertUnwindSafe(open_server_with_profile_runtime(
+        options,
+        profile_runtime,
+        adapters,
+        DirectoryRuntimeScope::ProductHost,
+    ))
+    .catch_unwind()
+    .await;
+    match result {
+        Ok(result) => finish_directory(runtime, result.map(AppServer::into_shared)),
+        Err(payload) => {
+            let _ = finish_directory(runtime, Err("Directory startup worker panicked".into()));
+            std::panic::resume_unwind(payload)
         }
     }
-    if let Some(server) = runtime.server.get() {
-        return Ok(Arc::clone(server));
-    }
-    *opening = DirectoryOpening::Running {
-        waiters: BTreeMap::new(),
-    };
-    drop(opening);
-    finish_directory(
-        &runtime,
-        open_server_with_profile_runtime(
-            &options,
-            Arc::clone(profile_runtime),
-            adapters,
-            DirectoryRuntimeScope::ProductHost,
-        )
-        .map(AppServer::into_shared),
-    )
 }
 
-fn open_queued_directory(
-    host: &ConnectionOptions,
-    profile_runtime: &Arc<LocalProfileRuntime>,
-    servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
+async fn open_queued_directory(
+    host: ConnectionOptions,
+    profile_runtime: Arc<LocalProfileRuntime>,
+    servers: Arc<Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>>,
     request: DirectoryRequest,
     adapters: crate::HostAdapters,
 ) {
-    let (runtime, options) = match resolve_directory(host, servers, request.options) {
+    let registry = Arc::clone(&servers);
+    let resolved =
+        tokio::task::spawn_blocking(move || resolve_directory(&host, &registry, request.options))
+            .await
+            .map_err(io::Error::other)
+            .and_then(std::convert::identity);
+    let (runtime, options) = match resolved {
         Ok(resolved) => resolved,
         Err(error) => {
             let waiter = std::mem::replace(
@@ -788,52 +793,47 @@ fn open_queued_directory(
             return;
         }
     };
-    let mut opening = runtime.opening.lock().unwrap();
-    let mut waiter = request.waiter.lock().unwrap();
-    let response = match std::mem::replace(&mut *waiter, DirectoryWaiter::Released) {
-        DirectoryWaiter::Queued(response) => response,
-        DirectoryWaiter::Released => return,
-        DirectoryWaiter::Registered { .. } => unreachable!("directory request registers once"),
-    };
-    if let Some(server) = runtime.server.get() {
-        let _ = response.send(Ok(Arc::clone(server)));
-        return;
+    if let Err(error) = prune_idle_directories(&servers, IDLE_DIRECTORY_CACHE_CAPACITY).await {
+        log::warn!("Directory cache cleanup failed: {error}");
     }
-    let start = match &mut *opening {
-        DirectoryOpening::Running { waiters } => {
-            waiters.insert(request.id, response);
-            false
+    let start = {
+        let mut opening = runtime.opening.lock().unwrap();
+        let mut waiter = request.waiter.lock().unwrap();
+        let response = match std::mem::replace(&mut *waiter, DirectoryWaiter::Released) {
+            DirectoryWaiter::Queued(response) => response,
+            DirectoryWaiter::Released => return,
+            DirectoryWaiter::Registered { .. } => unreachable!("directory request registers once"),
+        };
+        if let Some(server) = runtime.server.get() {
+            let _ = response.send(Ok(Arc::clone(server)));
+            return;
         }
-        DirectoryOpening::Idle | DirectoryOpening::Failed(_) => {
-            *opening = DirectoryOpening::Running {
-                waiters: BTreeMap::from([(request.id, response)]),
-            };
-            true
-        }
+        let start = match &mut *opening {
+            DirectoryOpening::Running { waiters } => {
+                waiters.insert(request.id, response);
+                false
+            }
+            DirectoryOpening::Idle => {
+                *opening = DirectoryOpening::Running {
+                    waiters: BTreeMap::from([(request.id, response)]),
+                };
+                true
+            }
+        };
+        *waiter = DirectoryWaiter::Registered {
+            directory: Arc::clone(&runtime),
+            id: request.id,
+        };
+        start
     };
-    *waiter = DirectoryWaiter::Registered {
-        directory: Arc::clone(&runtime),
-        id: request.id,
-    };
-    drop(waiter);
-    drop(opening);
     // Initialization belongs to the profile even after its first subscriber leaves;
     // subsequent subscribers attach without occupying additional startup workers.
     if start {
-        let _ = finish_directory(
-            &runtime,
-            open_server_with_profile_runtime(
-                &options,
-                Arc::clone(profile_runtime),
-                adapters,
-                DirectoryRuntimeScope::ProductHost,
-            )
-            .map(AppServer::into_shared),
-        );
+        let _ = initialize_directory(&runtime, &options, profile_runtime, adapters).await;
     }
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl ash_symphony::Executor for ProfileAppServerRegistry {
     async fn poll(
         &self,
@@ -841,9 +841,14 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
         input: &ash_symphony::SyncInput,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<ash_symphony::IssueBatch, ash_symphony::SyncError> {
-        let server = self.server_for(self.local_options(Path::new(&workflow.directory)))?;
+        let server = self
+            .open_local_session(Path::new(&workflow.directory), cancellation)
+            .await
+            .map_err(io_error)?;
         let issues = server.poll_symphony(workflow, input, cancellation).await?;
-        server.cleanup_terminal_symphony(workflow, &issues.issues, cancellation)?;
+        server
+            .cleanup_terminal_symphony(workflow, &issues.issues, cancellation)
+            .await?;
         Ok(issues)
     }
 
@@ -853,7 +858,9 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
         workflow: &ash_symphony::Workflow,
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<ash_symphony::Review, String> {
-        self.server_for(self.local_options(Path::new(&workflow.directory)))?
+        self.open_local_session(Path::new(&workflow.directory), cancellation)
+            .await
+            .map_err(io_error)?
             .review_symphony(job, workflow, cancellation)
             .await
     }
@@ -868,7 +875,9 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
             .as_ref()
             .ok_or("Symphony invocation is missing")?
             .workflow;
-        self.server_for(self.local_options(Path::new(&workflow.directory)))?
+        self.open_local_session(Path::new(&workflow.directory), cancellation)
+            .await
+            .map_err(io_error)?
             .advance_symphony(job, cancellation)
             .await
     }
@@ -887,7 +896,9 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
             .symphony_store()
             .workflow(&job.workflow_id)
             .map_err(|error| error.to_string())?;
-        self.server_for(self.local_options(Path::new(&workflow.directory)))?
+        self.open_local_session(Path::new(&workflow.directory), cancellation)
+            .await
+            .map_err(io_error)?
             .cleanup_symphony(job, cancellation)
             .await
     }
@@ -896,8 +907,9 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
     }
 }
 
+#[async_trait::async_trait]
 impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
-    fn advance(
+    async fn advance(
         &self,
         run: &ash_protocol::AutomationRun,
         now: ash_protocol::UnixMillis,
@@ -919,7 +931,9 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
                     | ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. },
                 ),
             ) => {
-                match ash_async_utils::block_on(self.local_session(session_id))?
+                match self
+                    .local_session(session_id)
+                    .await?
                     .and_then(|session| session.execution_target)
                 {
                     Some(ash_protocol::SessionExecutionTarget::Local { root }) => Some(root),
@@ -934,7 +948,11 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
             GrantSource::UserConfig,
             self.host.product_services().map(Path::to_path_buf),
         );
-        ash_async_utils::block_on(self.server_for(options)?.advance_automation_run(run, now))
+        self.open_directory(options)
+            .await
+            .map_err(io_error)?
+            .advance_automation_run(run, now)
+            .await
     }
 
     fn changed(&self) {
@@ -955,7 +973,7 @@ enum DirectoryRuntimeScope {
     },
 }
 
-fn open_server_with_profile_runtime(
+async fn open_server_with_profile_runtime(
     host: &ConnectionOptions,
     profile_runtime: Arc<LocalProfileRuntime>,
     adapters: crate::HostAdapters,
@@ -992,7 +1010,9 @@ fn open_server_with_profile_runtime(
                 .map_err(|error| error.to_string())?,
         );
     }
-    open_app_server(options, adapters).map_err(|error| error.to_string())
+    open_app_server(options, adapters)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn product_services_identity(
@@ -1022,7 +1042,7 @@ fn io_error(error: io::Error) -> String {
 #[path = "registry_tests.rs"]
 mod tests;
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl queue::QueueExecutor for ProfileAppServerRegistry {
     async fn ready(&self, message: &queue::QueuedMessage) -> Result<bool, String> {
         let options = ConnectionOptions::new(
@@ -1031,7 +1051,9 @@ impl queue::QueueExecutor for ProfileAppServerRegistry {
             GrantSource::UserConfig,
             self.host.product_services().map(Path::to_path_buf),
         );
-        self.server_for(options)?
+        self.open_directory(options)
+            .await
+            .map_err(io_error)?
             .queued_message_ready(message)
             .await
     }
@@ -1046,7 +1068,9 @@ impl queue::QueueExecutor for ProfileAppServerRegistry {
             GrantSource::UserConfig,
             self.host.product_services().map(Path::to_path_buf),
         );
-        self.server_for(options)?
+        self.open_directory(options)
+            .await
+            .map_err(io_error)?
             .deliver_queued_message(message)
             .await
     }

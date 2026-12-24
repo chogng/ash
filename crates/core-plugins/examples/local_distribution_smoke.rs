@@ -24,7 +24,7 @@ use ash_package_store::tools;
 
 // The standalone example has no desktop bundle. Provision only missing tools
 // in its own profile, keeping resolution local and respecting disabled tools.
-fn prepare_interpreter(home: &Path, name: &str) -> Result<tools::Tool, Box<dyn Error>> {
+async fn prepare_interpreter(home: &Path, name: &str) -> Result<tools::Tool, Box<dyn Error>> {
     let tool = tools::Tool::for_host(home, name)
         .ok_or_else(|| io::Error::other(format!("unsupported managed runtime: {name}")))?;
     if tool.status(false).state == tools::State::Missing {
@@ -37,7 +37,8 @@ fn prepare_interpreter(home: &Path, name: &str) -> Result<tools::Tool, Box<dyn E
                 Timeout::After(Duration::from_secs(300)),
             ),
         )?;
-        tool.reinstall(&ReqwestHttpClient::with_network(network)?)?;
+        tool.reinstall(&ReqwestHttpClient::with_network(network)?)
+            .await?;
     }
     tools::resolve(home, name)?;
     Ok(tool)
@@ -102,7 +103,8 @@ fn check_cli(manager: &ExtensionPackageManager) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn Error>> {
     let arguments = env::args_os()
         .skip(1)
         .map(PathBuf::from)
@@ -169,8 +171,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     check_cli(&manager)?;
     let home = state_root.canonicalize()?;
-    let python = prepare_interpreter(&home, "python")?;
-    let node = prepare_interpreter(&home, "node")?;
+    let python = prepare_interpreter(&home, "python").await?;
+    let node = prepare_interpreter(&home, "node").await?;
     let manager = manager.with_mcp_interpreters(move |kind| {
         let (name, tool) = match kind {
             RuntimeKind::Python => ("python", &python),

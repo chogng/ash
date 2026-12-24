@@ -2474,15 +2474,15 @@ fn chatgpt_subscription_keeps_pending_login_across_navigation_and_cancels_by_id(
     assert!(app.command_panel().is_none());
 }
 
-#[test]
-fn chatgpt_external_login_error_shows_codex_instructions_and_allows_retry() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chatgpt_external_login_error_shows_codex_instructions_and_allows_retry() {
     use crate::config::SubscriptionCommand;
     use ash_app_server_client::AppServerClient;
     use ash_app_server_client::ClientError;
     use ash_app_server_client::JsonRpcTransport;
     struct ExpiredAccount;
     impl JsonRpcTransport for ExpiredAccount {
-        fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+        async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
             let request: serde_json::Value = serde_json::from_str(request).unwrap();
             let mut response = serde_json::json!({"jsonrpc":"2.0","id":request["id"]});
             match request["method"].as_str().unwrap() {
@@ -2506,7 +2506,7 @@ fn chatgpt_external_login_error_shows_codex_instructions_and_allows_retry() {
     let Some(AppCommand::Config(command)) = enter_provider_row(&mut app, "ChatGPT") else {
         panic!("subscription must read the account");
     };
-    app.update(crate::config::execute(&mut client, command).unwrap());
+    app.update(crate::config::execute(&mut client, command).await.unwrap());
     let mut signin = None;
     for _ in 0..8 {
         app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
@@ -2535,6 +2535,7 @@ fn chatgpt_external_login_error_shows_codex_instructions_and_allows_retry() {
                 SubscriptionCommand::SignIn,
             ),
         )
+        .await
         .unwrap(),
     );
     let screen = crate::app::usage_tests::render(&app, 96, 24);

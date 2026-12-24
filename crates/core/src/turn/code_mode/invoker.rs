@@ -60,8 +60,8 @@ impl BrokerToolInvoker {
     }
 }
 
-impl ToolInvoker for BrokerToolInvoker {
-    fn invoke(&self, call: NestedToolCall) -> Result<serde_json::Value, String> {
+impl BrokerToolInvoker {
+    fn cell_token(&self, call: &NestedToolCall) -> Result<CancellationToken, String> {
         // Hold the cell-cancellation guard until the active source has been selected. This keeps
         // cancel_cell() from racing between the check and creation of a new child source.
         let _cancelled_cells = self
@@ -78,21 +78,39 @@ impl ToolInvoker for BrokerToolInvoker {
             .entry(call.cell_id.clone())
             .or_insert_with(|| self.cancellation.child_source())
             .token();
-        drop(_cancelled_cells);
-
-        let broker = self
-            .broker
-            .upgrade()
-            .ok_or_else(|| "Code Mode broker has been closed".to_string())?;
-        ash_async_utils::block_on(broker.invoke_nested(
-            &self.key,
-            call,
-            &cell_cancellation,
-            Arc::clone(&self.updates),
-            Arc::clone(&self.hooks),
-            Arc::clone(&self.observer),
-        ))
-        .map_err(|error| error.to_string())
+        Ok(cell_cancellation)
+    }
+}
+impl ToolInvoker for BrokerToolInvoker {
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        call: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        let Some(broker) = self.broker.upgrade() else {
+            reply.complete(Err("Code Mode broker has been closed".into()));
+            return;
+        };
+        let cancellation = match self.cell_token(&call) {
+            Ok(token) => token,
+            Err(error) => {
+                reply.complete(Err(error));
+                return;
+            }
+        };
+        broker.executor.clone().spawn(async move {
+            let result = broker
+                .invoke_nested(
+                    &self.key,
+                    call,
+                    &cancellation,
+                    Arc::clone(&self.updates),
+                    Arc::clone(&self.hooks),
+                    Arc::clone(&self.observer),
+                )
+                .await;
+            reply.complete(result.map_err(|error| error.to_string()));
+        });
     }
 
     fn notify(&self, notification: RuntimeNotification) -> Result<(), String> {
@@ -101,16 +119,18 @@ impl ToolInvoker for BrokerToolInvoker {
             .upgrade()
             .ok_or_else(|| "Code Mode broker has been closed".to_string())?;
         let thread_id = self.key.thread_id().map_err(|error| error.to_string())?;
-        let snapshot = ash_async_utils::block_on(broker.threads.read_thread(&thread_id))
+        let (session_id, durable_sequence) = broker
+            .threads
+            .loaded_stream_position(&thread_id)
             .map_err(|error| error.to_string())?;
         let sequence = self
             .next_stream_sequence
             .fetch_add(1, Ordering::Relaxed)
             .saturating_add(1);
         self.updates.publish(ThreadUpdateEnvelope {
-            session_id: snapshot.session_id,
+            session_id,
             thread_id,
-            durable_sequence: snapshot.sequence,
+            durable_sequence,
             recorded_at_unix_ms: None,
             stream_cursor: Some(StreamCursor {
                 stream_instance_id: self.stream_instance_id.clone(),

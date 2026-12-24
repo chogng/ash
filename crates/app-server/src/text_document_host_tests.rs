@@ -1,10 +1,10 @@
 use super::*;
 use crate::server::notification_queue::NotificationQueue;
+use ash_async_utils::CancellationSource;
 use core_api::TurnReceipt;
 use serde_json::{Value, json};
-use std::thread;
 
-fn bound_host() -> (
+async fn bound_host() -> (
     Arc<ClientHost>,
     TextDocumentHost,
     NotificationQueue,
@@ -28,6 +28,7 @@ fn bound_host() -> (
                 })
             },
         )
+        .await
         .unwrap();
     let host = TextDocumentHost::new(Arc::clone(&clients));
     (clients, host, outbound, thread, turn)
@@ -49,15 +50,15 @@ fn authorized_editor(editor: Arc<dyn TextDocumentEditor>) -> Arc<dyn TextDocumen
     ))
 }
 
-fn next_request(outbound: &NotificationQueue) -> Value {
+async fn next_request(outbound: &NotificationQueue) -> Value {
     let listener = outbound.listener();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     listener.drain().into_iter().next().unwrap()
 }
 
-#[test]
-fn references_are_requested_only_from_the_turns_editor() {
-    let (clients, host, outbound, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn references_are_requested_only_from_the_turns_editor() {
+    let (clients, host, outbound, thread_id, turn) = bound_host().await;
     let docs = host
         .connection_for_turn(&thread_id, &turn)
         .unwrap()
@@ -72,8 +73,8 @@ fn references_are_requested_only_from_the_turns_editor() {
     let authorization = grant
         .authorize(ash_file_access::Permission::ReadFiles)
         .unwrap();
-    let worker = thread::spawn(move || {
-        ash_async_utils::block_on(docs.references(
+    let worker = tokio::spawn(async move {
+        docs.references(
             &path,
             LanguagePositionDto {
                 line_index: 2,
@@ -81,9 +82,10 @@ fn references_are_requested_only_from_the_turns_editor() {
             },
             &authorization,
             &CancellationSource::new().token(),
-        ))
+        )
+        .await
     });
-    let request = next_request(&outbound);
+    let request = next_request(&outbound).await;
     assert_eq!(request["method"], "textDocument/references");
     assert_eq!(
         request["params"]["position"],
@@ -93,13 +95,13 @@ fn references_are_requested_only_from_the_turns_editor() {
     assert!(clients.handle_response(8, response.clone()).is_err());
     clients.handle_response(7, response).unwrap();
     assert!(
-        matches!(worker.join().unwrap().unwrap(), TextDocumentReferencesResult::References { locations, truncated: false } if locations.is_empty())
+        matches!(worker.await.unwrap().unwrap(), TextDocumentReferencesResult::References { locations, truncated: false } if locations.is_empty())
     );
 }
 
-#[test]
-fn rename_commit_requires_the_owning_editor_and_a_live_write_grant() {
-    let (clients, host, outbound, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rename_commit_requires_the_owning_editor_and_a_live_write_grant() {
+    let (clients, host, outbound, thread_id, turn) = bound_host().await;
     let directory = tempfile::tempdir().unwrap();
     let dir = ash_file_access::Dir::open_local(directory.path()).unwrap();
     let relative = PathBuf::from("symbol.rs");
@@ -123,14 +125,15 @@ fn rename_commit_requires_the_owning_editor_and_a_live_write_grant() {
             canonical: target.clone(),
             authorization,
         };
-        let worker = thread::spawn(move || {
-            ash_async_utils::block_on(docs.apply_rename(
+        let worker = tokio::spawn(async move {
+            docs.apply_rename(
                 "prepared".into(),
                 vec![write_target],
                 &CancellationSource::new().token(),
-            ))
+            )
+            .await
         });
-        let request = next_request(&outbound);
+        let request = next_request(&outbound).await;
         assert_eq!(request["method"], "textDocument/applyRename");
         let access = request["params"]["access"].as_str().unwrap();
         assert!(host.confirm_rename(8, access).is_err());
@@ -145,7 +148,7 @@ fn rename_commit_requires_the_owning_editor_and_a_live_write_grant() {
                 json!({"jsonrpc":"2.0", "id":request["id"], "result":{"kind":"applied"}}),
             )
             .unwrap();
-        let result = worker.join().unwrap();
+        let result = worker.await.unwrap();
         if revoked {
             assert!(matches!(result, Err(TextDocumentError::Failed(_))));
         } else {
@@ -154,33 +157,37 @@ fn rename_commit_requires_the_owning_editor_and_a_live_write_grant() {
     }
 }
 
-#[test]
-fn document_reads_and_commits_use_the_exact_initiating_connection() {
-    let (clients, host, outbound, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_reads_and_commits_use_the_exact_initiating_connection() {
+    let (clients, host, outbound, thread_id, turn) = bound_host().await;
     let editor = authorized_editor(host.for_turn(&thread_id, &turn).unwrap().unwrap());
     let worker_editor = Arc::clone(&editor);
-    let worker = thread::spawn(move || {
-        worker_editor.read(
-            &std::env::current_dir().unwrap().join("dirty.txt"),
-            &CancellationSource::new().token(),
-        )
+    let worker = tokio::spawn(async move {
+        worker_editor
+            .read(
+                &std::env::current_dir().unwrap().join("dirty.txt"),
+                &CancellationSource::new().token(),
+            )
+            .await
     });
-    let request = next_request(&outbound);
+    let request = next_request(&outbound).await;
     assert_eq!(request["method"], "textDocument/read");
     let response = json!({"jsonrpc":"2.0", "id":request["id"], "result":{"kind":"document", "snapshot":"version-1", "text":"unsaved\r\n"}});
     assert!(clients.handle_response(8, response.clone()).is_err());
     clients.handle_response(7, response).unwrap();
-    assert_eq!(worker.join().unwrap().unwrap().unwrap().text, "unsaved\r\n");
-    let worker = thread::spawn(move || {
-        editor.apply(
-            vec![TextDocumentChange::Update {
-                snapshot: "version-1".into(),
-                text: "updated\n".into(),
-            }],
-            &CancellationSource::new().token(),
-        )
+    assert_eq!(worker.await.unwrap().unwrap().unwrap().text, "unsaved\r\n");
+    let worker = tokio::spawn(async move {
+        editor
+            .apply(
+                vec![TextDocumentChange::Update {
+                    snapshot: "version-1".into(),
+                    text: "updated\n".into(),
+                }],
+                &CancellationSource::new().token(),
+            )
+            .await
     });
-    let request = next_request(&outbound);
+    let request = next_request(&outbound).await;
     assert_eq!(request["method"], "textDocument/apply");
     assert_eq!(request["params"]["threadId"], "document-thread");
     assert_eq!(request["params"]["turnId"], "document-turn");
@@ -190,26 +197,28 @@ fn document_reads_and_commits_use_the_exact_initiating_connection() {
             json!({"jsonrpc":"2.0", "id":request["id"], "result":{"kind":"conflict"}}),
         )
         .unwrap();
-    assert_eq!(worker.join().unwrap(), Err(TextDocumentError::Conflict));
+    assert_eq!(worker.await.unwrap(), Err(TextDocumentError::Conflict));
 }
 
-#[test]
-fn disconnect_preserves_editor_selection_and_lost_commit_is_uncertain() {
-    let (clients, host, outbound, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_preserves_editor_selection_and_lost_commit_is_uncertain() {
+    let (clients, host, outbound, thread_id, turn) = bound_host().await;
     let editor = host.for_turn(&thread_id, &turn).unwrap().unwrap();
-    let worker = thread::spawn(move || {
-        editor.apply(
-            vec![TextDocumentChange::Update {
-                snapshot: "version-1".into(),
-                text: "updated".into(),
-            }],
-            &CancellationSource::new().token(),
-        )
+    let worker = tokio::spawn(async move {
+        editor
+            .apply(
+                vec![TextDocumentChange::Update {
+                    snapshot: "version-1".into(),
+                    text: "updated".into(),
+                }],
+                &CancellationSource::new().token(),
+            )
+            .await
     });
-    next_request(&outbound);
+    next_request(&outbound).await;
     clients.unregister(7);
     assert!(matches!(
-        worker.join().unwrap(),
+        worker.await.unwrap(),
         Err(TextDocumentError::OutcomeUnknown(_))
     ));
     assert!(matches!(
@@ -227,9 +236,9 @@ fn disconnect_preserves_editor_selection_and_lost_commit_is_uncertain() {
     ));
 }
 
-#[test]
-fn disabled_document_capability_explicitly_selects_disk_and_replay_cannot_rebind() {
-    let (clients, host, _, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabled_document_capability_explicitly_selects_disk_and_replay_cannot_rebind() {
+    let (clients, host, _, thread_id, turn) = bound_host().await;
     clients.register(8, false, NotificationQueue::default());
     clients
         .submit_turn(
@@ -243,6 +252,7 @@ fn disabled_document_capability_explicitly_selects_disk_and_replay_cannot_rebind
                 })
             },
         )
+        .await
         .unwrap();
     assert_eq!(
         clients
@@ -265,23 +275,26 @@ fn disabled_document_capability_explicitly_selects_disk_and_replay_cannot_rebind
                 })
             },
         )
+        .await
         .unwrap();
     assert!(host.for_turn(&thread_id, &disk_turn).unwrap().is_none());
 }
 
-#[test]
-fn cancellation_retires_request_and_accepts_late_reply_without_republishing() {
-    let (clients, host, outbound, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_retires_request_and_accepts_late_reply_without_republishing() {
+    let (clients, host, outbound, thread_id, turn) = bound_host().await;
     let editor = authorized_editor(host.for_turn(&thread_id, &turn).unwrap().unwrap());
     let cancellation = CancellationSource::new();
     let token = cancellation.token();
-    let worker = thread::spawn(move || {
-        editor.read(&std::env::current_dir().unwrap().join("file.txt"), &token)
+    let worker = tokio::spawn(async move {
+        editor
+            .read(&std::env::current_dir().unwrap().join("file.txt"), &token)
+            .await
     });
-    let request = next_request(&outbound);
+    let request = next_request(&outbound).await;
     cancellation.cancel();
-    assert_eq!(worker.join().unwrap(), Err(TextDocumentError::Cancelled));
-    let cancel = next_request(&outbound);
+    assert_eq!(worker.await.unwrap(), Err(TextDocumentError::Cancelled));
+    let cancel = next_request(&outbound).await;
     assert_eq!(cancel["method"], "$/cancelRequest");
     clients
         .handle_response(
@@ -293,8 +306,8 @@ fn cancellation_retires_request_and_accepts_late_reply_without_republishing() {
 }
 
 #[cfg(unix)]
-#[test]
-fn editor_forwarding_enforces_agent_policy_on_the_final_read_target() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editor_forwarding_enforces_agent_policy_on_the_final_read_target() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -332,7 +345,7 @@ fn editor_forwarding_enforces_agent_policy_on_the_final_read_target() {
             )
             .unwrap(),
         );
-        let (clients, host, outbound, thread_id, turn) = bound_host();
+        let (clients, host, outbound, thread_id, turn) = bound_host().await;
         let editor = ash_file_system::AuthorizedTextDocuments::new(
             grant.authorize(Permission::ReadFiles).unwrap(),
             host.for_turn(&thread_id, &turn).unwrap().unwrap(),
@@ -340,9 +353,12 @@ fn editor_forwarding_enforces_agent_policy_on_the_final_read_target() {
         );
         let path = root.join("visible/nested/file");
         let worker_path = path.clone();
-        let worker =
-            thread::spawn(move || editor.read(&worker_path, &CancellationSource::new().token()));
-        let request = next_request(&outbound);
+        let worker = tokio::spawn(async move {
+            editor
+                .read(&worker_path, &CancellationSource::new().token())
+                .await
+        });
+        let request = next_request(&outbound).await;
         let access = request["params"]["readAccess"].as_str().unwrap();
         assert_eq!(
             host.read_content(7, access, &path, 1024).unwrap().bytes,
@@ -370,13 +386,13 @@ fn editor_forwarding_enforces_agent_policy_on_the_final_read_target() {
             "result":{"kind":"failed", "message":"denied"}}),
             )
             .unwrap();
-        assert!(worker.join().unwrap().is_err());
+        assert!(worker.await.unwrap().is_err());
         assert!(host.read_content(7, access, &path, 1024).is_err());
     }
 }
 
-#[test]
-fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
     use ash_file_access::GrantSource;
@@ -391,7 +407,7 @@ fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
     );
-    let (clients, host, outbound, thread_id, turn) = bound_host();
+    let (clients, host, outbound, thread_id, turn) = bound_host().await;
     for outcome in ["document", "cancel", "disconnect", "revoke"] {
         let editor = ash_file_system::AuthorizedTextDocuments::new(
             grant.authorize(Permission::ReadFiles).unwrap(),
@@ -401,8 +417,8 @@ fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
         let cancellation = CancellationSource::new();
         let token = cancellation.token();
         let worker_path = path.clone();
-        let worker = thread::spawn(move || editor.read(&worker_path, &token));
-        let request = next_request(&outbound);
+        let worker = tokio::spawn(async move { editor.read(&worker_path, &token).await });
+        let request = next_request(&outbound).await;
         let access = request["params"]["readAccess"].as_str().unwrap();
         assert_eq!(
             host.read_content(7, access, &path, 1024).unwrap().bytes,
@@ -435,7 +451,7 @@ fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
                 .unwrap();
         }
         if outcome == "revoke" {
-            let release = next_request(&outbound);
+            let release = next_request(&outbound).await;
             assert_eq!(release["method"], "textDocument/release");
             clients
                 .handle_response(
@@ -444,7 +460,7 @@ fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
                 )
                 .unwrap();
         }
-        let result = worker.join().unwrap();
+        let result = worker.await.unwrap();
         if outcome == "document" {
             assert_eq!(result.unwrap().unwrap().text, "unsaved");
         } else {
@@ -452,7 +468,7 @@ fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
         }
         assert!(host.read_content(7, access, &path, 1024).is_err());
         if outcome == "cancel" {
-            next_request(&outbound);
+            next_request(&outbound).await;
         }
         if outcome == "disconnect" {
             clients.register(7, true, outbound.clone());
@@ -460,15 +476,17 @@ fn editor_read_proofs_preserve_content_and_expire_with_the_callback() {
     }
 }
 
-#[test]
-fn editor_reads_without_a_directory_proof_are_rejected_before_forwarding() {
-    let (_, host, outbound, thread_id, turn) = bound_host();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editor_reads_without_a_directory_proof_are_rejected_before_forwarding() {
+    let (_, host, outbound, thread_id, turn) = bound_host().await;
     let editor = host.for_turn(&thread_id, &turn).unwrap().unwrap();
     assert_eq!(
-        editor.read(
-            Path::new("/workspace/file"),
-            &CancellationSource::new().token()
-        ),
+        editor
+            .read(
+                Path::new("/workspace/file"),
+                &CancellationSource::new().token()
+            )
+            .await,
         Err(TextDocumentError::Unavailable)
     );
     assert!(outbound.listener().drain().is_empty());

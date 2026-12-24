@@ -14,7 +14,6 @@ path = "src/lib.rs"
 tokio-util = { workspace = true, features = ["rt"] }
 async-lock.workspace = true
 async-trait = { workspace = true }
-blocking = { workspace = true }
 ash-utils-critical-path.workspace = true
 ash-semantic-model = { workspace = true }
 ash-computer-use-protocol.workspace = true
@@ -85,7 +84,7 @@ log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "signal"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
 zeroize = { workspace = true }
 url = { workspace = true }
 ash-app-server-protocol = { workspace = true }
@@ -94,7 +93,7 @@ ash-agent-environment = { workspace = true }
 ash-environment-id.workspace = true
 ash-apply-patch = { workspace = true }
 agent-roles = { workspace = true }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 ash-attachments = { workspace = true }
 ash-collab = { workspace = true }
 ash-codebase = { workspace = true }
@@ -170,9 +169,10 @@ ash-web-search-extension = { workspace = true }
 worktree = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+ash-core = { workspace = true, features = ["test-support"] }
 ash-sqlite.workspace = true
 sqlx = { workspace = true, features = ["sqlite-bundled", "runtime-tokio"] }
-tokio = { workspace = true, features = ["macros", "rt"] }
 sleep = { workspace = true }
 serde-saphyr = { workspace = true, features = ["serialize"] }
 pulldown-cmark = { workspace = true }

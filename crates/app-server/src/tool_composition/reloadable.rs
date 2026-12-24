@@ -288,6 +288,7 @@ struct ReloadableToolService {
     turn: Option<ToolTurn>,
 }
 
+#[async_trait::async_trait]
 impl ToolService for ReloadableToolService {
     fn scoped_to_turn(
         &self,
@@ -385,7 +386,7 @@ impl ToolService for ReloadableToolService {
         Ok((call, binding))
     }
 
-    fn read_resource(
+    async fn read_resource(
         &self,
         call: &ToolCall,
         uri: &str,
@@ -393,6 +394,7 @@ impl ToolService for ReloadableToolService {
     ) -> Result<ash_protocol::ToolOutputArtifact, CoreError> {
         self.bound_tools(call)?
             .read_resource(call, uri, cancellation)
+            .await
     }
 
     fn definitions(&self) -> Vec<ProtocolToolDefinition> {
@@ -523,76 +525,25 @@ impl ToolService for ReloadableToolService {
             .resolve_execution_interaction(call, request, response)
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        self.prepare_bound(call, None)
-    }
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if !facts.allows_tool(&call.name) {
+                return Err(CoreError::Policy(format!(
+                    "Tool '{}' is outside the current capability scope",
+                    call.name
+                )));
+            }
 
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        if !facts.allows_tool(&call.name) {
-            return Err(CoreError::Policy(format!(
-                "Tool '{}' is outside the current capability scope",
-                call.name
-            )));
-        }
-
-        self.prepare_bound(call, Some(facts))
+            self.prepare_bound(call, facts).await
+        })
     }
 
     fn review_evidence(&self, call: &ToolCall) -> Result<Vec<ReviewEvidence>, CoreError> {
         self.bound_tools(call)?.review_evidence(call)
-    }
-
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.bound_tools(call)?
-            .execute(call, authorization, cancellation)
-    }
-
-    fn execute_streaming(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.bound_tools(call)?
-            .execute_streaming(call, authorization, cancellation, sink)
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.bound_tools(call)?
-            .execute_with_facts(call, authorization, cancellation, facts)
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.bound_tools(call)?.execute_streaming_with_facts(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            sink,
-        )
     }
 
     fn execute_async<'a>(
@@ -609,25 +560,6 @@ impl ToolService for ReloadableToolService {
                 .execute_async(call, authorization, cancellation, facts, interactions, sink)
                 .await
         })
-    }
-
-    fn execute_streaming_with_facts_and_interactions(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        interactions: Arc<dyn ash_core::ToolInteractionService>,
-        sink: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_async(
-            call,
-            authorization,
-            cancellation,
-            facts,
-            interactions,
-            sink,
-        ))
     }
 }
 
@@ -665,19 +597,16 @@ impl ReloadableToolService {
         Ok(self.runtime.current_generation())
     }
 
-    fn prepare_bound(
+    async fn prepare_bound(
         &self,
         call: &ToolCall,
-        facts: Option<&ToolExecutionFacts>,
+        facts: &ToolExecutionFacts,
     ) -> Result<ActionReviewRequest, CoreError> {
         let generation = self.generation_for_call(call)?;
         if let Some(turn) = &self.turn {
             self.runtime.pin_call(turn, call, &generation)?;
         }
-        let request = match facts {
-            Some(facts) => generation.tools.prepare_with_facts(call, facts)?,
-            None => generation.tools.prepare(call)?,
-        };
+        let request = generation.tools.prepare_with_facts(call, facts).await?;
         if let Some(turn @ (thread_id, turn_id)) = &self.turn {
             let scope = ToolCallScope {
                 thread_id: thread_id.clone(),
@@ -735,15 +664,18 @@ impl ActionPolicyService for ReloadableActionPolicyService {
             .check_approval_mode(mode)
     }
 
-    fn permission_context(
-        &self,
-        session: &ash_protocol::SessionId,
-        thread: &ash_protocol::ThreadId,
-    ) -> Result<Vec<ash_protocol::ReviewEvidence>, CoreError> {
-        self.runtime
-            .current_generation()
-            .policy
-            .permission_context(session, thread)
+    fn permission_context<'a>(
+        &'a self,
+        session: &'a ash_protocol::SessionId,
+        thread: &'a ash_protocol::ThreadId,
+    ) -> core_api::PolicyFuture<'a, Vec<ash_protocol::ReviewEvidence>> {
+        Box::pin(async move {
+            self.runtime
+                .current_generation()
+                .policy
+                .permission_context(session, thread)
+                .await
+        })
     }
 
     fn revision_for(&self, provenance: &ActionProvenance) -> String {
@@ -755,14 +687,6 @@ impl ActionPolicyService for ReloadableActionPolicyService {
 
     fn revision(&self) -> String {
         self.runtime.current_generation().policy.revision()
-    }
-
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        ash_async_utils::block_on(self.decide_async(None, request, cancellation))
     }
 
     fn validate_execution_async<'a>(
@@ -864,13 +788,16 @@ impl ActionPolicyService for EmptyActionPolicyService {
         "empty-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Err(CoreError::Policy(
-            "no policy owns the requested tool action".into(),
-        ))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Err(CoreError::Policy(
+                "no policy owns the requested tool action".into(),
+            ))
+        })
     }
 }

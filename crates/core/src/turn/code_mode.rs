@@ -47,6 +47,7 @@ mod unavailable {
 
     impl CodeModeBroker {
         pub(crate) fn new(
+            _: tokio::runtime::Handle,
             _: Arc<ThreadController>,
             _: Arc<dyn ToolService>,
             _: Arc<dyn ActionPolicyService>,

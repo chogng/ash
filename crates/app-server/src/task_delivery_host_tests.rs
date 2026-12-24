@@ -1,5 +1,4 @@
 use super::*;
-use ash_model_provider::ModelEventSink;
 use ash_model_provider::ModelInvoker;
 use ash_model_provider::ModelProviderError;
 use ash_protocol::ModelOutputTransport;
@@ -36,22 +35,26 @@ impl ModelInvoker for AcceptanceModel {
         ModelOutputTransport::NativeStreaming
     }
 
-    fn stream_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        cancellation
-            .check()
-            .map_err(|signal| ModelProviderError::Cancelled(signal.reason().to_string()))?;
-        self.0.lock().unwrap().push(request.clone());
-        sink.emit(ModelStreamEvent::TextDelta(ACCEPTANCE_REPORT.into()))?;
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(ACCEPTANCE_REPORT.into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        sink: Option<&'a mut dyn ash_model_provider::ModelEventSink>,
+    ) -> ash_model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| ModelProviderError::Cancelled(signal.reason().to_string()))?;
+            self.0.lock().unwrap().push(request.clone());
+            if let Some(sink) = sink {
+                sink.emit(ModelStreamEvent::TextDelta(ACCEPTANCE_REPORT.into()))?;
+            }
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(ACCEPTANCE_REPORT.into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -68,19 +71,18 @@ impl RpcPeer {
     ) -> PeerFuture<'a, T> {
         let server = self.server.clone();
         Box::pin(async move {
-            let result = tokio::task::spawn_blocking(move || {
+            let result = {
                 let mut connection = server.connection();
-                initialize_task_connection(&server, &mut connection);
+                initialize_task_connection(&server, &mut connection).await;
                 let response = call(
                     &server,
                     &mut connection,
                     json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}),
-                );
-                server.close_connection(connection);
+                )
+                .await;
+                server.close_connection(connection).await;
                 response
-            })
-            .await
-            .unwrap();
+            };
             if let Some(error) = result.get("error") {
                 return Err(task_delivery::Error::Runtime(error.to_string()));
             }
@@ -124,13 +126,14 @@ impl Peer for RpcPeer {
         self.request("task/read", serde_json::to_value(params).unwrap())
     }
 }
-fn initialize_task_connection(server: &AppServer, connection: &mut ConnectionState) {
+async fn initialize_task_connection(server: &AppServer, connection: &mut ConnectionState) {
     let response = call(
         server,
         connection,
         json!({"jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"task-delivery-test","version":"1"},"capabilities":{}}}),
-    );
+    )
+    .await;
     assert!(response.get("error").is_none(), "{response}");
     assert_eq!(
         response["result"]["capabilities"]["contracts"]["taskDelivery"]["version"],
@@ -150,7 +153,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     );
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
-fn open(
+async fn open(
     profile: &Path,
     directory: &Path,
     shared: Option<Arc<crate::LocalProfileRuntime>>,
@@ -164,7 +167,11 @@ fn open(
     if let Some(shared) = shared {
         options = options.with_profile_runtime(shared);
     }
-    Arc::new(crate::open_app_server(options, crate::TEST_ADAPTERS).unwrap())
+    Arc::new(
+        crate::open_app_server(options, crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    )
 }
 
 async fn task_runtime(
@@ -224,15 +231,20 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
     std::fs::write(source_dir.path().join("new.bin"), [0, 255, 1]).unwrap();
     std::fs::write(target_dir.path().join("tracked"), "existing Mac work").unwrap();
     let source_index = git(source_dir.path(), &["write-tree"]);
-    let target_state = Arc::new(crate::LocalProfileRuntime::open(target_profile.path()).unwrap());
+    let target_state = Arc::new(
+        crate::LocalProfileRuntime::open(target_profile.path())
+            .await
+            .unwrap(),
+    );
     let destination = open(
         target_profile.path(),
         target_dir.path(),
         Some(target_state.clone()),
-    );
-    let source = open(source_profile.path(), source_dir.path(), None);
+    )
+    .await;
+    let source = open(source_profile.path(), source_dir.path(), None).await;
     let mut connection = source.connection();
-    initialize_task_connection(&source, &mut connection);
+    initialize_task_connection(&source, &mut connection).await;
     // The source is the existing Windows task in the repository that was already accepted.
     let owner = ash_protocol::ThreadId::new("windows-task").unwrap();
     source
@@ -446,12 +458,13 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
     let mut rejected = saved.package.clone();
     rejected.instructions = "different task with the same identity".into();
     let mut receiver = destination.connection();
-    initialize_task_connection(&destination, &mut receiver);
+    initialize_task_connection(&destination, &mut receiver).await;
     let conflict = call(
         &destination,
         &mut receiver,
         json!({"jsonrpc":"2.0","id":2,"method":"task/receive","params":rejected}),
-    );
+    )
+    .await;
     assert_eq!(conflict["error"]["code"], -32201, "{conflict}");
     rejected = saved.package;
     rejected.delivery_id = task_delivery::digest(b"tampered-pack");
@@ -460,10 +473,11 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
         &destination,
         &mut receiver,
         json!({"jsonrpc":"2.0","id":3,"method":"task/receive","params":rejected}),
-    );
+    )
+    .await;
     assert_eq!(invalid["error"]["code"], -32602, "{invalid}");
     assert_eq!(destination.threads.list_threads().await.unwrap().len(), 1);
-    destination.close_connection(receiver);
+    destination.close_connection(receiver).await;
     let subdirectory = source_dir.path().join("subproject");
     std::fs::create_dir(&subdirectory).unwrap();
     async {
@@ -500,7 +514,7 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
         assert_eq!(pending.queue_status, queue::QueueStatus::Pending);
     }
     .await;
-    source.close_connection(connection);
+    source.close_connection(connection).await;
     drop(delivery);
     drop(source);
     drop(destination);
@@ -518,6 +532,7 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let queue_runtime = worker.start_queue().unwrap().unwrap();
@@ -573,7 +588,7 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
         );
     }
     drop(requests);
-    let restarted_source = open(source_profile.path(), source_dir.path(), None);
+    let restarted_source = open(source_profile.path(), source_dir.path(), None).await;
     async {
         let restarted_delivery = task_runtime(
             &restarted_source,
@@ -619,16 +634,17 @@ async fn task_delivery_replays_one_remote_session_and_executes_after_source_disc
     }
     .await;
     let mut catalog = worker.connection();
-    initialize_task_connection(&worker, &mut catalog);
+    initialize_task_connection(&worker, &mut catalog).await;
     let listed = call(
         &worker,
         &mut catalog,
         json!({"jsonrpc":"2.0","id":2,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     assert!(
         listed.to_string().contains(receipt.session_id.as_str()),
         "{listed}"
     );
-    worker.close_connection(catalog);
+    worker.close_connection(catalog).await;
     drop(queue_runtime);
 }

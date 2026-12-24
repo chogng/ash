@@ -83,12 +83,13 @@ fn invocation_completion_is_sent_only_to_its_live_owning_connection() {
     assert!(other.drain().is_empty());
 }
 
+#[async_trait::async_trait]
 impl HookService for RecordingHooks {
     fn has_enabled_event(&self, _: HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         request: &HookEventRequest,
         _: &ash_async_utils::CancellationToken,
@@ -97,7 +98,7 @@ impl HookService for RecordingHooks {
         Ok(HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &core_api::BeforeToolHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -105,7 +106,7 @@ impl HookService for RecordingHooks {
         Ok(core_api::BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         _: &core_api::AfterToolHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -113,7 +114,7 @@ impl HookService for RecordingHooks {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &core_api::TurnCompletedHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -122,11 +123,13 @@ impl HookService for RecordingHooks {
     }
 }
 
-#[test]
-fn delivered_request_and_assistant_text_emit_ui_hook_events() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delivered_request_and_assistant_text_emit_ui_hook_events() {
     let broker = UpdateBroker::default();
     let (sender, receiver) = std::sync::mpsc::channel();
-    broker.bind_hooks(Arc::new(RecordingHooks(sender)));
+    let host = crate::host_runtime::HostRuntime::current().unwrap();
+    let background = crate::host_runtime::BackgroundTasks::new(host.handle());
+    broker.bind_hooks(background.handle(), Arc::new(RecordingHooks(sender)));
     let queue = NotificationQueue::default();
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
@@ -301,7 +304,7 @@ fn profile_extension_packages_broker_deduplicates_one_manager_commit_seen_by_mul
     assert_eq!(notifications[2]["params"]["generation"], 4);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn language_download_progress_notifications_precede_background_ready_during_a_request() {
     let broker = UpdateBroker::default();
     let queue = NotificationQueue::default();
@@ -1499,7 +1502,7 @@ fn idle_route_needs_all_subscription_owners_to_release_it() {
     assert!(!broker.can_release_route(5));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn idle_deadline_wait_wakes_on_new_request_and_stops_per_owner() {
     let (broker, _, session, thread) = subscription_lifecycle_fixture();
     let stopped = ash_async_utils::CancellationSource::new();

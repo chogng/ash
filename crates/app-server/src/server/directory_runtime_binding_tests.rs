@@ -5,7 +5,6 @@ use ash_protocol::ResponseItem;
 use ash_protocol::StopReason;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnStatus;
-use core_api::CoreError;
 use core_api::ModelSelection;
 use core_api::ModelService;
 use serde_json::json;
@@ -32,18 +31,21 @@ enum CreationRuntime {
 struct BindingModel(AtomicUsize);
 
 impl ModelService for BindingModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text("The managed directory is ready.".into())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text("The managed directory is ready.".into())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -87,9 +89,13 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
             );
         }
     }
-    let profile_runtime = Arc::new(crate::LocalProfileRuntime::open(profile.path()).unwrap());
+    let profile_runtime = Arc::new(
+        crate::LocalProfileRuntime::open(profile.path())
+            .await
+            .unwrap(),
+    );
     let model = Arc::new(BindingModel(AtomicUsize::new(0)));
-    let open = |directory: &std::path::Path| {
+    let open = async |directory: &std::path::Path| {
         crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(&profile_runtime))
@@ -98,6 +104,7 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
                 .with_agent_model_service(model.clone()),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
         .with_model_catalog(crate::model_catalog::unavailable_model_catalog())
     };
@@ -110,11 +117,11 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
         CreationRuntime::Executing | CreationRuntime::TrustedNode => source.path(),
         CreationRuntime::ForeignDirectory => other_source.path(),
     };
-    let executing = open(execution_source);
+    let executing = open(execution_source).await;
     let trusted_node = match creation {
         CreationRuntime::Executing => None,
         CreationRuntime::TrustedNode | CreationRuntime::ForeignDirectory => {
-            Some(open(source.path()))
+            Some(open(source.path()).await)
         }
     };
     let creator = trusted_node.as_ref().unwrap_or(&executing);
@@ -141,7 +148,8 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
                     "capabilities":capabilities
                 }
             }),
-        );
+        )
+        .await;
         assert!(response.get("result").is_some(), "{response}");
     }
     let created = crate::tests::call(
@@ -154,7 +162,8 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
                 "access":"workspace", "executionTarget":{"type":"local","root":source.path()}
             }
         }),
-    );
+    )
+    .await;
     assert!(created.get("result").is_some(), "{created}");
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let thread_id = ThreadId::new(session).unwrap();
@@ -181,7 +190,8 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
                 }
             }
         }),
-    );
+    )
+    .await;
     if let CreationRuntime::ForeignDirectory = creation {
         assert_eq!(
             started["error"]["message"], "CoreOperationFailed",
@@ -219,8 +229,8 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
             std::fs::read_to_string(directory.dir().join("main.ts")).unwrap(),
             "const value = 1;\n"
         );
-        executing.close_connection(browser);
-        creator.close_connection(seed);
+        executing.close_connection(browser).await;
+        creator.close_connection(seed).await;
         return;
     }
     assert!(started.get("result").is_some(), "{started}");
@@ -275,31 +285,31 @@ async fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
         std::fs::read_to_string(directory.dir().join("main.ts")).unwrap(),
         "const value = 1;\n"
     );
-    executing.close_connection(browser);
-    creator.close_connection(seed);
+    executing.close_connection(browser).await;
+    creator.close_connection(seed).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_profile_directory_binding_same_runtime_git() {
     run_directory_binding(DirectoryKind::Git, CreationRuntime::Executing).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_profile_directory_binding_cross_runtime_git() {
     run_directory_binding(DirectoryKind::Git, CreationRuntime::TrustedNode).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_profile_directory_binding_same_runtime_plain() {
     run_directory_binding(DirectoryKind::Plain, CreationRuntime::Executing).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_profile_directory_binding_cross_runtime_plain() {
     run_directory_binding(DirectoryKind::Plain, CreationRuntime::TrustedNode).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_profile_directory_binding_rejects_foreign_scope() {
     for kind in [DirectoryKind::Git, DirectoryKind::Plain] {
         run_directory_binding(kind, CreationRuntime::ForeignDirectory).await;

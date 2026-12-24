@@ -5,6 +5,7 @@ use ash_http_client::HttpResponse;
 use ash_secrets::MemorySecretStore;
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use std::thread;
 
 struct ScriptedClient {
     responses: Mutex<VecDeque<ClientResponse>>,
@@ -26,18 +27,30 @@ impl ScriptedClient {
 }
 
 impl OperationClient for ScriptedClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| ClientError::Transport("script exhausted".into()))
+        })
     }
 }
 
-#[test]
-fn account_profile_is_bound_to_the_current_device_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_profile_is_bound_to_the_current_device_login() {
     use ash_secrets::SecretStore;
     let client = Arc::new(ScriptedClient::new([
         r#"{"user_id":"user-a","nickname":"Ada","email":"ada@example.test","user_level_name":"Allegro"}"#,
@@ -51,29 +64,43 @@ fn account_profile_is_bound_to_the_current_device_login() {
     let runtime = KimiOAuth::with_client(secrets.clone(), client);
     runtime
         .refresh_account(
-            &runtime.read_account().unwrap().unwrap().account.account_id,
+            &runtime
+                .read_account()
+                .await
+                .unwrap()
+                .unwrap()
+                .account
+                .account_id,
             &CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert_eq!(
-        runtime.read_account().unwrap().unwrap().plan.as_deref(),
+        runtime
+            .read_account()
+            .await
+            .unwrap()
+            .unwrap()
+            .plan
+            .as_deref(),
         Some("Allegro")
     );
     secrets.store(&key, &credential("device-b")).unwrap();
-    let account = runtime.read_account().unwrap().unwrap();
+    let account = runtime.read_account().await.unwrap().unwrap();
     assert_eq!(account.plan, None);
     assert_eq!(account.email, None);
     assert_eq!(
         runtime
             .read_subscription("other", &CancellationSource::new().token())
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::AccountChanged
     );
 }
 
-#[test]
-fn device_flow_persists_tokens_and_projects_an_authenticated_api_target() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn device_flow_persists_tokens_and_projects_an_authenticated_api_target() {
     let client = Arc::new(ScriptedClient::new([
         r#"{"device_code":"device-secret","user_code":"ABCD-EFGH","verification_uri":"https://kimi.com/device","verification_uri_complete":"https://kimi.com/device?code=ABCD-EFGH","expires_in":60,"interval":0}"#,
         r#"{"error":"authorization_pending"}"#,
@@ -86,10 +113,10 @@ fn device_flow_persists_tokens_and_projects_an_authenticated_api_target() {
         Duration::from_millis(1),
     );
     let driver: Arc<dyn InteractiveLoginDriver> = runtime.clone();
-    let service = Arc::new(LoginService::new(driver).unwrap());
+    let service = Arc::new(LoginService::new(driver).await.unwrap());
     runtime.install_login_service(&service).unwrap();
 
-    let started = service.begin(LoginMethod::KimiDeviceCode).unwrap();
+    let started = service.begin(LoginMethod::KimiDeviceCode).await.unwrap();
     assert!(matches!(
         started,
         BeginLogin::DeviceCode {
@@ -110,7 +137,7 @@ fn device_flow_persists_tokens_and_projects_an_authenticated_api_target() {
     assert_eq!(state.accounts[0].account.provider, KIMI_PROVIDER_ID);
     assert_eq!(state.accounts[0].status, AccountStatus::Ready);
 
-    let target = runtime.api_target().unwrap();
+    let target = runtime.api_target().await.unwrap();
     assert_eq!(target.base_url(), KIMI_CODE_API_BASE_URL);
     assert!(target.headers().iter().any(|header| {
         header.name() == "Authorization" && header.value() == "Bearer access-secret"
@@ -145,8 +172,8 @@ fn device_flow_persists_tokens_and_projects_an_authenticated_api_target() {
     );
 }
 
-#[test]
-fn api_target_refreshes_expiring_credentials_and_rotates_the_stored_revision() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn api_target_refreshes_expiring_credentials_and_rotates_the_stored_revision() {
     let client = Arc::new(ScriptedClient::new([
         r#"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","scope":"coding","expires_in":3600}"#,
     ]));
@@ -164,15 +191,15 @@ fn api_target_refreshes_expiring_credentials_and_rotates_the_stored_revision() {
         })
         .unwrap();
     let driver: Arc<dyn InteractiveLoginDriver> = runtime.clone();
-    let login = Arc::new(LoginService::new(driver).unwrap());
+    let login = Arc::new(LoginService::new(driver).await.unwrap());
     runtime.install_login_service(&login).unwrap();
 
-    let identity_before_refresh = runtime.read_account().unwrap().unwrap().account;
-    let target = runtime.api_target().unwrap();
+    let identity_before_refresh = runtime.read_account().await.unwrap().unwrap().account;
+    let target = runtime.api_target().await.unwrap();
     assert!(target.headers().iter().any(|header| {
         header.name() == "Authorization" && header.value() == "Bearer new-access"
     }));
-    let account = runtime.read_account().unwrap().unwrap();
+    let account = runtime.read_account().await.unwrap().unwrap();
     assert_eq!(account.account, identity_before_refresh);
     assert_eq!(account.credential_revision, 8);
     assert_eq!(login.read().unwrap().accounts[0].credential_revision, 8);
@@ -182,8 +209,8 @@ fn api_target_refreshes_expiring_credentials_and_rotates_the_stored_revision() {
     assert!(body.contains("refresh_token=old-refresh"));
 }
 
-#[test]
-fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() {
     let client = Arc::new(ScriptedClient::new([
         r#"{"user_id":"user-a","user_level_name":"Allegro"}"#,
         r#"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","expires_in":3600}"#,
@@ -206,6 +233,7 @@ fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() 
     runtime.store_credential(&credential).unwrap();
     let login = Arc::new(
         LoginService::new(runtime.clone())
+            .await
             .unwrap()
             .with_account_metadata_refreshers([
                 runtime.account_metadata_refresher(Some(reused.clone()))
@@ -213,14 +241,15 @@ fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() 
             .unwrap(),
     );
     runtime.install_login_service(&login).unwrap();
-    let account = runtime.read_account().unwrap().unwrap().account;
+    let account = runtime.read_account().await.unwrap().unwrap().account;
     let cancellation = CancellationSource::new();
-    let observe = || {
+    let observe = async || {
         login
             .refresh_account_metadata(KIMI_PROVIDER_ID, &account.account_id, &cancellation.token())
+            .await
             .unwrap();
     };
-    observe();
+    observe().await;
 
     std::fs::write(
         path,
@@ -229,7 +258,7 @@ fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() 
     .unwrap();
     credential.expires_at = Some(1);
     runtime.store_credential(&credential).unwrap();
-    observe();
+    observe().await;
     assert_eq!(client.requests.lock().unwrap().len(), 1);
     assert_eq!(
         runtime
@@ -241,7 +270,7 @@ fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() 
     );
 
     // A request that needs the fallback can still renew it with reuse enabled.
-    runtime.api_target().unwrap();
+    runtime.api_target().await.unwrap();
     assert_eq!(
         runtime
             .load_credential()
@@ -251,8 +280,8 @@ fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() 
         2
     );
 
-    reused.set_reuse_enabled(false).unwrap();
-    observe();
+    reused.set_reuse_enabled(false).await.unwrap();
+    observe().await;
     let requests = client.requests.lock().unwrap();
     assert_eq!(requests.len(), 3);
     assert!(requests[0].url().ends_with("/me"));
@@ -260,8 +289,8 @@ fn background_metadata_leaves_the_standby_credential_for_request_time_refresh() 
     assert!(requests[2].url().ends_with("/me"));
 }
 
-#[test]
-fn logout_removes_only_the_local_kimi_oauth_envelope() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn logout_removes_only_the_local_kimi_oauth_envelope() {
     let client = Arc::new(ScriptedClient::new([]));
     let secrets = Arc::new(MemorySecretStore::default());
     let runtime = KimiOAuth::with_client(secrets.clone(), client);
@@ -278,7 +307,8 @@ fn logout_removes_only_the_local_kimi_oauth_envelope() {
         .unwrap();
 
     runtime
-        .logout(&runtime.read_account().unwrap().unwrap().account)
+        .logout(&runtime.read_account().await.unwrap().unwrap().account)
+        .await
         .unwrap();
 
     assert!(
@@ -289,8 +319,8 @@ fn logout_removes_only_the_local_kimi_oauth_envelope() {
     );
 }
 
-#[test]
-fn repeated_login_retires_the_account_identity_even_at_the_same_revision() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repeated_login_retires_the_account_identity_even_at_the_same_revision() {
     let client = Arc::new(ScriptedClient::new([]));
     let runtime = KimiOAuth::with_client(Arc::new(MemorySecretStore::default()), client.clone());
     let credential = |device_id: &str| TokenCredential {
@@ -303,10 +333,10 @@ fn repeated_login_retires_the_account_identity_even_at_the_same_revision() {
         credential_revision: 1,
     };
     runtime.store_credential(&credential("device-a")).unwrap();
-    let login = LoginService::new(runtime.clone()).unwrap();
+    let login = LoginService::new(runtime.clone()).await.unwrap();
     let previous = login.read().unwrap().accounts[0].clone();
     runtime.store_credential(&credential("device-b")).unwrap();
-    let current = login.refresh().unwrap().accounts[0].clone();
+    let current = login.refresh().await.unwrap().accounts[0].clone();
     assert_ne!(previous.account, current.account);
     assert_eq!(previous.credential_revision, current.credential_revision);
     assert_eq!(previous.plan, current.plan);
@@ -316,6 +346,7 @@ fn repeated_login_retires_the_account_identity_even_at_the_same_revision() {
     assert_eq!(
         runtime
             .read_subscription(&previous.account.account_id, &cancellation.token())
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::AccountChanged
@@ -323,12 +354,13 @@ fn repeated_login_retires_the_account_identity_even_at_the_same_revision() {
     assert_eq!(
         runtime
             .refresh_account(&previous.account.account_id, &cancellation.token())
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::AccountChanged
     );
     assert_eq!(
-        runtime.logout(&previous.account).unwrap_err().kind(),
+        runtime.logout(&previous.account).await.unwrap_err().kind(),
         LoginErrorKind::Conflict
     );
     assert!(runtime.subscription_ready().unwrap());

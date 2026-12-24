@@ -148,39 +148,6 @@ impl OperationClient for DiagnosticClient {
             self.observe(request, result)
         })
     }
-
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.observe(request, self.client.execute(request))
-    }
-    fn execute_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClientResponse, ClientError> {
-        self.observe(
-            request,
-            self.client.execute_with_cancellation(request, cancellation),
-        )
-    }
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.observe(request, self.client.execute_streaming(request, sink))
-    }
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.observe(
-            request,
-            self.client
-                .execute_streaming_with_cancellation(request, cancellation, sink),
-        )
-    }
 }
 
 /// Dropping a pending transport still counts the attempt in the operation report.

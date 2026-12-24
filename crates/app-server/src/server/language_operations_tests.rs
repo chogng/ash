@@ -32,12 +32,12 @@ fn empty_document_edit_range_round_trips_through_utf16() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn on_type_formatting_processor_rejects_invalid_character_and_position_before_resolving_the_directory()
  {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let mut connection = server.connection();
-    crate::tests::initialize(&server, &mut connection);
+    crate::tests::initialize(&server, &mut connection).await;
     for (character, column) in [("", 0), (";;", 0), ("\0", 0), (";", 1)] {
         let cancellation = ash_async_utils::CancellationSource::new();
         let error = server.language_processor(connection.connection_id).language_on_type_formatting(
@@ -56,14 +56,14 @@ async fn on_type_formatting_processor_rejects_invalid_character_and_position_bef
             ash_app_server_protocol::protocol::error::AppServerErrorName::LanguageRequestFailed
         );
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[test]
-fn language_save_rejects_oversized_utf8_content_before_resolving_a_directory() {
-    let server = crate::tests::server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn language_save_rejects_oversized_utf8_content_before_resolving_a_directory() {
+    let server = crate::tests::server().await;
     let mut connection = server.connection();
-    crate::tests::initialize(&server, &mut connection);
+    crate::tests::initialize(&server, &mut connection).await;
     let response = crate::tests::call(
         &server,
         &mut connection,
@@ -71,9 +71,10 @@ fn language_save_rejects_oversized_utf8_content_before_resolving_a_directory() {
             "jsonrpc":"2.0", "id":2, "method":"language/save",
             "params":{"path":"demo.txt","text":"é".repeat(super::MAX_LANGUAGE_TARGET_BYTES / 2 + 1)}
         }),
-    );
+    )
+    .await;
     assert_eq!(response["error"]["code"], -32602, "{response}");
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
 #[test]

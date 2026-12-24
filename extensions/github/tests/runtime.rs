@@ -3,7 +3,6 @@
 mod host;
 
 use ash_async_utils::CancellationSource;
-use ash_async_utils::CancellationToken;
 use ash_core_plugins::EditorExtensionPolicy;
 use ash_core_plugins::EditorExtensionPolicyAction;
 use ash_external_ext::BuiltInExtensionRuntime;
@@ -39,8 +38,9 @@ use std::time::Instant;
 struct Credentials {
     revoked: AtomicBool,
 }
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for Credentials {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError> {
         if self.revoked.load(Ordering::Acquire) {
             return Err(LoginError::new(
                 LoginErrorKind::ExternalLoginRequired,
@@ -53,8 +53,8 @@ impl GitHubCredentialProvider for Credentials {
             grant_id: "grant-1".into(),
         })
     }
-    fn token(&self, grant: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
-        if grant != &self.authorization()? {
+    async fn token(&self, grant: &GitHubAuthorization) -> Result<SecretValue, LoginError> {
+        if grant != &self.authorization().await? {
             return Err(LoginError::new(
                 LoginErrorKind::ExternalLoginRequired,
                 "different grant",
@@ -73,53 +73,58 @@ struct Http {
     revoke: Mutex<Option<Arc<Credentials>>>,
 }
 impl HttpClient for Http {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.execute_with_cancellation(request, &CancellationSource::new().token())
-    }
-    fn execute_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        assert!(request.rejects_redirects());
-        self.entered.store(true, Ordering::Release);
-        let until = Instant::now() + Duration::from_secs(10);
-        while self.block.load(Ordering::Acquire) {
-            if cancellation.is_cancelled() {
-                self.cancelled.store(true, Ordering::Release);
-                return Err(HttpClientError::Transport("cancelled".into()));
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        cancellation: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
             }
-            assert!(
-                Instant::now() < until,
-                "host did not cancel its HTTP worker"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if let Some(credentials) = self.revoke.lock().unwrap().take() {
-            credentials.revoked.store(true, Ordering::Release);
-        }
-        let queued = self.responses.lock().unwrap().pop_front();
-        let (status, body) = if let Some(response) = queued {
-            response
-        } else if request.method() == HttpMethod::Post {
-            (
-                201,
-                serde_json::json!({"id":1,"body":"reply","html_url":"https://github.com/team/repo/issues/7#issuecomment-1","updated_at":"now"}),
-            )
-        } else if request.url().contains("search/issues") {
-            (
-                200,
-                serde_json::json!({"items":[{"number":7,"title":"Bug","state":"open","html_url":"https://github.com/team/repo/issues/7"}]}),
-            )
-        } else {
-            (200, serde_json::json!([]))
-        };
-        Ok(HttpResponse::new(
-            status,
-            vec![],
-            serde_json::to_vec(&body).unwrap(),
-        ))
+            self.requests.lock().unwrap().push(request.clone());
+            assert!(request.rejects_redirects());
+            self.entered.store(true, Ordering::Release);
+            let until = Instant::now() + Duration::from_secs(10);
+            while self.block.load(Ordering::Acquire) {
+                if cancellation.is_cancelled() {
+                    self.cancelled.store(true, Ordering::Release);
+                    return Err(HttpClientError::Transport("cancelled".into()));
+                }
+                assert!(
+                    Instant::now() < until,
+                    "host did not cancel its HTTP worker"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if let Some(credentials) = self.revoke.lock().unwrap().take() {
+                credentials.revoked.store(true, Ordering::Release);
+            }
+            let queued = self.responses.lock().unwrap().pop_front();
+            let (status, body) = if let Some(response) = queued {
+                response
+            } else if request.method() == HttpMethod::Post {
+                (
+                    201,
+                    serde_json::json!({"id":1,"body":"reply","html_url":"https://github.com/team/repo/issues/7#issuecomment-1","updated_at":"now"}),
+                )
+            } else if request.url().contains("search/issues") {
+                (
+                    200,
+                    serde_json::json!({"items":[{"number":7,"title":"Bug","state":"open","html_url":"https://github.com/team/repo/issues/7"}]}),
+                )
+            } else {
+                (200, serde_json::json!([]))
+            };
+            Ok(HttpResponse::new(
+                status,
+                vec![],
+                serde_json::to_vec(&body).unwrap(),
+            ))
+        })
     }
 }
 struct Fixture {
@@ -155,14 +160,16 @@ impl Fixture {
             http,
         }
     }
-    fn request(&self, request: GitHubRequest) -> github::Result<GitHubResponse> {
-        futures::executor::block_on(self.provider.call(
-            Some(self.credentials.authorization().unwrap()),
-            request,
-            &CancellationSource::new().token(),
-        ))
+    async fn request(&self, request: GitHubRequest) -> github::Result<GitHubResponse> {
+        self.provider
+            .call(
+                Some(self.credentials.authorization().await.unwrap()),
+                request,
+                &CancellationSource::new().token(),
+            )
+            .await
     }
-    fn set_enabled(&self, enabled: bool, revision: u64) {
+    async fn set_enabled(&self, enabled: bool, revision: u64) {
         self.policy
             .set_built_in_enablement(
                 "ash.github",
@@ -174,7 +181,7 @@ impl Fixture {
                 revision,
             )
             .unwrap();
-        self.runtime.reconcile_enablement().unwrap();
+        self.runtime.reconcile_enablement().await.unwrap();
     }
     fn wait_for_http(&self) {
         let until = Instant::now() + Duration::from_secs(5);
@@ -202,25 +209,25 @@ fn write() -> GitHubRequest {
     }
 }
 
-#[test]
-fn actual_executable_registers_lazily_and_serves_shared_consumers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_executable_registers_lazily_and_serves_shared_consumers() {
     let f = Fixture::new();
     assert!(!f.runtime.is_running());
-    assert!(matches!(f.request(read()), Ok(GitHubResponse::Comments(_))));
+    assert!(matches!(
+        f.request(read()).await,
+        Ok(GitHubResponse::Comments(_))
+    ));
     assert!(f.runtime.is_running());
     let other = f
         .runtime
         .provider(Some(f.credentials.clone()), f.http.clone());
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap();
-    runtime.block_on(async {
+    {
         let client = GitHub::for_account(
             f.credentials.clone(),
             other,
             CancellationSource::new().token(),
         )
+        .await
         .unwrap();
         assert!(
             client
@@ -230,7 +237,7 @@ fn actual_executable_registers_lazily_and_serves_shared_consumers() {
                 .items
                 .is_empty()
         );
-    });
+    }
     let requests = f.http.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(requests.iter().all(|request| {
@@ -245,47 +252,52 @@ fn actual_executable_registers_lazily_and_serves_shared_consumers() {
         f.provider.clone(),
         CancellationSource::new().token(),
     )
+    .await
     .unwrap();
-    f.set_enabled(false, 1);
-    assert!(cached_client.validate_authorization().is_err());
+    f.set_enabled(false, 1).await;
+    assert!(cached_client.validate_authorization().await.is_err());
     assert!(!f.runtime.is_running());
-    assert!(matches!(f.request(read()), Err(Error::Unavailable(_))));
-    f.set_enabled(true, 2);
+    assert!(matches!(
+        f.request(read()).await,
+        Err(Error::Unavailable(_))
+    ));
+    f.set_enabled(true, 2).await;
     assert!(!f.runtime.is_running());
-    assert!(f.request(read()).is_ok());
+    assert!(f.request(read()).await.is_ok());
 }
 
-#[test]
-fn managed_settings_history_is_shared_by_consumers_of_the_real_extension_process() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_settings_history_is_shared_by_consumers_of_the_real_extension_process() {
     let f = Fixture::new();
     f.http.responses.lock().unwrap().extend([
         (200, serde_json::json!({"model":"managed"})),
         (466, serde_json::json!({"private":"never-forwarded"})),
         (404, serde_json::Value::Null),
     ]);
-    let grant = f.credentials.authorization().unwrap();
+    let grant = f.credentials.authorization().await.unwrap();
     let source = CancellationSource::new();
     let other = f
         .runtime
         .provider(Some(f.credentials.clone()), f.http.clone());
-    let request =
-        |provider: &dyn GitHubProvider, mode| match futures::executor::block_on(provider.call(
+    let request = async |provider: &dyn GitHubProvider, mode| match provider
+        .call(
             Some(grant.clone()),
             GitHubRequest::ManagedSettings { mode },
             &source.token(),
-        ))
+        )
+        .await
         .unwrap()
-        {
-            GitHubResponse::ManagedSettings(snapshot) => snapshot,
-            _ => panic!("unexpected managed settings response"),
-        };
-    let ready = request(f.provider.as_ref(), ManagedSettingsReadMode::Automatic);
+    {
+        GitHubResponse::ManagedSettings(snapshot) => snapshot,
+        _ => panic!("unexpected managed settings response"),
+    };
+    let ready = request(f.provider.as_ref(), ManagedSettingsReadMode::Automatic).await;
     assert_eq!(ready.settings, Some(serde_json::json!({"model":"managed"})));
     assert_eq!(
-        request(other.as_ref(), ManagedSettingsReadMode::Automatic),
+        request(other.as_ref(), ManagedSettingsReadMode::Automatic).await,
         ready
     );
-    let failed = request(other.as_ref(), ManagedSettingsReadMode::Retry);
+    let failed = request(other.as_ref(), ManagedSettingsReadMode::Retry).await;
     assert_eq!(failed.settings, ready.settings);
     assert!(matches!(
         failed.refresh,
@@ -296,71 +308,79 @@ fn managed_settings_history_is_shared_by_consumers_of_the_real_extension_process
         }
     ));
     assert_eq!(
-        request(f.provider.as_ref(), ManagedSettingsReadMode::Automatic),
+        request(f.provider.as_ref(), ManagedSettingsReadMode::Automatic).await,
         failed
     );
     assert_eq!(f.http.requests.lock().unwrap().len(), 2);
-    let withdrawn = request(f.provider.as_ref(), ManagedSettingsReadMode::Retry);
+    let withdrawn = request(f.provider.as_ref(), ManagedSettingsReadMode::Retry).await;
     assert_eq!(withdrawn.settings, None);
     assert!(matches!(
         withdrawn.refresh,
         ManagedSettingsRefresh::Ready { .. }
     ));
     assert_eq!(
-        request(other.as_ref(), ManagedSettingsReadMode::Automatic),
+        request(other.as_ref(), ManagedSettingsReadMode::Automatic).await,
         withdrawn
     );
     f.credentials.revoked.store(true, Ordering::Release);
     assert!(matches!(
-        futures::executor::block_on(f.provider.call(
-            Some(grant),
-            GitHubRequest::ManagedSettings {
-                mode: ManagedSettingsReadMode::Automatic,
-            },
-            &source.token()
-        )),
+        f.provider
+            .call(
+                Some(grant),
+                GitHubRequest::ManagedSettings {
+                    mode: ManagedSettingsReadMode::Automatic,
+                },
+                &source.token()
+            )
+            .await,
         Err(Error::AuthenticationRequired)
     ));
     assert_eq!(f.http.requests.lock().unwrap().len(), 3);
 }
-#[test]
-fn cancelled_reads_join_the_original_host_http_attempt() {
-    let f = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_reads_join_the_original_host_http_attempt() {
+    let f = Arc::new(Fixture::new());
     f.http.block.store(true, Ordering::Release);
     let source = CancellationSource::new();
-    std::thread::scope(|scope| {
-        let call = scope.spawn(|| {
-            futures::executor::block_on(f.provider.call(
-                Some(f.credentials.authorization().unwrap()),
-                read(),
-                &source.token(),
-            ))
+    {
+        let worker = f.clone();
+        let token = source.token();
+        let call = tokio::spawn(async move {
+            worker
+                .provider
+                .call(
+                    Some(worker.credentials.authorization().await.unwrap()),
+                    read(),
+                    &token,
+                )
+                .await
         });
         f.wait_for_http();
         source.cancel();
-        assert!(matches!(call.join().unwrap(), Err(Error::Cancelled)));
-    });
+        assert!(matches!(call.await.unwrap(), Err(Error::Cancelled)));
+    }
     assert!(f.http.cancelled.load(Ordering::Acquire));
     assert_eq!(f.http.requests.lock().unwrap().len(), 1);
 }
-#[test]
-fn disabling_during_a_write_cancels_io_and_never_replays_the_mutation() {
-    let f = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabling_during_a_write_cancels_io_and_never_replays_the_mutation() {
+    let f = Arc::new(Fixture::new());
     f.http.block.store(true, Ordering::Release);
-    std::thread::scope(|scope| {
-        let call = scope.spawn(|| f.request(write()));
+    {
+        let worker = f.clone();
+        let call = tokio::spawn(async move { worker.request(write()).await });
         f.wait_for_http();
-        f.set_enabled(false, 1);
+        f.set_enabled(false, 1).await;
         assert!(matches!(
-            call.join().unwrap(),
+            call.await.unwrap(),
             Err(Error::SubmissionUncertain)
         ));
-    });
+    }
     assert!(f.http.cancelled.load(Ordering::Acquire));
     assert_eq!(f.http.requests.lock().unwrap().len(), 1);
     f.http.block.store(false, Ordering::Release);
-    f.set_enabled(true, 2);
-    assert!(f.request(read()).is_ok());
+    f.set_enabled(true, 2).await;
+    assert!(f.request(read()).await.is_ok());
     assert_eq!(
         f.http
             .requests
@@ -372,23 +392,23 @@ fn disabling_during_a_write_cancels_io_and_never_replays_the_mutation() {
         1
     );
 }
-#[test]
-fn revoked_grants_discard_reads_but_keep_confirmed_writes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoked_grants_discard_reads_but_keep_confirmed_writes() {
     let f = Fixture::new();
     *f.http.revoke.lock().unwrap() = Some(f.credentials.clone());
     assert!(matches!(
-        f.request(read()),
+        f.request(read()).await,
         Err(Error::AuthenticationRequired)
     ));
     f.credentials.revoked.store(false, Ordering::Release);
     *f.http.revoke.lock().unwrap() = Some(f.credentials.clone());
     assert!(matches!(
-        f.request(write()),
+        f.request(write()).await,
         Ok(GitHubResponse::CreateComment(_))
     ));
 }
-#[test]
-fn public_labels_page_through_the_executable_without_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn public_labels_page_through_the_executable_without_credentials() {
     let f = Fixture::new();
     let provider = f.runtime.provider(None, f.http.clone());
     let source = CancellationSource::new();
@@ -404,12 +424,11 @@ fn public_labels_page_through_the_executable_without_credentials() {
     let list = || GitHubRequest::IssueLabels {
         repository: repository(),
     };
-    let response =
-        futures::executor::block_on(provider.call(None, list(), &source.token())).unwrap();
+    let response = provider.call(None, list(), &source.token()).await.unwrap();
     assert!(matches!(response, GitHubResponse::IssueLabels(rows)
         if rows.len() == 101 && rows[100].name == "docs"));
     assert!(matches!(
-        futures::executor::block_on(provider.call(None, list(), &source.token())),
+        provider.call(None, list(), &source.token()).await,
         Err(Error::RateLimited)
     ));
     let mut enterprise = repository();
@@ -422,7 +441,7 @@ fn public_labels_page_through_the_executable_without_credentials() {
         },
     ] {
         assert!(matches!(
-            futures::executor::block_on(provider.call(None, request, &source.token())),
+            provider.call(None, request, &source.token()).await,
             Err(Error::AuthenticationRequired)
         ));
     }
@@ -443,8 +462,8 @@ fn public_labels_page_through_the_executable_without_credentials() {
     }
 }
 
-#[test]
-fn public_issues_use_only_the_requested_repository_without_credentials() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn public_issues_use_only_the_requested_repository_without_credentials() {
     let f = Fixture::new();
     let provider = f.runtime.provider(None, f.http.clone());
     let source = CancellationSource::new();
@@ -465,21 +484,22 @@ fn public_issues_use_only_the_requested_repository_without_credentials() {
         labels: vec!["good first issue".into()],
         page: 2,
     };
-    let response =
-        futures::executor::block_on(provider.call(None, list(repository()), &source.token()))
-            .unwrap();
+    let response = provider
+        .call(None, list(repository()), &source.token())
+        .await
+        .unwrap();
     assert!(matches!(response, GitHubResponse::Issues(page)
         if page.issues.len() == 1 && page.issues[0].number == 7));
     let single = GitHubRequest::IssueMetadata {
         repository: repository(),
         number: 7,
     };
-    assert!(
-        matches!(futures::executor::block_on(provider.call(None, single, &source.token())),
-        Ok(GitHubResponse::IssueMetadata(metadata)) if metadata.node_id == "I7")
-    );
+    assert!(matches!(provider.call(None, single, &source.token()).await,
+        Ok(GitHubResponse::IssueMetadata(metadata)) if metadata.node_id == "I7"));
     assert!(matches!(
-        futures::executor::block_on(provider.call(None, list(repository()), &source.token())),
+        provider
+            .call(None, list(repository()), &source.token())
+            .await,
         Err(Error::RateLimited)
     ));
     let mut enterprise = repository();
@@ -493,7 +513,7 @@ fn public_issues_use_only_the_requested_repository_without_credentials() {
         write(),
     ] {
         assert!(matches!(
-            futures::executor::block_on(provider.call(None, request, &source.token())),
+            provider.call(None, request, &source.token()).await,
             Err(Error::AuthenticationRequired)
         ));
     }
@@ -516,8 +536,8 @@ fn public_issues_use_only_the_requested_repository_without_credentials() {
     }
 }
 
-#[test]
-fn anonymous_report_search_uses_the_capability_without_authentication() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anonymous_report_search_uses_the_capability_without_authentication() {
     let f = Fixture::new();
     let provider = f.runtime.provider(None, f.http.clone());
     let reporter =
@@ -525,6 +545,7 @@ fn anonymous_report_search_uses_the_capability_without_authentication() {
     assert_eq!(
         reporter
             .search("Bug", &CancellationSource::new().token())
+            .await
             .unwrap()
             .len(),
         1
@@ -542,15 +563,16 @@ fn anonymous_report_search_uses_the_capability_without_authentication() {
             repository: wrong,
             number: 7,
             page: 1
-        }),
+        })
+        .await,
         Err(Error::AuthenticationRequired)
     ));
     assert_eq!(f.http.requests.lock().unwrap().len(), 1);
 }
 
 #[cfg(unix)]
-#[test]
-fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
     use std::os::unix::fs::PermissionsExt;
     let profile = tempfile::tempdir().unwrap();
     let pid_file = profile.path().join("provider.pid");
@@ -577,23 +599,29 @@ fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
     let http = Arc::new(Http::default());
     let provider = runtime.provider(Some(credentials.clone()), http.clone());
     assert!(
-        futures::executor::block_on(provider.call(
-            Some(credentials.authorization().unwrap()),
-            read(),
-            &CancellationSource::new().token()
-        ))
-        .is_ok()
+        provider
+            .call(
+                Some(credentials.authorization().await.unwrap()),
+                read(),
+                &CancellationSource::new().token()
+            )
+            .await
+            .is_ok()
     );
     let first_pid = std::fs::read_to_string(&pid_file).unwrap();
     http.entered.store(false, Ordering::Release);
     http.block.store(true, Ordering::Release);
-    std::thread::scope(|scope| {
-        let call = scope.spawn(|| {
-            futures::executor::block_on(provider.call(
-                Some(credentials.authorization().unwrap()),
-                write(),
-                &CancellationSource::new().token(),
-            ))
+    {
+        let worker = provider.clone();
+        let auth = credentials.clone();
+        let call = tokio::spawn(async move {
+            worker
+                .call(
+                    Some(auth.authorization().await.unwrap()),
+                    write(),
+                    &CancellationSource::new().token(),
+                )
+                .await
         });
         let until = Instant::now() + Duration::from_secs(5);
         while !http.entered.load(Ordering::Acquire) {
@@ -613,17 +641,19 @@ fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
         }
         http.block.store(false, Ordering::Release);
         assert!(matches!(
-            call.join().unwrap(),
+            call.await.unwrap(),
             Err(Error::SubmissionUncertain)
         ));
-    });
+    }
     assert!(
-        futures::executor::block_on(provider.call(
-            Some(credentials.authorization().unwrap()),
-            read(),
-            &CancellationSource::new().token()
-        ))
-        .is_ok()
+        provider
+            .call(
+                Some(credentials.authorization().await.unwrap()),
+                read(),
+                &CancellationSource::new().token()
+            )
+            .await
+            .is_ok()
     );
     assert_ne!(first_pid, std::fs::read_to_string(pid_file).unwrap());
     assert_eq!(
@@ -637,8 +667,8 @@ fn a_crashed_real_provider_recovers_without_replaying_an_in_flight_write() {
     );
 }
 
-#[test]
-fn new_repository_operations_cross_the_real_provider_and_share_links_need_no_grant() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_repository_operations_cross_the_real_provider_and_share_links_need_no_grant() {
     use github::RepositoryVisibility;
     use github::ShareLink;
     use github::SharePathKind;
@@ -652,7 +682,7 @@ fn new_repository_operations_cross_the_real_provider_and_share_links_need_no_gra
         .unwrap()
         .push_back((200, serde_json::json!([remote.clone()])));
     assert!(
-        matches!(f.request(GitHubRequest::SearchRepositories { query: String::new(), page: 1 }), Ok(GitHubResponse::SearchRepositories(page)) if page.items.len()==1)
+        matches!(f.request(GitHubRequest::SearchRepositories { query: String::new(), page: 1 }).await, Ok(GitHubResponse::SearchRepositories(page)) if page.items.len()==1)
     );
     f.http.responses.lock().unwrap().push_back((201, remote));
     assert!(matches!(
@@ -660,37 +690,40 @@ fn new_repository_operations_cross_the_real_provider_and_share_links_need_no_gra
             name: "repo".into(),
             description: String::new(),
             visibility: RepositoryVisibility::Private
-        }),
+        })
+        .await,
         Ok(GitHubResponse::CreateRepository(_))
     ));
     f.http.responses.lock().unwrap().push_back((200, serde_json::json!({"data":{"repository":{"viewerPermission":"READ","defaultBranchRef":{"name":"main"}}}})));
     assert!(
-        matches!(f.request(GitHubRequest::BranchProtection {repository:repository()}),Ok(GitHubResponse::BranchProtection(value)) if value.rules.is_empty())
+        matches!(f.request(GitHubRequest::BranchProtection {repository:repository()}).await,Ok(GitHubResponse::BranchProtection(value)) if value.rules.is_empty())
     );
     f.credentials.revoked.store(true, Ordering::Release);
     let anonymous = f.runtime.provider(None, f.http.clone());
-    let response = futures::executor::block_on(anonymous.call(
-        None,
-        GitHubRequest::ShareLink(ShareLink {
-            repository: repository(),
-            reference: ShareReference::Commit("a".repeat(40)),
-            target: ShareTarget::GitHub,
-            path: Some("src/file.rs".into()),
-            path_kind: SharePathKind::File,
-            lines: None,
-            notebook_cell: None,
-        }),
-        &CancellationSource::new().token(),
-    ))
-    .unwrap();
+    let response = anonymous
+        .call(
+            None,
+            GitHubRequest::ShareLink(ShareLink {
+                repository: repository(),
+                reference: ShareReference::Commit("a".repeat(40)),
+                target: ShareTarget::GitHub,
+                path: Some("src/file.rs".into()),
+                path_kind: SharePathKind::File,
+                lines: None,
+                notebook_cell: None,
+            }),
+            &CancellationSource::new().token(),
+        )
+        .await
+        .unwrap();
     assert!(
         matches!(response,GitHubResponse::ShareLink(url) if url==format!("https://github.com/team/repo/blob/{}/src/file.rs","a".repeat(40)))
     );
     assert_eq!(f.http.requests.lock().unwrap().len(), 3);
 }
 
-#[test]
-fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocation() {
     let fixture = Fixture::new();
     let provider = fixture.runtime.provider(None, fixture.http.clone());
     let source = CancellationSource::new();
@@ -700,26 +733,31 @@ fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocation() {
         .lock()
         .unwrap()
         .extend([(304, serde_json::json!(null)), (404, serde_json::json!({}))]);
-    let sync = |query| {
-        futures::executor::block_on(provider.call(
-            None,
-            GitHubRequest::SyncIssues {
-                repository: repository(),
-                query,
-                page: 1,
-            },
-            &source.token(),
-        ))
+    let sync = async |query| {
+        provider
+            .call(
+                None,
+                GitHubRequest::SyncIssues {
+                    repository: repository(),
+                    query,
+                    page: 1,
+                },
+                &source.token(),
+            )
+            .await
     };
     let delta = sync(github::IssueSyncQuery::Changes {
         since_ms: 1_767_225_600_000,
         etag: Some("\"empty\"".into()),
     })
+    .await
     .unwrap();
     assert!(
         matches!(delta, GitHubResponse::SyncIssues(page) if page.data == github::IssueSyncData::Unchanged)
     );
-    let single = sync(github::IssueSyncQuery::Tracked { number: 7 }).unwrap();
+    let single = sync(github::IssueSyncQuery::Tracked { number: 7 })
+        .await
+        .unwrap();
     assert!(
         matches!(single, GitHubResponse::SyncIssues(page) if page.data == github::IssueSyncData::Missing)
     );

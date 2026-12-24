@@ -29,7 +29,6 @@ use core_api::AgentRuntime;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
-use tokio_util::context::RuntimeExt as _;
 
 /// Coordinates the existing owners needed by the symphony adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
@@ -252,7 +251,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             repository.name.clone(),
         )
         .map_err(github_error)?;
-        let client = self.context.github_client(cancellation)?;
+        let client = self.context.github_client(cancellation).await?;
         if !client
             .authorization()
             .host
@@ -260,8 +259,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         {
             return Err(github_error(github::Error::AuthenticationRequired));
         }
-        let access = issue_runtime()?
-            .wrap(client.issue_access(&repository, number))
+        let access = client
+            .issue_access(&repository, number)
             .await
             .map_err(github_error)?;
         let metadata = access.metadata;
@@ -370,13 +369,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             labels: p.labels.as_deref(),
             assignees: p.assignees.as_deref(),
         };
-        let saved = issue_runtime()?
-            .wrap(client.update_issue_checked(
-                &repository,
-                metadata.issue.number,
-                update,
-                Some(metadata),
-            ))
+        let saved = client
+            .update_issue_checked(&repository, metadata.issue.number, update, Some(metadata))
             .await
             .map_err(github_error)?;
         let saved = tracked_issue(&repo, saved);
@@ -626,11 +620,6 @@ struct IssueAccess {
     repository: github::Repository,
     repo: String,
     metadata: github::IssueMetadata,
-}
-
-fn issue_runtime() -> Result<&'static tokio::runtime::Runtime, RpcError> {
-    super::request_dispatch::runtime()
-        .map_err(|e| github_error(github::Error::Unavailable(e.to_string())))
 }
 
 fn same_names(expected: &[String], actual: &[String]) -> bool {

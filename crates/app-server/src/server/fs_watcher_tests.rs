@@ -93,8 +93,13 @@ fn codebase_refresh_queue_coalesces_paths_and_rescan_dominates() {
 
 struct StartupEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for StartupEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -105,7 +110,7 @@ impl EmbeddingInvoker for StartupEmbedding {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codebase_rescan_initializes_missing_vectors_without_republishing_cached_sources() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -132,16 +137,16 @@ async fn codebase_rescan_initializes_missing_vectors_without_republishing_cached
         Arc::new(StartupEmbedding),
         Arc::new(InMemoryCodebaseVectorStore::default()),
     );
-    let job = SemanticIndexJobController::start(Arc::new(semantic))
-        .await
-        .unwrap();
+    let job =
+        SemanticIndexJobController::start(&tokio::runtime::Handle::current(), Arc::new(semantic))
+            .await;
     assert_eq!(job.snapshot().state, SemanticIndexJobState::Idle);
     let worker = CodebaseRefreshWorker::start(
+        &tokio::runtime::Handle::current(),
         Arc::clone(&runtime),
         Arc::clone(&symbols),
         Some(Arc::clone(&job)),
-    )
-    .unwrap();
+    );
     worker.schedule(FileWatcherEvent::RescanRequired {
         watched_paths: vec![],
     });
@@ -152,7 +157,7 @@ async fn codebase_rescan_initializes_missing_vectors_without_republishing_cached
             "startup vector sync did not finish: {:?}",
             job.snapshot()
         );
-        std::thread::sleep(Duration::from_millis(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(
         runtime.state(),
@@ -237,7 +242,7 @@ fn codebase_refresh_backlog_is_bounded_for_a_stalled_scanner() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.rs");
@@ -251,7 +256,12 @@ async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     let symbols = SymbolIndexRuntime::open(runtime.index(), store)
         .await
         .unwrap();
-    let worker = CodebaseRefreshWorker::start(Arc::clone(&runtime), symbols, None).unwrap();
+    let worker = CodebaseRefreshWorker::start(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&runtime),
+        symbols,
+        None,
+    );
     let rescan = || FileWatcherEvent::RescanRequired {
         watched_paths: vec![directory.path().to_path_buf()],
     };
@@ -259,7 +269,7 @@ async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !matches!(runtime.state(), CodebaseRuntimeState::Ready(_)) {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let initial = runtime.index().snapshot().await.unwrap();
     assert_eq!(initial.indexed_file_count, 1);
@@ -267,7 +277,7 @@ async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     for _ in 0..1000 {
         worker.schedule(rescan());
     }
-    std::thread::sleep(Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(
         runtime.index().snapshot().await.unwrap().generation,
         initial.generation,
@@ -289,7 +299,7 @@ async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
             std::time::Instant::now() < deadline,
             "pending rescan never converged"
         );
-        std::thread::sleep(Duration::from_millis(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     worker.schedule(rescan());
     let stopping = std::time::Instant::now();
@@ -300,9 +310,9 @@ async fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_failure_tries_polling_before_delaying() {
-    let (_stop, mut shutdown) = tokio::sync::oneshot::channel();
+    let shutdown = ash_async_utils::CancellationSource::new();
     let watch = recover_watch(
         FileWatcherBackend::Recommended,
         "native unavailable".into(),
@@ -310,19 +320,19 @@ async fn native_failure_tries_polling_before_delaying() {
             FileWatcherBackend::Recommended => panic!("native retry before delay"),
             FileWatcherBackend::Polling { .. } => Ok(()),
         },
-        &mut shutdown,
+        &shutdown.token(),
         &[],
     )
     .await;
     assert_eq!(watch, Some(()));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn polling_retries_are_bounded_and_cancel_on_shutdown() {
     for cancel in [false, true] {
-        let (stop, mut shutdown) = tokio::sync::oneshot::channel();
+        let shutdown = ash_async_utils::CancellationSource::new();
         if cancel {
-            stop.send(()).unwrap();
+            shutdown.cancel();
         }
         let mut attempts = 0;
         let watch = recover_watch(
@@ -334,7 +344,7 @@ async fn polling_retries_are_bounded_and_cancel_on_shutdown() {
                 attempts += 1;
                 Err::<(), _>("backend unavailable".into())
             },
-            &mut shutdown,
+            &shutdown.token(),
             &[Duration::ZERO; 2],
         )
         .await;
@@ -343,23 +353,26 @@ async fn polling_retries_are_bounded_and_cancel_on_shutdown() {
     }
 }
 
-#[test]
-fn explicit_watch_failure_is_reported_to_the_caller() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_watch_failure_is_reported_to_the_caller() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let root = Dir::open_local(directory.path()).unwrap();
     FAIL_NEXT_WATCH
         .lock()
         .unwrap()
         .insert(root.canonical_path().into());
-    let result = FileSystemWatcher::start(root, Arc::new(UpdateBroker::default()));
+    let result =
+        FileSystemWatcher::start(test_host.handle(), root, Arc::new(UpdateBroker::default()));
     assert!(
         matches!(result, Err(error) if error.to_string().contains("injected watcher registration failure"))
     );
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "measures live multi-workspace watchers with an external resource sampler"]
-fn multi_workspace_watch_benchmark() {
+async fn multi_workspace_watch_benchmark() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::time::Instant;
 
     struct Sink(std::sync::mpsc::Sender<(SessionId, PathBuf, PathBuf)>);
@@ -395,6 +408,7 @@ fn multi_workspace_watch_benchmark() {
         }
         watches.push(
             FileSystemWatcher::start_for_workspace(
+                test_host.handle(),
                 dir.clone(),
                 updates.clone(),
                 Some(i.to_string()),
@@ -406,6 +420,7 @@ fn multi_workspace_watch_benchmark() {
             expected.insert((id.clone(), dir.canonical_path().to_owned()));
             watches.push(
                 FileSystemWatcher::start_for_session_directory(
+                    test_host.handle(),
                     dir.clone(),
                     updates.clone(),
                     id,
@@ -451,7 +466,8 @@ fn identical_scopes_share_only_the_backend_until_the_last_subscription_drops() {
     let backend = FileWatcherBackend::Polling {
         interval: ALIASED_PATH_POLL_INTERVAL,
     };
-    let _entered = watch_runtime().unwrap().enter();
+    let runtime = crate::host_runtime::build().unwrap();
+    let _entered = runtime.enter();
     let first = register(backend, &paths).unwrap();
     let second = register(backend, &paths).unwrap();
     let group = Arc::downgrade(&first._group);
@@ -485,7 +501,7 @@ fn native_roots_isolate_siblings_and_route_nested_changes_after_parent_release()
     let other = base.join("root-other");
     std::fs::create_dir_all(&child).unwrap();
     std::fs::create_dir(&other).unwrap();
-    let runtime = watch_runtime().unwrap();
+    let runtime = crate::host_runtime::build().unwrap();
     let _entered = runtime.enter();
     let watch = |path: &std::path::Path| {
         register(
@@ -537,6 +553,8 @@ fn native_roots_isolate_siblings_and_route_nested_changes_after_parent_release()
 #[cfg(target_os = "macos")]
 #[test]
 fn released_ancestors_do_not_join_independent_native_scopes() {
+    let runtime = crate::host_runtime::build().unwrap();
+    let _entered = runtime.enter();
     let base = tempfile::tempdir().unwrap();
     let acquire = |path: &str| {
         WatchGroup::acquire(
@@ -583,7 +601,7 @@ fn managed_threads_share_only_the_runtime_backend_until_last_release() {
 fn managed_siblings_receive_only_their_own_changes_after_a_peer_drops() {
     let scratch = tempfile::tempdir().unwrap();
     let base = scratch.path().canonicalize().unwrap();
-    let runtime = watch_runtime().unwrap();
+    let runtime = crate::host_runtime::build().unwrap();
     let _entered = runtime.enter();
     let managed = ManagedWatchers::default();
     let watch = |name: &str| {

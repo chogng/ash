@@ -79,12 +79,13 @@ struct DenyBeforeToolHooks;
 #[derive(Default)]
 struct PermissionHooks(Mutex<Vec<ash_protocol::HookEvent>>);
 
+#[async_trait::async_trait]
 impl HookService for PermissionHooks {
     fn has_enabled_event(&self, _: ash_protocol::HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         request: &HookEventRequest,
         _: &CancellationToken,
@@ -93,7 +94,7 @@ impl HookService for PermissionHooks {
         Ok(HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &BeforeToolHookRequest,
         _: &CancellationToken,
@@ -101,11 +102,15 @@ impl HookService for PermissionHooks {
         Ok(BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(&self, _: &AfterToolHookRequest, _: &CancellationToken) -> Result<(), CoreError> {
+    async fn after_tool(
+        &self,
+        _: &AfterToolHookRequest,
+        _: &CancellationToken,
+    ) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &crate::TurnCompletedHookRequest,
         _: &CancellationToken,
@@ -114,12 +119,13 @@ impl HookService for PermissionHooks {
     }
 }
 
+#[async_trait::async_trait]
 impl HookService for DenyBeforeToolHooks {
     fn has_enabled_event(&self, _: ash_protocol::HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         _: &HookEventRequest,
         _: &CancellationToken,
@@ -127,7 +133,7 @@ impl HookService for DenyBeforeToolHooks {
         Ok(HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &BeforeToolHookRequest,
         _: &CancellationToken,
@@ -137,11 +143,15 @@ impl HookService for DenyBeforeToolHooks {
         })
     }
 
-    fn after_tool(&self, _: &AfterToolHookRequest, _: &CancellationToken) -> Result<(), CoreError> {
+    async fn after_tool(
+        &self,
+        _: &AfterToolHookRequest,
+        _: &CancellationToken,
+    ) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &crate::TurnCompletedHookRequest,
         _: &CancellationToken,
@@ -154,8 +164,13 @@ impl HookService for DenyBeforeToolHooks {
 async fn before_tool_hook_denial_becomes_model_visible_tool_feedback() {
     let policy = Arc::new(ExecAllowPolicy::new());
     let mut fixture = fixture_with(Arc::new(ReviewTool::default()), policy.clone()).await;
-    fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy)
-        .with_hooks(Arc::new(DenyBeforeToolHooks));
+    fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    )
+    .with_hooks(Arc::new(DenyBeforeToolHooks));
 
     fixture
         .scheduler
@@ -558,7 +573,12 @@ async fn auto_review_rechecks_user_input_added_during_review() {
             ReviewFailurePolicy::Block,
         ),
     });
-    fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy);
+    fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    );
 
     assert_eq!(
         fixture
@@ -609,7 +629,12 @@ async fn auto_review_rechecks_client_goal_changed_during_review() {
             ReviewFailurePolicy::Block,
         ),
     });
-    fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy);
+    fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    );
 
     assert_eq!(
         fixture
@@ -660,13 +685,18 @@ async fn auto_review_rechecks_user_input_added_before_execution_start() {
             ReviewFailurePolicy::Block,
         ),
     });
-    fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy)
-        .with_hooks(Arc::new(SteerBeforeToolHook {
-            threads: fixture.threads.clone(),
-            thread_id: fixture.thread_id.clone(),
-            turn_id: fixture.turn_id.clone(),
-            called: Mutex::new(false),
-        }));
+    fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    )
+    .with_hooks(Arc::new(SteerBeforeToolHook {
+        threads: fixture.threads.clone(),
+        thread_id: fixture.thread_id.clone(),
+        turn_id: fixture.turn_id.clone(),
+        called: Mutex::new(false),
+    }));
 
     assert_eq!(
         fixture
@@ -710,6 +740,7 @@ async fn auto_review_stops_when_context_keeps_changing() {
         reviews: std::sync::atomic::AtomicUsize::new(0),
     });
     fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
         fixture.threads.clone(),
         fixture.tools.clone(),
         policy.clone(),
@@ -757,40 +788,43 @@ impl ActionPolicyService for AlwaysChangingReviewPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        AskPolicy.decide(request, cancellation)
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { AskPolicy.decide_async(None, request, cancellation).await })
     }
 
-    fn review_approval(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
+    fn review_approval_async<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
         _: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<Option<ExecutionDecision>, CoreError> {
-        let review = self
-            .reviews
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        ash_async_utils::block_on(self.threads.steer_turn(
-            &self.thread_id,
-            SteerTurnRequest {
-                command_id: CommandId::new(format!("review-change-{review}")).unwrap(),
-                expected_sequence: SequenceExpectation::Any,
-                turn_id: self.turn_id.clone(),
-                input: vec![UserInput::Text {
-                    text: "reconsider".into(),
-                }],
-            },
-        ))?;
-        Ok(Some(ExecutionDecision::Block(
-            ash_action_policy::BlockReason::ReviewerDenied {
-                assessment_id: AssessmentId::new(format!("review-{review}")),
-                reason: "context changed".into(),
-            },
-        )))
+    ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+        Box::pin(async move {
+            let review = self
+                .reviews
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            ash_async_utils::block_on(self.threads.steer_turn(
+                &self.thread_id,
+                SteerTurnRequest {
+                    command_id: CommandId::new(format!("review-change-{review}")).unwrap(),
+                    expected_sequence: SequenceExpectation::Any,
+                    turn_id: self.turn_id.clone(),
+                    input: vec![UserInput::Text {
+                        text: "reconsider".into(),
+                    }],
+                },
+            ))?;
+            Ok(Some(ExecutionDecision::Block(
+                ash_action_policy::BlockReason::ReviewerDenied {
+                    assessment_id: AssessmentId::new(format!("review-{review}")),
+                    reason: "context changed".into(),
+                },
+            )))
+        })
     }
 }
 
@@ -803,24 +837,28 @@ impl ActionPolicyService for ContextAwarePolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        AskPolicy.decide(request, cancellation)
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { AskPolicy.decide_async(None, request, cancellation).await })
     }
 
-    fn review_approval(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
+    fn review_approval_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
         _: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<Option<ExecutionDecision>, CoreError> {
-        self.engine
-            .review_after_authoritative_ask_user(request, cancellation)
-            .map(Some)
-            .map_err(|error| CoreError::Policy(error.to_string()))
+    ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+        Box::pin(async move {
+            self.engine
+                .review_after_authoritative_ask_user_async(request, cancellation)
+                .await
+                .map(Some)
+                .map_err(|error| CoreError::Policy(error.to_string()))
+        })
     }
 }
 
@@ -842,10 +880,10 @@ enum ReviewEdit {
 impl ActionClassifier for ContextAwareClassifier {
     type Error = ContextClassifierError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         let first = {
             let mut observed = self.observed.lock().unwrap();
@@ -903,12 +941,13 @@ struct SteerBeforeToolHook {
     called: Mutex<bool>,
 }
 
+#[async_trait::async_trait]
 impl HookService for SteerBeforeToolHook {
     fn has_enabled_event(&self, _: ash_protocol::HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         _: &HookEventRequest,
         _: &CancellationToken,
@@ -916,7 +955,7 @@ impl HookService for SteerBeforeToolHook {
         Ok(HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &BeforeToolHookRequest,
         _: &CancellationToken,
@@ -933,11 +972,15 @@ impl HookService for SteerBeforeToolHook {
         Ok(BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(&self, _: &AfterToolHookRequest, _: &CancellationToken) -> Result<(), CoreError> {
+    async fn after_tool(
+        &self,
+        _: &AfterToolHookRequest,
+        _: &CancellationToken,
+    ) -> Result<(), CoreError> {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &crate::TurnCompletedHookRequest,
         _: &CancellationToken,
@@ -973,31 +1016,34 @@ impl ActionPolicyService for ReviewingPolicy {
         self.base.revision()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        self.base.decide(request, cancellation)
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move { self.base.decide_async(None, request, cancellation).await })
     }
 
-    fn review_approval(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
+    fn review_approval_async<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
         execution: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<Option<ExecutionDecision>, CoreError> {
-        if let Some(execution) = execution {
-            execution.observe();
-        }
-        self.reviews
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(Some(ExecutionDecision::Block(
-            ash_action_policy::BlockReason::ReviewerDenied {
-                assessment_id: AssessmentId::new("test-review"),
-                reason: "review denied".into(),
-            },
-        )))
+    ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+        Box::pin(async move {
+            if let Some(execution) = execution {
+                execution.observe();
+            }
+            self.reviews
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some(ExecutionDecision::Block(
+                ash_action_policy::BlockReason::ReviewerDenied {
+                    assessment_id: AssessmentId::new("test-review"),
+                    reason: "review denied".into(),
+                },
+            )))
+        })
     }
 }
 
@@ -1052,6 +1098,7 @@ async fn decline_records_a_tool_failure_without_execution() {
     let mut fixture = fixture().await;
     let hooks = Arc::new(PermissionHooks::default());
     fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
         fixture.threads.clone(),
         fixture.tools.clone(),
         Arc::new(AskPolicy),
@@ -1239,10 +1286,10 @@ async fn changed_review_environment_requires_a_new_assessment_before_execution()
     }
     impl ActionClassifier for UpdatingClassifier {
         type Error = ContextClassifierError;
-        fn classify(
-            &self,
-            request: &ActionReviewRequest,
-            _: &CancellationToken,
+        async fn classify_async<'a>(
+            &'a self,
+            request: &'a ActionReviewRequest,
+            _: &'a CancellationToken,
         ) -> Result<ClassifierAssessment, Self::Error> {
             let source = request
                 .context()
@@ -1458,13 +1505,18 @@ async fn sandbox_denial_review_reads_user_input_added_during_the_first_attempt()
             ReviewFailurePolicy::Block,
         ),
     ));
-    fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy)
-        .with_hooks(Arc::new(SteerBeforeToolHook {
-            threads: fixture.threads.clone(),
-            thread_id: fixture.thread_id.clone(),
-            turn_id: fixture.turn_id.clone(),
-            called: Mutex::new(false),
-        }));
+    fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    )
+    .with_hooks(Arc::new(SteerBeforeToolHook {
+        threads: fixture.threads.clone(),
+        thread_id: fixture.thread_id.clone(),
+        turn_id: fixture.turn_id.clone(),
+        called: Mutex::new(false),
+    }));
 
     assert_eq!(
         fixture
@@ -1517,7 +1569,12 @@ async fn sandbox_denial_review_rejects_user_input_added_during_secondary_review(
             ReviewFailurePolicy::Block,
         ),
     ));
-    fixture.scheduler = ToolScheduler::new(fixture.threads.clone(), fixture.tools.clone(), policy);
+    fixture.scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    );
 
     assert_eq!(
         fixture
@@ -1602,14 +1659,19 @@ async fn safe_sandbox_denial_waits_for_one_time_approval_and_resumes_after_recov
     resolve(&fixture, ActionApprovalDecision::ApproveOnce).await;
     let recovered = Arc::new(ThreadController::with_store(fixture.store.clone()));
     recovered.recover_thread(&fixture.thread_id).await.unwrap();
-    ToolScheduler::new(recovered.clone(), fixture.tools.clone(), policy)
-        .run_pending(
-            &fixture.thread_id,
-            &fixture.turn_id,
-            &CancellationSource::new().token(),
-        )
-        .await
-        .unwrap();
+    ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        recovered.clone(),
+        fixture.tools.clone(),
+        policy,
+    )
+    .run_pending(
+        &fixture.thread_id,
+        &fixture.turn_id,
+        &CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
 
     let authorizations = fixture.tools.authorizations.lock().unwrap();
     assert!(matches!(
@@ -2005,6 +2067,7 @@ async fn resolved_approval_survives_recovery_as_a_resumable_continuation() {
     assert_eq!(snapshot.turns.last().unwrap().status, TurnStatus::Running);
 
     ToolScheduler::new(
+        tokio::runtime::Handle::current(),
         recovered.clone(),
         fixture.tools.clone(),
         Arc::new(AskPolicy),
@@ -2029,6 +2092,7 @@ async fn recovered_tool_continuation_fails_closed_after_policy_revision_changes(
     recovered.recover_thread(&fixture.thread_id).await.unwrap();
 
     let result = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
         recovered.clone(),
         fixture.tools.clone(),
         Arc::new(ChangedPolicy),
@@ -2336,7 +2400,12 @@ async fn fixture_with_modes(
         .record_model_tool_call(&thread_id, &turn_id, &call, binding)
         .await
         .unwrap();
-    let scheduler = ToolScheduler::new(threads.clone(), tools.clone(), policy);
+    let scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        threads.clone(),
+        tools.clone(),
+        policy,
+    );
     Fixture {
         store,
         threads,
@@ -2429,15 +2498,21 @@ impl ToolService for ReviewTool {
         }]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        if let Some(error) = &self.preparation_error {
-            return Err(error.clone());
-        }
-        Ok(review_request_for_kind(
-            call,
-            self.requires_escalation,
-            self.action_kind.clone(),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if let Some(error) = &self.preparation_error {
+                return Err(error.clone());
+            }
+            Ok(review_request_for_kind(
+                call,
+                self.requires_escalation,
+                self.action_kind.clone(),
+            ))
+        })
     }
 
     fn execution_interaction(&self, call: &ToolCall) -> Result<Option<AgentRequest>, CoreError> {
@@ -2486,22 +2561,27 @@ impl ToolService for ReviewTool {
         Ok(self.evidence.clone())
     }
 
-    fn execute(
-        &self,
-        _: &ToolCall,
-        authorization: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.authorizations
-            .lock()
-            .unwrap()
-            .push(authorization.clone());
-        Ok(self
-            .outputs
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| ToolExecutionOutput::Success("executed".into())))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        authorization: &'a ToolAuthorization,
+        _: &'a CancellationToken,
+        _: &'a crate::ToolExecutionFacts,
+        _: std::sync::Arc<dyn crate::ToolInteractionService>,
+        _: &'a mut dyn crate::ToolOutputSink,
+    ) -> crate::ToolServiceFuture<'a> {
+        Box::pin(async move {
+            self.authorizations
+                .lock()
+                .unwrap()
+                .push(authorization.clone());
+            Ok(self
+                .outputs
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(|| ToolExecutionOutput::Success("executed".into())))
+        })
     }
 }
 
@@ -2543,10 +2623,10 @@ struct NeverClassify;
 impl ActionClassifier for NeverClassify {
     type Error = std::convert::Infallible;
 
-    fn classify(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         panic!("deterministic allow must not call the classifier")
     }
@@ -2557,19 +2637,23 @@ impl ActionPolicyService for ExecAllowPolicy {
         "policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        ActionPolicyEngine::new(
-            ActionPolicyRevision::new(self.revision()),
-            self.snapshot.clone(),
-            NeverClassify,
-            ReviewFailurePolicy::Block,
-        )
-        .decide(request, cancellation)
-        .map_err(|error| CoreError::Policy(error.to_string()))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            ActionPolicyEngine::new(
+                ActionPolicyRevision::new(self.revision()),
+                self.snapshot.clone(),
+                NeverClassify,
+                ReviewFailurePolicy::Block,
+            )
+            .decide(request, cancellation)
+            .await
+            .map_err(|error| CoreError::Policy(error.to_string()))
+        })
     }
 }
 
@@ -2580,12 +2664,15 @@ impl ActionPolicyService for ChangedPolicy {
         "test-policy-v2".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        panic!("revision mismatch must fail before evaluating the changed policy")
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            panic!("revision mismatch must fail before evaluating the changed policy")
+        })
     }
 }
 
@@ -2594,16 +2681,19 @@ impl ActionPolicyService for AskPolicy {
         "test-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-            request.action().digest().clone(),
-            request.action().required_capabilities().clone(),
-            "external mutation requires approval",
-        )))
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                request.action().digest().clone(),
+                request.action().required_capabilities().clone(),
+                "external mutation requires approval",
+            )))
+        })
     }
 }
 
@@ -2631,10 +2721,10 @@ impl std::error::Error for ContextClassifierError {}
 impl ActionClassifier for ContextApprovingClassifier {
     type Error = ContextClassifierError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         *self.observed.lock().unwrap() = Some(request.context().clone());
         Ok(ClassifierAssessment::new(
@@ -2655,10 +2745,10 @@ impl ActionClassifier for ContextApprovingClassifier {
 impl ActionClassifier for DenialApprovingClassifier {
     type Error = ContextClassifierError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         self.observed.lock().unwrap().push(request.phase().clone());
         Ok(ClassifierAssessment::new(
@@ -2679,10 +2769,10 @@ impl ActionClassifier for DenialApprovingClassifier {
 impl ActionClassifier for DenialAskingClassifier {
     type Error = ContextClassifierError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         assert!(matches!(
             request.phase(),
@@ -2708,10 +2798,10 @@ struct RevisingClassifier;
 impl ActionClassifier for RevisingClassifier {
     type Error = ContextClassifierError;
 
-    fn classify(
-        &self,
-        request: &ActionReviewRequest,
-        _: &CancellationToken,
+    async fn classify_async<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
     ) -> Result<ClassifierAssessment, Self::Error> {
         Ok(ClassifierAssessment::new(
             AssessmentId::new("revise-assessment"),

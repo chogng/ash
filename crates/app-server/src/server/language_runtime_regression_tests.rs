@@ -96,7 +96,7 @@ impl Drop for ReleaseOnDrop {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("server.sh"), SERVER).unwrap();
         std::fs::create_dir(root.path().join("logs")).unwrap();
@@ -113,6 +113,7 @@ impl Fixture {
             ]),
         );
         let mut server = crate::tests::server()
+            .await
             .with_config_store(Arc::new(
                 ash_config::ConfigStore::open(root.path().join("config.sqlite3")).unwrap(),
             ))
@@ -128,22 +129,28 @@ impl Fixture {
         }
     }
 
-    fn connection(&self) -> crate::ConnectionState {
+    async fn connection(&self) -> crate::ConnectionState {
         let mut connection = self.server.connection();
-        crate::tests::initialize(&self.server, &mut connection);
+        crate::tests::initialize(&self.server, &mut connection).await;
         connection
     }
 
-    fn call(&self, connection: &mut crate::ConnectionState, method: &str, params: Value) -> Value {
+    async fn call(
+        &self,
+        connection: &mut crate::ConnectionState,
+        method: &str,
+        params: Value,
+    ) -> Value {
         let id = self.sequence.fetch_add(1, Ordering::Relaxed);
         crate::tests::call(
             &self.server,
             connection,
             json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}),
         )
+        .await
     }
 
-    fn configure(
+    async fn configure(
         &self,
         connection: &mut crate::ConnectionState,
         id: &str,
@@ -161,11 +168,11 @@ impl Fixture {
         };
         let response = self.call(connection, "languageServer/configure", json!({
             "commandId":format!("configure-{revision}"), "expectedRevision":revision, "serverId":id, "config":config,
-        }));
+        })).await;
         assert!(response.get("result").is_some(), "{response}");
     }
 
-    fn hover(
+    async fn hover(
         &self,
         connection: &mut crate::ConnectionState,
         language: &str,
@@ -176,7 +183,7 @@ impl Fixture {
         self.call(connection, "language/hover", json!({"operationId":format!("hover-{operation}"),"request":{
             "document":{"path":if language == "demo" {"same.demo"} else {"other.other"}, "languageId":language, "revision":revision, "text":text},
             "position":{"lineIndex":0, "columnIndex":0},
-        }}))
+        }})).await
     }
 
     fn wait_until_blocked(&self) {
@@ -190,7 +197,7 @@ impl Fixture {
         );
     }
 
-    fn workspace_diagnostics(
+    async fn workspace_diagnostics(
         &self,
         connection: &mut crate::ConnectionState,
         language: &str,
@@ -203,6 +210,7 @@ impl Fixture {
                 "operationId":format!("diagnostics-{operation}"), "request":{"languageId":language}
             }),
         )
+        .await
     }
 
     fn release(&self) {
@@ -216,39 +224,47 @@ fn contents(response: &Value) -> &str {
         .unwrap_or_else(|| panic!("hover failed: {response}"))
 }
 
-#[test]
-fn cross_file_results_use_the_connections_unsaved_target_text() {
-    let fixture = Fixture::new();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cross_file_results_use_the_connections_unsaved_target_text() {
+    let fixture = Fixture::new().await;
     let disk = "/*a*/ fn target() {}";
     std::fs::write(fixture.root.path().join("target.demo"), disk).unwrap();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "projection");
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "projection")
+        .await;
     let dirty = "/*🦀*/ fn target() {}";
-    let opened = fixture.call(
-        &mut connection,
-        "language/synchronize",
-        json!({
-            "document":{"path":"target.demo", "languageId":"demo", "revision":1, "text":disk}
-        }),
-    );
+    let opened = fixture
+        .call(
+            &mut connection,
+            "language/synchronize",
+            json!({
+                "document":{"path":"target.demo", "languageId":"demo", "revision":1, "text":disk}
+            }),
+        )
+        .await;
     assert!(opened.get("result").is_some(), "{opened}");
-    let changed = fixture.call(
-        &mut connection,
-        "language/synchronize",
-        json!({
-            "document":{"path":"target.demo", "languageId":"demo", "revision":2, "text":dirty}
-        }),
-    );
+    let changed = fixture
+        .call(
+            &mut connection,
+            "language/synchronize",
+            json!({
+                "document":{"path":"target.demo", "languageId":"demo", "revision":2, "text":dirty}
+            }),
+        )
+        .await;
     assert!(changed.get("result").is_some(), "{changed}");
     // Another renderer's snapshot of the same path must not replace this connection's text.
-    let mut peer = fixture.connection();
-    let peer_opened = fixture.call(
-        &mut peer,
-        "language/synchronize",
-        json!({
-            "document":{"path":"target.demo", "languageId":"demo", "revision":1, "text":disk}
-        }),
-    );
+    let mut peer = fixture.connection().await;
+    let peer_opened = fixture
+        .call(
+            &mut peer,
+            "language/synchronize",
+            json!({
+                "document":{"path":"target.demo", "languageId":"demo", "revision":1, "text":disk}
+            }),
+        )
+        .await;
     assert!(peer_opened.get("result").is_some(), "{peer_opened}");
     let document =
         json!({"path":"same.demo", "languageId":"demo", "revision":1, "text":"target()"});
@@ -258,36 +274,44 @@ fn cross_file_results_use_the_connections_unsaved_target_text() {
     let mut definition = json!({
         "operationId":"definition", "request":{"document":document, "position":position, "kind":"definition", "includeDeclaration":false}
     });
-    let locations = fixture.call(&mut connection, "language/locations", definition.clone());
+    let locations = fixture
+        .call(&mut connection, "language/locations", definition.clone())
+        .await;
     assert_eq!(
         locations["result"]["locations"][0]["range"], expected,
         "{locations}"
     );
     let renamed = fixture.call(&mut connection, "language/rename", json!({
         "operationId":"rename", "request":{"document":document, "position":position, "newName":"renamed"}
-    }));
+    })).await;
     let edit = &renamed["result"]["entries"][0]["document"];
     assert_eq!(edit["expectedText"], dirty, "{renamed}");
     assert_eq!(edit["edits"][0]["range"], expected, "{renamed}");
-    let symbols = fixture.call(
-        &mut connection,
-        "language/directorySymbols",
-        json!({
-            "operationId":"symbols", "request":{"languageId":"demo", "query":"target"}
-        }),
-    );
+    let symbols = fixture
+        .call(
+            &mut connection,
+            "language/directorySymbols",
+            json!({
+                "operationId":"symbols", "request":{"languageId":"demo", "query":"target"}
+            }),
+        )
+        .await;
     assert_eq!(
         symbols["result"]["symbols"][0]["range"], expected,
         "{symbols}"
     );
-    let closed = fixture.call(
-        &mut connection,
-        "language/close",
-        json!({"path":"target.demo"}),
-    );
+    let closed = fixture
+        .call(
+            &mut connection,
+            "language/close",
+            json!({"path":"target.demo"}),
+        )
+        .await;
     assert!(closed.get("result").is_some(), "{closed}");
     definition["operationId"] = json!("definition-after-close");
-    let after_close = fixture.call(&mut connection, "language/locations", definition);
+    let after_close = fixture
+        .call(&mut connection, "language/locations", definition)
+        .await;
     assert_eq!(
         after_close["result"]["locations"][0]["range"],
         json!({
@@ -295,21 +319,23 @@ fn cross_file_results_use_the_connections_unsaved_target_text() {
         }),
         "closed targets use disk text: {after_close}"
     );
-    fixture.server.close_connection(peer);
-    fixture.server.close_connection(connection);
+    fixture.server.close_connection(peer).await;
+    fixture.server.close_connection(connection).await;
 }
 
-#[test]
-fn empty_document_completions_and_formatting_survive_the_protocol_adapter() {
-    let fixture = Fixture::new();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "projection");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn empty_document_completions_and_formatting_survive_the_protocol_adapter() {
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "projection")
+        .await;
     let document = json!({"path":"same.demo", "languageId":"demo", "revision":1, "text":""});
     let range =
         json!({"start":{"lineIndex":0,"columnIndex":0},"end":{"lineIndex":0,"columnIndex":0}});
     let completions = fixture.call(&mut connection, "language/completions", json!({
         "operationId":"completion", "request":{"document":document, "position":{"lineIndex":0,"columnIndex":0}, "triggerKind":"invoke", "triggerCharacter":null}
-    }));
+    })).await;
     assert_eq!(
         completions["result"]["items"][0]["insertText"], "keyword",
         "{completions}"
@@ -324,11 +350,13 @@ fn empty_document_completions_and_formatting_survive_the_protocol_adapter() {
         if method == "language/formatRange" {
             request["range"] = range.clone();
         }
-        let formatted = fixture.call(
-            &mut connection,
-            method,
-            json!({"operationId":method, "request":request}),
-        );
+        let formatted = fixture
+            .call(
+                &mut connection,
+                method,
+                json!({"operationId":method, "request":request}),
+            )
+            .await;
         assert_eq!(
             formatted["result"]["edits"][0]["range"], range,
             "{formatted}"
@@ -338,31 +366,33 @@ fn empty_document_completions_and_formatting_survive_the_protocol_adapter() {
             "{formatted}"
         );
     }
-    fixture.server.close_connection(connection);
+    fixture.server.close_connection(connection).await;
 }
 
-#[test]
-fn a_slow_connection_does_not_block_peers_or_source_revocation() {
-    let fixture = Arc::new(Fixture::new());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_connection_does_not_block_peers_or_source_revocation() {
+    let fixture = Arc::new(Fixture::new().await);
     let _release = ReleaseOnDrop(fixture.root.path().join("logs/release"));
-    let mut control = fixture.connection();
-    fixture.configure(&mut control, "fixture", "demo", true, "first");
-    let first = fixture.connection();
-    let mut second = fixture.connection();
-    let before = fixture.hover(&mut second, "demo", 1, "beta");
+    let mut control = fixture.connection().await;
+    fixture
+        .configure(&mut control, "fixture", "demo", true, "first")
+        .await;
+    let first = fixture.connection().await;
+    let mut second = fixture.connection().await;
+    let before = fixture.hover(&mut second, "demo", 1, "beta").await;
     let slow_fixture = fixture.clone();
     let (slow_sender, slow_receiver) = std::sync::mpsc::channel();
-    let slow = std::thread::spawn(move || {
+    let slow = tokio::spawn(async move {
         let mut connection = first;
-        let result = slow_fixture.hover(&mut connection, "demo", 1, "slow");
-        slow_fixture.server.close_connection(connection);
+        let result = slow_fixture.hover(&mut connection, "demo", 1, "slow").await;
+        slow_fixture.server.close_connection(connection).await;
         slow_sender.send(result).unwrap();
     });
     fixture.wait_until_blocked();
     let fast_fixture = fixture.clone();
     let (fast_sender, fast_receiver) = std::sync::mpsc::channel();
-    let fast = std::thread::spawn(move || {
-        let response = fast_fixture.hover(&mut second, "demo", 2, "beta");
+    let fast = tokio::spawn(async move {
+        let response = fast_fixture.hover(&mut second, "demo", 2, "beta").await;
         fast_sender.send((response, second)).unwrap();
     });
     let peer = fast_receiver.recv_timeout(Duration::from_secs(1));
@@ -377,12 +407,14 @@ fn a_slow_connection_does_not_block_peers_or_source_revocation() {
     let (response, mut second) = peer.unwrap();
     assert_eq!(contents(&response), contents(&before));
     let retirement_started = Instant::now();
-    fixture.configure(&mut control, "fixture", "demo", false, "");
+    fixture
+        .configure(&mut control, "fixture", "demo", false, "")
+        .await;
     let retirement_elapsed = retirement_started.elapsed();
     let cancelled = slow_receiver.recv_timeout(Duration::from_secs(1));
     fixture.release();
-    slow.join().unwrap();
-    fast.join().unwrap();
+    slow.await.unwrap();
+    fast.await.unwrap();
     assert!(
         retirement_elapsed < Duration::from_secs(1),
         "revocation must not wait for the outstanding language RPC"
@@ -391,59 +423,71 @@ fn a_slow_connection_does_not_block_peers_or_source_revocation() {
         cancelled.unwrap().get("error").is_some(),
         "a retired source must not deliver its late result"
     );
-    fixture.configure(&mut control, "fixture", "demo", true, "replacement");
-    let after = fixture.hover(&mut second, "demo", 2, "beta");
+    fixture
+        .configure(&mut control, "fixture", "demo", true, "replacement")
+        .await;
+    let after = fixture.hover(&mut second, "demo", 2, "beta").await;
     assert!(contents(&after).starts_with("beta||"));
     assert_ne!(
         contents(&after),
         contents(&before),
         "reenabling creates a fresh process"
     );
-    fixture.server.close_connection(second);
-    fixture.server.close_connection(control);
+    fixture.server.close_connection(second).await;
+    fixture.server.close_connection(control).await;
 }
 
-#[test]
-fn changing_one_server_preserves_other_processes_and_in_flight_results() {
-    let fixture = Arc::new(Fixture::new());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_one_server_preserves_other_processes_and_in_flight_results() {
+    let fixture = Arc::new(Fixture::new().await);
     let _release = ReleaseOnDrop(fixture.root.path().join("logs/release"));
-    let mut control = fixture.connection();
-    fixture.configure(&mut control, "fixture", "demo", true, "first");
-    fixture.configure(&mut control, "other", "other", true, "other");
-    let mut connection = fixture.connection();
-    let before = fixture.hover(&mut connection, "demo", 1, "dirty");
-    let other_before = fixture.hover(&mut connection, "other", 1, "beta");
+    let mut control = fixture.connection().await;
+    fixture
+        .configure(&mut control, "fixture", "demo", true, "first")
+        .await;
+    fixture
+        .configure(&mut control, "other", "other", true, "other")
+        .await;
+    let mut connection = fixture.connection().await;
+    let before = fixture.hover(&mut connection, "demo", 1, "dirty").await;
+    let other_before = fixture.hover(&mut connection, "other", 1, "beta").await;
     let slow_fixture = fixture.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
-    let slow = std::thread::spawn(move || {
-        let response = slow_fixture.hover(&mut connection, "other", 2, "slow");
+    let slow = tokio::spawn(async move {
+        let response = slow_fixture
+            .hover(&mut connection, "other", 2, "slow")
+            .await;
         sender.send((response, connection)).unwrap();
     });
     fixture.wait_until_blocked();
-    fixture.configure(&mut control, "fixture", "demo", true, "changed");
+    fixture
+        .configure(&mut control, "fixture", "demo", true, "changed")
+        .await;
     fixture.release();
     let (response, mut connection) = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
-    slow.join().unwrap();
+    slow.await.unwrap();
     assert_eq!(
         contents(&response).rsplit('|').next(),
         contents(&other_before).rsplit('|').next(),
         "the unrelated in-flight response retains its process"
     );
-    let other_after = fixture.hover(&mut connection, "other", 3, "beta");
+    let other_after = fixture.hover(&mut connection, "other", 3, "beta").await;
     assert_eq!(contents(&other_before), contents(&other_after));
-    let after = fixture.hover(&mut connection, "demo", 1, "dirty");
+    let after = fixture.hover(&mut connection, "demo", 1, "dirty").await;
     assert!(contents(&after).starts_with("dirty||"));
     assert_ne!(contents(&before), contents(&after));
-    fixture.server.close_connection(connection);
-    fixture.server.close_connection(control);
+    fixture.server.close_connection(connection).await;
+    fixture.server.close_connection(control).await;
 }
 
-#[test]
-fn directory_reset_accepts_the_new_authorized_root_and_discards_old_documents() {
-    let fixture = Fixture::new();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "first");
-    let old = fixture.hover(&mut connection, "demo", 9, "alpha");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_reset_accepts_the_new_authorized_root_and_discards_old_documents() {
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "first")
+        .await;
+    let old = fixture.hover(&mut connection, "demo", 9, "alpha").await;
     fixture
         .server
         .language
@@ -473,21 +517,23 @@ fn directory_reset_accepts_the_new_authorized_root_and_discards_old_documents() 
         .unwrap()
         .selected_grant = Some(grant);
     fixture.server.language.lock().unwrap().reset_dirs();
-    let current = fixture.hover(&mut connection, "demo", 1, "beta");
+    let current = fixture.hover(&mut connection, "demo", 1, "beta").await;
     assert!(contents(&current).starts_with("beta||"));
     assert_ne!(
         contents(&old).rsplit('|').next(),
         contents(&current).rsplit('|').next()
     );
-    fixture.server.close_connection(connection);
+    fixture.server.close_connection(connection).await;
 }
 
-#[test]
-fn removing_one_workspace_stops_its_process_and_preserves_the_other() {
-    let fixture = Fixture::new();
-    let mut a = fixture.connection();
-    fixture.configure(&mut a, "fixture", "demo", true, "roots");
-    let first = fixture.hover(&mut a, "demo", 1, "alpha");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_one_workspace_stops_its_process_and_preserves_the_other() {
+    let fixture = Fixture::new().await;
+    let mut a = fixture.connection().await;
+    fixture
+        .configure(&mut a, "fixture", "demo", true, "roots")
+        .await;
+    let first = fixture.hover(&mut a, "demo", 1, "alpha").await;
     let old_pid = contents(&first).rsplit('|').next().unwrap();
     let b_root = tempfile::tempdir().unwrap();
     std::fs::write(b_root.path().join("same.demo"), "beta").unwrap();
@@ -506,8 +552,8 @@ fn removing_one_workspace_stops_its_process_and_preserves_the_other() {
         .write()
         .unwrap()
         .selected_grant = Some(grant);
-    let mut b = fixture.connection();
-    let peer = fixture.hover(&mut b, "demo", 1, "beta");
+    let mut b = fixture.connection().await;
+    let peer = fixture.hover(&mut b, "demo", 1, "beta").await;
     assert_ne!(old_pid, contents(&peer).rsplit('|').next().unwrap());
     fixture
         .server
@@ -536,45 +582,50 @@ fn removing_one_workspace_stops_its_process_and_preserves_the_other() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(
-        contents(&fixture.hover(&mut b, "demo", 1, "beta")),
+        contents(&fixture.hover(&mut b, "demo", 1, "beta").await),
         contents(&peer)
     );
-    fixture.server.close_connection(a);
-    fixture.server.close_connection(b);
+    fixture.server.close_connection(a).await;
+    fixture.server.close_connection(b).await;
 }
 
-#[test]
-fn client_settings_restart_only_the_owning_connections_server_and_clear_on_removal() {
-    let fixture = Fixture::new();
-    let mut first = fixture.connection();
-    let mut second = fixture.connection();
-    fixture.configure(&mut first, "fixture", "demo", true, "settings");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_settings_restart_only_the_owning_connections_server_and_clear_on_removal() {
+    let fixture = Fixture::new().await;
+    let mut first = fixture.connection().await;
+    let mut second = fixture.connection().await;
+    fixture
+        .configure(&mut first, "fixture", "demo", true, "settings")
+        .await;
     let settings = json!({"settings":{"fixture":{"enabled":true}}});
     assert!(
         fixture
             .call(&mut first, "language/servers", settings.clone())
+            .await
             .get("result")
             .is_some()
     );
-    let before = fixture.hover(&mut first, "demo", 1, "alpha");
-    let peer = fixture.hover(&mut second, "demo", 1, "beta");
+    let before = fixture.hover(&mut first, "demo", 1, "alpha").await;
+    let peer = fixture.hover(&mut second, "demo", 1, "beta").await;
     assert!(
         fixture
             .call(&mut first, "language/servers", settings)
+            .await
             .get("result")
             .is_some()
     );
     assert_eq!(
-        contents(&fixture.hover(&mut first, "demo", 1, "alpha")),
+        contents(&fixture.hover(&mut first, "demo", 1, "alpha").await),
         contents(&before)
     );
     assert!(
         fixture
             .call(&mut first, "language/servers", json!({"settings":{}}))
+            .await
             .get("result")
             .is_some()
     );
-    let after = fixture.hover(&mut first, "demo", 1, "alpha");
+    let after = fixture.hover(&mut first, "demo", 1, "alpha").await;
     assert_ne!(
         contents(&after),
         contents(&before),
@@ -585,34 +636,41 @@ fn client_settings_restart_only_the_owning_connections_server_and_clear_on_remov
         "the document is replayed after replacing the server"
     );
     assert_eq!(
-        contents(&fixture.hover(&mut second, "demo", 1, "beta")),
+        contents(&fixture.hover(&mut second, "demo", 1, "beta").await),
         contents(&peer)
     );
-    fixture.server.close_connection(first);
-    fixture.server.close_connection(second);
+    fixture.server.close_connection(first).await;
+    fixture.server.close_connection(second).await;
 }
 
-#[test]
-fn language_server_controls_preserve_configuration_documents_and_connection_isolation() {
-    let fixture = Fixture::new();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "first");
-    fixture.configure(&mut connection, "other", "other", true, "second");
-    let mut peer = fixture.connection();
-    let first = fixture.hover(&mut connection, "demo", 1, "alpha");
-    let other = fixture.hover(&mut connection, "other", 1, "beta");
-    let peer_before = fixture.hover(&mut peer, "demo", 1, "peer");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn language_server_controls_preserve_configuration_documents_and_connection_isolation() {
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "first")
+        .await;
+    fixture
+        .configure(&mut connection, "other", "other", true, "second")
+        .await;
+    let mut peer = fixture.connection().await;
+    let first = fixture.hover(&mut connection, "demo", 1, "alpha").await;
+    let other = fixture.hover(&mut connection, "other", 1, "beta").await;
+    let peer_before = fixture.hover(&mut peer, "demo", 1, "peer").await;
     let pid = contents(&first).rsplit('|').next().unwrap();
-    let control = |connection: &mut crate::ConnectionState, action: &str, server: Option<&str>| {
-        let mut params = json!({"action": action});
-        if let Some(server) = server {
-            params["serverId"] = json!(server);
-        }
-        let response = fixture.call(connection, "language/serverControl", params);
-        assert!(response.get("result").is_some(), "{response}");
-    };
+    let control =
+        async |connection: &mut crate::ConnectionState, action: &str, server: Option<&str>| {
+            let mut params = json!({"action": action});
+            if let Some(server) = server {
+                params["serverId"] = json!(server);
+            }
+            let response = fixture
+                .call(connection, "language/serverControl", params)
+                .await;
+            assert!(response.get("result").is_some(), "{response}");
+        };
 
-    control(&mut connection, "stop", Some("fixture"));
+    control(&mut connection, "stop", Some("fixture")).await;
     assert!(
         !std::process::Command::new("/bin/kill")
             .args(["-0", pid])
@@ -622,7 +680,9 @@ fn language_server_controls_preserve_configuration_documents_and_connection_isol
             .success(),
         "stop acknowledges after reap"
     );
-    let stopped = fixture.call(&mut connection, "language/servers", json!({}));
+    let stopped = fixture
+        .call(&mut connection, "language/servers", json!({}))
+        .await;
     assert!(
         stopped["result"]["servers"]
             .as_array()
@@ -631,65 +691,80 @@ fn language_server_controls_preserve_configuration_documents_and_connection_isol
             .any(|server| server["id"] == "fixture" && server["state"]["type"] == "stopped"),
         "{stopped}"
     );
-    let retry = fixture.hover(&mut connection, "demo", 2, "changed");
+    let retry = fixture.hover(&mut connection, "demo", 2, "changed").await;
     assert!(
         retry.get("error").is_some(),
         "a background request must not resume a stopped server: {retry}"
     );
     assert_eq!(
-        contents(&fixture.hover(&mut peer, "demo", 2, "peer")),
+        contents(&fixture.hover(&mut peer, "demo", 2, "peer").await),
         contents(&peer_before)
     );
     assert_eq!(
-        contents(&fixture.hover(&mut connection, "other", 2, "beta")),
+        contents(&fixture.hover(&mut connection, "other", 2, "beta").await),
         contents(&other)
     );
 
-    control(&mut connection, "restart", Some("fixture"));
-    let restarted = fixture.hover(&mut connection, "demo", 3, "changed");
+    control(&mut connection, "restart", Some("fixture")).await;
+    let restarted = fixture.hover(&mut connection, "demo", 3, "changed").await;
     assert!(
         contents(&restarted).starts_with("changed||"),
         "current document is replayed: {restarted}"
     );
     assert_ne!(contents(&restarted).rsplit('|').next().unwrap(), pid);
-    control(&mut connection, "stop", None);
+    control(&mut connection, "stop", None).await;
     assert!(
         fixture
             .hover(&mut connection, "demo", 4, "changed")
+            .await
             .get("error")
             .is_some()
     );
     assert!(
         fixture
             .hover(&mut connection, "other", 3, "beta")
+            .await
             .get("error")
             .is_some()
     );
-    control(&mut connection, "restart", None);
+    control(&mut connection, "restart", None).await;
     assert!(
-        contents(&fixture.hover(&mut connection, "demo", 5, "changed")).starts_with("changed||")
+        contents(&fixture.hover(&mut connection, "demo", 5, "changed").await)
+            .starts_with("changed||")
     );
-    assert!(contents(&fixture.hover(&mut connection, "other", 4, "beta")).starts_with("beta||"));
-    let config = fixture.call(&mut connection, "config/read", json!({}));
+    assert!(
+        contents(&fixture.hover(&mut connection, "other", 4, "beta").await).starts_with("beta||")
+    );
+    let config = fixture
+        .call(&mut connection, "config/read", json!({}))
+        .await;
     assert_eq!(
         config["result"]["revision"], 2,
         "process controls never mutate persistent configuration"
     );
-    let unknown = fixture.call(
-        &mut connection,
-        "language/serverControl",
-        json!({"action":"restart", "serverId":"unknown"}),
-    );
+    let unknown = fixture
+        .call(
+            &mut connection,
+            "language/serverControl",
+            json!({"action":"restart", "serverId":"unknown"}),
+        )
+        .await;
     assert!(unknown.get("error").is_some(), "{unknown}");
 }
 
-#[test]
-fn language_server_discovery_and_batch_restart_leave_idle_servers_unstarted() {
-    let fixture = Fixture::new();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "first");
-    fixture.configure(&mut connection, "other", "other", true, "second");
-    let response = fixture.call(&mut connection, "language/servers", json!({}));
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn language_server_discovery_and_batch_restart_leave_idle_servers_unstarted() {
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "first")
+        .await;
+    fixture
+        .configure(&mut connection, "other", "other", true, "second")
+        .await;
+    let response = fixture
+        .call(&mut connection, "language/servers", json!({}))
+        .await;
     assert!(
         response["result"]["servers"]
             .as_array()
@@ -697,11 +772,13 @@ fn language_server_discovery_and_batch_restart_leave_idle_servers_unstarted() {
             .iter()
             .all(|server| server.get("state").is_none())
     );
-    let response = fixture.call(
-        &mut connection,
-        "language/serverControl",
-        json!({"action":"restart"}),
-    );
+    let response = fixture
+        .call(
+            &mut connection,
+            "language/serverControl",
+            json!({"action":"restart"}),
+        )
+        .await;
     assert!(response.get("result").is_some(), "{response}");
     assert_eq!(
         std::fs::read_dir(fixture.root.path().join("logs"))
@@ -709,13 +786,15 @@ fn language_server_discovery_and_batch_restart_leave_idle_servers_unstarted() {
             .count(),
         0
     );
-    let response = fixture.call(
-        &mut connection,
-        "language/serverControl",
-        json!({"action":"restart", "serverId":"fixture"}),
-    );
+    let response = fixture
+        .call(
+            &mut connection,
+            "language/serverControl",
+            json!({"action":"restart", "serverId":"fixture"}),
+        )
+        .await;
     assert!(response.get("result").is_some(), "{response}");
-    let first = fixture.hover(&mut connection, "demo", 1, "alpha");
+    let first = fixture.hover(&mut connection, "demo", 1, "alpha").await;
     assert_eq!(
         std::fs::read_dir(fixture.root.path().join("logs"))
             .unwrap()
@@ -723,24 +802,30 @@ fn language_server_discovery_and_batch_restart_leave_idle_servers_unstarted() {
         1,
         "single-server restart does not start an unrelated idle declaration"
     );
-    assert!(contents(&fixture.hover(&mut connection, "other", 1, "beta")).starts_with("beta||"));
+    assert!(
+        contents(&fixture.hover(&mut connection, "other", 1, "beta").await).starts_with("beta||")
+    );
     assert_eq!(
-        contents(&fixture.hover(&mut connection, "demo", 2, "alpha")),
+        contents(&fixture.hover(&mut connection, "demo", 2, "alpha").await),
         contents(&first)
     );
 }
 
-#[test]
-fn workspace_diagnostics_do_not_start_unused_languages_or_peer_connections() {
-    let fixture = Fixture::new();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "diagnostics");
-    fixture.configure(&mut connection, "other", "other", true, "second");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_diagnostics_do_not_start_unused_languages_or_peer_connections() {
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "diagnostics")
+        .await;
+    fixture
+        .configure(&mut connection, "other", "other", true, "second")
+        .await;
     std::fs::write(fixture.root.path().join("Cargo.toml"), "[workspace]\n").unwrap();
-    let mut peer = fixture.connection();
+    let mut peer = fixture.connection().await;
     for client in [&mut connection, &mut peer] {
         for language in ["demo", "other", "rust"] {
-            let response = fixture.workspace_diagnostics(client, language);
+            let response = fixture.workspace_diagnostics(client, language).await;
             assert_eq!(
                 response["result"],
                 json!({"supported":false,"snapshots":[]}),
@@ -755,10 +840,10 @@ fn workspace_diagnostics_do_not_start_unused_languages_or_peer_connections() {
         0
     );
 
-    let started = fixture.hover(&mut connection, "demo", 1, "alpha");
+    let started = fixture.hover(&mut connection, "demo", 1, "alpha").await;
     assert!(contents(&started).starts_with("alpha||"));
     for (client, language) in [(&mut connection, "other"), (&mut peer, "demo")] {
-        let response = fixture.workspace_diagnostics(client, language);
+        let response = fixture.workspace_diagnostics(client, language).await;
         assert_eq!(
             response["result"],
             json!({"supported":false,"snapshots":[]}),
@@ -773,22 +858,28 @@ fn workspace_diagnostics_do_not_start_unused_languages_or_peer_connections() {
     );
 }
 
-#[test]
-fn workspace_diagnostics_reuse_ready_servers_without_resuming_idle_or_stopped_servers() {
-    let fixture = Fixture::new();
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, "diagnostics");
-    let opened = fixture.call(
-        &mut connection,
-        "language/synchronize",
-        json!({
-            "document":{"path":"same.demo", "languageId":"demo", "revision":1, "text":"alpha"}
-        }),
-    );
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_diagnostics_reuse_ready_servers_without_resuming_idle_or_stopped_servers() {
+    let fixture = Fixture::new().await;
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, "diagnostics")
+        .await;
+    let opened = fixture
+        .call(
+            &mut connection,
+            "language/synchronize",
+            json!({
+                "document":{"path":"same.demo", "languageId":"demo", "revision":1, "text":"alpha"}
+            }),
+        )
+        .await;
     assert!(opened.get("result").is_some(), "{opened}");
-    let first = fixture.hover(&mut connection, "demo", 1, "alpha");
-    let pull = |client: &mut crate::ConnectionState| fixture.workspace_diagnostics(client, "demo");
-    let ready = pull(&mut connection);
+    let first = fixture.hover(&mut connection, "demo", 1, "alpha").await;
+    let pull = async |client: &mut crate::ConnectionState| {
+        fixture.workspace_diagnostics(client, "demo").await
+    };
+    let ready = pull(&mut connection).await;
     assert_eq!(ready["result"]["supported"], true, "{ready}");
     assert_eq!(
         ready["result"]["snapshots"][0]["path"], "same.demo",
@@ -799,33 +890,39 @@ fn workspace_diagnostics_reuse_ready_servers_without_resuming_idle_or_stopped_se
         "{ready}"
     );
 
-    let closed = fixture.call(
-        &mut connection,
-        "language/close",
-        json!({"path":"same.demo"}),
-    );
+    let closed = fixture
+        .call(
+            &mut connection,
+            "language/close",
+            json!({"path":"same.demo"}),
+        )
+        .await;
     assert!(closed.get("result").is_some(), "{closed}");
-    assert_eq!(pull(&mut connection)["result"]["supported"], true);
+    assert_eq!(pull(&mut connection).await["result"]["supported"], true);
     assert_eq!(
-        contents(&fixture.hover(&mut connection, "demo", 2, "alpha")),
+        contents(&fixture.hover(&mut connection, "demo", 2, "alpha").await),
         contents(&first),
         "closing and reopening a document reuses the running server"
     );
-    let closed = fixture.call(
-        &mut connection,
-        "language/close",
-        json!({"path":"same.demo"}),
-    );
+    let closed = fixture
+        .call(
+            &mut connection,
+            "language/close",
+            json!({"path":"same.demo"}),
+        )
+        .await;
     assert!(closed.get("result").is_some(), "{closed}");
 
-    let suspended = fixture.call(
-        &mut connection,
-        "language/serverControl",
-        json!({"action":"suspend", "serverId":"fixture"}),
-    );
+    let suspended = fixture
+        .call(
+            &mut connection,
+            "language/serverControl",
+            json!({"action":"suspend", "serverId":"fixture"}),
+        )
+        .await;
     assert!(suspended.get("result").is_some(), "{suspended}");
     for _ in 0..3 {
-        let response = pull(&mut connection);
+        let response = pull(&mut connection).await;
         assert_eq!(
             response["result"],
             json!({"supported":false,"snapshots":[]}),
@@ -839,30 +936,32 @@ fn workspace_diagnostics_reuse_ready_servers_without_resuming_idle_or_stopped_se
         1,
         "background diagnostics never resume the idle process"
     );
-    let resumed = fixture.hover(&mut connection, "demo", 3, "alpha");
+    let resumed = fixture.hover(&mut connection, "demo", 3, "alpha").await;
     assert_ne!(
         contents(&resumed),
         contents(&first),
         "semantic demand resumes the idle server"
     );
-    assert_eq!(pull(&mut connection)["result"]["supported"], true);
+    assert_eq!(pull(&mut connection).await["result"]["supported"], true);
 
-    let stopped = fixture.call(
-        &mut connection,
-        "language/serverControl",
-        json!({"action":"stop", "serverId":"fixture"}),
-    );
+    let stopped = fixture
+        .call(
+            &mut connection,
+            "language/serverControl",
+            json!({"action":"stop", "serverId":"fixture"}),
+        )
+        .await;
     assert!(stopped.get("result").is_some(), "{stopped}");
     let synchronized = fixture.call(
         &mut connection,
         "language/synchronize",
         json!({"document":{"path":"same.demo", "languageId":"demo", "revision":4, "text":"edited while stopped"}}),
-    );
+    ).await;
     assert!(
         synchronized.get("result").is_some(),
         "edits remain synchronized without waking a stopped server: {synchronized}"
     );
-    let response = pull(&mut connection);
+    let response = pull(&mut connection).await;
     assert_eq!(
         response["result"],
         json!({"supported":false,"snapshots":[]}),
@@ -874,13 +973,17 @@ fn workspace_diagnostics_reuse_ready_servers_without_resuming_idle_or_stopped_se
             .count(),
         2
     );
-    let restarted = fixture.call(
-        &mut connection,
-        "language/serverControl",
-        json!({"action":"restart", "serverId":"fixture"}),
-    );
+    let restarted = fixture
+        .call(
+            &mut connection,
+            "language/serverControl",
+            json!({"action":"restart", "serverId":"fixture"}),
+        )
+        .await;
     assert!(restarted.get("result").is_some(), "{restarted}");
-    let demand = fixture.hover(&mut connection, "demo", 4, "edited while stopped");
+    let demand = fixture
+        .hover(&mut connection, "demo", 4, "edited while stopped")
+        .await;
     assert_ne!(contents(&demand), contents(&resumed));
     let messages = std::fs::read_dir(fixture.root.path().join("logs"))
         .unwrap()
@@ -900,42 +1003,42 @@ fn workspace_diagnostics_reuse_ready_servers_without_resuming_idle_or_stopped_se
                 && message["params"]["textDocument"]["text"] == "edited while stopped"),
         "restart replays the latest stopped document before semantic work"
     );
-    assert_eq!(pull(&mut connection)["result"]["supported"], true);
+    assert_eq!(pull(&mut connection).await["result"]["supported"], true);
 }
 
-#[test]
-fn delayed_cross_file_rename_keeps_the_request_targets_dirty_unicode_baseline() {
-    assert_delayed_rename_baseline("rename-unversioned", RenameTargetUpdate::Synchronize);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delayed_cross_file_rename_keeps_the_request_targets_dirty_unicode_baseline() {
+    assert_delayed_rename_baseline("rename-unversioned", RenameTargetUpdate::Synchronize).await;
 }
 
-#[test]
-fn versioned_delayed_cross_file_rename_keeps_the_request_baseline() {
-    assert_delayed_rename_baseline("rename-versioned", RenameTargetUpdate::Synchronize);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn versioned_delayed_cross_file_rename_keeps_the_request_baseline() {
+    assert_delayed_rename_baseline("rename-versioned", RenameTargetUpdate::Synchronize).await;
 }
 
-#[test]
-fn closing_a_target_during_rename_retains_its_dirty_request_baseline() {
-    assert_delayed_rename_baseline("rename-unversioned", RenameTargetUpdate::Close);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_target_during_rename_retains_its_dirty_request_baseline() {
+    assert_delayed_rename_baseline("rename-unversioned", RenameTargetUpdate::Close).await;
 }
 
-#[test]
-fn cancelling_a_delayed_cross_file_rename_returns_no_edit() {
-    assert_delayed_rename_baseline("rename-unversioned", RenameTargetUpdate::Cancel);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_delayed_cross_file_rename_returns_no_edit() {
+    assert_delayed_rename_baseline("rename-unversioned", RenameTargetUpdate::Cancel).await;
 }
 
-#[test]
-fn delayed_code_action_edits_keep_the_request_target_baseline() {
-    assert_delayed_rename_baseline("rename-code-actions", RenameTargetUpdate::Synchronize);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delayed_code_action_edits_keep_the_request_target_baseline() {
+    assert_delayed_rename_baseline("rename-code-actions", RenameTargetUpdate::Synchronize).await;
 }
 
-#[test]
-fn delayed_resolved_code_action_edits_keep_the_request_target_baseline() {
-    assert_delayed_rename_baseline("rename-resolve", RenameTargetUpdate::Synchronize);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delayed_resolved_code_action_edits_keep_the_request_target_baseline() {
+    assert_delayed_rename_baseline("rename-resolve", RenameTargetUpdate::Synchronize).await;
 }
 
-#[test]
-fn delayed_rename_preserves_sequential_edit_baselines() {
-    assert_delayed_rename_baseline("rename-sequential", RenameTargetUpdate::Synchronize);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delayed_rename_preserves_sequential_edit_baselines() {
+    assert_delayed_rename_baseline("rename-sequential", RenameTargetUpdate::Synchronize).await;
 }
 
 enum RenameTargetUpdate {
@@ -944,11 +1047,13 @@ enum RenameTargetUpdate {
     Cancel,
 }
 
-fn assert_delayed_rename_baseline(option: &str, update: RenameTargetUpdate) {
-    let fixture = Arc::new(Fixture::new());
+async fn assert_delayed_rename_baseline(option: &str, update: RenameTargetUpdate) {
+    let fixture = Arc::new(Fixture::new().await);
     let _release = ReleaseOnDrop(fixture.root.path().join("logs/release"));
-    let mut connection = fixture.connection();
-    fixture.configure(&mut connection, "fixture", "demo", true, option);
+    let mut connection = fixture.connection().await;
+    fixture
+        .configure(&mut connection, "fixture", "demo", true, option)
+        .await;
     let original = "/*🦀*/ fn target() {}";
     let changed = "xxx /*🦀*/ fn target() {}";
     std::fs::write(fixture.root.path().join("target.demo"), "disk").unwrap();
@@ -958,13 +1063,13 @@ fn assert_delayed_rename_baseline(option: &str, update: RenameTargetUpdate) {
         json!({
             "document":{"path":"target.demo", "languageId":"demo", "revision":1, "text":original}
         }),
-    );
+    ).await;
     assert!(opened.get("result").is_some(), "{opened}");
     let pending = Arc::clone(&fixture);
     let option = option.to_owned();
     let operation = option.clone();
     let mut worker = connection.clone();
-    let rename = std::thread::spawn(move || {
+    let rename = tokio::spawn(async move {
         let document =
             json!({"path":"same.demo", "languageId":"demo", "revision":1, "text":"target()"});
         let (method, request) = match operation.as_str() {
@@ -985,11 +1090,13 @@ fn assert_delayed_rename_baseline(option: &str, update: RenameTargetUpdate) {
                 "position":{"lineIndex":0,"columnIndex":0},"newName":"renamed"}),
             ),
         };
-        let result = pending.call(
-            &mut connection,
-            method,
-            json!({"operationId":"rename-race", "request":request}),
-        );
+        let result = pending
+            .call(
+                &mut connection,
+                method,
+                json!({"operationId":"rename-race", "request":request}),
+            )
+            .await;
         (connection, result)
     });
     fixture.wait_until_blocked();
@@ -1000,22 +1107,22 @@ fn assert_delayed_rename_baseline(option: &str, update: RenameTargetUpdate) {
             json!({
                 "document":{"path":"target.demo", "languageId":"demo", "revision":2, "text":changed}
             }),
-        ),
+        ).await,
         RenameTargetUpdate::Close => {
-            fixture.call(&mut worker, "language/close", json!({"path":"target.demo"}))
+            fixture.call(&mut worker, "language/close", json!({"path":"target.demo"})).await
         }
         RenameTargetUpdate::Cancel => fixture.call(
             &mut worker,
             "language/cancel",
             json!({"operationId":"rename-race"}),
-        ),
+        ).await,
     };
     fixture.release();
-    let (connection, response) = rename.join().unwrap();
+    let (connection, response) = rename.await.unwrap();
     assert!(synchronized.get("result").is_some(), "{synchronized}");
     if matches!(update, RenameTargetUpdate::Cancel) {
         assert!(response.get("error").is_some(), "{response}");
-        fixture.server.close_connection(connection);
+        fixture.server.close_connection(connection).await;
         return;
     }
     let edits = match option.as_str() {
@@ -1039,5 +1146,5 @@ fn assert_delayed_rename_baseline(option: &str, update: RenameTargetUpdate) {
         }),
         "{response}"
     );
-    fixture.server.close_connection(connection);
+    fixture.server.close_connection(connection).await;
 }

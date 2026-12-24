@@ -331,15 +331,20 @@ fn invocation(registration: &str, operation: &str, payload: Value) -> host::Exte
         .unwrap(),
     }
 }
-fn execute(
+async fn execute(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     request: host::ExtensionInvocation,
 ) -> Value {
     supervisor
         .begin_invoke(request)
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| client.request(operation))
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| std::future::ready(client.request(operation)),
+        )
+        .await
         .unwrap()
         .payload
 }
@@ -408,11 +413,11 @@ fn product_supervisor(root: &Path) -> (host::ExtensionHostSupervisor, Arc<Author
     (supervisor, authority)
 }
 
-#[test]
-fn product_git_activates_with_only_its_required_process_environment() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn product_git_activates_with_only_its_required_process_environment() {
     let directory = tempfile::tempdir().unwrap();
     let (supervisor, _) = product_supervisor(directory.path());
-    let started = supervisor.start().unwrap();
+    let started = supervisor.start().await.unwrap();
     assert!(started.registrations.iter().any(|registration| matches!(
         registration.kind,
         host::RegistrationKind::SourceControl { .. }
@@ -421,11 +426,11 @@ fn product_git_activates_with_only_its_required_process_environment() {
         registration.kind,
         host::RegistrationKind::TerminalEnvironment {}
     )));
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
 }
 
-#[test]
-fn git_command_titles_use_the_activating_windows_language_pack_with_bundled_fallback() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_command_titles_use_the_activating_windows_language_pack_with_bundled_fallback() {
     let directory = tempfile::tempdir().unwrap();
     let (supervisor, _) = product_supervisor(directory.path());
     let started = supervisor
@@ -442,6 +447,7 @@ fn git_command_titles_use_the_activating_windows_language_pack_with_bundled_fall
             configuration_values: json!({}),
             configuration_data: json!({}),
         }))
+        .await
         .unwrap();
     let title = |id: &str| {
         started
@@ -456,7 +462,7 @@ fn git_command_titles_use_the_activating_windows_language_pack_with_bundled_fall
     };
     assert_eq!(title("git.branch"), Some("新版创建分支…"));
     assert_eq!(title("git.commit"), Some("提交"));
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
 }
 
 fn git_client(root: &Path) -> Arc<Client> {
@@ -485,8 +491,8 @@ fn git_client(root: &Path) -> Arc<Client> {
     })
 }
 
-#[test]
-fn parent_notification_allows_discovery_to_finish_before_always_is_selected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parent_notification_allows_discovery_to_finish_before_always_is_selected() {
     let directory = tempfile::tempdir().unwrap();
     initialize_git(directory.path());
     let client = git_client(directory.path());
@@ -499,26 +505,31 @@ fn parent_notification_allows_discovery_to_finish_before_always_is_selected() {
     supervisor
         .start_with_client(
             None,
-            Some(Arc::new(move |_, operation, _, _| match operation {
-                Operation::ShowMessage { items, .. } if !items.is_empty() => {
-                    events.send(json!(items)).unwrap();
-                    pending.lock().unwrap().recv_timeout(timeout).unwrap();
-                    Ok(ResultValue::Selection { index: Some(1) })
-                }
-                Operation::UpdateConfiguration { section, value, .. } => {
-                    events.send(json!([section, value])).unwrap();
-                    Ok(ResultValue::Done)
-                }
-                Operation::EditorOperation { payload } if payload["method"] == "openWorkspace" => {
-                    events.send(payload).unwrap();
-                    Ok(ResultValue::Value { value: Value::Null })
-                }
-                _ => binding.request(operation),
+            Some(Arc::new(move |_, operation, _, _| {
+                Box::pin(std::future::ready(match operation {
+                    Operation::ShowMessage { items, .. } if !items.is_empty() => {
+                        events.send(json!(items)).unwrap();
+                        pending.lock().unwrap().recv_timeout(timeout).unwrap();
+                        Ok(ResultValue::Selection { index: Some(1) })
+                    }
+                    Operation::UpdateConfiguration { section, value, .. } => {
+                        events.send(json!([section, value])).unwrap();
+                        Ok(ResultValue::Done)
+                    }
+                    Operation::EditorOperation { payload }
+                        if payload["method"] == "openWorkspace" =>
+                    {
+                        events.send(payload).unwrap();
+                        Ok(ResultValue::Value { value: Value::Null })
+                    }
+                    _ => binding.request(operation),
+                }))
             })),
         )
+        .await
         .unwrap();
-    supervisor.begin_invoke(invocation("git.getRepositoryContexts", "execute", json!({"arguments":[]}))).unwrap()
-        .wait_with_client(|operation, _, _| match operation {
+    supervisor.begin_invoke(invocation("git.getRepositoryContexts", "execute", json!({"arguments":[]}))).await.unwrap()
+        .wait_with_client_async(||true,|operation, _, _| std::future::ready(match operation {
             Operation::BackendRequest { method, .. } if method == "repositories" => Ok(ResultValue::Value {
                 value: json!({"repositories":[{"id":"root","label":"test","path":"","dirId":"workspace","parentPath":"/parent"}]}),
             }),
@@ -526,7 +537,7 @@ fn parent_notification_allows_discovery_to_finish_before_always_is_selected() {
                 value: json!({"isSessionsWindow":false}),
             }),
             _ => client.request(operation),
-        }).unwrap();
+        })).await.unwrap();
     assert_eq!(
         received.recv_timeout(timeout).unwrap(),
         json!(["Open Repository Folder", "Always", "Never"])
@@ -540,11 +551,11 @@ fn parent_notification_allows_discovery_to_finish_before_always_is_selected() {
         received.recv_timeout(timeout).unwrap(),
         json!({"method":"openWorkspace","path":"/parent"})
     );
-    supervisor.shutdown().unwrap();
+    supervisor.shutdown().await.unwrap();
 }
 
-#[test]
-fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() {
     for language in ["en", "zh-CN"] {
         let directory = tempfile::tempdir().unwrap();
         initialize_git(directory.path());
@@ -563,9 +574,10 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     configuration_data: json!({}),
                 }),
                 Some(Arc::new(move |_, operation, _, _| {
-                    binding.request(operation)
+                    Box::pin(std::future::ready(binding.request(operation)))
                 })),
             )
+            .await
             .unwrap();
         assert!(started.registrations.iter().any(|registration| matches!(
             registration.kind,
@@ -574,9 +586,9 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
         assert!(started.registrations.iter().any(|registration|matches!(&registration.kind,host::RegistrationKind::Command{command,title,..} if command=="git.commit" && title==if language=="zh-CN" {"提交"} else {"Commit"})));
         // A failed Changes initialization must leave the same workspace cursor retryable.
         let failed_initialization = supervisor
-            .begin_invoke(invocation("ash.scm", "scm", json!({"method":"initialize"})))
+            .begin_invoke(invocation("ash.scm", "scm", json!({"method":"initialize"}))).await
             .unwrap()
-            .wait_with_client(|operation, _, _| {
+            .wait_with_client_async(||true,|operation, _, _| std::future::ready((||{{
                 if matches!(&operation, Operation::BackendRequest { method, .. } if method == "catalog")
                 {
                     return Ok(ResultValue::Value {
@@ -584,7 +596,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     });
                 }
                 client.request(operation)
-            });
+            }})())).await;
         assert!(
             failed_initialization
                 .unwrap_err()
@@ -601,7 +613,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "execute",
                 json!({"arguments":[]}),
             ),
-        );
+        )
+        .await;
         assert_eq!(cold_contexts[0]["id"], "root");
         // An editor in another subdirectory is still inside the known repository.
         // The command crosses the host cursor without rescanning or rereading its catalog.
@@ -621,7 +634,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "execute",
                 json!({"arguments":[]}),
             ),
-        );
+        )
+        .await;
         assert_eq!(contexts[0]["id"], "root");
         assert_eq!(
             client
@@ -647,8 +661,9 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
             &supervisor,
             &client,
             invocation("ash.scm", "scm", json!({"method":"initialize"})),
-        );
-        verify_sync_confirmation(&supervisor, &client, language);
+        )
+        .await;
+        verify_sync_confirmation(&supervisor, &client, language).await;
         // Both public refresh entries must publish busy state before reading disk.
         // Holding the status response here makes progress observable without timing Git.
         for (request, fail) in [
@@ -673,9 +688,9 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
             client.requests.lock().unwrap().clear();
             let mut reads = 0;
             let result = supervisor
-                .begin_invoke(request)
+                .begin_invoke(request).await
                 .unwrap()
-                .wait_with_client(|operation, _, _| {
+                .wait_with_client_async(||true,|operation, _, _| std::future::ready((||{{
                     if matches!(&operation, Operation::BackendRequest { method, .. } if method == "status")
                     {
                         reads += 1;
@@ -703,7 +718,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                         }
                     }
                     client.request(operation)
-                });
+                }})())).await;
             if fail {
                 assert!(
                     result
@@ -749,7 +764,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     &supervisor,
                     &client,
                     invocation("git.clone", "execute", json!({"arguments":arguments})),
-                ),
+                )
+                .await,
                 Value::Null
             );
             assert_eq!(
@@ -766,7 +782,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 &supervisor,
                 &client,
                 invocation(command, "execute", json!({"arguments":["root"]})),
-            );
+            )
+            .await;
             assert_eq!(
                 client.git(&["diff", "--cached", "--name-only"]) == "file.txt",
                 staged
@@ -790,7 +807,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "execute",
                 json!({"arguments":["root"],"activeEditor":null}),
             ),
-        );
+        )
+        .await;
         assert_eq!(client.git(&["diff", "--cached", "--name-only"]), "file.txt");
         assert_eq!(status_reads(), before_stage);
         // Moving a displayed file between groups uses watched state and each
@@ -807,7 +825,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     "scm",
                     json!({"method":"action","providerId":"root","actionId":action}),
                 ),
-            );
+            )
+            .await;
             assert_eq!(
                 client.git(&["diff", "--cached", "--name-only"]) == "file.txt",
                 staged
@@ -834,7 +853,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
             &supervisor,
             &client,
             invocation("git.readSettings", "execute", json!({"arguments":[]})),
-        );
+        )
+        .await;
         assert_eq!(
             settings,
             json!({"autoFetch":true,"autoFetchPeriod":120,"rebaseWhenSync":false})
@@ -852,7 +872,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "scm",
                 json!({"method":"setInput","providerId":"root","value":"Rust extension commit","inputRevision":1}),
             ),
-        );
+        ).await;
         // Cancelling the remotely protected branch prompt keeps HEAD and the staged files.
         execute(
             &supervisor,
@@ -862,15 +882,16 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "execute",
                 json!({"arguments":["root"],"activeEditor":null}),
             ),
-        );
+        )
+        .await;
         assert_eq!(client.git(&["log", "-1", "--format=%s"]), "initial");
         assert!(!client.git(&["diff", "--cached", "--name-only"]).is_empty());
         // A rejected hook leaves the staged files and the draft available for retry.
         let mut prompts = 0;
         supervisor
-            .begin_invoke(invocation("git.commit", "execute", json!({"arguments":["root"]})))
+            .begin_invoke(invocation("git.commit", "execute", json!({"arguments":["root"]}))).await
             .unwrap()
-            .wait_with_client(|operation, _, _| match operation {
+            .wait_with_client_async(||true,|operation, _, _| std::future::ready(match operation {
                 Operation::BackendRequest { ref method, .. } if method == "commit" => {
                     Ok(ResultValue::Value {
                         value: json!({"backendError":{"name":"GitOperationFailed",
@@ -884,7 +905,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     Ok(ResultValue::Value { value: json!({"selection":null}) })
                 }
                 operation => client.request(operation),
-            })
+            })).await
             .unwrap();
         assert_eq!(prompts, 1);
         assert_eq!(client.git(&["log", "-1", "--format=%s"]), "initial");
@@ -896,7 +917,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "execute",
                 json!({"arguments":["root"],"activeEditor":null}),
             ),
-        );
+        )
+        .await;
         assert_eq!(
             client.git(&["log", "-1", "--format=%s"]),
             "Rust extension commit"
@@ -940,7 +962,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "scm",
                 json!({"method":"setInput","providerId":"root","value":"Rust extension commit","inputRevision":1}),
             ),
-        );
+        ).await;
         // Selection marks a snapshot built after the replay, even when publications coalesce.
         execute(
             &supervisor,
@@ -950,7 +972,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "scm",
                 json!({"method":"activate","providerId":"root"}),
             ),
-        );
+        )
+        .await;
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             let provider = scm_snapshot();
@@ -978,7 +1001,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     "scm",
                     json!({"method":"acceptInput","providerId":"root","value":"Rust extension commit","inputRevision":1}),
                 ),
-            ),
+            ).await,
             json!({"result":null,"value":""})
         );
         assert_eq!(client.git(&["rev-parse", "HEAD"]), committed_head);
@@ -991,24 +1014,25 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "scm",
                 json!({"method":"setInput","providerId":"root","value":"Amended subject\n\nComplete body.","inputRevision":2}),
             ),
-        );
+        ).await;
         // Smart commit is disabled: a message-only amend must still proceed.
         execute(
             &supervisor,
             &client,
             invocation("git.commitAmend", "execute", json!({"arguments":["root"]})),
-        );
+        )
+        .await;
         assert_eq!(
             client.git(&["log", "-1", "--format=%B"]),
             "Amended subject\n\nComplete body."
         );
         assert_eq!(client.git(&["rev-parse", "HEAD^"]), parent);
         assert!(client.git(&["status", "--porcelain"]).is_empty());
-        verify_history_references(&supervisor, &client);
-        verify_checkout_picker(&supervisor, &client, language);
-        verify_workspace_comparisons(&supervisor, &client, language);
-        verify_batched_workspace_comparisons(&supervisor, &client);
-        verify_binary_comparisons(&supervisor, &client);
+        verify_history_references(&supervisor, &client).await;
+        verify_checkout_picker(&supervisor, &client, language).await;
+        verify_workspace_comparisons(&supervisor, &client, language).await;
+        verify_batched_workspace_comparisons(&supervisor, &client).await;
+        verify_binary_comparisons(&supervisor, &client).await;
         client.configuration.lock().unwrap()["openDiffOnClick"] = json!(false);
         for cancellable in [false, true] {
             client.configuration.lock().unwrap()["supportCancellation"] = json!(cancellable);
@@ -1019,7 +1043,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 &supervisor,
                 &client,
                 invocation("git.fetch", "execute", json!({"arguments":["root"]})),
-            );
+            )
+            .await;
             assert!(
                 client.requests.lock().unwrap()[before..]
                     .iter()
@@ -1028,7 +1053,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
             client.configuration_reset.store(false, Ordering::Release);
         }
         client.configuration.lock().unwrap()["supportCancellation"] = json!(false);
-        verify_terminal_helpers(&supervisor, &client, directory.path());
+        verify_terminal_helpers(&supervisor, &client, directory.path()).await;
         let mut status = client.status();
         status["revision"] = json!(client.revision.fetch_add(1, Ordering::Relaxed) + 1);
         status["integration"] = json!({"operation":"rebase","version":"a".repeat(64)});
@@ -1047,7 +1072,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 "scm",
                 json!({"method":"refresh","providerId":"root"}),
             ),
-        );
+        )
+        .await;
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let provider = loop {
             let provider = client.snapshots.lock().unwrap().last().unwrap()[0].clone();
@@ -1092,7 +1118,8 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                     "scm",
                     json!({"method":"open","providerId":"root","resourceId":resources[0]["id"]}),
                 ),
-            );
+            )
+            .await;
             let requests = client.editor_requests.lock().unwrap();
             let opened = requests
                 .iter()
@@ -1109,16 +1136,16 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
                 .iter()
                 .all(|(method, _)| method != "changeFile")
         );
-        supervisor.shutdown().unwrap();
+        supervisor.shutdown().await.unwrap();
         let reads = client.requests.lock().unwrap().len();
         std::thread::sleep(Duration::from_millis(600));
         assert_eq!(client.requests.lock().unwrap().len(), reads);
         authority.0.store(false, Ordering::Release);
-        assert!(supervisor.start().is_err());
+        assert!(supervisor.start().await.is_err());
     }
 }
 
-fn terminal_environment(
+async fn terminal_environment(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
 ) -> BTreeMap<String, String> {
@@ -1126,7 +1153,8 @@ fn terminal_environment(
         supervisor,
         client,
         invocation("git.environment", "getTerminalEnvironment", json!({})),
-    );
+    )
+    .await;
     assert_eq!(value["persistent"], false);
     value["map"]
         .as_array()
@@ -1168,7 +1196,7 @@ fn finish_helper(mut child: std::process::Child) -> std::process::Output {
     }
     child.wait_with_output().unwrap()
 }
-fn verify_sync_confirmation(
+async fn verify_sync_confirmation(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     language: &str,
@@ -1190,15 +1218,22 @@ fn verify_sync_confirmation(
             "execute",
             json!({"arguments":["root"]}),
         ))
+        .await
         .unwrap()
-        .wait_with_client(|operation, _, _| match operation {
-            Operation::BackendRequest { ref method, .. } if method == "status" => {
-                Ok(ResultValue::Value {
-                    value: status.clone(),
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready(match operation {
+                    Operation::BackendRequest { ref method, .. } if method == "status" => {
+                        Ok(ResultValue::Value {
+                            value: status.clone(),
+                        })
+                    }
+                    operation => client.request(operation),
                 })
-            }
-            operation => client.request(operation),
-        })
+            },
+        )
+        .await
         .unwrap();
 
     for command in ["git.sync", "git.syncRebase"] {
@@ -1212,67 +1247,79 @@ fn verify_sync_confirmation(
                     "execute",
                     json!({"arguments":["root"]}),
                 ))
+                .await
                 .unwrap()
-                .wait_with_client(|operation, _, _| match operation {
-                    Operation::EditorOperation { payload } if payload["method"] == "prompt" => {
-                        prompts += 1;
-                        assert_eq!(payload["message"], confirmation);
-                        let preparing = wait_for_sync_snapshot(client, false, false);
-                        assert_eq!(
-                            preparing["historyOperationRevision"],
-                            before["historyOperationRevision"]
-                        );
-                        assert!(
-                            !preparing["actionButton"]["command"]["title"]
-                                .as_str()
-                                .unwrap()
-                                .contains("~spin")
-                        );
-                        assert_eq!(preparing["statusMessage"], before["statusMessage"]);
-                        assert!(
-                            transports.is_empty(),
-                            "confirmation must precede all transport"
-                        );
-                        Ok(ResultValue::Value {
-                            value: json!({"selection":selection}),
+                .wait_with_client_async(
+                    || true,
+                    |operation, _, _| {
+                        std::future::ready(match operation {
+                            Operation::EditorOperation { payload }
+                                if payload["method"] == "prompt" =>
+                            {
+                                prompts += 1;
+                                assert_eq!(payload["message"], confirmation);
+                                let preparing = wait_for_sync_snapshot(client, false, false);
+                                assert_eq!(
+                                    preparing["historyOperationRevision"],
+                                    before["historyOperationRevision"]
+                                );
+                                assert!(
+                                    !preparing["actionButton"]["command"]["title"]
+                                        .as_str()
+                                        .unwrap()
+                                        .contains("~spin")
+                                );
+                                assert_eq!(preparing["statusMessage"], before["statusMessage"]);
+                                assert!(
+                                    transports.is_empty(),
+                                    "confirmation must precede all transport"
+                                );
+                                Ok(ResultValue::Value {
+                                    value: json!({"selection":selection}),
+                                })
+                            }
+                            Operation::BackendRequest { method, params, .. }
+                                if method == "runTransport" =>
+                            {
+                                assert_eq!(prompts, 1);
+                                assert!(selection.is_some(), "cancelling must not run transport");
+                                let running = wait_for_sync_snapshot(client, true, false);
+                                assert_ne!(running["statusMessage"], before["statusMessage"]);
+                                assert!(
+                                    running["actionButton"]["command"]["title"]
+                                        .as_str()
+                                        .unwrap()
+                                        .contains("~spin")
+                                );
+                                transports
+                                    .push(params["operation"]["kind"].as_str().unwrap().to_owned());
+                                Ok(ResultValue::Value {
+                                    value: json!({"status":status,"outcome":{"kind":"completed"}}),
+                                })
+                            }
+                            Operation::BackendRequest { ref method, .. } if method == "status" => {
+                                Ok(ResultValue::Value {
+                                    value: status.clone(),
+                                })
+                            }
+                            Operation::BackendRequest { ref method, .. }
+                                if method == "pullPreflight" =>
+                            {
+                                Ok(ResultValue::Value {
+                                    value: json!({"upstreamRewritten":false}),
+                                })
+                            }
+                            Operation::UpdateConfiguration { section, value, .. } => {
+                                assert_eq!(selection, Some(1));
+                                assert_eq!(section, "git.confirmSync");
+                                assert_eq!(value, json!(false));
+                                Ok(ResultValue::Done)
+                            }
+                            operation => client.request(operation),
                         })
-                    }
-                    Operation::BackendRequest { method, params, .. }
-                        if method == "runTransport" =>
-                    {
-                        assert_eq!(prompts, 1);
-                        assert!(selection.is_some(), "cancelling must not run transport");
-                        let running = wait_for_sync_snapshot(client, true, false);
-                        assert_ne!(running["statusMessage"], before["statusMessage"]);
-                        assert!(
-                            running["actionButton"]["command"]["title"]
-                                .as_str()
-                                .unwrap()
-                                .contains("~spin")
-                        );
-                        transports.push(params["operation"]["kind"].as_str().unwrap().to_owned());
-                        Ok(ResultValue::Value {
-                            value: json!({"status":status,"outcome":{"kind":"completed"}}),
-                        })
-                    }
-                    Operation::BackendRequest { ref method, .. } if method == "status" => {
-                        Ok(ResultValue::Value {
-                            value: status.clone(),
-                        })
-                    }
-                    Operation::BackendRequest { ref method, .. } if method == "pullPreflight" => {
-                        Ok(ResultValue::Value {
-                            value: json!({"upstreamRewritten":false}),
-                        })
-                    }
-                    Operation::UpdateConfiguration { section, value, .. } => {
-                        assert_eq!(selection, Some(1));
-                        assert_eq!(section, "git.confirmSync");
-                        assert_eq!(value, json!(false));
-                        Ok(ResultValue::Done)
-                    }
-                    operation => client.request(operation),
-                })
+                    },
+                )
+                .await
                 .unwrap();
             assert_eq!(prompts, 1);
             assert_eq!(
@@ -1291,13 +1338,13 @@ fn verify_sync_confirmation(
             );
         }
     }
-    verify_remote_command_feedback(supervisor, client, &status, language);
-    verify_sync_followup_prompts(supervisor, client, &status, &confirmation);
-    verify_cancelled_remote_picker(supervisor, client, status);
+    verify_remote_command_feedback(supervisor, client, &status, language).await;
+    verify_sync_followup_prompts(supervisor, client, &status, &confirmation).await;
+    verify_cancelled_remote_picker(supervisor, client, status).await;
     *client.status_override.lock().unwrap() = None;
 }
 
-fn verify_remote_command_feedback(
+async fn verify_remote_command_feedback(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     status: &Value,
@@ -1354,9 +1401,9 @@ fn verify_remote_command_feedback(
             let mut transports = 0;
             let mut documents = 0;
             let result = supervisor
-                .begin_invoke(invocation(command, "execute", json!({"arguments":["root"]})))
+                .begin_invoke(invocation(command, "execute", json!({"arguments":["root"]}))).await
                 .unwrap()
-                .wait_with_client(|operation, _, _| match operation {
+                .wait_with_client_async(||true,|operation, _, _| std::future::ready(match operation {
                     Operation::BackendRequest { ref method, .. } if method == "runTransport" => {
                         transports += 1;
                         wait_for_sync_snapshot(client, true, false);
@@ -1398,7 +1445,7 @@ fn verify_remote_command_feedback(
                         Ok(ResultValue::Value { value: Value::Null })
                     }
                     operation => client.request(operation),
-                })
+                })).await
                 .unwrap();
             assert_eq!(transports, 1, "{command}, {failure:?}");
             let failed = failure == Some("GitOperationFailed");
@@ -1431,7 +1478,7 @@ fn verify_remote_command_feedback(
     }
 }
 
-fn verify_cancelled_remote_picker(
+async fn verify_cancelled_remote_picker(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     mut status: Value,
@@ -1442,37 +1489,45 @@ fn verify_cancelled_remote_picker(
         supervisor,
         client,
         invocation("git.refresh", "execute", json!({"arguments":["root"]})),
-    );
+    )
+    .await;
     for command in ["git.fetch", "git.publish", "git.sync", "git.syncRebase"] {
         let before = wait_for_sync_snapshot(client, false, true);
         let mut pickers = 0;
         let request = invocation(command, "execute", json!({"arguments":["root"]}));
         supervisor
             .begin_invoke(request)
+            .await
             .unwrap()
-            .wait_with_client(|operation, _, _| match operation {
-                Operation::BackendRequest { ref method, .. } if method == "catalog" => {
-                    Ok(ResultValue::Value {
-                        value: json!({"tags":[],"stashes":[],"remotes":["one","two"],
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready(match operation {
+                        Operation::BackendRequest { ref method, .. } if method == "catalog" => {
+                            Ok(ResultValue::Value {
+                                value: json!({"tags":[],"stashes":[],"remotes":["one","two"],
                             "upstreamReadOnly":false,"operation":null}),
+                            })
+                        }
+                        Operation::ShowQuickPick { .. } => {
+                            pickers += 1;
+                            let waiting = wait_for_sync_snapshot(client, false, false);
+                            assert_eq!(
+                                waiting["historyOperationRevision"],
+                                before["historyOperationRevision"]
+                            );
+                            Ok(ResultValue::Selection { index: None })
+                        }
+                        Operation::BackendRequest { ref method, .. }
+                            if matches!(method.as_str(), "runTransport" | "executeCommand") =>
+                        {
+                            panic!("Cancelled remote picker must not execute {command}: {method}")
+                        }
+                        operation => client.request(operation),
                     })
-                }
-                Operation::ShowQuickPick { .. } => {
-                    pickers += 1;
-                    let waiting = wait_for_sync_snapshot(client, false, false);
-                    assert_eq!(
-                        waiting["historyOperationRevision"],
-                        before["historyOperationRevision"]
-                    );
-                    Ok(ResultValue::Selection { index: None })
-                }
-                Operation::BackendRequest { ref method, .. }
-                    if matches!(method.as_str(), "runTransport" | "executeCommand") =>
-                {
-                    panic!("Cancelled remote picker must not execute {command}: {method}")
-                }
-                operation => client.request(operation),
-            })
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(pickers, 1);
         let settled = wait_for_sync_snapshot(client, false, true);
@@ -1483,7 +1538,7 @@ fn verify_cancelled_remote_picker(
     }
 }
 
-fn verify_sync_followup_prompts(
+async fn verify_sync_followup_prompts(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     status: &Value,
@@ -1526,15 +1581,22 @@ fn verify_sync_followup_prompts(
                     "execute",
                     json!({"arguments":["root"]}),
                 ))
+                .await
                 .unwrap()
-                .wait_with_client(|operation, _, _| match operation {
-                    Operation::BackendRequest { ref method, .. } if method == "status" => {
-                        Ok(ResultValue::Value {
-                            value: status.clone(),
+                .wait_with_client_async(
+                    || true,
+                    |operation, _, _| {
+                        std::future::ready(match operation {
+                            Operation::BackendRequest { ref method, .. } if method == "status" => {
+                                Ok(ResultValue::Value {
+                                    value: status.clone(),
+                                })
+                            }
+                            operation => client.request(operation),
                         })
-                    }
-                    operation => client.request(operation),
-                })
+                    },
+                )
+                .await
                 .unwrap();
             client.configuration_reset.store(false, Ordering::Release);
             let before = wait_for_sync_snapshot(client, false, true);
@@ -1542,8 +1604,8 @@ fn verify_sync_followup_prompts(
             let mut followups = 0;
             let mut confirmations = 0;
             let request = invocation("git.sync", "execute", json!({"arguments":["root"]}));
-            let result = supervisor.begin_invoke(request)
-                .unwrap().wait_with_client(|operation, _, _| match operation {
+            let result = supervisor.begin_invoke(request).await
+                .unwrap().wait_with_client_async(||true,|operation, _, _| std::future::ready((||{match operation {
                     Operation::EditorOperation { payload } if payload["method"] == "prompt" => {
                         if payload["severity"] == "error" && matches!(scenario, Scenario::Failure) {
                             assert!(payload["message"].as_str().unwrap().contains("Synthetic transport failure"));
@@ -1623,7 +1685,7 @@ fn verify_sync_followup_prompts(
                         Ok(ResultValue::Done)
                     }
                     operation => client.request(operation),
-                });
+                }})())).await;
             result.unwrap();
             assert_eq!(
                 confirmations,
@@ -1675,7 +1737,8 @@ fn verify_sync_followup_prompts(
         supervisor,
         client,
         invocation("git.refresh", "execute", json!({"arguments":["root"]})),
-    );
+    )
+    .await;
     client.configuration_reset.store(false, Ordering::Release);
 }
 
@@ -1706,13 +1769,13 @@ fn wait_for_sync_snapshot(client: &Client, progress: bool, enabled: bool) -> Val
     }
 }
 
-fn verify_terminal_helpers(
+async fn verify_terminal_helpers(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     root: &Path,
 ) {
     client.configuration.lock().unwrap()["githubAuthentication"] = json!(false);
-    let environment = terminal_environment(supervisor, client);
+    let environment = terminal_environment(supervisor, client).await;
     assert!(environment.contains_key("GIT_ASKPASS"));
     assert!(!environment.contains_key("GIT_EDITOR"));
     let result = finish_helper(
@@ -1763,7 +1826,11 @@ fn verify_terminal_helpers(
     );
 
     client.configuration.lock().unwrap()["terminalAuthentication"] = json!(false);
-    assert!(!terminal_environment(supervisor, client).contains_key("GIT_ASKPASS"));
+    assert!(
+        !terminal_environment(supervisor, client)
+            .await
+            .contains_key("GIT_ASKPASS")
+    );
     assert!(
         !finish_helper(
             helper(root, &environment, "--askpass", "Password: ")
@@ -1774,7 +1841,7 @@ fn verify_terminal_helpers(
         .success()
     );
     client.configuration.lock().unwrap()["terminalGitEditor"] = json!(true);
-    let environment = terminal_environment(supervisor, client);
+    let environment = terminal_environment(supervisor, client).await;
     assert!(environment.contains_key("GIT_EDITOR"));
     assert!(!environment.contains_key("GIT_ASKPASS"));
     let message = root.join(".git/COMMIT_EDITMSG");
@@ -1811,15 +1878,16 @@ fn verify_terminal_helpers(
             supervisor,
             client,
             invocation(command, "execute", json!({"arguments":[]})),
-        );
+        )
+        .await;
         assert_eq!(finish_helper(child).status.success(), success);
         assert_eq!(std::fs::read_to_string(&message).unwrap(), expected);
     }
     client.configuration.lock().unwrap()["enabled"] = json!(false);
-    assert!(terminal_environment(supervisor, client).is_empty());
+    assert!(terminal_environment(supervisor, client).await.is_empty());
 }
 
-fn verify_checkout_picker(
+async fn verify_checkout_picker(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     language: &str,
@@ -1834,9 +1902,9 @@ fn verify_checkout_picker(
                 "git.switchBranch",
                 "execute",
                 json!({"arguments":["root"]}),
-            ))
+            )).await
             .unwrap()
-            .wait_with_client(|operation, _, _| match operation {
+            .wait_with_client_async(||true,|operation, _, _| std::future::ready((||{match operation {
                 Operation::BackendRequest { ref method, .. } if method == "historyRefs" => {
                     let ResultValue::Value { mut value } = client.request(operation)? else {
                         panic!("Expected reference response");
@@ -1917,7 +1985,7 @@ fn verify_checkout_picker(
                     Ok(ResultValue::Selection { index: None })
                 }
                 operation => client.request(operation),
-            })
+            }})())).await
             .unwrap();
         assert!(shown);
         assert_eq!(result.payload, Value::Null);
@@ -1943,46 +2011,57 @@ fn verify_checkout_picker(
                 "execute",
                 json!({"arguments":["root"]}),
             ))
+            .await
             .unwrap()
-            .wait_with_client(|operation, _, _| match operation {
-                Operation::ShowQuickPick { items, .. } => {
-                    choices += 1;
-                    if choices == 1 {
-                        return Ok(ResultValue::Selection {
-                            index: Some(action),
-                        });
-                    }
-                    assert!(
-                        items.iter().all(|item| item.always_show != Some(true)),
-                        "Nested reference selection must not repeat the creation actions"
-                    );
-                    if action == 2 {
-                        assert!(
-                            items.iter().all(|item| !item.label.starts_with("$(tag)")),
-                            "Detached checkout offers branches"
-                        );
-                    } else {
-                        assert!(
-                            items.iter().any(|item| item.label == "$(tag) v1"),
-                            "A tag can be the start of a new branch"
-                        );
-                    }
-                    Ok(ResultValue::Selection { index: None })
-                }
-                Operation::EditorOperation { ref payload } if payload["method"] == "input" => {
-                    named = true;
-                    Ok(ResultValue::Value { value: Value::Null })
-                }
-                Operation::BackendRequest { ref method, .. }
-                    if matches!(
-                        method.as_str(),
-                        "createBranch" | "executeCommand" | "switchBranch"
-                    ) =>
-                {
-                    panic!("Cancelled checkout action must not mutate the repository: {method}")
-                }
-                operation => client.request(operation),
-            })
+            .wait_with_client_async(
+                || true,
+                |operation, _, _| {
+                    std::future::ready((|| match operation {
+                        Operation::ShowQuickPick { items, .. } => {
+                            choices += 1;
+                            if choices == 1 {
+                                return Ok(ResultValue::Selection {
+                                    index: Some(action),
+                                });
+                            }
+                            assert!(
+                                items.iter().all(|item| item.always_show != Some(true)),
+                                "Nested reference selection must not repeat the creation actions"
+                            );
+                            if action == 2 {
+                                assert!(
+                                    items.iter().all(|item| !item.label.starts_with("$(tag)")),
+                                    "Detached checkout offers branches"
+                                );
+                            } else {
+                                assert!(
+                                    items.iter().any(|item| item.label == "$(tag) v1"),
+                                    "A tag can be the start of a new branch"
+                                );
+                            }
+                            Ok(ResultValue::Selection { index: None })
+                        }
+                        Operation::EditorOperation { ref payload }
+                            if payload["method"] == "input" =>
+                        {
+                            named = true;
+                            Ok(ResultValue::Value { value: Value::Null })
+                        }
+                        Operation::BackendRequest { ref method, .. }
+                            if matches!(
+                                method.as_str(),
+                                "createBranch" | "executeCommand" | "switchBranch"
+                            ) =>
+                        {
+                            panic!(
+                                "Cancelled checkout action must not mutate the repository: {method}"
+                            )
+                        }
+                        operation => client.request(operation),
+                    })())
+                },
+            )
+            .await
             .unwrap();
         assert_eq!(choices, if action == 0 { 1 } else { 2 });
         assert_eq!(named, action == 0);
@@ -1997,7 +2076,7 @@ fn verify_checkout_picker(
     }
 }
 
-fn verify_history_references(supervisor: &host::ExtensionHostSupervisor, client: &Client) {
+async fn verify_history_references(supervisor: &host::ExtensionHostSupervisor, client: &Client) {
     client.requests.lock().unwrap().clear();
     execute(
         supervisor,
@@ -2007,7 +2086,8 @@ fn verify_history_references(supervisor: &host::ExtensionHostSupervisor, client:
             "scm",
             json!({"method":"history","providerId":"root","methodName":"refresh","arguments":[]}),
         ),
-    );
+    )
+    .await;
     let requests = client.requests.lock().unwrap().clone();
     assert!(requests.iter().any(|(method, _)| method == "historyRefs"));
     assert!(requests.iter().all(|(method, _)| method != "status"));
@@ -2019,7 +2099,7 @@ fn verify_history_references(supervisor: &host::ExtensionHostSupervisor, client:
             "scm",
             json!({"method":"history","providerId":"root","methodName":"provideHistoryItemRefs","arguments":[]}),
         ),
-    );
+    ).await;
     let ids: Vec<_> = references
         .as_array()
         .unwrap()
@@ -2042,12 +2122,12 @@ fn verify_history_references(supervisor: &host::ExtensionHostSupervisor, client:
             "scm",
             json!({"method":"history","providerId":"root","methodName":"provideHistoryItemRefs","arguments":[["refs/tags/v1"]]}),
         ),
-    );
+    ).await;
     assert_eq!(filtered.as_array().unwrap().len(), 1);
     assert_eq!(filtered[0]["id"], "refs/tags/v1");
 }
 
-fn verify_workspace_comparisons(
+async fn verify_workspace_comparisons(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
     language: &str,
@@ -2075,7 +2155,8 @@ fn verify_workspace_comparisons(
                 "scm",
                 json!({"method":"refresh","providerId":"root"}),
             ),
-        );
+        )
+        .await;
         for group in ["changes", "staged"] {
             if (group == "changes" && stage && !modify_again) || (group == "staged" && !stage) {
                 continue;
@@ -2088,7 +2169,7 @@ fn verify_workspace_comparisons(
                     "scm",
                     json!({"method":"open","providerId":"root","resourceId":format!("{group}:file.txt")}),
                 ),
-            );
+            ).await;
             let requests = client.editor_requests.lock().unwrap();
             let input = &requests
                 .iter()
@@ -2152,7 +2233,8 @@ fn verify_workspace_comparisons(
                     "scm",
                     json!({"method":"action","providerId":"root","actionId":action["id"]}),
                 ),
-            );
+            )
+            .await;
             let requests = client.editor_requests.lock().unwrap();
             let request = requests
                 .iter()
@@ -2188,7 +2270,8 @@ fn verify_workspace_comparisons(
                 "execute",
                 json!({"arguments":[]}),
             ),
-        );
+        )
+        .await;
         let requests = client.editor_requests.lock().unwrap();
         let input = &requests
             .iter()
@@ -2202,7 +2285,7 @@ fn verify_workspace_comparisons(
     client.git(&["reset", "--hard", "HEAD"]);
 }
 
-fn verify_batched_workspace_comparisons(
+async fn verify_batched_workspace_comparisons(
     supervisor: &host::ExtensionHostSupervisor,
     client: &Client,
 ) {
@@ -2221,7 +2304,7 @@ fn verify_batched_workspace_comparisons(
             json!({"arguments":["root"]}),
         )
     };
-    execute(supervisor, client, request());
+    execute(supervisor, client, request()).await;
     {
         let requests = client.editor_requests.lock().unwrap();
         let input = &requests
@@ -2263,38 +2346,39 @@ fn verify_batched_workspace_comparisons(
             .count()
     };
     let open_count = opened();
-    let failed = supervisor.begin_invoke(request()).unwrap().wait_with_client(|operation, _, _| {
+    let failed = supervisor.begin_invoke(request()).await.unwrap().wait_with_client_async(||true,|operation, _, _| std::future::ready((||{{
         if matches!(&operation, Operation::BackendRequest { method, .. } if method == "changeFiles") {
             return Ok(ResultValue::Value { value: json!({"files":[]}) });
         }
         client.request(operation)
-    });
+    }})())).await;
     assert!(
         failed.is_err(),
         "An incomplete batch must not publish an editor input"
     );
     assert_eq!(opened(), open_count);
-    let handle = supervisor.begin_invoke(request()).unwrap();
-    let cancelled = handle.wait_with_client(|operation, _, _| {
+    let handle = supervisor.begin_invoke(request()).await.unwrap();
+    let cancelled = handle.wait_with_client_async(||true,|operation, _, _| std::future::ready({
         if matches!(&operation, Operation::BackendRequest { method, .. } if method == "changeFiles")
         {
             handle.cancel(host::CancelReason::Caller).unwrap();
         }
         client.request(operation)
-    });
+    })).await;
     assert!(cancelled.is_err());
     assert_eq!(opened(), open_count);
     *client.status_override.lock().unwrap() = None;
 }
 
-fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client: &Client) {
+async fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client: &Client) {
     client.binary_comparison.store(true, Ordering::Release);
     client.revision.fetch_add(1, Ordering::Relaxed);
     let summary = execute(
         supervisor,
         client,
         invocation("git.getChangesSummary", "execute", json!({"arguments":[]})),
-    );
+    )
+    .await;
     assert_eq!(
         summary,
         json!({"files":1,"additions":0,"deletions":0,"partial":true})
@@ -2316,7 +2400,8 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
             "execute",
             json!({"arguments":[]}),
         ),
-    );
+    )
+    .await;
     {
         let requests = client.editor_requests.lock().unwrap();
         let input = &requests
@@ -2341,7 +2426,7 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
                 "scm",
                 json!({"method":"multiDiff","providerId":"root","resource":format!("ash-scm://ash.git/root?scope={scope}")}),
             ),
-        );
+        ).await;
         assert_eq!(comparison["items"].as_array().unwrap().len(), 1);
         let item = &comparison["items"][0];
         assert_eq!(item["binary"], true);
@@ -2365,7 +2450,8 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
             "scm",
             json!({"method":"refresh","providerId":"root"}),
         ),
-    );
+    )
+    .await;
     let before = client.requests.lock().unwrap().len();
     for group in ["changes", "staged"] {
         execute(
@@ -2376,7 +2462,7 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
                 "scm",
                 json!({"method":"open","providerId":"root","resourceId":format!("{group}:image.bin"),"options":{"pinned":false}}),
             ),
-        );
+        ).await;
         let baseline = execute(
             supervisor,
             client,
@@ -2385,7 +2471,7 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
                 "scm",
                 json!({"method":"quickDiff","providerId":"root","resource":url::Url::from_file_path(client.root.join("image.bin")).unwrap().to_string()}),
             ),
-        );
+        ).await;
         assert!(baseline.is_null());
     }
     {
@@ -2420,7 +2506,7 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
                 "scm",
                 json!({"method":"open","providerId":"root","resourceId":format!("{group}:image.bin"),"options":{"pinned":false},"openComparisons":open_comparisons}),
             ),
-        );
+        ).await;
     }
     assert_eq!(
         client.requests.lock().unwrap().len(),
@@ -2450,7 +2536,7 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
             "scm",
             json!({"method":"quickDiff","providerId":"root","resource":url::Url::from_file_path(client.root.join("image.bin")).unwrap().to_string()}),
         ),
-    );
+    ).await;
     assert!(baseline.is_null());
     client.conflict_comparison.store(true, Ordering::Release);
     client.revision.fetch_add(1, Ordering::Relaxed);
@@ -2462,7 +2548,8 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
             "execute",
             json!({"arguments":[]}),
         ),
-    );
+    )
+    .await;
     {
         let requests = client.editor_requests.lock().unwrap();
         let input = &requests
@@ -2494,5 +2581,6 @@ fn verify_binary_comparisons(supervisor: &host::ExtensionHostSupervisor, client:
             "scm",
             json!({"method":"refresh","providerId":"root"}),
         ),
-    );
+    )
+    .await;
 }

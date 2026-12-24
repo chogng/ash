@@ -62,7 +62,7 @@ pub(crate) enum RootSelectionAction {
     Add,
 }
 
-pub(crate) fn execute<T>(
+pub(crate) async fn execute<T>(
     client: &mut AppServerClient<T>,
     workspace: &Path,
     session_id: Option<&SessionId>,
@@ -75,9 +75,9 @@ where
         Command::OpenRoots => {
             let session_id =
                 session_id.ok_or("Start or resume a session before viewing Project folders")?;
-            let project = match current_project(client, workspace, Some(session_id))? {
+            let project = match current_project(client, workspace, Some(session_id)).await? {
                 Some(project) => project,
-                None => create_project(client, workspace, session_id)?,
+                None => create_project(client, workspace, session_id).await?,
             };
             Ok(Event::RootsOpened(root_choices(&project, workspace)?))
         }
@@ -88,23 +88,25 @@ where
                 .list_session_dirs(SessionDirListParams {
                     session_id: session_id.clone(),
                 })
+                .await
                 .map_err(|error| error.to_string())?;
             Ok(Event::AddRootOpened(dirs::project_choices(
                 session_id, result,
             )))
         }
         Command::AddRoot { request_id, path } => {
-            let result = session_id
-                .ok_or_else(|| {
-                    "Start or resume a session before adding a Project folder".to_owned()
-                })
-                .and_then(|session_id| add_root(client, workspace, session_id, path));
+            let result = match session_id.ok_or_else(|| {
+                "Start or resume a session before adding a Project folder".to_owned()
+            }) {
+                Ok(session_id) => add_root(client, workspace, session_id, path).await,
+                Err(error) => Err(error),
+            };
             Ok(Event::AddRootFinished { request_id, result })
         }
     }
 }
 
-fn current_project<T>(
+async fn current_project<T>(
     client: &mut AppServerClient<T>,
     workspace: &Path,
     session_id: Option<&SessionId>,
@@ -113,7 +115,10 @@ where
     T: JsonRpcTransport,
 {
     let workspace = canonical_workspace(workspace)?;
-    let summaries = client.list_projects().map_err(|error| error.to_string())?;
+    let summaries = client
+        .list_projects()
+        .await
+        .map_err(|error| error.to_string())?;
     let mut matches = Vec::new();
     for summary in summaries.projects {
         if summary.status != ProjectStatusDto::Active {
@@ -124,6 +129,7 @@ where
                 project_id: summary.project_id,
                 scope: None,
             })
+            .await
             .map_err(|error| error.to_string())?
             .project;
         if project
@@ -150,7 +156,7 @@ where
     Err("This workspace belongs to multiple Projects; choose one from Dashboard first".into())
 }
 
-fn add_root<T>(
+async fn add_root<T>(
     client: &mut AppServerClient<T>,
     workspace: &Path,
     session_id: &SessionId,
@@ -165,12 +171,13 @@ where
             path,
             permissions: Vec::new(),
         })
+        .await
         .map_err(|error| error.to_string())?;
-    let target_id = dir_id(client, &target.path)?;
+    let target_id = dir_id(client, &target.path).await?;
     let canonical_path = target.path.clone();
-    let mut project = match current_project(client, workspace, Some(session_id))? {
+    let mut project = match current_project(client, workspace, Some(session_id)).await? {
         Some(project) => project,
-        None => create_project(client, workspace, session_id)?,
+        None => create_project(client, workspace, session_id).await?,
     };
     if !project.session_ids.contains(session_id) {
         project = client
@@ -180,6 +187,7 @@ where
                 expected_revision: project.revision,
                 session_id: session_id.clone(),
             })
+            .await
             .map_err(|error| error.to_string())?
             .project;
     }
@@ -195,6 +203,7 @@ where
                 name: path_name(&canonical_path),
                 purpose: "Project folder".into(),
             })
+            .await
             .map_err(|error| error.to_string())?;
     }
     let choices = dirs::project_choices(
@@ -211,7 +220,7 @@ where
     })
 }
 
-fn create_project<T>(
+async fn create_project<T>(
     client: &mut AppServerClient<T>,
     workspace: &Path,
     session_id: &SessionId,
@@ -225,8 +234,9 @@ where
             path: workspace.to_path_buf(),
             permissions: Vec::new(),
         })
+        .await
         .map_err(|error| error.to_string())?;
-    let workspace_dir_id = dir_id(client, &workspace_dir.path)?;
+    let workspace_dir_id = dir_id(client, &workspace_dir.path).await?;
     let project_id = ProjectId::new(format!(
         "project-{}",
         workspace_dir_id
@@ -237,6 +247,7 @@ where
     .map_err(|error| error.to_string())?;
     let existing = client
         .list_projects()
+        .await
         .map_err(|error| error.to_string())?
         .projects
         .into_iter()
@@ -247,6 +258,7 @@ where
                 project_id,
                 scope: None,
             })
+            .await
             .map_err(|error| error.to_string())?
             .project
     } else {
@@ -262,6 +274,7 @@ where
                 description: String::new(),
                 scope: Some(ProjectScopeDto::Code),
             })
+            .await
             .map_err(|error| error.to_string())?
             .project
     };
@@ -280,13 +293,17 @@ where
                 name: path_name(workspace),
                 purpose: "Primary workspace".into(),
             })
+            .await
             .map_err(|error| error.to_string())?
             .project;
     }
     Ok(project)
 }
 
-fn dir_id<T>(client: &mut AppServerClient<T>, path: &Path) -> Result<ash_file_access::DirId, String>
+async fn dir_id<T>(
+    client: &mut AppServerClient<T>,
+    path: &Path,
+) -> Result<ash_file_access::DirId, String>
 where
     T: JsonRpcTransport,
 {
@@ -294,6 +311,7 @@ where
         .read_directory_grants(DirectoryGrantsReadParams {
             path: path.to_path_buf(),
         })
+        .await
         .map(|result| result.dir)
         .map_err(|error| error.to_string())
 }

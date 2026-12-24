@@ -1,7 +1,6 @@
 use super::*;
 use ash_chatgpt::ChatGptAuthManagement;
 use ash_client::ClientResponse;
-use ash_client::OperationStreamSink;
 use ash_secrets::MemorySecretStore;
 use ash_secrets::SecretKey;
 use ash_secrets::SecretValue;
@@ -17,38 +16,44 @@ struct Transport {
 }
 
 impl OperationClient for Transport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        if self.reject.load(Ordering::SeqCst) {
-            return Ok(ClientResponse::new(401, Vec::new(), Vec::new()));
-        }
-        assert_eq!(request.url(), "https://api.openai.com/v1/models");
-        Ok(ClientResponse::new(
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.requests.lock().unwrap().push(request.clone());
+                    if self.reject.load(Ordering::SeqCst) {
+                        return Ok(ClientResponse::new(401, Vec::new(), Vec::new()));
+                    }
+                    let body = json!({"id":"isolated", "status":"completed", "output":[{"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":"isolated", "annotations":[]}]}], "usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}});
+                    sink.emit(
+                        format!(
+                            "data: {}\n\n",
+                            json!({"type":"response.completed", "response":body})
+                        )
+                        .as_bytes(),
+                    )?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    self.requests.lock().unwrap().push(request.clone());
+                    if self.reject.load(Ordering::SeqCst) {
+                        return Ok(ClientResponse::new(401, Vec::new(), Vec::new()));
+                    }
+                    assert_eq!(request.url(), "https://api.openai.com/v1/models");
+                    Ok(ClientResponse::new(
             200,
             Vec::new(),
             br#"{"models":[{"slug":"gpt-5.6-luna","display_name":"Luna","visibility":"list"}]}"#
                 .to_vec(),
         ))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        if self.reject.load(Ordering::SeqCst) {
-            return Ok(ClientResponse::new(401, Vec::new(), Vec::new()));
-        }
-        let body = json!({"id":"isolated", "status":"completed", "output":[{"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":"isolated", "annotations":[]}]}], "usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}});
-        sink.emit(
-            format!(
-                "data: {}\n\n",
-                json!({"type":"response.completed", "response":body})
-            )
-            .as_bytes(),
-        )?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+            }
+        })
     }
 }
 
@@ -118,9 +123,10 @@ impl Fixture {
         })).unwrap()).unwrap();
     }
 
-    fn preferred(&self) -> String {
+    async fn preferred(&self) -> String {
         self.runtime
             .preferred_connections(&BTreeMap::new())
+            .await
             .unwrap()[&ProviderId::new("openai").unwrap()]
             .connection
             .to_string()
@@ -135,8 +141,8 @@ fn plan_key() -> SecretKey {
     SecretKey::new("provider/chatgpt-plan/registrations-v1").unwrap()
 }
 
-#[test]
-fn automatic_priority_uses_ready_codex_then_ash_then_api_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_priority_uses_ready_codex_then_ash_then_api_key() {
     let fixture = Fixture::new();
     fixture
         .runtime
@@ -148,13 +154,13 @@ fn automatic_priority_uses_ready_codex_then_ash_then_api_key() {
             b"platform-key".to_vec(),
         )
         .unwrap();
-    assert_eq!(fixture.preferred(), "openai");
+    assert_eq!(fixture.preferred().await, "openai");
     fixture.save_plan("ash-account");
-    assert_eq!(fixture.preferred(), "chatgpt-plan");
+    assert_eq!(fixture.preferred().await, "chatgpt-plan");
     fixture.save_local("codex-user", 4_000_000_000);
-    assert_eq!(fixture.preferred(), "chatgpt-subscription");
+    assert_eq!(fixture.preferred().await, "chatgpt-subscription");
     fixture.save_local("codex-user", 1);
-    assert_eq!(fixture.preferred(), "chatgpt-plan");
+    assert_eq!(fixture.preferred().await, "chatgpt-plan");
     fixture.save_local("codex-user", 4_000_000_000);
     fixture
         .local
@@ -162,16 +168,17 @@ fn automatic_priority_uses_ready_codex_then_ash_then_api_key() {
             provider: "chatgpt-subscription".into(),
             account_id: "workspace".into(),
         })
+        .await
         .unwrap();
-    assert_eq!(fixture.preferred(), "chatgpt-plan");
+    assert_eq!(fixture.preferred().await, "chatgpt-plan");
     assert!(fixture.directory.path().join("auth.json").exists());
     fixture.secrets.delete(&plan_key()).unwrap();
-    assert_eq!(fixture.preferred(), "openai");
+    assert_eq!(fixture.preferred().await, "openai");
     assert!(fixture.transport.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn unreadable_connection_does_not_block_the_other_login() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unreadable_connection_does_not_block_the_other_login() {
     let fixture = Fixture::new();
     fixture.save_plan("ash-account");
     std::fs::write(
@@ -179,7 +186,7 @@ fn unreadable_connection_does_not_block_the_other_login() {
         b"broken Codex credential",
     )
     .unwrap();
-    assert_eq!(fixture.preferred(), "chatgpt-plan");
+    assert_eq!(fixture.preferred().await, "chatgpt-plan");
     fixture.save_local("codex-user", 4_000_000_000);
     fixture
         .secrets
@@ -188,22 +195,23 @@ fn unreadable_connection_does_not_block_the_other_login() {
             &SecretValue::new(b"broken Ash credential".to_vec()),
         )
         .unwrap();
-    assert_eq!(fixture.preferred(), "chatgpt-subscription");
+    assert_eq!(fixture.preferred().await, "chatgpt-subscription");
 }
 
-#[test]
-fn both_connections_reject_a_switch_between_identity_and_token_resolution() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn both_connections_reject_a_switch_between_identity_and_token_resolution() {
     let fixture = Fixture::new();
     fixture.save_plan("account-a");
     fixture.save_local("user-a", 4_000_000_000);
     let plan = ProviderTarget::ChatGptPlan(fixture.plan.clone());
     let local = ProviderTarget::ChatGpt(fixture.local.clone());
-    let plan_identity = plan.identity().unwrap();
-    let local_identity = local.identity().unwrap();
+    let plan_identity = plan.identity().await.unwrap();
+    let local_identity = local.identity().await.unwrap();
     fixture.save_plan("account-b");
     fixture.save_local("user-b", 4_000_000_000);
     assert!(
         plan.resolve()
+            .await
             .unwrap()
             .ensure_account(&plan_identity)
             .is_err()
@@ -211,6 +219,7 @@ fn both_connections_reject_a_switch_between_identity_and_token_resolution() {
     assert!(
         local
             .resolve()
+            .await
             .unwrap()
             .ensure_account(&local_identity)
             .is_err()
@@ -218,8 +227,8 @@ fn both_connections_reject_a_switch_between_identity_and_token_resolution() {
     assert!(fixture.transport.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn explicit_ash_connection_and_bound_requests_keep_their_destination() {
+#[tokio::test]
+async fn explicit_ash_connection_and_bound_requests_keep_their_destination() {
     let fixture = Fixture::new();
     fixture.save_plan("ash-account");
     let model = fixture
@@ -231,15 +240,27 @@ fn explicit_ash_connection_and_bound_requests_keep_their_destination() {
                 ModelId::new("gpt-5.6-luna").unwrap(),
             ),
         )
+        .await
         .unwrap();
     fixture.save_local("codex-user", 4_000_000_000);
-    assert_eq!(fixture.preferred(), "chatgpt-subscription");
+    assert_eq!(fixture.preferred().await, "chatgpt-subscription");
     let mut request = ModelRequest::text("hello");
     request.reasoning = Some(ash_protocol::ReasoningConfig {
         effort: ash_protocol::ReasoningEffort::Low,
         summary: false,
     });
-    assert_eq!(model.invoke(&request).unwrap().text(), "isolated");
+    assert_eq!(
+        model
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .unwrap()
+            .text(),
+        "isolated"
+    );
     let requests = fixture.transport.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].url(), "https://api.openai.com/v1/responses");
@@ -257,7 +278,16 @@ fn explicit_ash_connection_and_bound_requests_keep_their_destination() {
     );
     drop(requests);
     fixture.transport.reject.store(true, Ordering::SeqCst);
-    assert!(model.invoke(&request).is_err());
+    assert!(
+        model
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .is_err()
+    );
     let requests = fixture.transport.requests.lock().unwrap();
     assert_eq!(
         requests.len(),
@@ -279,11 +309,13 @@ async fn discovery_scopes_and_credentials_are_isolated_between_connections() {
     let plan = fixture
         .runtime
         .catalog_binding(&connection_config("chatgpt-plan"))
+        .await
         .unwrap()
         .unwrap();
     let local = fixture
         .runtime
         .catalog_binding(&connection_config("chatgpt-subscription"))
+        .await
         .unwrap()
         .unwrap();
     assert_ne!(plan.scope(), local.scope());

@@ -16,13 +16,20 @@ pub struct HookExecutionEvent {
     pub dir: std::path::PathBuf,
 }
 
+/// Keeps an admitted write active through completion, including cancellation or unwinding.
+pub trait HookExecutionGuard: Send {}
+
 /// Host observer for assigning Hook process writes to the matching Turn.
+#[async_trait::async_trait]
 pub trait HookExecutionObserver: Send + Sync {
-    fn will_execute(&self, _: &HookExecutionEvent) -> Result<(), CoreError> {
-        Ok(())
+    async fn will_execute(
+        &self,
+        _: &HookExecutionEvent,
+    ) -> Result<Option<Box<dyn HookExecutionGuard>>, CoreError> {
+        Ok(None)
     }
 
-    fn did_finish(&self, _: &HookExecutionEvent) {}
+    async fn did_finish(&self, _: &HookExecutionEvent) {}
 }
 
 pub struct NoHookExecutionObserver;
@@ -75,14 +82,24 @@ pub struct HookRunEvidence {
     pub stderr_truncated: bool,
 }
 
-/// Commits Hook observations without taking ownership of Hook execution or Git snapshots.
-pub trait HookRunObserver: Send + Sync {
-    fn updated(
-        &self,
-        scope: &HookEventScope,
-        run: &ash_protocol::HookRunRecord,
-        evidence: Option<&HookRunEvidence>,
+/// A recorded Hook start. Dropping the completion without a result closes it as cancelled.
+#[async_trait::async_trait]
+pub trait HookRunCompletion: Send {
+    async fn finish(
+        self: Box<Self>,
+        run: ash_protocol::HookRunRecord,
+        evidence: HookRunEvidence,
     ) -> Result<(), CoreError>;
+}
+
+/// Commits the start before execution. Operations without a durable history return no completion.
+#[async_trait::async_trait]
+pub trait HookRunObserver: Send + Sync {
+    async fn start(
+        self: std::sync::Arc<Self>,
+        scope: HookEventScope,
+        run: ash_protocol::HookRunRecord,
+    ) -> Result<Option<Box<dyn HookRunCompletion>>, CoreError>;
 }
 
 /// One Ash lifecycle event emitted by the owner of the corresponding state transition.
@@ -133,23 +150,24 @@ pub struct TurnCompletedHookRequest {
 /// identity and event ordering, enforce policy before process start, bound input and output, and
 /// observe the supplied cancellation token. A `before_tool` denial is returned as a typed decision
 /// so Core can persist model-visible Tool feedback without turning it into a failed Turn.
+#[async_trait::async_trait]
 pub trait HookService: Send + Sync {
     /// Whether an event currently has any enabled declaration.
     fn has_enabled_event(&self, event: HookEvent) -> bool;
 
-    fn event(
+    async fn event(
         &self,
         request: &HookEventRequest,
         cancellation: &CancellationToken,
     ) -> Result<HookEventDecision, CoreError>;
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         request: &BeforeToolHookRequest,
         cancellation: &CancellationToken,
     ) -> Result<BeforeToolHookDecision, CoreError>;
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         request: &AfterToolHookRequest,
         cancellation: &CancellationToken,
@@ -158,7 +176,7 @@ pub trait HookService: Send + Sync {
     /// Runs best-effort work after the durable completion commit.
     ///
     /// Callers must not reopen or rewrite the completed Turn when this method fails.
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         request: &TurnCompletedHookRequest,
         cancellation: &CancellationToken,

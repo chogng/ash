@@ -42,27 +42,31 @@ fn lightweight_effort_uses_the_explicit_choice_or_a_supported_low_cost_level() {
 
 struct Candidates(Vec<ModelCatalogEntry>);
 
+#[async_trait::async_trait]
 impl ModelCatalog for Candidates {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, ModelPreferencesError> {
         unreachable!()
     }
-    fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
+    async fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
         Ok(self.0.clone())
     }
-    fn lightweight_candidates(&self, _: &ProviderId) -> Result<Vec<ModelCatalogEntry>, CoreError> {
+    async fn lightweight_candidates(
+        &self,
+        _: &ProviderId,
+    ) -> Result<Vec<ModelCatalogEntry>, CoreError> {
         Ok(self.0.clone())
     }
-    fn current_access(&self, model: &ModelRef) -> Result<ModelAccess, CoreError> {
+    async fn current_access(&self, model: &ModelRef) -> Result<ModelAccess, CoreError> {
         Ok(if model.model.as_str() == "locked" {
             ModelAccess::Unknown
         } else {
             ModelAccess::ApiKey
         })
     }
-    fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
         Ok(None)
     }
 }
@@ -74,29 +78,38 @@ fn choice(id: &str) -> TaskModelSelection {
     }
 }
 
-#[test]
-fn explicit_task_models_survive_an_empty_catalog_without_affecting_other_tasks() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_task_models_survive_an_empty_catalog_without_affecting_other_tasks() {
     let mut config = ResolvedConfig::from(&ash_config::UserConfigDocument::default());
     let conversation = entry("other", "main").model;
-    let select = |task: LightweightTask, config: &ResolvedConfig| {
+    let select = async |task: LightweightTask, config: &ResolvedConfig| {
         task.selection(config, &UnavailableModelCatalog, &conversation)
+            .await
     };
-    assert!(select(LightweightTask::ActivityTitle, &config).is_none());
+    assert!(
+        select(LightweightTask::ActivityTitle, &config)
+            .await
+            .is_none()
+    );
     config.thread_title_model = Some(choice("title"));
     config.thread_recap_model = Some(choice("recap"));
     assert_eq!(
-        select(LightweightTask::ThreadTitle, &config),
+        select(LightweightTask::ThreadTitle, &config).await,
         Some(choice("title"))
     );
-    assert!(select(LightweightTask::ActivityTitle, &config).is_none());
+    assert!(
+        select(LightweightTask::ActivityTitle, &config)
+            .await
+            .is_none()
+    );
     assert_eq!(
-        select(LightweightTask::ThreadRecap, &config),
+        select(LightweightTask::ThreadRecap, &config).await,
         Some(choice("recap"))
     );
 }
 
-#[test]
-fn activity_title_auto_uses_only_overrides_for_the_conversation_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activity_title_auto_uses_only_overrides_for_the_conversation_provider() {
     let main = entry("custom", "main").model;
     let mut small = entry("custom", "small");
     small.supported_reasoning_efforts = [ReasoningEffort::None, ReasoningEffort::Low]
@@ -112,13 +125,14 @@ fn activity_title_auto_uses_only_overrides_for_the_conversation_provider() {
             model: ModelId::new("unrelated").unwrap(),
         },
     );
-    let select = |config: &ResolvedConfig| {
+    let select = async |config: &ResolvedConfig| {
         LightweightTask::ActivityTitle
             .selection(config, &catalog, &main)
+            .await
             .unwrap()
     };
     assert_eq!(
-        select(&config),
+        select(&config).await,
         TaskModelSelection {
             model: choice("small").model,
             reasoning_effort: Some(ReasoningEffort::Low),
@@ -132,27 +146,30 @@ fn activity_title_auto_uses_only_overrides_for_the_conversation_provider() {
     );
     config.activity_title.reasoning_effort = ReasoningEffort::Minimal;
     assert_eq!(
-        select(&config),
+        select(&config).await,
         TaskModelSelection {
             model: choice("scoped").model,
             reasoning_effort: Some(ReasoningEffort::Minimal),
         }
     );
     assert_eq!(
-        LightweightTask::ThreadTitle.selection(&config, &catalog, &main),
+        LightweightTask::ThreadTitle
+            .selection(&config, &catalog, &main)
+            .await,
         Some(choice("session-title"))
     );
     assert_eq!(
         LightweightTask::ThreadRecap
             .selection(&config, &catalog, &main)
+            .await
             .unwrap()
             .model,
         choice("small").model
     );
 }
 
-#[test]
-fn activity_title_override_cannot_change_the_resolved_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activity_title_override_cannot_change_the_resolved_connection() {
     let routed = |name: &str, connection: &str| {
         let mut item = entry("custom", name);
         item.source = Some(ModelCatalogSource {
@@ -174,20 +191,22 @@ fn activity_title_override_cannot_change_the_resolved_connection() {
     assert!(
         LightweightTask::ActivityTitle
             .selection(&config, &catalog, &main.model)
+            .await
             .is_none()
     );
     catalog.0[1] = routed("scoped", "first");
     assert_eq!(
         LightweightTask::ActivityTitle
             .selection(&config, &catalog, &main.model)
+            .await
             .unwrap()
             .model,
         choice("scoped").model
     );
 }
 
-#[test]
-fn activity_title_off_and_current_bypass_automatic_selection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activity_title_off_and_current_bypass_automatic_selection() {
     let mut main = entry("custom", "main");
     main.supported_reasoning_efforts = [
         ReasoningEffort::Minimal,
@@ -199,8 +218,10 @@ fn activity_title_off_and_current_bypass_automatic_selection() {
     .collect();
     let catalog = Candidates(vec![entry("custom", "small"), main.clone()]);
     let mut config = ResolvedConfig::default();
-    let select = |config: &ResolvedConfig| {
-        LightweightTask::ActivityTitle.selection(config, &catalog, &main.model)
+    let select = async |config: &ResolvedConfig| {
+        LightweightTask::ActivityTitle
+            .selection(config, &catalog, &main.model)
+            .await
     };
     config.activity_title.providers.insert(
         main.model.provider.clone(),
@@ -209,26 +230,26 @@ fn activity_title_off_and_current_bypass_automatic_selection() {
         },
     );
     config.activity_title.mode = ActivityTitleMode::Off;
-    assert!(select(&config).is_none());
+    assert!(select(&config).await.is_none());
     config.activity_title.mode = ActivityTitleMode::Current;
     assert_eq!(
-        select(&config),
+        select(&config).await,
         Some(TaskModelSelection {
             model: main.model.clone(),
             reasoning_effort: Some(ReasoningEffort::Low),
         })
     );
     config.activity_title.reasoning_effort = ReasoningEffort::High;
-    assert_eq!(select(&config), Some(choice("main")));
+    assert_eq!(select(&config).await, Some(choice("main")));
     config.activity_title.reasoning_effort = ReasoningEffort::Max;
     assert_eq!(
-        select(&config).unwrap().reasoning_effort,
+        select(&config).await.unwrap().reasoning_effort,
         Some(ReasoningEffort::Minimal)
     );
 }
 
-#[test]
-fn activity_title_skips_effort_for_models_without_reasoning() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activity_title_skips_effort_for_models_without_reasoning() {
     let mut small = entry("custom", "small");
     small.capabilities.reasoning = ash_protocol::CapabilitySupport::Unsupported;
     let selected = LightweightTask::ActivityTitle
@@ -237,12 +258,13 @@ fn activity_title_skips_effort_for_models_without_reasoning() {
             &Candidates(vec![small]),
             &choice("main").model,
         )
+        .await
         .unwrap();
     assert_eq!(selected.reasoning_effort, None);
 }
 
-#[test]
-fn automatic_stays_on_provider_and_skips_retiring_undiscovered_or_locked_candidates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_stays_on_provider_and_skips_retiring_undiscovered_or_locked_candidates() {
     let mut retiring = entry("custom", "retiring");
     retiring.retirement = Some(ash_protocol::ModelRetirement {
         shutdown_date: None,
@@ -264,9 +286,16 @@ fn automatic_stays_on_provider_and_skips_retiring_undiscovered_or_locked_candida
         LightweightTask::ThreadRecap,
     ];
     for task in tasks {
-        assert!(task.selection(&config, &catalog, &conversation).is_none());
+        assert!(
+            task.selection(&config, &catalog, &conversation)
+                .await
+                .is_none()
+        );
         assert_eq!(
-            task.selection(&config, &catalog, &other).unwrap().model,
+            task.selection(&config, &catalog, &other)
+                .await
+                .unwrap()
+                .model,
             entry("other", "small").model
         );
     }
@@ -276,6 +305,7 @@ fn automatic_stays_on_provider_and_skips_retiring_undiscovered_or_locked_candida
     for task in tasks {
         assert_eq!(
             task.selection(&config, &catalog, &conversation)
+                .await
                 .unwrap()
                 .model,
             choice("first").model

@@ -66,11 +66,6 @@ impl CancellationToken {
         }
     }
 
-    /// Waits for caller cancellation or the host deadline, then returns its typed error.
-    pub fn wait_for_cancellation(&self) -> ExtensionError {
-        async_io::block_on(self.cancelled())
-    }
-
     /// Resolves when the host cancels the invocation or its deadline expires.
     pub async fn cancelled(&self) -> ExtensionError {
         loop {
@@ -83,14 +78,7 @@ impl CancellationToken {
                 .deadline
                 .duration_since(SystemTime::now())
                 .unwrap_or_default();
-            let mut timer = std::pin::pin!(async_io::Timer::after(remaining));
-            std::future::poll_fn(|cx| {
-                if changed.as_mut().poll(cx).is_ready() {
-                    return std::task::Poll::Ready(());
-                }
-                timer.as_mut().poll(cx).map(|_| ())
-            })
-            .await;
+            let _ = tokio::time::timeout(remaining, changed.as_mut()).await;
         }
     }
 

@@ -25,7 +25,6 @@ use core_api::ThreadWorktreeBinder;
 use core_api::ThreadWorktreeBindingRequest;
 use std::path::Path;
 use std::time::Duration;
-use tokio_util::context::RuntimeExt as _;
 
 enum Assignment {
     Individual,
@@ -37,10 +36,10 @@ impl AppServer {
     // Resolve the project only on first dispatch. Retries, continuations and host
     // restarts use the committed run, even after the roster or project changes.
     async fn symphony_assignment(&self, job: &Job) -> Result<Assignment, String> {
-        let Some(project_id) = &job.project_id else {
+        let Some(project_id) = job.project_id.clone() else {
             return Ok(Assignment::Individual);
         };
-        let teams = self.teams.as_ref().ok_or("Team service is unavailable")?;
+        let teams = self.teams.clone().ok_or("Team service is unavailable")?;
         if let Some((_, run)) = teams
             .read_run_command(&command("team", &job.id, 0)?)
             .await
@@ -56,7 +55,7 @@ impl AppServer {
             .clone()
             .map(ash_symphony::project_catalog::Catalog)
             .ok_or("Symphony project catalog is unavailable")?
-            .read(project_id)
+            .read(&project_id)
             .map_err(|error| error.to_string())?;
         if project.archived {
             return Err("The Symphony project is archived".into());
@@ -80,7 +79,7 @@ impl AppServer {
         Ok(Assignment::Start(team))
     }
 
-    pub(crate) fn cleanup_terminal_symphony(
+    pub(crate) async fn cleanup_terminal_symphony(
         &self,
         workflow: &ash_symphony::Workflow,
         issues: &[ash_symphony::Issue],
@@ -112,13 +111,16 @@ impl AppServer {
                 continue;
             }
             cancellation.check().map_err(|error| error.to_string())?;
-            if let Err(error) = self.symphony_hook_at(
-                &directory,
-                workflow,
-                "before_remove",
-                workflow.hooks.before_remove.as_deref(),
-                cancellation,
-            ) {
+            if let Err(error) = self
+                .symphony_hook_at(
+                    &directory,
+                    workflow,
+                    "before_remove",
+                    workflow.hooks.before_remove.as_deref(),
+                    cancellation,
+                )
+                .await
+            {
                 eprintln!(
                     "Symphony startup before_remove issue={} error={error}",
                     issue.identifier
@@ -158,7 +160,10 @@ impl AppServer {
         if let Some(thread) = &job.thread_id
             && runtime.binding(thread).is_some()
         {
-            if let Err(error) = self.symphony_hook(thread, job, "before_remove", cancellation) {
+            if let Err(error) = self
+                .symphony_hook(thread, job, "before_remove", cancellation)
+                .await
+            {
                 eprintln!(
                     "Symphony before_remove issue={} error={error}",
                     job.issue.identifier
@@ -171,13 +176,16 @@ impl AppServer {
                 let workflow = store
                     .workflow(&job.workflow_id)
                     .map_err(|error| error.to_string())?;
-                if let Err(error) = self.symphony_hook_at(
-                    &directory,
-                    &workflow,
-                    "before_remove",
-                    workflow.hooks.before_remove.as_deref(),
-                    cancellation,
-                ) {
+                if let Err(error) = self
+                    .symphony_hook_at(
+                        &directory,
+                        &workflow,
+                        "before_remove",
+                        workflow.hooks.before_remove.as_deref(),
+                        cancellation,
+                    )
+                    .await
+                {
                     eprintln!(
                         "Symphony before_remove issue={} error={error}",
                         job.issue.identifier
@@ -236,15 +244,12 @@ impl AppServer {
         }
         let client = self
             .github_client(cancellation)
+            .await
             .map_err(|e| e.to_string())?;
-        let runtime = super::request_dispatch::runtime().map_err(|e| e.to_string())?;
-        let automations = self
-            .automation_processor
-            .store()
-            .map(|store| store.list())
-            .transpose()
-            .map_err(|e| e.to_string())?
-            .unwrap_or_default();
+        let automations = match self.automation_processor.store() {
+            Some(store) => store.list().await.map_err(|e| e.to_string())?,
+            None => Vec::new(),
+        };
         let mut result = Review::Detached;
         for link in &references {
             let (repository, number, _, artifact, _) = link;
@@ -268,17 +273,16 @@ impl AppServer {
                 result = Review::Waiting;
                 continue;
             }
-            let feedback = runtime
-                .wrap(async {
-                    tokio::time::timeout(
-                        Duration::from_secs(30),
-                        client.pull_request_feedback(repository, *number),
-                    )
-                    .await
-                })
+            let feedback = async {
+                tokio::time::timeout(
+                    Duration::from_secs(30),
+                    client.pull_request_feedback(repository, *number),
+                )
                 .await
-                .map_err(|_| "PR review timed out".to_owned())?
-                .map_err(|e| e.to_string())?;
+            }
+            .await
+            .map_err(|_| "PR review timed out".to_owned())?
+            .map_err(|e| e.to_string())?;
             match feedback {
                 github::PullRequestFollowUp::Closed => continue,
                 github::PullRequestFollowUp::Failed { head, context } => {
@@ -300,7 +304,10 @@ impl AppServer {
                         .map_or_else(|| !job.handled_review(&key), |expected| key == expected)
                         && links().await?.contains(link)
                     {
-                        client.validate_authorization().map_err(|e| e.to_string())?;
+                        client
+                            .validate_authorization()
+                            .await
+                            .map_err(|e| e.to_string())?;
                         return Ok(Review::Changes { key, context });
                     }
                 }
@@ -409,7 +416,7 @@ impl AppServer {
                                 .members
                                 .get(&team.coordinator_id)
                                 .ok_or("Symphony team lead is missing")?;
-                            let agent = match self.resolve_root_agent(&lead.role) {
+                            let agent = match self.resolve_root_agent(&lead.role).await {
                                 Ok(agent) => agent,
                                 Err(error) => {
                                     observed.status = SymphonyTaskStatus::Retrying;
@@ -548,20 +555,17 @@ impl AppServer {
                 }
             }
             if !invocation.prepared {
-                let prepared = (|| {
+                let prepared = async {
                     if !job.setup_done
                         && job.workspace_root.is_none()
                         && matches!(binder.workspace, DispatchWorkspace::Worktree)
                     {
-                        self.symphony_hook(
-                            &snapshot.thread_id,
-                            &job,
-                            "after_create",
-                            cancellation,
-                        )?;
+                        self.symphony_hook(&snapshot.thread_id, &job, "after_create", cancellation)
+                            .await?;
                     }
                     if !job.worker_prepared {
-                        self.symphony_hook(&snapshot.thread_id, &job, "before_run", cancellation)?;
+                        self.symphony_hook(&snapshot.thread_id, &job, "before_run", cancellation)
+                            .await?;
                     }
                     store
                         .prepared(
@@ -570,10 +574,12 @@ impl AppServer {
                             snapshot.thread_id.clone(),
                         )
                         .map_err(|error| error.to_string())
-                })();
+                }
+                .await;
                 if let Err(error) = prepared {
-                    let _ =
-                        self.symphony_hook(&snapshot.thread_id, &job, "after_run", cancellation);
+                    let _ = self
+                        .symphony_hook(&snapshot.thread_id, &job, "after_run", cancellation)
+                        .await;
                     observed.status = SymphonyTaskStatus::Retrying;
                     observed.error = Some(error);
                     return Ok(observed);
@@ -599,10 +605,12 @@ impl AppServer {
                 let current = self
                     .model_catalog
                     .configured_default()
+                    .await
                     .map_err(|error| error.to_string())?;
                 let matching: Vec<_> = self
                     .model_catalog
                     .list()
+                    .await
                     .map_err(|error| error.to_string())?
                     .into_iter()
                     .filter(|entry| entry.model.model.as_str() == model)
@@ -801,8 +809,9 @@ impl AppServer {
             }
             if (observed.status != SymphonyTaskStatus::Pending
                 || completed_job.desired != SymphonyControl::Run)
-                && let Err(error) =
-                    self.symphony_hook(&snapshot.thread_id, &job, "after_run", cancellation)
+                && let Err(error) = self
+                    .symphony_hook(&snapshot.thread_id, &job, "after_run", cancellation)
+                    .await
             {
                 // Upstream cleanup hooks log failures without changing the worker outcome.
                 eprintln!(
@@ -837,7 +846,7 @@ impl AppServer {
         Ok(observed)
     }
 
-    fn symphony_hook(
+    async fn symphony_hook(
         &self,
         thread: &ash_protocol::ThreadId,
         job: &Job,
@@ -867,9 +876,10 @@ impl AppServer {
             .and_then(|runtime| runtime.binding(thread))
             .ok_or("Symphony requires an isolated Thread directory for hooks")?;
         self.symphony_hook_at(binding.dir(), &workflow, name, script, cancellation)
+            .await
     }
 
-    fn symphony_hook_at(
+    async fn symphony_hook_at(
         &self,
         directory: &std::path::Path,
         workflow: &ash_symphony::Workflow,
@@ -907,6 +917,7 @@ impl AppServer {
                 Duration::from_millis(workflow.hooks.timeout_ms.unwrap_or(60_000)),
                 cancellation,
             )
+            .await
             .map_err(|error| error.to_string())?;
         if output.exit_code != Some(0) {
             return Err(format!("Symphony {name} hook exited unsuccessfully"));
@@ -995,13 +1006,16 @@ impl SymphonyBinder<'_> {
             .prepare_directory(root, &workspace_key(&self.job.issue.identifier))
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
         if created
-            && let Err(error) = self.server.symphony_hook_at(
-                &directory,
-                self.workflow,
-                "after_create",
-                self.workflow.hooks.after_create.as_deref(),
-                self.cancellation,
-            )
+            && let Err(error) = self
+                .server
+                .symphony_hook_at(
+                    &directory,
+                    self.workflow,
+                    "after_create",
+                    self.workflow.hooks.after_create.as_deref(),
+                    self.cancellation,
+                )
+                .await
         {
             let _ = runtime
                 .dirs
@@ -1011,8 +1025,8 @@ impl SymphonyBinder<'_> {
         }
         let binding = runtime
             .dirs
-            .runtime
-            .wrap(runtime.dirs.worktrees.adopt_directory(
+            .worktrees
+            .adopt_directory(
                 root,
                 &directory,
                 &runtime.dirs.root,
@@ -1020,7 +1034,7 @@ impl SymphonyBinder<'_> {
                 &worktree::ManagedDirOwner::Thread {
                     thread_id: thread.to_string(),
                 },
-            ))
+            )
             .await
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
         self.server

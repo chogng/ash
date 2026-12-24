@@ -971,12 +971,12 @@ fn stale_observations_cannot_restart_an_issue_waiting_for_review() {
     );
 }
 
-#[test]
-fn shutdown_cancels_and_joins_tracker_and_execution_io() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_cancels_and_joins_tracker_and_execution_io() {
     struct Waiting {
         started: std::sync::mpsc::Sender<&'static str>,
     }
-    #[async_trait::async_trait(?Send)]
+    #[async_trait::async_trait]
     impl crate::Executor for Waiting {
         async fn review(
             &self,
@@ -1040,7 +1040,12 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
         )
         .unwrap();
     let (started, events) = std::sync::mpsc::channel();
-    let runtime = crate::Runtime::start(store, std::sync::Arc::new(Waiting { started })).unwrap();
+    let runtime = crate::Runtime::start(
+        &tokio::runtime::Handle::current(),
+        store,
+        std::sync::Arc::new(Waiting { started }),
+    )
+    .unwrap();
     let mut observed = vec![
         events
             .recv_timeout(std::time::Duration::from_secs(2))
@@ -1052,7 +1057,7 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
     observed.sort();
     assert_eq!(observed, ["execution", "poll"]);
     let before = std::time::Instant::now();
-    drop(runtime);
+    runtime.shutdown().await;
     assert!(before.elapsed() < std::time::Duration::from_secs(1));
 }
 
@@ -1531,15 +1536,15 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
     assert!(requested.poll_due(&requested.plans[&workflow.id], 201));
 }
 
-#[test]
-fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
     use ash_async_utils::CancellationToken;
     use std::sync::Arc;
     use std::sync::mpsc;
     use std::time::Duration;
 
     struct Repository(mpsc::Sender<crate::Job>);
-    #[async_trait::async_trait(?Send)]
+    #[async_trait::async_trait]
     impl crate::Executor for Repository {
         async fn review(
             &self,
@@ -1605,10 +1610,15 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
 
     let store = Arc::new(Store::open(&path).unwrap());
     let (sender, receiver) = mpsc::channel();
-    let runtime = crate::Runtime::start(store.clone(), Arc::new(Repository(sender))).unwrap();
+    let runtime = crate::Runtime::start(
+        &tokio::runtime::Handle::current(),
+        store.clone(),
+        Arc::new(Repository(sender)),
+    )
+    .unwrap();
     let job = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
     let repair = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
-    drop(runtime);
+    runtime.shutdown().await;
     assert_eq!(repair.id, job.id);
     assert_eq!(repair.attempt, job.attempt + 1);
     assert_eq!(repair.rework_key(), Some("revision-1"));
@@ -1624,8 +1634,8 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
     assert_eq!(store.jobs().unwrap().len(), 1);
 }
 
-#[test]
-fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart() {
     use ash_async_utils::CancellationToken;
     use std::sync::Arc;
     use std::sync::mpsc;
@@ -1635,7 +1645,7 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         dispatched: mpsc::Sender<crate::Job>,
         changed: mpsc::Sender<()>,
     }
-    #[async_trait::async_trait(?Send)]
+    #[async_trait::async_trait]
     impl crate::Executor for Uncertain {
         async fn review(
             &self,
@@ -1691,7 +1701,12 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         dispatched,
         changed,
     });
-    let runtime = crate::Runtime::start(store.clone(), executor.clone()).unwrap();
+    let runtime = crate::Runtime::start(
+        &tokio::runtime::Handle::current(),
+        store.clone(),
+        executor.clone(),
+    )
+    .unwrap();
     let timeout = Duration::from_secs(3);
     let first = attempts.recv_timeout(timeout).unwrap();
     notifications.recv_timeout(timeout).unwrap(); // Reservation.
@@ -1700,12 +1715,13 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         store.job(&id).unwrap().error.as_deref(),
         Some("delivery uncertain")
     );
-    drop(runtime);
+    runtime.shutdown().await;
     assert!(attempts.try_recv().is_err());
 
-    let runtime = crate::Runtime::start(store, executor).unwrap();
+    let runtime =
+        crate::Runtime::start(&tokio::runtime::Handle::current(), store, executor).unwrap();
     let replay = attempts.recv_timeout(timeout).unwrap();
-    drop(runtime);
+    runtime.shutdown().await;
     assert_eq!(replay.id, id);
     assert_eq!(replay.attempt, first.attempt);
     assert_eq!(replay.turn_number, first.turn_number);

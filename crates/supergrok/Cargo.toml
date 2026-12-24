@@ -11,6 +11,8 @@ name = "supergrok"
 path = "src/lib.rs"
 
 [dependencies]
+tokio = { workspace = true, features = ["rt", "time", "macros", "sync"] }
+async-trait.workspace = true
 backend-client = { workspace = true }
 chrono = { workspace = true }
 fs2 = { workspace = true }
@@ -28,6 +30,7 @@ ash-login = { workspace = true }
 ash-secrets = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tempfile = { workspace = true }
 
 [lints]

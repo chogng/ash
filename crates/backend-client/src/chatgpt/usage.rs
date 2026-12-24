@@ -30,51 +30,57 @@ pub enum ResetCreditSelection<'a> {
 }
 
 impl Client<'_> {
-    pub fn read_rate_limits(
+    pub async fn read_rate_limits(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<RateLimits, RequestError> {
-        Ok(self.read_rate_limit_status(cancellation)?.usage)
+        Ok(self.read_rate_limit_status(cancellation).await?.usage)
     }
 
-    pub fn read_rate_limit_status(
+    pub async fn read_rate_limit_status(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<RateLimitStatus, RequestError> {
         let response = self
             .http
-            .get(self.endpoint(&["usage"])?, &[], cancellation)?;
+            .get(self.endpoint(&["usage"])?, &[], cancellation)
+            .await?;
         Ok(status(response))
     }
 
     /// Only clients that implement Reserve may opt in; passive readers use the ordinary method.
-    pub fn read_rate_limits_with_reserve(
+    pub async fn read_rate_limits_with_reserve(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<RateLimitStatus, RequestError> {
-        let response = self.http.get(
-            self.endpoint(&["usage"])?,
-            &[HttpHeader::new("x-openai-codex-luna-reserve", "1")],
-            cancellation,
-        )?;
+        let response = self
+            .http
+            .get(
+                self.endpoint(&["usage"])?,
+                &[HttpHeader::new("x-openai-codex-luna-reserve", "1")],
+                cancellation,
+            )
+            .await?;
         Ok(status(response))
     }
 
-    pub fn list_reset_credits(
+    pub async fn list_reset_credits(
         &self,
         cancellation: &CancellationToken,
     ) -> Result<ResetCredits, RequestError> {
-        self.http.get(
-            self.endpoint(&["rate-limit-reset-credits"])?,
-            &[],
-            cancellation,
-        )
+        self.http
+            .get(
+                self.endpoint(&["rate-limit-reset-credits"])?,
+                &[],
+                cancellation,
+            )
+            .await
     }
 
     /// Uses an existing reset credit without purchasing credits.
     /// The caller owns approval and retains the same request ID for retries.
     /// Cancellation after dispatch does not establish whether the server consumed the credit.
-    pub fn consume_reset_credit(
+    pub async fn consume_reset_credit(
         &self,
         request_id: &str,
         credit: ResetCreditSelection<'_>,
@@ -87,14 +93,16 @@ impl Client<'_> {
         if request_id.trim().is_empty() || credit_id.is_some_and(|id| id.trim().is_empty()) {
             return Err(RequestError::InvalidRequest);
         }
-        self.http.post(
-            self.endpoint(&["rate-limit-reset-credits", "consume"])?,
-            &RedeemRequest {
-                redeem_request_id: request_id,
-                credit_id,
-            },
-            cancellation,
-        )
+        self.http
+            .post(
+                self.endpoint(&["rate-limit-reset-credits", "consume"])?,
+                &RedeemRequest {
+                    redeem_request_id: request_id,
+                    credit_id,
+                },
+                cancellation,
+            )
+            .await
     }
 }
 

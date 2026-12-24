@@ -6,16 +6,25 @@ struct Client {
     status: u16,
 }
 impl OperationClient for Client {
-    fn execute(
-        &self,
-        request: &ClientRequest,
-    ) -> Result<client::ClientResponse, client::ClientError> {
-        self.calls.lock().unwrap().push(request.clone());
-        Ok(client::ClientResponse::new(
-            self.status,
-            vec![],
-            br#"{"mime_type":"image/png","base64":"AA==","revised_prompt":"edited"}"#.to_vec(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a client::ClientRequest,
+        _: &'a client::CancellationToken,
+        sink: Option<&'a mut dyn client::OperationStreamSink>,
+    ) -> client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.calls.lock().unwrap().push(request.clone());
+            Ok(client::ClientResponse::new(
+                self.status,
+                vec![],
+                br#"{"mime_type":"image/png","base64":"AA==","revised_prompt":"edited"}"#.to_vec(),
+            ))
+        })
     }
 }
 #[test]

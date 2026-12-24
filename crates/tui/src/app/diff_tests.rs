@@ -88,7 +88,7 @@ struct Rpc {
 }
 
 impl JsonRpcTransport for Rpc {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: Value = serde_json::from_str(request).unwrap();
         let reply = self.replies.pop_front().expect("unexpected RPC");
         self.requests.lock().unwrap().push(json!({
@@ -122,13 +122,13 @@ fn select_second_file(app: &mut App) -> diff::Command {
     read
 }
 
-#[test]
-fn diff_file_list_is_scoped_to_the_active_thread() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diff_file_list_is_scoped_to_the_active_thread() {
     let mut app = app();
     let (mut client, requests) = client(vec![json!({"result":summary()})]);
     let (load, origin) = open(&mut app);
     assert!(render(&app, 80, 24).contains("Loading…"));
-    app.update_from_origin(origin, diff::execute(&mut client, load));
+    app.update_from_origin(origin, diff::execute(&mut client, load).await);
     assert_eq!(
         *requests.lock().unwrap(),
         vec![json!({
@@ -141,8 +141,8 @@ fn diff_file_list_is_scoped_to_the_active_thread() {
     crate::tui_assert_snapshot!(app = &app; "diff_files", screen);
 }
 
-#[test]
-fn diff_uses_the_right_sidebar_on_wide_screens_and_keeps_the_chat_visible() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diff_uses_the_right_sidebar_on_wide_screens_and_keeps_the_chat_visible() {
     let mut app = app();
     let (mut client, _) = client(vec![
         json!({"result":summary()}),
@@ -158,7 +158,7 @@ fn diff_uses_the_right_sidebar_on_wide_screens_and_keeps_the_chat_visible() {
     assert!(chat.input.width < normal_width);
     assert!(chat.session.transcript.right() <= chat.input.right() + 2);
     assert!(super::fullscreen::layout(&app, narrow).input.width > chat.input.width);
-    app.update_from_origin(origin, diff::execute(&mut client, load));
+    app.update_from_origin(origin, diff::execute(&mut client, load).await);
 
     let files = render(&app, area.width, area.height);
     let file_row = files
@@ -174,7 +174,7 @@ fn diff_uses_the_right_sidebar_on_wide_screens_and_keeps_the_chat_visible() {
     let Some(AppCommand::Diff(read)) = app.handle_key_in_area(key(KeyCode::Enter), area) else {
         panic!("selecting a sidebar row must request that file");
     };
-    app.update_from_origin(origin, diff::execute(&mut client, read));
+    app.update_from_origin(origin, diff::execute(&mut client, read).await);
     let patch = render(&app, area.width, area.height);
     assert!(patch.contains("+ let value_9 = 90;"));
     assert!(patch.contains("Expand 5 unchanged lines"));
@@ -195,17 +195,17 @@ fn diff_uses_the_right_sidebar_on_wide_screens_and_keeps_the_chat_visible() {
     );
 }
 
-#[test]
-fn diff_opens_folds_and_returns_to_the_selected_file() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diff_opens_folds_and_returns_to_the_selected_file() {
     let mut app = app();
     let (mut client, requests) = client(vec![
         json!({"result":summary()}),
         json!({"result":changed_file()}),
     ]);
     let (load, origin) = open(&mut app);
-    app.update_from_origin(origin, diff::execute(&mut client, load));
+    app.update_from_origin(origin, diff::execute(&mut client, load).await);
     let read = select_second_file(&mut app);
-    app.update_from_origin(origin, diff::execute(&mut client, read));
+    app.update_from_origin(origin, diff::execute(&mut client, read).await);
     assert_eq!(
         requests.lock().unwrap()[1],
         json!({
@@ -239,8 +239,8 @@ fn diff_opens_folds_and_returns_to_the_selected_file() {
     crate::tui_assert_snapshot!(app = &app; "diff_folded", screen);
 }
 
-#[test]
-fn diff_ignores_closed_requests_and_loads_the_new_thread() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diff_ignores_closed_requests_and_loads_the_new_thread() {
     let mut app = app();
     let (mut client, requests) = client(vec![
         json!({"result":summary()}),
@@ -248,11 +248,11 @@ fn diff_ignores_closed_requests_and_loads_the_new_thread() {
     ]);
     let (load, closed) = open(&mut app);
     app.handle_key(key(KeyCode::Esc));
-    app.update_from_origin(closed, diff::execute(&mut client, load));
+    app.update_from_origin(closed, diff::execute(&mut client, load).await);
     assert!(app.command_panel().is_none());
     switch(&mut app, "session-b", "thread-b");
     let (load, origin) = open(&mut app);
-    app.update_from_origin(origin, diff::execute(&mut client, load));
+    app.update_from_origin(origin, diff::execute(&mut client, load).await);
     assert_eq!(
         requests.lock().unwrap()[1]["params"],
         json!({"sessionId":"session-b","threadId":"thread-b"})
@@ -261,8 +261,8 @@ fn diff_ignores_closed_requests_and_loads_the_new_thread() {
     assert!(!matches!(app.command_panel(), Some(CommandPanel::Diff(_))));
 }
 
-#[test]
-fn diff_localizes_a_stale_revision_without_refreshing_from_git() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diff_localizes_a_stale_revision_without_refreshing_from_git() {
     let mut app = app();
     let mut settings = TerminalSettings::default();
     settings.set_language(Language::Chinese);
@@ -272,16 +272,16 @@ fn diff_localizes_a_stale_revision_without_refreshing_from_git() {
         json!({"error":{"code":-32081,"message":"TurnChangesRevisionConflict"}}),
     ]);
     let (load, origin) = open(&mut app);
-    app.update_from_origin(origin, diff::execute(&mut client, load));
+    app.update_from_origin(origin, diff::execute(&mut client, load).await);
     assert!(render(&app, 80, 24).contains("── 差异 "));
     let read = select_second_file(&mut app);
-    app.update_from_origin(origin, diff::execute(&mut client, read));
+    app.update_from_origin(origin, diff::execute(&mut client, read).await);
     assert!(render(&app, 80, 24).contains("重新运行 /diff"));
     assert_eq!(requests.lock().unwrap().len(), 2);
 }
 
-#[test]
-fn diff_does_not_display_partial_or_binary_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diff_does_not_display_partial_or_binary_text() {
     for (binary, truncated, notice) in [
         (true, false, "Binary file."),
         (false, true, "File is too large"),
@@ -295,9 +295,9 @@ fn diff_does_not_display_partial_or_binary_text() {
             }}),
         ]);
         let (load, origin) = open(&mut app);
-        app.update_from_origin(origin, diff::execute(&mut client, load));
+        app.update_from_origin(origin, diff::execute(&mut client, load).await);
         let read = select_second_file(&mut app);
-        app.update_from_origin(origin, diff::execute(&mut client, read));
+        app.update_from_origin(origin, diff::execute(&mut client, read).await);
         let screen = render(&app, 80, 24);
         assert!(screen.contains(notice), "{screen}");
         assert!(!screen.contains("partial modified"), "{screen}");

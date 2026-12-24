@@ -164,10 +164,7 @@ impl MemoryTool {
         thread_id: &protocol::ThreadId,
         cancellation: &async_utils::CancellationToken,
     ) -> Result<serde_json::Value, memories::MemoryError> {
-        let provider = self.extension.scopes.clone();
-        let session = session_id.clone();
-        let thread = thread_id.clone();
-        let scopes = blocking::unblock(move || provider.scopes(&session, &thread)).await?;
+        let scopes = self.extension.scopes.scopes(session_id, thread_id).await?;
         let cancellation = cancellation.clone();
         let memories = self.extension.memories.clone();
         match request {

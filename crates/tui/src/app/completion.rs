@@ -81,7 +81,7 @@ pub(super) struct ProductCommandCompletion {
     switched: Option<(ThreadSubscription, ThreadSwitch)>,
 }
 
-pub(super) fn finish_product_command_request(
+pub(super) async fn finish_product_command_request(
     client: &mut AppServerRequestHandle,
     subscription: Option<ThreadSubscription>,
     output: ProductCommandOutput,
@@ -95,6 +95,7 @@ pub(super) fn finish_product_command_request(
             Some(mut subscription) => {
                 let switch = subscription
                     .switch(client, conversation.session_id(), conversation.thread_id())
+                    .await
                     .map_err(subscription_error)?;
                 (subscription, switch)
             }
@@ -104,6 +105,7 @@ pub(super) fn finish_product_command_request(
                     conversation.session_id(),
                     conversation.thread_id(),
                 )
+                .await
                 .map_err(subscription_error)?;
                 (
                     subscription,

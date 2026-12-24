@@ -531,8 +531,8 @@ fn terminal_shortcuts_preserve_the_draft_when_adjusting_effort() {
     process.quit();
 }
 
-#[test]
-fn inline_submitted_message_appears_once_while_working_and_after_completion() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inline_submitted_message_appears_once_while_working_and_after_completion() {
     let fixture = Fixture::new();
     let gate = Gate::new();
     let server = ScenarioServer::start([
@@ -545,12 +545,12 @@ fn inline_submitted_message_appears_once_while_working_and_after_completion() {
     let mut process = TuiProcess::start_in_vscode(&fixture, &[], LARGE_SIZE);
     process.wait_for_stable_screen("Manual");
     assert!(
-        fixture.sessions().is_empty(),
+        fixture.sessions().await.is_empty(),
         "opening the TUI must leave the startup draft unsaved"
     );
     process.submit("start conversation");
     process.wait_for_stable_screen("SETUP-DONE");
-    assert_eq!(fixture.sessions().len(), 1);
+    assert_eq!(fixture.sessions().await.len(), 1);
     process.submit("rebase");
     gate.wait_until_reached();
     process.wait_for_screen("REBASE-IN-PROGRESS");
@@ -946,8 +946,8 @@ fn input_top_row(process: &TuiProcess) -> usize {
     top
 }
 
-#[test]
-fn actual_tui_pty_streams_utf8_resizes_exits_and_resumes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_pty_streams_utf8_resizes_exits_and_resumes() {
     let fixture = Fixture::new();
     let server = ScenarioServer::start([HttpResponse::streaming(["PTY lifecycle reply"], None)]);
     fixture.write_config(&server.base_url());
@@ -963,9 +963,9 @@ fn actual_tui_pty_streams_utf8_resizes_exits_and_resumes() {
     eprintln!("PTY lifecycle: closing first process");
     process.quit();
     eprintln!("PTY lifecycle: reading persisted session");
-    let (session, thread) = fixture.only_thread();
+    let (session, thread) = fixture.only_thread().await;
     assert_eq!(
-        fixture.sessions()[0].access,
+        fixture.sessions().await[0].access,
         ash_protocol::SessionAccess::Workspace
     );
     eprintln!("PTY lifecycle: starting resumed process");
@@ -1096,8 +1096,8 @@ fn actual_tui_sandbox_process_details_show_enforcement() {
     process.quit();
 }
 
-#[test]
-fn actual_tui_process_streams_queues_resizes_and_resumes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_process_streams_queues_resizes_and_resumes() {
     let fixture = Fixture::new();
     let first_gate = Gate::new();
     let server = ScenarioServer::start([
@@ -1138,7 +1138,7 @@ fn actual_tui_process_streams_queues_resizes_and_resumes() {
     process.assert_snapshot("real/07-lifecycle/00-resized");
     process.quit();
 
-    let (session_id, thread_id) = fixture.only_thread();
+    let (session_id, thread_id) = fixture.only_thread().await;
     let args = ["resume", session_id.as_str(), thread_id.as_str()];
     let mut resumed = TuiProcess::start(&fixture, &args, LARGE_SIZE);
     resumed.wait_for_stable_screen("第二轮排队消息已经执行。");
@@ -1269,14 +1269,14 @@ fn actual_tui_streaming_queue_drains_while_provider_waits_and_input_continues() 
     process.quit();
 }
 
-#[test]
-fn actual_tui_home_creates_only_the_submitted_session_and_resumes_it() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_home_creates_only_the_submitted_session_and_resumes_it() {
     let fixture = Fixture::new();
     let server = ScenarioServer::start([HttpResponse::streaming(["HOME-SESSION-REPLY"], None)]);
     fixture.write_config(&server.base_url());
     let mut process = TuiProcess::start_in_vscode(&fixture, &[], LARGE_SIZE);
     process.wait_for_stable_screen("Resume session");
-    assert!(fixture.sessions().is_empty());
+    assert!(fixture.sessions().await.is_empty());
     assert_eq!(server.request_count(), 0);
     process.submit("/config");
     process.wait_for_stable_screen("Screen mode");
@@ -1286,13 +1286,13 @@ fn actual_tui_home_creates_only_the_submitted_session_and_resumes_it() {
     process.wait_for_stable_screen("Session status");
     process.escape();
     process.wait_for_stable_screen("? for shortcuts");
-    assert!(fixture.sessions().is_empty());
+    assert!(fixture.sessions().await.is_empty());
     process.resize(SMALL_SIZE);
     process.wait_for_stable_screen("? for shortcuts");
     process.submit("HOME-TASK 中文");
     process.wait_for_stable_screen("HOME-SESSION-REPLY");
     assert_eq!(server.request_count(), 1);
-    let (session, thread) = fixture.only_thread();
+    let (session, thread) = fixture.only_thread().await;
     process.submit("/home");
     process.wait_for_stable_screen("Resume session");
     process.escape();
@@ -1308,8 +1308,8 @@ fn actual_tui_home_creates_only_the_submitted_session_and_resumes_it() {
     resumed.quit();
 }
 
-#[test]
-fn actual_tui_opens_a_worktree_before_starting_a_new_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_opens_a_worktree_before_starting_a_new_session() {
     let fixture = Fixture::new();
     for args in [
         vec!["init", "--quiet", "--initial-branch=main"],
@@ -1341,11 +1341,11 @@ fn actual_tui_opens_a_worktree_before_starting_a_new_session() {
     process.type_text("topic");
     process.enter();
     process.wait_for_stable_screen("Worktree created. Enter to open it.");
-    assert!(fixture.sessions().is_empty());
+    assert!(fixture.sessions().await.is_empty());
     assert_eq!(server.request_count(), 0);
     process.enter();
     wait_for_workspace_home(&mut process, "detached@");
-    assert!(fixture.sessions().is_empty());
+    assert!(fixture.sessions().await.is_empty());
     assert_eq!(server.request_count(), 0);
 
     process.type_text("WORKTREE-TASK");
@@ -1353,7 +1353,7 @@ fn actual_tui_opens_a_worktree_before_starting_a_new_session() {
     process.enter();
     process.wait_for_stable_screen("WORKTREE-SESSION-REPLY");
     assert_eq!(server.request_count(), 1);
-    assert_eq!(fixture.sessions().len(), 1);
+    assert_eq!(fixture.sessions().await.len(), 1);
 
     process.submit("/home");
     process.wait_for_stable_screen("Resume session");
@@ -1365,7 +1365,7 @@ fn actual_tui_opens_a_worktree_before_starting_a_new_session() {
     process.enter();
     process.enter();
     wait_for_workspace_home(&mut process, "main");
-    assert_eq!(fixture.sessions().len(), 1);
+    assert_eq!(fixture.sessions().await.len(), 1);
     assert_eq!(server.request_count(), 1);
     process.quit();
 }

@@ -1,7 +1,6 @@
 use std::env;
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use ash_app_server_client::AppServerSession;
@@ -12,16 +11,16 @@ use ash_app_server_protocol::protocol::common::ClientInfo;
 use crate::reconnect;
 use crate::reconnect::Failure;
 
-pub(super) fn run(dir_root: PathBuf, profile_root: PathBuf) -> Result<(), String> {
-    run_entry(dir_root, profile_root, Entry::New)
+pub(super) async fn run(dir_root: PathBuf, profile_root: PathBuf) -> Result<(), String> {
+    run_entry(dir_root, profile_root, Entry::New).await
 }
 
-pub(super) fn resume(
+pub(super) async fn resume(
     dir_root: PathBuf,
     profile_root: PathBuf,
     recovery: ash_tui::TuiRecoveryState,
 ) -> Result<(), String> {
-    run_entry(dir_root, profile_root, Entry::Resume(recovery))
+    run_entry(dir_root, profile_root, Entry::Resume(recovery)).await
 }
 
 enum Entry {
@@ -29,7 +28,11 @@ enum Entry {
     Resume(ash_tui::TuiRecoveryState),
 }
 
-fn run_entry(mut dir_root: PathBuf, profile_root: PathBuf, entry: Entry) -> Result<(), String> {
+async fn run_entry(
+    mut dir_root: PathBuf,
+    profile_root: PathBuf,
+    entry: Entry,
+) -> Result<(), String> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err("interactive mode requires a TTY; use `ash ask` or `ash exec` instead".into());
     }
@@ -39,7 +42,7 @@ fn run_entry(mut dir_root: PathBuf, profile_root: PathBuf, entry: Entry) -> Resu
     // Keep that generation available through worktree switches and reconnections.
     let _runtime_lease = ash_package_store::acquire_package_lease_for_executable(&executable)
         .map_err(|error| format!("could not lease App Server daemon: {error}"))?;
-    let mut session = connect_or_reconnect(&executable, &dir_root, &profile_root)?;
+    let mut session = connect_or_reconnect(&executable, &dir_root, &profile_root).await?;
     let announcement = crate::announcement::start()?;
     let (updater, notices) = match crate::update::AutomaticUpdater::start(session.client()) {
         Some((updater, notices)) => (Some(updater), Some(notices)),
@@ -77,14 +80,17 @@ fn run_entry(mut dir_root: PathBuf, profile_root: PathBuf, entry: Entry) -> Resu
         if start_empty {
             options = options.with_empty_start();
         }
-        match ash_tui::run(session, options).map_err(|error| error.to_string())? {
+        match ash_tui::run(session, options)
+            .await
+            .map_err(|error| error.to_string())?
+        {
             ash_tui::TuiExit::UserRequested | ash_tui::TuiExit::TerminationRequested => {
                 return Ok(());
             }
             ash_tui::TuiExit::OpenWorkspace { path } => {
                 dir_root = std::fs::canonicalize(path)
                     .map_err(|error| format!("could not open worktree: {error}"))?;
-                session = connect_or_reconnect(&executable, &dir_root, &profile_root)?;
+                session = connect_or_reconnect(&executable, &dir_root, &profile_root).await?;
                 if let Some(updater) = &updater {
                     updater.replace_client(session.client());
                 }
@@ -102,19 +108,18 @@ fn run_entry(mut dir_root: PathBuf, profile_root: PathBuf, entry: Entry) -> Resu
                 let reconnect_executable = executable.clone();
                 let reconnect_dir = dir_root.clone();
                 let reconnect_profile = profile_root.clone();
-                let Some(ready) = reconnect::interactive(
+                let Some(ready) = ash_tui::wait_for_reconnect(
+                    reconnect(
+                        &reconnect_executable,
+                        &reconnect_dir,
+                        &reconnect_profile,
+                        &reason,
+                        true,
+                    ),
                     next_recovery.as_ref(),
                     &next_drafts,
-                    move |cancelled| {
-                        reconnect(
-                            &reconnect_executable,
-                            &reconnect_dir,
-                            &reconnect_profile,
-                            &reason,
-                            Some(cancelled),
-                        )
-                    },
                 )
+                .await
                 .map_err(|error| {
                     reconnect::recovery_error(error, &recovery_command(next_recovery.as_ref()))
                 })?
@@ -156,7 +161,7 @@ fn recovery_command(recovery: Option<&ash_tui::TuiRecoveryState>) -> Vec<String>
     ]
 }
 
-fn connect(
+async fn connect(
     executable: &std::path::Path,
     dir_root: &std::path::Path,
     profile_root: &std::path::Path,
@@ -173,41 +178,48 @@ fn connect(
         },
         ash_tui::client_capabilities(),
     )
+    .await
 }
 
-fn connect_or_reconnect(
+async fn connect_or_reconnect(
     executable: &std::path::Path,
     dir_root: &std::path::Path,
     profile_root: &std::path::Path,
 ) -> Result<AppServerSession, String> {
-    match connect(executable, dir_root, profile_root) {
-        Err(ClientError::ServerShuttingDown) => reconnect(
-            executable,
-            dir_root,
-            profile_root,
-            &ClientError::ServerShuttingDown.to_string(),
-            None,
-        ),
+    match connect(executable, dir_root, profile_root).await {
+        Err(ClientError::ServerShuttingDown) => {
+            reconnect(
+                executable,
+                dir_root,
+                profile_root,
+                &ClientError::ServerShuttingDown.to_string(),
+                false,
+            )
+            .await
+        }
         result => result.map_err(|error| error.to_string()),
     }
 }
 
-fn reconnect(
+async fn reconnect(
     executable: &std::path::Path,
     dir_root: &std::path::Path,
     profile_root: &std::path::Path,
     initial_reason: &str,
-    cancelled: Option<&Receiver<()>>,
+    interactive: bool,
 ) -> Result<AppServerSession, String> {
     let started = Instant::now();
     reconnect::retry(
         "Local App Server",
         initial_reason,
-        || connect(executable, dir_root, profile_root).map_err(classify_error),
-        |delay| reconnect::wait(delay, cancelled),
+        async || {
+            connect(executable, dir_root, profile_root)
+                .await
+                .map_err(classify_error)
+        },
         || started.elapsed(),
         |attempt, delay| {
-            if cancelled.is_none() {
+            if !interactive {
                 eprintln!(
                     "Reconnecting to Local App Server (attempt {attempt}, retrying in {} ms)...",
                     delay.as_millis()
@@ -215,6 +227,7 @@ fn reconnect(
             }
         },
     )
+    .await
 }
 
 fn classify_error(error: ClientError) -> Failure {

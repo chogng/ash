@@ -20,13 +20,18 @@ impl Command {
     }
 }
 
-pub(crate) fn execute<T>(client: &mut AppServerClient<T>, command: Command) -> Result<Event, String>
+pub(crate) async fn execute<T>(
+    client: &mut AppServerClient<T>,
+    command: Command,
+) -> Result<Event, String>
 where
     T: JsonRpcTransport,
 {
     match command {
-        Command::OpenLineEditor => read_status_line(client).map(Event::LineEditorOpened),
-        Command::EditLine(edit) => set_status_line(client, edit).map(Event::LineEditorUpdated),
+        Command::OpenLineEditor => read_status_line(client).await.map(Event::LineEditorOpened),
+        Command::EditLine(edit) => set_status_line(client, edit)
+            .await
+            .map(Event::LineEditorUpdated),
     }
 }
 
@@ -42,26 +47,32 @@ pub(crate) struct StatusLineEditorUpdate {
     pub(crate) choices: StatusLineChoices,
 }
 
-pub(crate) fn read_status_line<T>(
+pub(crate) async fn read_status_line<T>(
     client: &mut AppServerClient<T>,
 ) -> Result<StatusLineEditorUpdate, String>
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     let settings = crate::config::TuiSettings::from_tui(&config.tui)?.status_line;
     let choices = list_selection(&settings, config.revision);
     Ok(StatusLineEditorUpdate { settings, choices })
 }
 
-pub(crate) fn set_status_line<T>(
+pub(crate) async fn set_status_line<T>(
     client: &mut AppServerClient<T>,
     edit: StatusLineEdit,
 ) -> Result<StatusLineEditorUpdate, String>
 where
     T: JsonRpcTransport,
 {
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     if config.revision != edit.expected_revision {
         return Err(
             "configuration changed after the status-line editor opened; reopen /statusline and try again"
@@ -98,9 +109,13 @@ where
             gui: Patch::Missing,
             tui: Patch::Value(tui),
         })
+        .await
         .map_err(|error| error.to_string())?;
 
-    let config = client.read_config().map_err(|error| error.to_string())?;
+    let config = client
+        .read_config()
+        .await
+        .map_err(|error| error.to_string())?;
     let settings = crate::config::TuiSettings::from_tui(&config.tui)?.status_line;
     let choices = list_selection(&settings, config.revision);
     Ok(StatusLineEditorUpdate { settings, choices })

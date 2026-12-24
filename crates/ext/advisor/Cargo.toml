@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+async-trait.workspace = true
 agent-roles = { workspace = true }
 core-api = { workspace = true }
 ash-core = { workspace = true }

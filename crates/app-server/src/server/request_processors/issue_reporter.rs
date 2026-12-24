@@ -55,7 +55,7 @@ impl<'a> IssueReporterRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn issue_reporter_search(
+    pub(super) async fn issue_reporter_search(
         &self,
         params: &Value,
         cancellation: &CancellationToken,
@@ -64,6 +64,7 @@ impl<'a> IssueReporterRequestProcessor<'a> {
         let issues = self
             .reporter()?
             .search(&params.title, cancellation)
+            .await
             .map_err(reporter_error)?;
         result(&IssueReporterSearchResult {
             issues: issues.into_iter().map(issue).collect(),
@@ -89,7 +90,7 @@ impl<'a> IssueReporterRequestProcessor<'a> {
         result(&IssueReporterCancelResult { status })
     }
 
-    pub(super) fn issue_reporter_submit(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn issue_reporter_submit(&self, params: &Value) -> Result<Value, RpcError> {
         let params: IssueReporterSubmitParams = decode(params)?;
         let processor = self
             .github_processor
@@ -98,6 +99,7 @@ impl<'a> IssueReporterRequestProcessor<'a> {
         result(&issue(
             self.reporter()?
                 .submit(processor.credentials(), &params.title, &params.body)
+                .await
                 .map_err(reporter_error)?,
         ))
     }

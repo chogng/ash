@@ -37,6 +37,7 @@ struct BudgetInner {
     limit: usize,
     state: Mutex<BudgetState>,
     changed: Condvar,
+    available: tokio::sync::Notify,
 }
 
 /// Counts the owner's capacity units: retained wire bytes for message queues, and slots
@@ -54,7 +55,9 @@ impl Drop for MessageBytes {
     fn drop(&mut self) {
         let mut state = self.budget.0.state.lock().unwrap();
         state.used -= self.bytes;
+        drop(state);
         self.budget.0.changed.notify_all();
+        self.budget.0.available.notify_waiters();
     }
 }
 
@@ -67,6 +70,7 @@ impl MessageBudget {
                 closed: false,
             }),
             changed: Condvar::new(),
+            available: tokio::sync::Notify::new(),
         }))
     }
 
@@ -106,6 +110,7 @@ impl MessageBudget {
     fn close(&self) {
         self.0.state.lock().unwrap().closed = true;
         self.0.changed.notify_all();
+        self.0.available.notify_waiters();
     }
 }
 
@@ -185,6 +190,40 @@ pub(crate) fn outbound_queue(capacity: usize) -> (OutboundSender, OutboundReceiv
 }
 
 impl OutboundSender {
+    pub(crate) async fn send_response(&self, mut message: OutgoingMessage) -> io::Result<()> {
+        let bytes = message.raw.len();
+        if bytes > self.budget.0.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Message exceeds outbound byte capacity",
+            ));
+        }
+        loop {
+            // Register before checking either limit so a dequeue or close cannot be missed.
+            let available = self.budget.0.available.notified();
+            if message.bytes.is_none() {
+                message.bytes = self.budget.try_reserve(bytes);
+                if message.bytes.is_none() {
+                    if self.budget.0.state.lock().unwrap().closed {
+                        return Err(io::ErrorKind::BrokenPipe.into());
+                    }
+                    available.await;
+                    continue;
+                }
+            }
+            match self.sender.try_send(message) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+                Err(mpsc::TrySendError::Full(pending)) => message = pending,
+            }
+            available.await;
+        }
+    }
+
+    // Native transport threads have no async context.
+
     pub(crate) fn send(&self, mut message: OutgoingMessage) -> io::Result<()> {
         message.bytes = Some(self.budget.reserve(message.raw.len())?);
         self.sender
@@ -195,13 +234,17 @@ impl OutboundSender {
 
 impl OutboundReceiver {
     pub(crate) fn recv(&self) -> Result<OutgoingMessage, mpsc::RecvError> {
-        self.receiver.recv()
+        let message = self.receiver.recv()?;
+        self.budget.0.available.notify_waiters();
+        Ok(message)
     }
     pub(crate) fn recv_timeout(
         &self,
         timeout: std::time::Duration,
     ) -> Result<OutgoingMessage, mpsc::RecvTimeoutError> {
-        self.receiver.recv_timeout(timeout)
+        let message = self.receiver.recv_timeout(timeout)?;
+        self.budget.0.available.notify_waiters();
+        Ok(message)
     }
 }
 

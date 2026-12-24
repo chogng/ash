@@ -3,15 +3,16 @@ use ash_async_utils::CancellationSource;
 use ash_login::LoginError;
 use ash_secrets::SecretValue;
 struct Credentials;
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for Credentials {
-    fn authorization(&self) -> std::result::Result<GitHubAuthorization, LoginError> {
+    async fn authorization(&self) -> std::result::Result<GitHubAuthorization, LoginError> {
         Ok(GitHubAuthorization {
             host: "github.com".into(),
             account_id: "42".into(),
             grant_id: "grant".into(),
         })
     }
-    fn token(&self, _: &GitHubAuthorization) -> std::result::Result<SecretValue, LoginError> {
+    async fn token(&self, _: &GitHubAuthorization) -> std::result::Result<SecretValue, LoginError> {
         Ok(SecretValue::new(b"token".to_vec()))
     }
 }
@@ -33,8 +34,8 @@ impl GitHubProvider for WrongReply {
         }))
     }
 }
-#[test]
-fn wrong_operation_replies_preserve_uncertainty_for_writes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wrong_operation_replies_preserve_uncertainty_for_writes() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -43,6 +44,7 @@ fn wrong_operation_replies_preserve_uncertainty_for_writes() {
         Arc::new(WrongReply),
         CancellationSource::new().token(),
     )
+    .await
     .unwrap();
     let repository = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
     runtime.block_on(async {
@@ -134,8 +136,8 @@ impl GitHubProvider for FollowUpProvider {
     }
 }
 
-#[test]
-fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -156,6 +158,7 @@ fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account()
             CancellationSource::new().token(),
             "42",
         )
+        .await
         .unwrap();
         let repository =
             Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
@@ -189,12 +192,13 @@ fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account()
             CancellationSource::new().token(),
             "other-account"
         )
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
     struct ReviewProvider {
         conflicted: bool,
         approved: bool,
@@ -245,6 +249,7 @@ fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
             }),
             CancellationSource::new().token(),
         )
+        .await
         .unwrap();
         assert_eq!(
             runtime

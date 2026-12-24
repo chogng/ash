@@ -247,12 +247,17 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
         result(&())
     }
 
-    pub(super) fn attachment_import_remote(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn attachment_import_remote(
+        &self,
+        params: &Value,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<Value, RpcError> {
         let params: AttachmentImportRemoteParams = decode(params)?;
         let attachment = self
             .threads
             .attachments()
-            .import_remote_url(&params.url)
+            .import_remote_url(&params.url, cancellation)
+            .await
             .map_err(|_| invalid_attachment_params())?;
         result(&AttachmentMaterializeResult {
             attachment: AttachmentRef::Image(attachment),

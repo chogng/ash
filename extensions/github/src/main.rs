@@ -1,4 +1,5 @@
-fn main() -> Result<(), external_ext_sdk::RuntimeError> {
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() -> Result<(), external_ext_sdk::RuntimeError> {
     external_ext_sdk::run_stdio_with_options(
         github_extension::GitHubExtension,
         external_ext_sdk::RuntimeOptions {
@@ -10,4 +11,5 @@ fn main() -> Result<(), external_ext_sdk::RuntimeError> {
             ..Default::default()
         },
     )
+    .await
 }

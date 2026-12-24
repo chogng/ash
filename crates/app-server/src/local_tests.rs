@@ -76,8 +76,8 @@ selector = { kind = "any" }
 effect = { kind = "deny", reason = "directory restriction" }
 "#;
 
-#[test]
-fn local_extension_sources_refresh_development_manifests_without_restarting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_extension_sources_refresh_development_manifests_without_restarting() {
     fn write_extension(root: &Path, name: &str, group: &str) {
         std::fs::create_dir_all(root).unwrap();
         let manifest = serde_json::json!({
@@ -139,24 +139,28 @@ fn local_extension_sources_refresh_development_manifests_without_restarting() {
             ))),
             ash_app_server_diff::compute,
         )
+        .await
+        .unwrap()
         .with_extension_roots(roots);
         if let Some(root) = publication {
             server = server.with_prepared_extension_sources(root);
         }
         let mut connection = server.connection();
         let initialized: serde_json::Value = serde_json::from_str(
-            &server.handle_json(
-                &mut connection,
-                &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-                    "clientInfo":{"name":"test","version":"1"},"capabilities":{}
-                }})
-                .to_string(),
-            ),
+            &server
+                .handle_json(
+                    &mut connection,
+                    &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                        "clientInfo":{"name":"test","version":"1"},"capabilities":{}
+                    }})
+                    .to_string(),
+                )
+                .await,
         )
         .unwrap();
         assert!(initialized.get("error").is_none(), "{initialized}");
         let mut request_id = 1;
-        let mut read_catalog = |connection: &mut ConnectionState| {
+        let mut read_catalog = async |connection: &mut ConnectionState| {
             request_id += 1;
             let response = local_call(
                 &server,
@@ -165,13 +169,14 @@ fn local_extension_sources_refresh_development_manifests_without_restarting() {
                     "jsonrpc": "2.0", "id": request_id, "method": "extensions/list",
                     "params": {"reload": "cached"}
                 }),
-            );
+            )
+            .await;
             assert!(response.get("error").is_none(), "{response}");
             response["result"].clone()
         };
-        let before = read_catalog(&mut connection);
+        let before = read_catalog(&mut connection).await;
         publish(&prepared, &second);
-        let after = read_catalog(&mut connection);
+        let after = read_catalog(&mut connection).await;
         let group = |catalog: &serde_json::Value| {
             let extensions = catalog["extensions"].as_array().unwrap();
             assert_eq!(extensions.len(), 2);
@@ -273,32 +278,38 @@ fn plugin_request(
     }
 }
 
-fn connector_count(server: &AppServer, connection: &mut ConnectionState, request_id: u64) -> usize {
+async fn connector_count(
+    server: &AppServer,
+    connection: &mut ConnectionState,
+    request_id: u64,
+) -> usize {
     let response: serde_json::Value = serde_json::from_str(
-        &server.handle_json(
-            connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "method": "connector/list",
-                "params": {}
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "method": "connector/list",
+                    "params": {}
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     response["result"]["connectors"].as_array().unwrap().len()
 }
 
-fn local_call(
+async fn local_call(
     server: &AppServer,
     connection: &mut ConnectionState,
     request: serde_json::Value,
 ) -> serde_json::Value {
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-fn wait_for_connector_count(
+async fn wait_for_connector_count(
     server: &AppServer,
     connection: &mut ConnectionState,
     expected: usize,
@@ -306,7 +317,7 @@ fn wait_for_connector_count(
 ) {
     for _ in 0..100 {
         *request_id += 1;
-        if connector_count(server, connection, *request_id) == expected {
+        if connector_count(server, connection, *request_id).await == expected {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -342,7 +353,7 @@ fn run_local_git(root: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_composition_starts_memories_with_a_legacy_profile() {
     let profile = tempfile::tempdir().unwrap();
     let state = ash_state::StateRuntime::open(profile.path()).unwrap();
@@ -367,26 +378,30 @@ async fn local_composition_starts_memories_with_a_legacy_profile() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.product_host_connection();
-    let mut call = |id, method, params| {
+    let mut call = async |id, method, params| {
         local_call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
         )
+        .await
     };
     let initialized = call(
         1,
         "initialize",
         serde_json::json!({"clientInfo": {"name": "test", "version": "1"}}),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let listed = call(
         2,
         "memory/list",
         serde_json::json!({"scope": {"type": "profile"}}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["memories"],
         serde_json::json!([]),
@@ -401,7 +416,7 @@ async fn local_composition_starts_memories_with_a_legacy_profile() {
     assert_eq!(version, 3);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_composition_starts_with_an_unsupported_memories_database() {
     let profile = tempfile::tempdir().unwrap();
     let state = ash_state::StateRuntime::open(profile.path()).unwrap();
@@ -428,6 +443,7 @@ async fn local_composition_starts_with_an_unsupported_memories_database() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.product_host_connection();
     let initialized = local_call(
@@ -436,7 +452,8 @@ async fn local_composition_starts_with_an_unsupported_memories_database() {
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "clientInfo":{"name":"test","version":"1"}
         }}),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let listed = local_call(
         &server,
@@ -444,7 +461,8 @@ async fn local_composition_starts_with_an_unsupported_memories_database() {
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"memory/list","params":{
             "scope":{"type":"profile"}
         }}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["error"]["data"]["kind"], "MemoryUnavailable",
         "{listed}"
@@ -458,8 +476,8 @@ async fn local_composition_starts_with_an_unsupported_memories_database() {
     assert_eq!(version, u32::MAX);
 }
 
-#[test]
-fn local_composition_reads_empty_subscription_accounts_before_sign_in() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_composition_reads_empty_subscription_accounts_before_sign_in() {
     let profile = tempfile::tempdir().unwrap();
     let server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -468,24 +486,27 @@ fn local_composition_reads_empty_subscription_accounts_before_sign_in() {
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     let initialized = server.handle_json(
         &mut connection,
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#,
-    );
+    ).await;
     assert!(initialized.contains("\"result\""));
 
-    let account = server.handle_json(
-        &mut connection,
-        r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}"#,
-    );
+    let account = server
+        .handle_json(
+            &mut connection,
+            r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}"#,
+        )
+        .await;
     let account: serde_json::Value = serde_json::from_str(&account).unwrap();
     assert_eq!(account["result"]["accounts"], serde_json::json!([]));
 }
 
-#[test]
-fn local_composition_starts_with_an_unreadable_glm_subscription() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_composition_starts_with_an_unreadable_glm_subscription() {
     use ash_secrets::FileSecretStore;
     use ash_secrets::SecretKey;
     use ash_secrets::SecretStore;
@@ -506,6 +527,7 @@ fn local_composition_starts_with_an_unreadable_glm_subscription() {
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     let initialized = local_call(
@@ -517,19 +539,22 @@ fn local_composition_starts_with_an_unreadable_glm_subscription() {
             "method": "initialize",
             "params": {"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some());
     let models = local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}),
-    );
+    )
+    .await;
     assert!(models.get("result").is_some());
     let providers = local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"provider/list","params":{}}),
-    );
+    )
+    .await;
     let bigmodel_plan = providers["result"]["providers"]
         .as_array()
         .unwrap()
@@ -540,8 +565,8 @@ fn local_composition_starts_with_an_unreadable_glm_subscription() {
     assert_eq!(bigmodel_plan["active"], false);
 }
 
-#[test]
-fn local_composition_reads_existing_grok_login_without_importing_it() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_composition_reads_existing_grok_login_without_importing_it() {
     let profile = tempfile::tempdir().unwrap();
     let grok_auth = profile.path().join("grok-auth.json");
     let contents = serde_json::to_vec(&serde_json::json!({
@@ -583,16 +608,21 @@ fn local_composition_reads_existing_grok_login_without_importing_it() {
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     server.handle_json(
         &mut connection,
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#,
-    );
-    let account: serde_json::Value = serde_json::from_str(&server.handle_json(
-        &mut connection,
-        r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}"#,
-    ))
+    ).await;
+    let account: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(
+                &mut connection,
+                r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{}}"#,
+            )
+            .await,
+    )
     .unwrap();
     let xai = account["result"]["accounts"]
         .as_array()
@@ -632,10 +662,14 @@ fn local_composition_reads_existing_grok_login_without_importing_it() {
             thread::yield_now();
         }
     }
-    let account: serde_json::Value = serde_json::from_str(&server.handle_json(
-        &mut connection,
-        r#"{"jsonrpc":"2.0","id":3,"method":"account/read","params":{}}"#,
-    ))
+    let account: serde_json::Value = serde_json::from_str(
+        &server
+            .handle_json(
+                &mut connection,
+                r#"{"jsonrpc":"2.0","id":3,"method":"account/read","params":{}}"#,
+            )
+            .await,
+    )
     .unwrap();
     let xai = account["result"]["accounts"]
         .as_array()
@@ -652,40 +686,53 @@ struct AccountUsageClient {
     response: Mutex<(u16, serde_json::Value)>,
     settings_response: Option<serde_json::Value>,
     requests: Mutex<Vec<ClientRequest>>,
-    during_request: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    during_request: Mutex<Option<futures::future::BoxFuture<'static, ()>>>,
 }
 
 impl OperationClient for AccountUsageClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        if request.url() == "https://chatgpt.com/backend-api/wham/usage"
-            && let Some(action) = self.during_request.lock().unwrap().take()
-        {
-            action();
-        }
-        let (status, body) = if request.url().ends_with("/settings") {
-            (
-                200,
-                self.settings_response
-                    .as_ref()
-                    .expect("unexpected Grok settings request")
-                    .clone(),
-            )
-        } else if request.url().contains("/codex/models?") {
-            (200, serde_json::json!({"models":[]}))
-        } else {
-            self.response.lock().unwrap().clone()
-        };
-        Ok(ClientResponse::new(
-            status,
-            Vec::new(),
-            serde_json::to_vec(&body).unwrap(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            if request.url() == "https://chatgpt.com/backend-api/wham/usage" {
+                let action = self.during_request.lock().unwrap().take();
+                if let Some(action) = action {
+                    action.await;
+                }
+            }
+            let (status, body) = if request.url().ends_with("/settings") {
+                (
+                    200,
+                    self.settings_response
+                        .as_ref()
+                        .expect("unexpected Grok settings request")
+                        .clone(),
+                )
+            } else if request.url().contains("/codex/models?") {
+                (200, serde_json::json!({"models":[]}))
+            } else {
+                self.response.lock().unwrap().clone()
+            };
+            Ok(ClientResponse::new(
+                status,
+                Vec::new(),
+                serde_json::to_vec(&body).unwrap(),
+            ))
+        })
     }
 }
 
-#[test]
-fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
     use base64::Engine;
     let profile = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -726,6 +773,7 @@ fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
                 .with_session_state_mode(SessionStateMode::Ephemeral),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap(),
     );
     let mut connection = server.connection();
@@ -736,9 +784,10 @@ fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"usage-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     let mut next_id = 2;
-    let mut read = |connection: &mut ConnectionState, provider: &str, account: &str| {
+    let mut read = async |connection: &mut ConnectionState, provider: &str, account: &str| {
         let id = next_id;
         next_id += 1;
         local_call(
@@ -749,17 +798,18 @@ fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
                 "params":{"provider":provider,"accountId":account}
             }),
         )
+        .await
     };
     assert_eq!(
-        read(&mut connection, "kimi", "account-1")["error"]["message"],
+        read(&mut connection, "kimi", "account-1").await["error"]["message"],
         "AccountRateLimitsUnavailable"
     );
     assert_eq!(
-        read(&mut connection, "chatgpt-subscription", "account-2")["error"]["message"],
+        read(&mut connection, "chatgpt-subscription", "account-2").await["error"]["message"],
         "AccountChanged"
     );
     assert_eq!(
-        read(&mut connection, "chatgpt-subscription", "")["error"]["message"],
+        read(&mut connection, "chatgpt-subscription", "").await["error"]["message"],
         "InvalidParams"
     );
     let usage_requests = || {
@@ -773,7 +823,7 @@ fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
             .collect::<Vec<_>>()
     };
     assert!(usage_requests().is_empty());
-    let result = read(&mut connection, "chatgpt-subscription", "account-1");
+    let result = read(&mut connection, "chatgpt-subscription", "account-1").await;
     assert_eq!(
         result["result"],
         serde_json::json!({
@@ -800,7 +850,7 @@ fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
             status,
             serde_json::json!({"private":"sensitive-upstream-body"}),
         );
-        let failed = read(&mut connection, "chatgpt-subscription", "account-1");
+        let failed = read(&mut connection, "chatgpt-subscription", "account-1").await;
         assert_eq!(failed["error"]["message"], "AccountOperationFailed");
         assert!(!failed.to_string().contains("sensitive-upstream-body"));
     }
@@ -813,23 +863,25 @@ fn local_account_rate_limits_use_the_signed_in_account_and_redact_failures() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"closing-usage-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     let closed = closing.clone();
     let host = Arc::clone(&server);
-    *client.during_request.lock().unwrap() = Some(Box::new(move || host.close_connection(closed)));
-    let cancelled = read(&mut closing, "chatgpt-subscription", "account-1");
+    *client.during_request.lock().unwrap() =
+        Some(Box::pin(async move { host.close_connection(closed).await }));
+    let cancelled = read(&mut closing, "chatgpt-subscription", "account-1").await;
     assert_eq!(cancelled["error"]["message"], "RequestCancelled");
     assert_eq!(cancelled["error"]["code"], -32800);
     std::fs::remove_file(home.path().join("auth.json")).unwrap();
     assert_eq!(
-        read(&mut connection, "chatgpt-subscription", "account-1")["error"]["message"],
+        read(&mut connection, "chatgpt-subscription", "account-1").await["error"]["message"],
         "AccountUnavailable"
     );
     assert_eq!(usage_requests().len(), 6);
 }
 
-#[test]
-fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     use base64::Engine;
 
     struct CatalogClient {
@@ -837,34 +889,46 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     }
 
     impl OperationClient for CatalogClient {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert!(
-                request
-                    .url()
-                    .starts_with("https://chatgpt.com/backend-api/codex/models?client_version="),
-                "{}",
-                request.url()
-            );
-            assert!(request.headers().iter().any(|header| {
-                header.name() == "Authorization" && header.value() == "Bearer catalog-token"
-            }));
-            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                serde_json::to_vec(&serde_json::json!({"models":[{
-                    "slug":"gpt-5.6", "display_name":"Subscription Test",
-                    "visibility":"list", "priority":4, "context_window":100000,
-                    "default_reasoning_level":"medium",
-                    "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"}]
-                }, {
-                    "slug":"gpt-6-astra", "display_name":"Newer Subscription Test",
-                    "visibility":"list", "priority":1,
-                    "default_reasoning_level":"high",
-                    "supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"}]
-                }]}))
-                .unwrap(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                assert!(
+                    request.url().starts_with(
+                        "https://chatgpt.com/backend-api/codex/models?client_version="
+                    ),
+                    "{}",
+                    request.url()
+                );
+                assert!(request.headers().iter().any(|header| {
+                    header.name() == "Authorization" && header.value() == "Bearer catalog-token"
+                }));
+                self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(ClientResponse::new(
+                    200,
+                    Vec::new(),
+                    serde_json::to_vec(&serde_json::json!({"models":[{
+                        "slug":"gpt-5.6", "display_name":"Subscription Test",
+                        "visibility":"list", "priority":4, "context_window":100000,
+                        "default_reasoning_level":"medium",
+                        "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"}]
+                    }, {
+                        "slug":"gpt-6-astra", "display_name":"Newer Subscription Test",
+                        "visibility":"list", "priority":1,
+                        "default_reasoning_level":"high",
+                        "supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"}]
+                    }]}))
+                    .unwrap(),
+                ))
+            })
         }
     }
 
@@ -902,6 +966,7 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     // Subscription observation warms the catalog independently of model/list.
     let cache_path = profile.path().join("cache/models/openai.json");
@@ -919,23 +984,25 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     }
     let mut connection = server.connection();
     let mut request_id = 0;
-    let mut call = |method: &str, params: serde_json::Value| {
+    let mut call = async |method: &str, params: serde_json::Value| {
         request_id += 1;
         let reply = local_call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert!(reply.get("error").is_none(), "{reply}");
         reply["result"].clone()
     };
     call(
         "initialize",
         serde_json::json!({"clientInfo":{"name":"catalog-test","version":"1"},"capabilities":{}}),
-    );
-    let initial = call("model/list", serde_json::json!({}));
+    )
+    .await;
+    let initial = call("model/list", serde_json::json!({})).await;
     assert!(initial["models"].as_array().unwrap().len() > 10);
-    let picker = call("model/list", serde_json::json!({"picker":"auto"}));
+    let picker = call("model/list", serde_json::json!({"picker":"auto"})).await;
     let mut ids = picker["models"]
         .as_array()
         .unwrap()
@@ -954,11 +1021,12 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     let saved = call(
         "provider/apiKey/set",
         serde_json::json!({"connection":"openai","apiKey":"catalog-api-key"}),
-    );
+    )
+    .await;
     assert_eq!(saved["apiKeyConfigured"], true, "{saved}");
-    let account = call("account/read", serde_json::json!({}));
+    let account = call("account/read", serde_json::json!({})).await;
     assert_eq!(account["accounts"][0]["status"], "ready");
-    let config = call("config/read", serde_json::json!({}));
+    let config = call("config/read", serde_json::json!({})).await;
     assert_eq!(
         config["activeConnections"]["openai"],
         "chatgpt-subscription"
@@ -968,10 +1036,11 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     let remote = call(
         "provider/models/list",
         serde_json::json!({"connection":"chatgpt-subscription"}),
-    );
+    )
+    .await;
     assert!(remote.get("error").is_none(), "{remote}");
     assert_eq!(client.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
-    assert_eq!(call("model/list", serde_json::json!({})), initial);
+    assert_eq!(call("model/list", serde_json::json!({})).await, initial);
     for entry in initial["models"].as_array().unwrap() {
         assert!(entry.get("access").is_none());
         assert!(entry.get("outputTransport").is_none());
@@ -979,11 +1048,12 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     let disconnected = call(
         "account/logout",
         serde_json::json!({"provider":"chatgpt-subscription"}),
-    );
+    )
+    .await;
     assert!(disconnected.get("error").is_none(), "{disconnected}");
-    let config = call("config/read", serde_json::json!({}));
+    let config = call("config/read", serde_json::json!({})).await;
     assert_eq!(config["activeConnections"]["openai"], "openai");
-    let routes = call("provider/list", serde_json::json!({}));
+    let routes = call("provider/list", serde_json::json!({})).await;
     let routes = routes["providers"].as_array().unwrap();
     let subscription = routes
         .iter()
@@ -997,7 +1067,7 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
         .unwrap();
     assert_eq!(api["active"], true);
     assert_eq!(api["apiKeyConfigured"], true);
-    let api_catalog = call("model/list", serde_json::json!({}));
+    let api_catalog = call("model/list", serde_json::json!({})).await;
     let identities = |catalog: &serde_json::Value| {
         catalog["models"]
             .as_array()
@@ -1026,14 +1096,26 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     assert!(!cache.contains("account-1"));
 }
 
-#[test]
-fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor() {
     use ash_secrets::SecretStore;
 
     struct NoCatalogNetwork;
     impl OperationClient for NoCatalogNetwork {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            Ok(ClientResponse::new(200, vec![], br#"{"data":[]}"#.to_vec()))
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                Ok(ClientResponse::new(200, vec![], br#"{"data":[]}"#.to_vec()))
+            })
         }
     }
 
@@ -1087,18 +1169,18 @@ fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor()
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime,
         }),
     };
-    let subscribed = service.list().unwrap();
+    let subscribed = service.list().await.unwrap();
     assert_eq!(
         service
             .current_access(&ModelRef::new(
                 provider.clone(),
                 ModelId::new("kimi-k2.7-code").unwrap(),
             ))
+            .await
             .unwrap(),
         ModelAccess::Subscription
     );
@@ -1120,6 +1202,7 @@ fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor()
                 provider.clone(),
                 ModelId::new("kimi-k3").unwrap()
             ))
+            .await
             .unwrap(),
         ModelAccess::ApiKey
     );
@@ -1152,7 +1235,7 @@ fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor()
             entry.pricing = reference_prices.catalog_prices(&entry.model, now);
         }
     }
-    assert_eq!(service.list().unwrap(), api_catalog);
+    assert_eq!(service.list().await.unwrap(), api_catalog);
     assert_eq!(
         service.config.read_snapshot().unwrap().values.providers[&provider]
             .connection
@@ -1161,8 +1244,8 @@ fn kimi_discovered_catalog_tracks_the_active_connection_and_persists_by_vendor()
     );
 }
 
-#[test]
-fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
     use base64::Engine;
     let profile = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -1186,24 +1269,28 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
-    let mut call = |id: u64, method: &str, params: serde_json::Value| -> serde_json::Value {
-        serde_json::from_str(
+    let mut call =
+        async |id: u64, method: &str, params: serde_json::Value| -> serde_json::Value {
+            serde_json::from_str(
             &server.handle_json(
                 &mut connection,
                 &serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
                     .to_string(),
-            ),
+            ).await,
         )
         .unwrap()
-    };
+        };
     call(
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"auth-test","version":"1"},"capabilities":{}}),
-    );
-    let accounts = call(2, "account/read", serde_json::json!({}))["result"]["accounts"].clone();
+    )
+    .await;
+    let accounts =
+        call(2, "account/read", serde_json::json!({})).await["result"]["accounts"].clone();
     let accounts = accounts.as_array().unwrap();
     assert_eq!(accounts.len(), 1);
     let codex = accounts
@@ -1216,11 +1303,12 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
             3,
             "account/logout",
             serde_json::json!({"provider":"chatgpt-subscription"})
-        )["result"]["status"],
+        )
+        .await["result"]["status"],
         "loggedOut"
     );
     assert_eq!(
-        call(4, "account/read", serde_json::json!({}))["result"]["accounts"],
+        call(4, "account/read", serde_json::json!({})).await["result"]["accounts"],
         serde_json::json!([])
     );
     assert_eq!(std::fs::read(home.path().join("auth.json")).unwrap(), auth);
@@ -1231,10 +1319,12 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
             5,
             "account/login/start",
             serde_json::json!({"method":{"type":"openAiChatGptDeviceCode"}})
-        )["result"]["type"],
+        )
+        .await["result"]["type"],
         "connected"
     );
-    let accounts = call(6, "account/read", serde_json::json!({}))["result"]["accounts"].clone();
+    let accounts =
+        call(6, "account/read", serde_json::json!({})).await["result"]["accounts"].clone();
     let accounts = accounts.as_array().unwrap();
     assert_eq!(accounts.len(), 1);
     assert_eq!(
@@ -1245,13 +1335,13 @@ fn local_codex_account_reconnects_without_oauth_and_observes_external_logout() {
     assert!(auth == std::fs::read(home.path().join("auth.json")).unwrap());
     std::fs::remove_file(home.path().join("auth.json")).unwrap();
     assert_eq!(
-        call(7, "account/read", serde_json::json!({}))["result"]["accounts"],
+        call(7, "account/read", serde_json::json!({})).await["result"]["accounts"],
         serde_json::json!([])
     );
 }
 
-#[test]
-fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() {
     use base64::Engine;
     let profile = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -1282,7 +1372,7 @@ fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() 
         client.clone(),
         ash_chatgpt::ChatGptAuthManagement::Codex,
     );
-    let login = Arc::new(ash_login::LoginService::new(auth.clone()).unwrap());
+    let login = Arc::new(ash_login::LoginService::new(auth.clone()).await.unwrap());
     auth.install_login_service(&login).unwrap();
     let server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -1292,6 +1382,7 @@ fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() 
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap()
     .with_login_service(login);
     let mut connection = server.connection();
@@ -1300,12 +1391,13 @@ fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() 
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize",
         "params":{"clientInfo":{"name":"login-test","version":"1"},"capabilities":{}}}),
-    );
+    )
+    .await;
     let start = |id| {
         serde_json::json!({"jsonrpc":"2.0","id":id,"method":"account/login/start",
         "params":{"method":{"type":"openAiChatGptDeviceCode"}}})
     };
-    let failure = local_call(&server, &mut connection, start(2));
+    let failure = local_call(&server, &mut connection, start(2)).await;
     assert_eq!(
         failure["error"],
         serde_json::json!({"code":-32030,
@@ -1316,7 +1408,7 @@ fn local_codex_expiration_reports_external_login_and_reconnects_after_renewal() 
     document["tokens"]["access_token"] = jwt(serde_json::json!({"exp":4_000_000_000_u64})).into();
     std::fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
     assert_eq!(
-        local_call(&server, &mut connection, start(3))["result"]["type"],
+        local_call(&server, &mut connection, start(3)).await["result"]["type"],
         "connected"
     );
     assert!(client.requests.lock().unwrap().is_empty());
@@ -1341,7 +1433,9 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             .without_built_in_skills()
             .with_dir_root(dir.path())
     };
-    let server = open_app_server(options(), crate::TEST_ADAPTERS).unwrap();
+    let server = open_app_server(options(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let mut connection = server.connection();
     let initialized = local_call(
         &server,
@@ -1350,7 +1444,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"turn-changes-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(initialized["result"].is_object());
     let shell_rule = local_call(
         &server,
@@ -1371,7 +1466,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(shell_rule["result"]["revision"], 1);
     let session = local_call(
         &server,
@@ -1380,7 +1476,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             "jsonrpc":"2.0","id":2,"method":"session/create",
             "params":{"commandId":"create-session","title":"Turn changes","access":"workspace", "executionTarget":{"type":"local","root":dir.path()}}
         }),
-    );
+    ).await;
     assert!(session.get("error").is_none(), "{session}");
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = local_call(
@@ -1393,7 +1489,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 "request":{"type":"createThread","title":"root"}
             }
         }),
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let server = crate::test_shell::install(server);
     let write_command = if cfg!(windows) {
@@ -1415,7 +1512,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert!(started["result"]["value"]["turnId"].is_string());
     let thread_id_typed = ash_protocol::ThreadId::new(thread_id).unwrap();
     let completion_deadline = std::time::Instant::now() + Duration::from_secs(60);
@@ -1453,7 +1551,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 "jsonrpc":"2.0","id":request_id,"method":"turnChanges/list",
                 "params":{"sessionId":session_id,"threadId":thread_id}
             }),
-        );
+        )
+        .await;
         if listed["result"]["changeSets"][0]["captureState"] == "sealed" {
             break listed["result"]["changeSets"][0].clone();
         }
@@ -1493,7 +1592,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 "message":"test(turn-changes): commit sealed shell turn"
             }
         }),
-    );
+    )
+    .await;
     let drafted_revision = drafted["result"]["changeSets"][0]["revision"]
         .as_u64()
         .unwrap();
@@ -1505,7 +1605,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             "params":{"commandId":"preview-shell-turn","sessionId":session_id,"threadId":thread_id,
                 "selections":[{"changeSetId":change_set_id,"expectedRevision":drafted_revision,"paths":["turn.txt"]}],
                 "message":"test(turn-changes): commit sealed shell turn"}}),
-    );
+    ).await;
     assert!(preview.get("error").is_none(), "{preview}");
     let commit_id = preview["result"]["commitId"].as_str().unwrap();
     request_id += 1;
@@ -1514,7 +1614,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"turnChanges/readCommitFile",
             "params":{"sessionId":session_id,"threadId":thread_id,"commitId":commit_id,"path":"turn.txt"}}),
-    );
+    ).await;
     assert_eq!(
         contents["result"]["after"].as_str().unwrap().trim(),
         "sealed turn contents"
@@ -1530,7 +1630,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 "commitId":commit_id
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(queued["result"]["changeSets"][0]["commitState"], "queued");
     let commit_deadline = std::time::Instant::now() + Duration::from_secs(30);
     let committed = loop {
@@ -1542,7 +1643,8 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                 "jsonrpc":"2.0","id":request_id,"method":"turnChanges/list",
                 "params":{"sessionId":session_id,"threadId":thread_id}
             }),
-        );
+        )
+        .await;
         let state = &listed["result"]["changeSets"][0]["commitState"];
         if state == "partiallyCommitted" {
             break listed["result"]["changeSets"][0].clone();
@@ -1597,7 +1699,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             "jsonrpc":"2.0", "id":request_id, "method":"turnChanges/discardThread",
             "params":{"commandId":"discard-remaining","sessionId":session_id,"threadId":thread_id,"expectedRevision":committed["revision"],"confirmed":true}
         }),
-    );
+    ).await;
     assert!(discarded.get("error").is_none(), "{discarded}");
     assert_eq!(
         discarded["result"]["changeSets"][0]["captureState"],
@@ -1620,18 +1722,20 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
     );
     // External removal needs the host's directory capabilities released on Windows.
     // Reopen from durable history to verify object reads without the old checkout.
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
     run_local_git(dir.path(), &["worktree", "unlock", checkout]);
     run_local_git(dir.path(), &["worktree", "remove", "--force", checkout]);
     run_local_git(dir.path(), &["gc", "--prune=now"]);
-    let server = open_app_server(options(), crate::TEST_ADAPTERS).unwrap();
+    let server = open_app_server(options(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let mut connection = server.connection();
     local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"turn-changes-test","version":"1"},"capabilities":{}}}),
-    );
+    ).await;
     for method in ["turnChanges/readFile", "turnChanges/readCommitFile"] {
         request_id += 1;
         let read = local_call(
@@ -1643,7 +1747,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
                     serde_json::json!({"sessionId":session_id,"threadId":thread_id,"changeSetId":change_set_id,"path":"turn.txt"})
                 } else { serde_json::json!({"sessionId":session_id,"threadId":thread_id,"commitId":commit_id,"path":"turn.txt"}) }
             }),
-        );
+        ).await;
         assert!(read.get("error").is_none(), "{read}");
         assert_eq!(
             read["result"]["after"].as_str().unwrap().trim(),
@@ -1658,7 +1762,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             "jsonrpc":"2.0", "id":request_id, "method":"turnChanges/readFile",
             "params":{"sessionId":session_id,"threadId":thread_id,"changeSetId":change_set_id,"path":"remaining.txt"}
         }),
-    );
+    ).await;
     assert_eq!(
         history["result"]["after"].as_str().unwrap().trim(),
         "remaining contents"
@@ -1671,7 +1775,7 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
             "jsonrpc":"2.0", "id":request_id, "method":"turnChanges/commit",
             "params":{"commandId":"commit-shell-turn","sessionId":session_id,"threadId":thread_id,"commitId":commit_id}
         }),
-    );
+    ).await;
     assert_eq!(replay["result"], queued["result"]);
     assert_eq!(
         run_local_git(dir.path(), &["rev-list", "--count", "HEAD"]),
@@ -1680,17 +1784,17 @@ async fn local_git_turn_changes_seal_and_commit_a_shell_turn_through_rpc() {
 }
 
 #[cfg(windows)]
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires explicitly provisioned Windows sandbox and ASH_WINDOWS_SANDBOX_BIN"]
-fn windows_shell_turn_enforces_account_isolation_through_rpc() {
-    windows_shell_turn_enforces_isolation_through_rpc(WindowsShellSandbox::Account);
+async fn windows_shell_turn_enforces_account_isolation_through_rpc() {
+    windows_shell_turn_enforces_isolation_through_rpc(WindowsShellSandbox::Account).await;
 }
 
 #[cfg(windows)]
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a PSEC-capable Windows host without the account sandbox service"]
-fn windows_shell_turn_enforces_psec_isolation_through_rpc() {
-    windows_shell_turn_enforces_isolation_through_rpc(WindowsShellSandbox::Psec);
+async fn windows_shell_turn_enforces_psec_isolation_through_rpc() {
+    windows_shell_turn_enforces_isolation_through_rpc(WindowsShellSandbox::Psec).await;
 }
 
 #[cfg(windows)]
@@ -1700,7 +1804,7 @@ enum WindowsShellSandbox {
 }
 
 #[cfg(windows)]
-fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbox) {
+async fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbox) {
     use std::time::Instant;
 
     let powershell = Path::new(&std::env::var_os("SystemRoot").unwrap())
@@ -1775,6 +1879,7 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
             .with_dir_root(&work),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     let initialized = local_call(
@@ -1784,7 +1889,8 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"windows-sandbox-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(initialized["result"].is_object(), "{initialized}");
     // RequireSandbox prevents approval handling from changing the authority or
     // rerunning a failed command outside the sandbox under the host identity.
@@ -1798,7 +1904,7 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
                 "effect":{"type":"requireSandbox"}
             }}
         }),
-    );
+    ).await;
     assert_eq!(rule["result"]["revision"], 1, "{rule}");
     let session = local_call(
         &server,
@@ -1807,7 +1913,7 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
             "jsonrpc":"2.0","id":3,"method":"session/create",
             "params":{"commandId":"sandbox-session","title":"Sandbox","access":"workspace", "executionTarget":{"type":"local","root":work}}
         }),
-    );
+    ).await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = local_call(
         &server,
@@ -1816,7 +1922,7 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
             "jsonrpc":"2.0","id":4,"method":"session/request",
             "params":{"commandId":"sandbox-thread","sessionId":session_id,"request":{"type":"createThread","title":"Sandbox"}}
         }),
-    );
+    ).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let script = format!(
         "$ErrorActionPreference='Stop'; \
@@ -1844,7 +1950,8 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
                 "approvalMode":"manual","command":command,"workingDirectory":work
             }}
         }),
-    );
+    )
+    .await;
     assert!(
         started["result"]["value"]["turnId"].is_string(),
         "{started}"
@@ -1924,7 +2031,7 @@ fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShellSandbo
 }
 
 #[cfg(target_os = "macos")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
     use std::io::Read;
     use std::io::Write;
@@ -1969,6 +2076,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
             .with_dir_root(dir.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     let initialized = local_call(
@@ -1977,7 +2085,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         serde_json::json!({
             "jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"network-test","version":"1"},"capabilities":{"agentInteractions":{"version":1,"kinds":["approval"]}}}
         }),
-    );
+    ).await;
     assert!(initialized["result"].is_object(), "{initialized}");
     let configured = local_call(
         &server,
@@ -1988,7 +2096,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 "rule":{"id":"ask-network","selector":{"type":"network","protocol":"http","host":{"type":"exact","value":"127.0.0.1"},"port":port},"effect":{"type":"requireApproval"}}
             }
         }),
-    );
+    ).await;
     assert_eq!(configured["result"]["revision"], 1, "{configured}");
     let shell_grant = local_call(
         &server,
@@ -2002,7 +2110,8 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 ]},"effect":{"type":"allowUnsandboxed"}}
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(shell_grant["result"]["revision"], 2, "{shell_grant}");
     let denied_rule = local_call(
         &server,
@@ -2013,7 +2122,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 "rule":{"id":"deny-network","selector":{"type":"network","host":{"type":"exact","value":"127.0.0.1"},"port":denied_port},"effect":{"type":"deny","reason":"host must stay blocked"}}
             }
         }),
-    );
+    ).await;
     assert_eq!(denied_rule["result"]["revision"], 3, "{denied_rule}");
     let session = local_call(
         &server,
@@ -2021,7 +2130,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         serde_json::json!({
             "jsonrpc":"2.0","id":3,"method":"session/create","params":{"commandId":"network-session","title":"Network","access":"workspace", "executionTarget":null}
         }),
-    );
+    ).await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = local_call(
         &server,
@@ -2029,7 +2138,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         serde_json::json!({
             "jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"network-thread","sessionId":session_id,"expectedSequence":1,"request":{"type":"createThread","title":"Network"}}
         }),
-    );
+    ).await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let thread_id_typed = ash_protocol::ThreadId::new(thread_id).unwrap();
     let mut digests = Vec::new();
@@ -2039,7 +2148,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         serde_json::json!({
             "jsonrpc":"2.0","id":5,"method":"session/thread/subscribe","params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
         }),
-    );
+    ).await;
     assert!(subscribed["result"].is_object(), "{subscribed}");
     let wait_for_approval = async |connection: &mut _| {
         let deadline = Instant::now() + Duration::from_secs(8);
@@ -2084,7 +2193,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                         "approvalMode":"manual","command":format!("printf run >> attempts-{index}.txt; /usr/bin/curl -fsS --max-time 10 http://127.0.0.1:{port}/; printf '|status=%s|attempts=' $?; cat attempts-{index}.txt; /usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{denied_port}/; printf '|denied=%s' $?"),"workingDirectory":"."}
                 }
             }),
-        );
+        ).await;
         let turn_id = started["result"]["value"]["turnId"]
             .as_str()
             .unwrap_or_else(|| panic!("{started}"));
@@ -2104,7 +2213,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 "jsonrpc":"2.0","id":30+index,"method":"session/request","params":{"commandId":format!("shell-approval-{index}"),"sessionId":session_id,
                     "request":{"type":"resolveInteraction","threadId":thread_id,"turnId":turn_id,"expectedSequence":launch.0,"requestId":launch.1.request_id,"response":{"type":"approval","response":{"decision":"approveOnce"}}}}
             }),
-        );
+        ).await;
         assert!(launched["result"].is_object(), "{launched}");
         let pending = wait_for_approval(&mut connection).await;
         let ash_protocol::AgentRequest::Approval { request } = &pending.1.request else {
@@ -2128,7 +2237,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 "jsonrpc":"2.0","id":20+index,"method":"session/request","params":{"commandId":format!("network-approval-{index}"),"sessionId":session_id,
                     "request":{"type":"resolveInteraction","threadId":thread_id,"turnId":turn_id,"expectedSequence":pending.0,"requestId":pending.1.request_id,"response":{"type":"approval","response":{"decision":decision}}}}
             }),
-        );
+        ).await;
         assert!(resolved["result"].is_object(), "{resolved}");
         // The two sequential curl calls can wait for up to 10 and 3 seconds.
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -2157,7 +2266,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
     upstream.join().unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -2169,6 +2278,7 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
             .with_dir_root(dir.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     local_call(
@@ -2178,7 +2288,8 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"non-git-turn-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     let shell_rule = local_call(
         &server,
         &mut connection,
@@ -2198,7 +2309,8 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
                 }
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(shell_rule["result"]["revision"], 1);
     let session = local_call(
         &server,
@@ -2207,7 +2319,7 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
             "jsonrpc":"2.0","id":3,"method":"session/create",
             "params":{"commandId":"create-non-git-session","title":"Plain directory","access":"workspace", "executionTarget":null}
         }),
-    );
+    ).await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = local_call(
         &server,
@@ -2219,7 +2331,8 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
                 "request":{"type":"createThread","title":"root"}
             }
         }),
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let write_command = if cfg!(windows) {
         "echo plain turn contents>turn.txt"
@@ -2240,7 +2353,8 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
                 }
             }
         }),
-    );
+    )
+    .await;
     let thread_id_typed = ash_protocol::ThreadId::new(thread_id).unwrap();
     for _ in 0..200 {
         if server
@@ -2263,7 +2377,8 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
             "jsonrpc":"2.0","id":6,"method":"turnChanges/list",
             "params":{"sessionId":session_id,"threadId":thread_id}
         }),
-    );
+    )
+    .await;
     assert_eq!(listed["result"]["changeSets"], serde_json::json!([]));
     assert_eq!(
         listed["result"]["dir"]["repositories"],
@@ -2275,13 +2390,13 @@ async fn non_git_turns_keep_their_isolated_dir_without_creating_change_sets() {
     );
 }
 
-#[test]
-fn shared_profile_runtime_shares_sessions_across_env_hosts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_runtime_shares_sessions_across_env_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
-    let open = |dir: &Path| {
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
+    let open = async |dir: &Path| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(&runtime))
@@ -2289,10 +2404,11 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open(first_dir.path());
-    let second = open(second_dir.path());
+    let first = open(first_dir.path()).await;
+    let second = open(second_dir.path()).await;
     let mut first_connection = first.product_host_connection();
     let mut second_connection = second.product_host_connection();
     for (server, connection) in [
@@ -2302,7 +2418,7 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
         let initialized = server.handle_json(
             connection,
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#,
-        );
+        ).await;
         assert!(initialized.contains("\"result\""));
     }
 
@@ -2314,7 +2430,7 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
             "params": {"commandId":"add-shared-memory", "memoryId":"shared-memory", "scope":{"type":"profile"},
                        "title":"Shared memory", "body":"Available from both Directory runtimes"}
         }),
-    );
+    ).await;
     assert_eq!(
         saved["result"]["memory"]["memoryId"], "shared-memory",
         "{saved}"
@@ -2325,7 +2441,7 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
         serde_json::json!({
             "jsonrpc": "2.0", "id": 91, "method": "memory/list", "params": {"scope":{"type":"profile"}}
         }),
-    );
+    ).await;
     assert_eq!(
         listed["result"]["memories"][0]["memoryId"], "shared-memory",
         "{listed}"
@@ -2345,7 +2461,7 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
     let created: serde_json::Value = serde_json::from_str(&first.handle_json(
         &mut first_connection,
         &serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create-shared","title":"Shared task","access":"workspace", "executionTarget":{"type":"local","root":requested_root}}}).to_string(),
-    ))
+    ).await)
     .unwrap();
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     assert_eq!(
@@ -2353,38 +2469,46 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
         expected_dir.canonical_path().to_string_lossy().as_ref()
     );
 
-    let listed: serde_json::Value = serde_json::from_str(&second.handle_json(
-        &mut second_connection,
-        r#"{"jsonrpc":"2.0","id":2,"method":"session/list","params":{}}"#,
-    ))
+    let listed: serde_json::Value = serde_json::from_str(
+        &second
+            .handle_json(
+                &mut second_connection,
+                r#"{"jsonrpc":"2.0","id":2,"method":"session/list","params":{}}"#,
+            )
+            .await,
+    )
     .unwrap();
     assert_eq!(listed["result"]["sessions"][0]["sessionId"], session_id);
-    let subscribed = second.handle_json(
-        &mut second_connection,
-        &serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "session/subscribe",
-            "params": {"sessionId": session_id, "afterSequence": 1}
-        })
-        .to_string(),
-    );
+    let subscribed = second
+        .handle_json(
+            &mut second_connection,
+            &serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/subscribe",
+                "params": {"sessionId": session_id, "afterSequence": 1}
+            })
+            .to_string(),
+        )
+        .await;
     assert!(subscribed.contains("\"result\""));
-    let created_thread = first.handle_json(
-        &mut first_connection,
-        &serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "session/request",
-            "params": {
-                "commandId": "create-thread",
-                "sessionId": session_id,
-                "expectedSequence": 1,
-                "request": {"type": "createThread", "title": "Shared thread"}
-            }
-        })
-        .to_string(),
-    );
+    let created_thread = first
+        .handle_json(
+            &mut first_connection,
+            &serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/request",
+                "params": {
+                    "commandId": "create-thread",
+                    "sessionId": session_id,
+                    "expectedSequence": 1,
+                    "request": {"type": "createThread", "title": "Shared thread"}
+                }
+            })
+            .to_string(),
+        )
+        .await;
     assert!(created_thread.contains("\"result\""));
     let notifications = second.drain_notifications(&mut second_connection);
     assert!(
@@ -2393,20 +2517,22 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
             .any(|notification| notification.contains("session/changed"))
     );
     let completed: serde_json::Value = serde_json::from_str(
-        &second.handle_json(
-            &mut second_connection,
-            &serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 4,
-                "method": "session/request",
-                "params": {
-                    "commandId": "archive-shared",
-                    "sessionId": session_id,
-                    "request": {"type": "archive"}
-                }
-            })
-            .to_string(),
-        ),
+        &second
+            .handle_json(
+                &mut second_connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "session/request",
+                    "params": {
+                        "commandId": "archive-shared",
+                        "sessionId": session_id,
+                        "request": {"type": "archive"}
+                    }
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap();
     assert_eq!(
@@ -2415,8 +2541,8 @@ fn shared_profile_runtime_shares_sessions_across_env_hosts() {
     );
 }
 
-#[test]
-fn user_network_config_is_loaded_before_start_and_reconciled_on_edit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_network_config_is_loaded_before_start_and_reconciled_on_edit() {
     let profile = tempfile::tempdir().unwrap();
     let config_path = profile.path().join("config.toml");
     std::fs::write(
@@ -2427,7 +2553,7 @@ fn user_network_config_is_loaded_before_start_and_reconciled_on_edit() {
         ),
     )
     .unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     assert!(
         runtime
             .network_policy
@@ -2452,6 +2578,7 @@ fn user_network_config_is_loaded_before_start_and_reconciled_on_edit() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     std::fs::write(&directory_config, "[broken").unwrap();
     std::fs::write(
@@ -2569,19 +2696,19 @@ fn development_profile_secrets_persist_without_reusing_encrypted_credentials() {
     assert!(open_profile_secrets(profile.path(), Ok("0".into()), Ok("true".into())).is_err());
 }
 
-#[test]
-fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let keyring = Arc::new(ash_secrets::MemorySecretStore::default());
-    let mut runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let mut runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     runtime.secrets = Arc::new(
         ash_secrets::ProfileSecretStore::open(profile.path().join("secrets"), keyring.clone())
             .unwrap(),
     );
     let runtime = Arc::new(runtime);
-    let open = |dir: &Path| {
+    let open = async |dir: &Path| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(&runtime))
@@ -2590,10 +2717,11 @@ fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() 
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open(first_dir.path());
-    let second = open(second_dir.path());
+    let first = open(first_dir.path()).await;
+    let second = open(second_dir.path()).await;
     let mut first_connection = first.connection();
     let mut second_connection = second.connection();
     for (server, connection) in [
@@ -2603,22 +2731,26 @@ fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() 
         let initialized = server.handle_json(
             connection,
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#,
-        );
+        ).await;
         assert!(initialized.contains("\"result\""));
     }
 
     let saved: serde_json::Value = serde_json::from_str(&first.handle_json(
         &mut first_connection,
         r#"{"jsonrpc":"2.0","id":2,"method":"provider/apiKey/set","params":{"connection":"openai","apiKey":"shared-secret"}}"#,
-    ))
+    ).await)
     .unwrap();
     assert_eq!(saved["result"]["apiKeyConfigured"], true);
     assert!(!saved.to_string().contains("shared-secret"));
 
-    let listed: serde_json::Value = serde_json::from_str(&second.handle_json(
-        &mut second_connection,
-        r#"{"jsonrpc":"2.0","id":2,"method":"provider/list","params":{}}"#,
-    ))
+    let listed: serde_json::Value = serde_json::from_str(
+        &second
+            .handle_json(
+                &mut second_connection,
+                r#"{"jsonrpc":"2.0","id":2,"method":"provider/list","params":{}}"#,
+            )
+            .await,
+    )
     .unwrap();
     assert!(
         listed["result"]["providers"]
@@ -2645,7 +2777,8 @@ fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() 
         &second,
         &mut second_connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"secrets/status","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"],
         serde_json::json!({"status":"available","mode":"encrypted"})
@@ -2657,7 +2790,8 @@ fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() 
         &first,
         &mut first_connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"secrets/status","params":{}}),
-    );
+    )
+    .await;
     // Both hosts share one unlocked profile store. Removing the keyring entry is
     // observed by a new store, while the current runtime retains its cached key.
     assert_eq!(
@@ -2677,36 +2811,43 @@ fn encrypted_storage_shared_profile_runtime_reuses_one_store_across_env_hosts() 
         &first,
         &mut first_connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"secrets/status","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"],
         serde_json::json!({"status":"available","mode":"encrypted"})
     );
 }
 
-#[test]
-fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
     struct FixtureModel;
     impl OperationClient for FixtureModel {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            panic!(
-                "unexpected non-streaming fixture request: {}",
-                request.url()
-            );
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), "https://release.example.test/v1/responses");
-            sink.emit(b"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"release-agent-ok\"}]}]}}\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        assert_eq!(request.url(), "https://release.example.test/v1/responses");
+                        sink.emit(b"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"release-agent-ok\"}]}]}}\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        panic!(
+                            "unexpected non-streaming fixture request: {}",
+                            request.url()
+                        );
+                    }
+                }
+            })
         }
     }
     let profile = tempfile::tempdir().unwrap();
-    let mut runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let mut runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     runtime.secrets = Arc::new(
         ash_secrets::ProfileSecretStore::open(
             profile.path().join("secrets"),
@@ -2722,31 +2863,34 @@ fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
     local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}),
-    );
+    ).await;
     let response = local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"secrets/status","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         response["result"],
         serde_json::json!({"status":"unavailable","mode":"encrypted"})
     );
     let next_id = std::cell::Cell::new(3);
-    let rpc = |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
+    let rpc = async |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
         let id = next_id.get();
         next_id.set(id + 1);
         let response = local_call(
             &server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{method}: {response}");
         response["result"].clone()
     };
@@ -2756,7 +2900,8 @@ fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
         &mut connection,
         "secrets/storageMode/set",
         serde_json::json!({"mode":"file"}),
-    );
+    )
+    .await;
     assert_eq!(
         storage,
         serde_json::json!({"status":"available","mode":"file"})
@@ -2768,19 +2913,20 @@ fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
             "connection":"custom-release","provider":"custom-release","baseUrl":"https://release.example.test/v1",
             "custom":{"name":"Release fixture","protocol":"responses","model":"fixture-model","contextWindow":272000}
         }}),
-    );
+    ).await;
     let created = rpc(
         &mut connection,
         "session/create",
         serde_json::json!({"commandId":"release-create","title":"Headless release fixture","access":"workspace", "executionTarget":null}),
-    );
+    ).await;
     let session = &created["session"]["sessionId"];
     let thread = &created["session"]["threads"][0]["threadId"];
     let initial = rpc(
         &mut connection,
         "session/thread/read",
         serde_json::json!({"sessionId":session,"threadId":thread}),
-    );
+    )
+    .await;
     rpc(
         &mut connection,
         "session/request",
@@ -2788,14 +2934,15 @@ fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
             "type":"startTurn","threadId":thread,"expectedSequence":initial["thread"]["sequence"],
             "model":{"provider":"custom-release","model":"fixture-model"},"input":[{"type":"text","text":"Reply release-agent-ok"}]
         }}),
-    );
+    ).await;
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     loop {
         let snapshot = rpc(
             &mut connection,
             "session/thread/read",
             serde_json::json!({"sessionId":session,"threadId":thread}),
-        );
+        )
+        .await;
         let turn = &snapshot["thread"]["turns"][0];
         if turn["status"] == "completed" {
             assert!(snapshot.to_string().contains("release-agent-ok"));
@@ -2806,18 +2953,19 @@ fn encrypted_storage_unavailable_keyring_keeps_local_composition_running() {
     }
 }
 
-#[test]
-fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     let empty = open_app_server(
         AppServerOptions::new(profile.path())
             .with_profile_runtime(Arc::clone(&runtime))
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let sibling = open_app_server(
         AppServerOptions::new(profile.path())
@@ -2826,6 +2974,7 @@ fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connections = [empty.connection(), sibling.connection()];
     for (server, connection) in [&empty, &sibling].into_iter().zip(&mut connections) {
@@ -2833,7 +2982,7 @@ fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
             server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"plugin-owner-test","version":"1"},"capabilities":{}}}),
-        );
+        ).await;
     }
     let authority = &runtime.plugin_authority;
     let package = authority
@@ -2865,7 +3014,8 @@ fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
             server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":2,"method":"plugin/list","params":{}}),
-        );
+        )
+        .await;
         assert_eq!(
             response["result"]["packages"][0]["effective"], true,
             "{response}"
@@ -2883,7 +3033,8 @@ fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
             server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":3,"method":"plugin/list","params":{}}),
-        );
+        )
+        .await;
         assert_eq!(
             response["result"]["packages"][0]["effective"], false,
             "{response}"
@@ -2891,10 +3042,10 @@ fn shared_profile_hosts_observe_plugin_activation_and_revocation_commits() {
     }
 }
 
-#[test]
-fn shared_profile_runtime_rejects_a_second_secret_store_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_runtime_rejects_a_second_secret_store_authority() {
     let profile = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     let authority = PluginActivationAuthority::open(profile.path().join("plugins")).unwrap();
     let options = AppServerOptions::new(profile.path())
         .with_profile_runtime(runtime)
@@ -2902,7 +3053,7 @@ fn shared_profile_runtime_rejects_a_second_secret_store_authority() {
         .with_plugin_authority(authority, Arc::new(MemorySecretStore::default()))
         .unwrap();
 
-    let error = match open_app_server(options, crate::TEST_ADAPTERS) {
+    let error = match open_app_server(options, crate::TEST_ADAPTERS).await {
         Ok(_) => panic!("a second profile SecretStore authority must be rejected"),
         Err(error) => error,
     };
@@ -2912,10 +3063,10 @@ fn shared_profile_runtime_rejects_a_second_secret_store_authority() {
     );
 }
 
-#[test]
-fn shared_profile_runtime_owns_exactly_one_extension_packages_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_runtime_owns_exactly_one_extension_packages_authority() {
     let profile = tempfile::tempdir().unwrap();
-    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     let first_config = ash_core_plugins::RemoteExtensionsConfig::new(
         "https://marketplace.example/metadata/".parse().unwrap(),
         "https://marketplace.example/targets/".parse().unwrap(),
@@ -2966,8 +3117,8 @@ fn shared_profile_runtime_owns_exactly_one_extension_packages_authority() {
     );
 }
 
-#[test]
-fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
     for invalid_source in ["directory", "user"] {
         let profile = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir().unwrap();
@@ -2997,15 +3148,17 @@ fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
             .with_session_state_mode(SessionStateMode::Ephemeral)
             .with_plugin_authority(authority.clone(), Arc::new(MemorySecretStore::default()))
             .unwrap();
-        let server = open_app_server(options, crate::TEST_ADAPTERS).unwrap();
+        let server = open_app_server(options, crate::TEST_ADAPTERS)
+            .await
+            .unwrap();
         let mut connection = server.connection();
         let initialize = server.handle_json(
         &mut connection,
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#,
-    );
+    ).await;
         assert!(initialize.contains("\"result\""));
         let mut request_id = 1;
-        wait_for_connector_count(&server, &mut connection, 0, &mut request_id);
+        wait_for_connector_count(&server, &mut connection, 0, &mut request_id).await;
 
         authority
             .apply(plugin_request(
@@ -3025,7 +3178,7 @@ fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
                 },
             ))
             .unwrap();
-        wait_for_connector_count(&server, &mut connection, 1, &mut request_id);
+        wait_for_connector_count(&server, &mut connection, 1, &mut request_id).await;
 
         let invalid_path = match invalid_source {
             "directory" => directory_config.clone(),
@@ -3044,7 +3197,7 @@ fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
                 },
             ))
             .unwrap();
-        wait_for_connector_count(&server, &mut connection, 0, &mut request_id);
+        wait_for_connector_count(&server, &mut connection, 0, &mut request_id).await;
         authority
             .apply(plugin_request(
                 &authority,
@@ -3052,14 +3205,19 @@ fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
                 PluginAuthorityCommand::Enable { package: installed },
             ))
             .unwrap();
-        wait_for_connector_count(&server, &mut connection, 1, &mut request_id);
+        wait_for_connector_count(&server, &mut connection, 1, &mut request_id).await;
     }
 }
 
 struct LocalSemanticEmbedding;
 
+#[async_trait::async_trait]
 impl EmbeddingInvoker for LocalSemanticEmbedding {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError> {
+    async fn embed(
+        &self,
+        request: &EmbeddingRequest,
+        _cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<EmbeddingResponse, SemanticModelError> {
         EmbeddingResponse::new(
             request
                 .inputs()
@@ -3070,8 +3228,8 @@ impl EmbeddingInvoker for LocalSemanticEmbedding {
     }
 }
 
-#[test]
-fn local_composition_installs_models_before_dir_activation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_composition_installs_models_before_dir_activation() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();
@@ -3090,12 +3248,13 @@ fn local_composition_installs_models_before_dir_activation() {
         CodebaseProviders::new().with_models(models),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
 
     assert!(server.codebase_semantic_service().is_some());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_composition_restores_codebase_generation_after_reopen() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -3105,7 +3264,7 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
         "pub fn restored_after_reopen() -> bool { true }\n",
     )
     .unwrap();
-    let open = || {
+    let open = async || {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_dir_root(dir.path())
@@ -3113,10 +3272,11 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
                 .with_session_state_mode(SessionStateMode::Ephemeral),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
 
-    let server = open();
+    let server = open().await;
     let mut connection = server.connection();
     let initialized = local_call(
         &server,
@@ -3125,7 +3285,8 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"state-reopen-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert_eq!(initialized["result"]["capabilities"]["codebase"], true);
     let rebuilt = local_call(
         &server,
@@ -3133,7 +3294,8 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"codebase/rebuild","params":{}
         }),
-    );
+    )
+    .await;
     let generation = rebuilt["result"]["generation"].as_u64().unwrap();
     assert!(generation > 0);
     assert_eq!(rebuilt["result"]["sourceState"], "ready");
@@ -3169,7 +3331,7 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
         assert_eq!(restored, final_snapshot);
     }
 
-    let reopened = open();
+    let reopened = open().await;
     let mut reopened_connection = reopened.connection();
     local_call(
         &reopened,
@@ -3178,7 +3340,8 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"state-reopen-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     let mut request_id = 2;
     let status = loop {
         let status = local_call(
@@ -3187,7 +3350,8 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
             serde_json::json!({
                 "jsonrpc":"2.0","id":request_id,"method":"codebase/status","params":{}
             }),
-        );
+        )
+        .await;
         if status["result"]["sourceState"] == "ready" {
             break status;
         }
@@ -3208,12 +3372,13 @@ async fn local_composition_restores_codebase_generation_after_reopen() {
             "jsonrpc":"2.0","id":request_id + 1,"method":"codebase/search",
             "params":{"query":"restored_after_reopen","maxResults":10}
         }),
-    );
+    )
+    .await;
     assert_eq!(search["result"]["hits"][0]["path"], "lib.rs");
 }
 
-#[test]
-fn initial_dir_without_permissions_remains_restricted() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn initial_dir_without_permissions_remains_restricted() {
     let profile = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("readable.txt"), "restricted\n").unwrap();
@@ -3222,7 +3387,9 @@ fn initial_dir_without_permissions_remains_restricted() {
         .without_built_in_skills()
         .with_session_state_mode(SessionStateMode::Ephemeral);
 
-    let server = open_app_server(options, crate::TEST_ADAPTERS).unwrap();
+    let server = open_app_server(options, crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
 
     assert!(!server.selected_dir_allows(ash_file_access::Permission::ExecuteCommands));
 }
@@ -3252,8 +3419,8 @@ impl WebSearchBackend for UnusedSearchBackend {
     }
 }
 
-#[test]
-fn local_web_search_is_absent_by_default_and_registered_when_injected() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     let profile = tempfile::tempdir().unwrap();
     let default_server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -3261,6 +3428,7 @@ fn local_web_search_is_absent_by_default_and_registered_when_injected() {
             .with_session_state_mode(SessionStateMode::Ephemeral),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     assert!(
         default_server
@@ -3279,6 +3447,7 @@ fn local_web_search_is_absent_by_default_and_registered_when_injected() {
             .with_web_search_backend(Arc::new(UnusedSearchBackend)),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     assert!(
         injected_server
@@ -3362,8 +3531,8 @@ fn sol_usable_context_is_independent_of_compaction_and_preserves_output_reservat
     assert_eq!(context.usable_input(), Some(272_000 - 4_096 - 1_024));
 }
 
-#[test]
-fn configured_model_context_enables_core_managed_compaction() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configured_model_context_enables_core_managed_compaction() {
     let provider = ProviderId::new("openai").unwrap();
     let model = ModelId::new("gpt-5.6").unwrap();
     let mut provider_config = ModelProviderConfig::new(provider.clone());
@@ -3419,7 +3588,6 @@ fn configured_model_context_enables_core_managed_compaction() {
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -3427,6 +3595,7 @@ fn configured_model_context_enables_core_managed_compaction() {
     assert_eq!(
         service
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ContextBudget::core_managed(
             ContextTokenCount::new(20_000),
@@ -3435,7 +3604,7 @@ fn configured_model_context_enables_core_managed_compaction() {
             ContextCompactionLimit::Tokens(ContextTokenCount::new(15_000)),
         )
     );
-    let models = service.list().unwrap();
+    let models = service.list().await.unwrap();
     let entry = models
         .iter()
         .find(|entry| entry.model == ModelRef::new(provider.clone(), model.clone()))
@@ -3452,14 +3621,17 @@ fn configured_model_context_enables_core_managed_compaction() {
     assert!(serialized.get("available_context_window").is_some());
     let frozen = service
         .snapshot(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(
         frozen
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         service
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap()
     );
     let snapshot = service.config.read_snapshot().unwrap();
@@ -3482,10 +3654,10 @@ fn configured_model_context_enables_core_managed_compaction() {
         })
         .unwrap();
     assert!(
-        matches!(service.context_budget(ModelSelection::ConfiguredDefault),
+        matches!(service.context_budget(ModelSelection::ConfiguredDefault).await,
         Err(CoreError::ModelFailure(failure)) if !failure.retryable && failure.message.contains("leave room for input"))
     );
-    let models = service.list().unwrap();
+    let models = service.list().await.unwrap();
     let invalid = models
         .iter()
         .find(|entry| entry.model.model == model && entry.model.provider == provider)
@@ -3495,6 +3667,7 @@ fn configured_model_context_enables_core_managed_compaction() {
     assert!(
         frozen
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .is_ok()
     );
     let snapshot = service.config.read_snapshot().unwrap();
@@ -3518,6 +3691,7 @@ fn configured_model_context_enables_core_managed_compaction() {
     assert_eq!(
         service
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ContextBudget::core_managed(
             ContextTokenCount::new(default_window),
@@ -3526,7 +3700,7 @@ fn configured_model_context_enables_core_managed_compaction() {
             ContextCompactionLimit::Tokens(ContextTokenCount::new(compact)),
         )
     );
-    let listed = service.list().unwrap();
+    let listed = service.list().await.unwrap();
     let entry = listed.iter().find(|entry| entry.model == selected).unwrap();
     assert_eq!(entry.context_window, Some(default_window));
     assert_eq!(entry.default_context_window, Some(default_window));
@@ -3534,6 +3708,7 @@ fn configured_model_context_enables_core_managed_compaction() {
     assert_eq!(
         frozen
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ContextBudget::core_managed(
             ContextTokenCount::new(20_000),
@@ -3544,8 +3719,8 @@ fn configured_model_context_enables_core_managed_compaction() {
     );
 }
 
-#[test]
-fn catalog_retirement_survives_without_a_model_availability_preflight() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_retirement_survives_without_a_model_availability_preflight() {
     use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
     use ash_models_manager::CatalogDiscoveryOutcome;
     use ash_models_manager::CatalogDiscoveryRequest;
@@ -3588,24 +3763,21 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
     };
-    let config = service.resolved_config().unwrap();
+    let config = service.resolved_config().await.unwrap();
     let binding = service
         .catalog_provider
         .catalog_binding(&config.providers[&ProviderId::new("openai").unwrap()])
+        .await
         .unwrap()
         .unwrap();
     service
-        .catalog_runtime
-        .block_on(
-            service
-                .models_manager
-                .refresh(binding.scope().clone(), Arc::new(CatalogSource)),
-        )
+        .models_manager
+        .refresh(binding.scope().clone(), Arc::new(CatalogSource))
+        .await
         .unwrap();
 
     let retired = ModelRef::new(
@@ -3614,10 +3786,12 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
     );
     let frozen = service
         .snapshot(ModelSelection::Session(&retired))
+        .await
         .unwrap()
         .unwrap();
     let error = frozen
         .context_budget(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap_err();
     assert!(
         matches!(error, CoreError::ModelFailure(error) if error.code == StableTurnErrorCode::ModelRetired && !error.retryable)
@@ -3625,6 +3799,7 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
     assert_eq!(
         service
             .execution_availability(Some(&retired))
+            .await
             .unwrap()
             .selected,
         ModelExecutionAvailability::Retired
@@ -3636,11 +3811,12 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
                 ProviderId::new("openai").unwrap(),
                 ModelId::new("gpt-5.6").unwrap()
             )))
+            .await
             .is_ok()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());
@@ -3655,16 +3831,17 @@ async fn missing_context_blocks_execution_until_the_exact_model_is_configured() 
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver { gate: gate.clone() }),
     };
-    service.list().unwrap();
+    service.list().await.unwrap();
     let frozen = service
         .snapshot(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap()
         .unwrap();
     let error = service
         .context_budget(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap_err();
     let CoreError::ModelFailure(failure) = &error else {
         panic!("missing capacity must be a configuration error")
@@ -3676,15 +3853,20 @@ async fn missing_context_blocks_execution_until_the_exact_model_is_configured() 
     assert!(!failure.retryable);
     assert!(failure.message.contains("context window"));
     assert_eq!(
-        frozen.context_budget(ModelSelection::ConfiguredDefault),
+        frozen
+            .context_budget(ModelSelection::ConfiguredDefault)
+            .await,
         Err(error.clone())
     );
     assert_eq!(
-        frozen.invoke(
-            ModelSelection::ConfiguredDefault,
-            &ModelRequest::text("review"),
-            &CancellationSource::new().token()
-        ),
+        frozen
+            .execute_async(
+                ModelSelection::ConfiguredDefault,
+                &ModelRequest::text("review"),
+                &CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(error.clone()),
     );
     let threads = Arc::new(ThreadController::with_store(Arc::new(
@@ -3797,6 +3979,7 @@ async fn missing_context_blocks_execution_until_the_exact_model_is_configured() 
     assert_eq!(
         service
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ContextBudget::core_managed(
             ContextTokenCount::new(32_000),
@@ -3806,11 +3989,14 @@ async fn missing_context_blocks_execution_until_the_exact_model_is_configured() 
         )
     );
     assert_eq!(
-        frozen.context_budget(ModelSelection::ConfiguredDefault),
+        frozen
+            .context_budget(ModelSelection::ConfiguredDefault)
+            .await,
         Err(error)
     );
     let ready = service
         .snapshot(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap()
         .unwrap();
     let turn = start("configured-budget").await;
@@ -3822,8 +4008,8 @@ async fn missing_context_blocks_execution_until_the_exact_model_is_configured() 
     assert_eq!(gate.state.lock().unwrap().max_output_tokens, Some(2_048));
 }
 
-#[test]
-fn config_backed_model_service_resolves_model_reasoning_effort() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn config_backed_model_service_resolves_model_reasoning_effort() {
     let provider = ProviderId::new("openai").unwrap();
     let model = ModelId::new("gpt-5.6").unwrap();
     let provider_config = ModelProviderConfig::new(provider.clone());
@@ -3860,7 +4046,6 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -3868,13 +4053,14 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     assert_eq!(
         service
             .reasoning_config(ModelSelection::ConfiguredDefault, None)
+            .await
             .unwrap(),
         Some(ash_protocol::ReasoningConfig {
             effort: ReasoningEffort::High,
             summary: false,
         })
     );
-    let lightweight = service.lightweight_candidates(&provider).unwrap();
+    let lightweight = service.lightweight_candidates(&provider).await.unwrap();
     assert_eq!(
         lightweight
             .iter()
@@ -3885,10 +4071,11 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     assert!(
         service
             .lightweight_candidates(&ProviderId::new("kimi-desktop").unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
-    let catalog = service.catalog_snapshot().unwrap();
+    let catalog = service.catalog_snapshot().await.unwrap();
     let entry = catalog
         .models
         .iter()
@@ -3906,11 +4093,16 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     let other = ModelRef::new(provider.clone(), ModelId::new("gpt-6-sol").unwrap());
     let frozen_other = service
         .snapshot(ModelSelection::Session(&other))
+        .await
         .unwrap()
         .unwrap();
     for resolved in [
-        service.reasoning_config(ModelSelection::Session(&other), None),
-        frozen_other.reasoning_config(ModelSelection::ConfiguredDefault, None),
+        service
+            .reasoning_config(ModelSelection::Session(&other), None)
+            .await,
+        frozen_other
+            .reasoning_config(ModelSelection::ConfiguredDefault, None)
+            .await,
     ] {
         assert_eq!(resolved.unwrap().unwrap().effort, ReasoningEffort::Medium);
     }
@@ -3928,6 +4120,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     assert_eq!(
         service
             .reasoning_config(ModelSelection::ConfiguredDefault, None)
+            .await
             .unwrap(),
         Some(ash_protocol::ReasoningConfig {
             effort: ReasoningEffort::Medium,
@@ -3951,6 +4144,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         .unwrap();
     let frozen = service
         .snapshot(ModelSelection::Session(&sol))
+        .await
         .unwrap()
         .unwrap();
     for (requested, expected) in [
@@ -3959,8 +4153,12 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         (Some(ReasoningEffort::High), ReasoningEffort::High),
     ] {
         for effective in [
-            service.reasoning_config(ModelSelection::Session(&sol), requested),
-            frozen.reasoning_config(ModelSelection::ConfiguredDefault, requested),
+            service
+                .reasoning_config(ModelSelection::Session(&sol), requested)
+                .await,
+            frozen
+                .reasoning_config(ModelSelection::ConfiguredDefault, requested)
+                .await,
         ] {
             assert_eq!(effective.unwrap().unwrap().effort, expected);
         }
@@ -3968,6 +4166,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     assert_eq!(
         service
             .reasoning_config(ModelSelection::ConfiguredDefault, None)
+            .await
             .unwrap()
             .unwrap()
             .effort,
@@ -3987,16 +4186,22 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         .unwrap();
     let frozen_luna = service
         .snapshot(ModelSelection::Session(&luna))
+        .await
         .unwrap()
         .unwrap();
     for resolved in [
-        service.reasoning_config(ModelSelection::Session(&luna), None),
-        frozen_luna.reasoning_config(ModelSelection::ConfiguredDefault, None),
+        service
+            .reasoning_config(ModelSelection::Session(&luna), None)
+            .await,
+        frozen_luna
+            .reasoning_config(ModelSelection::ConfiguredDefault, None)
+            .await,
     ] {
         assert_eq!(resolved.unwrap().unwrap().effort, ReasoningEffort::None);
     }
     let saved = service
         .list()
+        .await
         .unwrap()
         .into_iter()
         .find(|entry| entry.model == luna)
@@ -4010,7 +4215,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         ProviderId::new("anthropic").unwrap(),
         ModelId::new("claude-sonnet-5-5").unwrap(),
     );
-    let update_ultra = |model: &ModelRef, enabled: bool| {
+    let update_ultra = async |model: &ModelRef, enabled: bool| {
         let revision = service.config.read_snapshot().unwrap().revision;
         service
             .set_preferences(crate::model_catalog::ModelPreferencesCommand {
@@ -4023,6 +4228,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
                     ultra: Some(enabled),
                 },
             })
+            .await
             .unwrap();
     };
     let gpt_6_sol = ModelRef::new(sol.provider.clone(), ModelId::new("gpt-6-sol").unwrap());
@@ -4031,9 +4237,10 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         (&gpt_6_sol, ReasoningEffort::Medium),
     ] {
         for (enabled, expected) in [(true, Some(ReasoningEffort::ExtraHigh)), (false, None)] {
-            update_ultra(model, enabled);
+            update_ultra(model, enabled).await;
             let entry = service
                 .list()
+                .await
                 .unwrap()
                 .into_iter()
                 .find(|entry| &entry.model == model)
@@ -4042,9 +4249,10 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
             assert_eq!(entry.effective_reasoning_effort, Some(ordinary_effort));
         }
     }
-    update_ultra(&claude, true);
+    update_ultra(&claude, true).await;
     let entry = service
         .list()
+        .await
         .unwrap()
         .into_iter()
         .find(|entry| entry.model == claude)
@@ -4057,6 +4265,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     );
     let frozen = service
         .snapshot(ModelSelection::Session(&claude))
+        .await
         .unwrap()
         .unwrap();
     for (requested, expected) in [
@@ -4064,16 +4273,21 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         (Some(ReasoningEffort::Low), ReasoningEffort::Low),
     ] {
         for effective in [
-            service.reasoning_config(ModelSelection::Session(&claude), requested),
-            frozen.reasoning_config(ModelSelection::ConfiguredDefault, requested),
+            service
+                .reasoning_config(ModelSelection::Session(&claude), requested)
+                .await,
+            frozen
+                .reasoning_config(ModelSelection::ConfiguredDefault, requested)
+                .await,
         ] {
             assert_eq!(effective.unwrap().unwrap().effort, expected);
         }
     }
-    update_ultra(&claude, false);
+    update_ultra(&claude, false).await;
     assert_eq!(
         service
             .reasoning_config(ModelSelection::Session(&claude), None)
+            .await
             .unwrap()
             .unwrap()
             .effort,
@@ -4082,6 +4296,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     assert_eq!(
         frozen
             .reasoning_config(ModelSelection::ConfiguredDefault, None)
+            .await
             .unwrap()
             .unwrap()
             .effort,
@@ -4219,8 +4434,9 @@ struct RecordingModelProvider {
     request: Mutex<Option<ModelRuntimeRequest>>,
 }
 
+#[async_trait::async_trait]
 impl ModelProvider for RecordingModelProvider {
-    fn runtime(
+    async fn runtime(
         &self,
         request: ModelRuntimeRequest,
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError> {
@@ -4229,8 +4445,8 @@ impl ModelProvider for RecordingModelProvider {
     }
 }
 
-#[test]
-fn configured_provider_resolves_default_model_with_its_saved_endpoint() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configured_provider_resolves_default_model_with_its_saved_endpoint() {
     let path = config_path("provider-default-runtime");
     let store = ConfigStore::open(&path).unwrap();
     let mut config = ModelProviderConfig::new(ProviderId::new("openai").unwrap());
@@ -4250,7 +4466,9 @@ fn configured_provider_resolves_default_model_with_its_saved_endpoint() {
     let resolver = ModelProviderSnapshotResolver {
         model_provider: provider.clone(),
     };
-    let _ = resolver.resolve(&store.read_snapshot().unwrap().values, None);
+    let _ = resolver
+        .resolve(&store.read_snapshot().unwrap().values, None)
+        .await;
     let request = provider.request.lock().unwrap().clone().unwrap();
     let first_model = model_provider_info::STATIC_MODEL_CATALOG
         .iter()
@@ -4262,8 +4480,8 @@ fn configured_provider_resolves_default_model_with_its_saved_endpoint() {
     remove_config_files(&path);
 }
 
-#[test]
-fn subscription_model_resolution_uses_the_vendor_provider_config() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_model_resolution_uses_the_vendor_provider_config() {
     let provider = Arc::new(RecordingModelProvider::default());
     let resolver = ModelProviderSnapshotResolver {
         model_provider: provider.clone(),
@@ -4283,7 +4501,7 @@ fn subscription_model_resolution_uses_the_vendor_provider_config() {
         ..ResolvedConfig::default()
     };
 
-    let _ = resolver.resolve(&config, None);
+    let _ = resolver.resolve(&config, None).await;
 
     let request = provider.request.lock().unwrap().clone().unwrap();
     assert_eq!(request.model, config.model.unwrap());
@@ -4315,8 +4533,9 @@ fn same_model_identity_uses_the_active_access_mode_for_billing() {
     );
 }
 
+#[async_trait::async_trait]
 impl ModelSnapshotResolver for RecordingSnapshotResolver {
-    fn resolve(
+    async fn resolve(
         &self,
         config: &ResolvedConfig,
         _: Option<&ash_protocol::Model>,
@@ -4340,26 +4559,33 @@ struct SnapshotModel {
 struct RateLimitedReviewModel(Option<std::time::Instant>);
 
 impl ModelService for RateLimitedReviewModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        Err(CoreError::ModelTransient {
-            failure: ash_protocol::StableTurnError::rate_limited(),
-            retry_at: self.0,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            Err(CoreError::ModelTransient {
+                failure: ash_protocol::StableTurnError::rate_limited(),
+                retry_at: self.0,
+            })
         })
     }
 }
 
-#[test]
-fn review_model_bridge_retains_rate_limit_guidance_from_the_frozen_model_service() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_model_bridge_retains_rate_limit_guidance_from_the_frozen_model_service() {
     let request = ModelRequest::text("review");
     for retry_at in [None, Some(std::time::Instant::now())] {
-        let invoker = ReviewModelInvoker::new(Arc::new(RateLimitedReviewModel(retry_at))).unwrap();
+        let invoker = ReviewModelInvoker::new(Arc::new(RateLimitedReviewModel(retry_at)))
+            .await
+            .unwrap();
         assert_eq!(
-            invoker.invoke_with_cancellation(&request, &CancellationSource::new().token()),
+            invoker
+                .execute_async(&request, &CancellationSource::new().token(), None)
+                .await,
             Err(ModelProviderError::Api(
                 ash_model_provider::ApiError::RateLimited { retry_at }
             )),
@@ -4382,25 +4608,27 @@ impl ModelInvoker for SnapshotModel {
         ash_protocol::ModelOutputTransport::Unary
     }
 
-    fn stream_with_cancellation(
-        &self,
-        request: &ModelRequest,
-        _: &ash_async_utils::CancellationToken,
-        _: &mut dyn ash_model_provider::ModelEventSink,
-    ) -> Result<ModelResponse, ModelProviderError> {
-        self.gate.state.lock().unwrap().max_output_tokens = request.max_output_tokens;
-        self.gate.wait_until_released();
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(self.model.clone())],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+        _: &'a ash_async_utils::CancellationToken,
+        _: Option<&'a mut dyn ash_model_provider::ModelEventSink>,
+    ) -> ash_model_provider::ModelFuture<'a> {
+        Box::pin(async move {
+            self.gate.state.lock().unwrap().max_output_tokens = request.max_output_tokens;
+            self.gate.wait_until_released();
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(self.model.clone())],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
 
-#[test]
-fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
     let path = config_path("model-snapshot");
     let config = Arc::new(ConfigStore::open(&path).unwrap());
     let configured = configure_test_provider(&config, ConfigRevision::INITIAL);
@@ -4414,22 +4642,25 @@ fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver { gate: gate.clone() }),
     });
     let frozen = model
         .snapshot(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap()
         .unwrap();
     let before_budget = frozen
         .context_budget(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap();
     let in_flight_model = model.clone();
-    let in_flight = thread::spawn(move || invoke_text(in_flight_model.as_ref(), "first"));
+    let in_flight =
+        tokio::spawn(async move { invoke_text(in_flight_model.as_ref(), "first").await });
     gate.wait_until_entered();
     assert_eq!(
         model
             .image_input_policy(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap()
             .auto,
         PromptImageResizeLimits::new(800, 1_000)
@@ -4437,27 +4668,30 @@ fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
     select_model(&config, "select-after", before_update, "after-update");
     gate.release();
 
-    assert_eq!(in_flight.join().unwrap(), "before-update");
+    assert_eq!(in_flight.await.unwrap(), "before-update");
     assert_eq!(
-        invoke_text(frozen.as_ref(), "advisor evidence"),
+        invoke_text(frozen.as_ref(), "advisor evidence").await,
         "before-update"
     );
-    assert_eq!(invoke_text(model.as_ref(), "second"), "after-update");
+    assert_eq!(invoke_text(model.as_ref(), "second").await, "after-update");
     assert_eq!(
         frozen
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         before_budget
     );
     assert_ne!(
         model
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         before_budget
     );
     assert_eq!(
         frozen
             .image_input_policy(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap()
             .auto,
         PromptImageResizeLimits::new(800, 1_000)
@@ -4465,6 +4699,7 @@ fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
     assert_eq!(
         model
             .image_input_policy(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap()
             .auto,
         PromptImageResizeLimits::new(1_200, 1_000)
@@ -4472,8 +4707,8 @@ fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
     remove_config_files(&path);
 }
 
-#[test]
-fn local_model_resolution_applies_dir_model_at_the_next_safe_point() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_model_resolution_applies_dir_model_at_the_next_safe_point() {
     let config_path = config_path("dir-model");
     let config = Arc::new(ConfigStore::open(&config_path).unwrap());
     let configured = configure_test_provider(&config, ConfigRevision::INITIAL);
@@ -4504,7 +4739,6 @@ model = "dir-model"
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -4514,6 +4748,7 @@ model = "dir-model"
     assert_eq!(
         model
             .resolve_config(&user)
+            .await
             .unwrap()
             .model
             .unwrap()
@@ -4535,6 +4770,7 @@ model = "dir-model"
     assert_eq!(
         model
             .configured_default_for_turn(Some(&directory))
+            .await
             .unwrap()
             .unwrap()
             .model
@@ -4545,6 +4781,7 @@ model = "dir-model"
     assert_eq!(
         model
             .configured_default_for_turn(Some(&directory))
+            .await
             .unwrap()
             .unwrap()
             .model
@@ -4560,8 +4797,8 @@ model = "dir-model"
     let _ = std::fs::remove_file(path);
 }
 
-#[test]
-fn local_model_resolution_rechecks_directory_config_permissions() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_model_resolution_rechecks_directory_config_permissions() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
@@ -4584,17 +4821,17 @@ fn local_model_resolution_rechecks_directory_config_permissions() {
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs.clone()),
         catalog_provider: Arc::new(ModelProviderRuntime::new(provider_configs)),
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
     };
-    let configured_model = || {
+    let configured_model = async || {
         model
             .config_for_selection(ModelSelection::ConfiguredDefault)
+            .await
             .map(|config| config.model.unwrap().model.as_str().to_owned())
     };
-    assert_eq!(configured_model().unwrap(), "user-model");
+    assert_eq!(configured_model().await.unwrap(), "user-model");
     config
         .apply(ConfigCommandRequest {
             command_id: CommandId::new("grant-config").unwrap(),
@@ -4606,9 +4843,9 @@ fn local_model_resolution_rechecks_directory_config_permissions() {
             },
         })
         .unwrap();
-    assert_eq!(configured_model().unwrap(), "dir-model");
+    assert_eq!(configured_model().await.unwrap(), "dir-model");
     std::fs::write(&path, "[broken").unwrap();
-    assert!(configured_model().is_err());
+    assert!(configured_model().await.is_err());
     config
         .apply(ConfigCommandRequest {
             command_id: CommandId::new("revoke-config").unwrap(),
@@ -4617,11 +4854,11 @@ fn local_model_resolution_rechecks_directory_config_permissions() {
         })
         .unwrap();
     // Revocation must not even parse the now-invalid directory file.
-    assert_eq!(configured_model().unwrap(), "user-model");
+    assert_eq!(configured_model().await.unwrap(), "user-model");
 }
 
-#[test]
-fn directory_config_watcher_applies_late_grants_and_revocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_config_watcher_applies_late_grants_and_revocation() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -4636,7 +4873,7 @@ fn directory_config_watcher_applies_late_grants_and_revocation() {
     std::fs::create_dir(root.path().join(".ash")).unwrap();
     let directory = Dir::open_local(root.path()).unwrap();
     std::fs::write(root.path().join(".ash/config.toml"), DIR_DENY_CONFIG).unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     // This exercises the configuration poller; a file-indexing watcher would add unrelated
     // startup and shutdown work before the policy assertion can observe LoadConfig changes.
     let mut permissions = ash_file_access::Permissions::new([
@@ -4670,9 +4907,10 @@ fn directory_config_watcher_applies_late_grants_and_revocation() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     assert!(matches!(
-        server.test_local_shell_policy_decision().unwrap(),
+        server.test_local_shell_policy_decision().await.unwrap(),
         ash_action_policy::ExecutionDecision::RunSandboxed(_)
     ));
     permissions =
@@ -4681,7 +4919,7 @@ fn directory_config_watcher_applies_late_grants_and_revocation() {
     // The poller also waits for bounded startup codebase preparation before applying policy.
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while !matches!(
-        server.test_local_shell_policy_decision(),
+        server.test_local_shell_policy_decision().await,
         Ok(ash_action_policy::ExecutionDecision::Block(
             ash_action_policy::BlockReason::DeterministicRule { reason, .. }
         )) if reason == "directory restriction"
@@ -4689,7 +4927,7 @@ fn directory_config_watcher_applies_late_grants_and_revocation() {
         assert!(
             std::time::Instant::now() < deadline,
             "directory policy was not installed after grant: {:?}",
-            server.test_local_shell_policy_decision()
+            server.test_local_shell_policy_decision().await
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -4708,19 +4946,19 @@ fn directory_config_watcher_applies_late_grants_and_revocation() {
     );
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while !matches!(
-        server.test_local_shell_policy_decision(),
+        server.test_local_shell_policy_decision().await,
         Ok(ash_action_policy::ExecutionDecision::RunSandboxed(_))
     ) {
         assert!(
             std::time::Instant::now() < deadline,
             "directory policy survived revocation: {:?}",
-            server.test_local_shell_policy_decision()
+            server.test_local_shell_policy_decision().await
         );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn directory_edit_before_watcher_start_is_applied_without_another_event() {
     let profile = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -4745,6 +4983,8 @@ async fn directory_edit_before_watcher_start_is_applied_without_another_event() 
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_config_store(config.clone())
     .with_environment_config(&initial)
@@ -4754,15 +4994,17 @@ async fn directory_edit_before_watcher_start_is_applied_without_another_event() 
             ash_file_access::GrantSource::HostConfiguration,
         ),
     )
+    .await
     .unwrap();
     server
         .initialize_local_dir_root(
             root.path().to_path_buf(),
             crate::local::InitialDirGrantPolicy::HostConfiguration,
         )
+        .await
         .unwrap();
     assert!(matches!(
-        server.test_local_shell_policy_decision().unwrap(),
+        server.test_local_shell_policy_decision().await.unwrap(),
         ash_action_policy::ExecutionDecision::RunSandboxed(_)
     ));
     std::fs::write(&path, DIR_DENY_CONFIG).unwrap();
@@ -4796,7 +5038,7 @@ async fn directory_edit_before_watcher_start_is_applied_without_another_event() 
     // Startup codebase preparation shares this poller; observe the policy itself afterward.
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while !matches!(
-        server.test_local_shell_policy_decision(),
+        server.test_local_shell_policy_decision().await,
         Ok(ash_action_policy::ExecutionDecision::Block(
             ash_action_policy::BlockReason::DeterministicRule { reason, .. }
         )) if reason == "directory restriction"
@@ -4804,14 +5046,14 @@ async fn directory_edit_before_watcher_start_is_applied_without_another_event() 
         assert!(
             std::time::Instant::now() < deadline,
             "startup directory edit was not applied: {:?}",
-            server.test_local_shell_policy_decision()
+            server.test_local_shell_policy_decision().await
         );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-#[test]
-fn built_in_catalog_excludes_configured_custom_models() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn built_in_catalog_excludes_configured_custom_models() {
     let path = config_path("models-manager-catalog");
     let config = Arc::new(ConfigStore::open(&path).unwrap());
     let configured = configure_test_provider(&config, ConfigRevision::INITIAL);
@@ -4824,13 +5066,12 @@ fn built_in_catalog_excludes_configured_custom_models() {
         provider_configs: provider_configs.clone(),
         models_manager: ModelsManager::new(provider_configs),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
     };
 
-    let models = model.list().unwrap();
+    let models = model.list().await.unwrap();
 
     let api_models = models
         .iter()
@@ -4881,30 +5122,42 @@ fn built_in_catalog_excludes_configured_custom_models() {
 
 struct OllamaCatalogClient;
 
-#[test]
-fn custom_provider_discovery_controls_discovered_view_without_mutating_config() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_provider_discovery_controls_discovered_view_without_mutating_config() {
     struct Client {
         calls: std::sync::atomic::AtomicUsize,
     }
     impl OperationClient for Client {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), "https://example.test/v1/models");
-            match self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
-                1 => return Ok(ClientResponse::new(200, vec![], br#"{"data":[]}"#.to_vec())),
-                2 => {
-                    return Ok(ClientResponse::new(
-                        401,
-                        vec![],
-                        b"secret-response".to_vec(),
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
                     ));
                 }
-                _ => {}
-            }
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                br#"{"data":[{"id":"custom-model"}]}"#.to_vec(),
-            ))
+                assert_eq!(request.url(), "https://example.test/v1/models");
+                match self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    1 => return Ok(ClientResponse::new(200, vec![], br#"{"data":[]}"#.to_vec())),
+                    2 => {
+                        return Ok(ClientResponse::new(
+                            401,
+                            vec![],
+                            b"secret-response".to_vec(),
+                        ));
+                    }
+                    _ => {}
+                }
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    br#"{"data":[{"id":"custom-model"}]}"#.to_vec(),
+                ))
+            })
         }
     }
     let path = config_path("custom-model-catalog");
@@ -4961,13 +5214,12 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
     };
     let configured = model.config.read_snapshot().unwrap();
-    let built_in = model.list().unwrap();
+    let built_in = model.list().await.unwrap();
     assert_eq!(
         built_in
             .iter()
@@ -4987,6 +5239,7 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
     assert_eq!(client.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     let fetched = model
         .refresh(&ash_protocol::ModelConnectionId::new(provider.as_str()).unwrap())
+        .await
         .unwrap();
     assert_eq!(
         fetched
@@ -5002,6 +5255,7 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
     assert_eq!(fetched[0].maximum_context_window, None);
     let picker = model
         .picker_snapshot(ash_app_server_protocol::protocol::model::ModelPickerRead::Auto)
+        .await
         .unwrap();
     assert_eq!(
         picker
@@ -5011,7 +5265,7 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
             .collect::<Vec<_>>(),
         ["custom-model", "private-first", "private-second"]
     );
-    let listed = model.list().unwrap();
+    let listed = model.list().await.unwrap();
     assert_eq!(
         listed
             .iter()
@@ -5025,20 +5279,23 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
     assert!(
         model
             .refresh(&ash_protocol::ModelConnectionId::new(provider.as_str()).unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
-    assert_eq!(model.list().unwrap(), built_in);
+    assert_eq!(model.list().await.unwrap(), built_in);
     assert_eq!(model.config.read_snapshot().unwrap(), configured);
     assert_eq!(client.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(
-        model.refresh(&ash_protocol::ModelConnectionId::new(provider.as_str()).unwrap()),
+        model
+            .refresh(&ash_protocol::ModelConnectionId::new(provider.as_str()).unwrap())
+            .await,
         Err(crate::model_catalog::ModelCatalogRefreshError::Authentication)
     );
-    assert_eq!(model.list().unwrap(), built_in);
+    assert_eq!(model.list().await.unwrap(), built_in);
     assert_eq!(model.config.read_snapshot().unwrap(), configured);
     assert_eq!(client.calls.load(std::sync::atomic::Ordering::SeqCst), 3);
-    let snapshot = model.catalog_snapshot().unwrap();
+    let snapshot = model.catalog_snapshot().await.unwrap();
     let status = snapshot
         .catalog_statuses
         .iter()
@@ -5054,12 +5311,14 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
     assert_eq!(
         model
             .refresh(&ash_protocol::ModelConnectionId::new(provider.as_str()).unwrap())
+            .await
             .unwrap(),
         fetched
     );
     assert!(
         model
             .list()
+            .await
             .unwrap()
             .iter()
             .any(|entry| entry.model == fetched[0].model)
@@ -5081,27 +5340,41 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
             },
         })
         .unwrap();
-    assert_eq!(model.list().unwrap(), built_in);
+    assert_eq!(model.list().await.unwrap(), built_in);
     assert_eq!(client.calls.load(std::sync::atomic::Ordering::SeqCst), 4);
     drop(model);
     remove_config_files(&path);
 }
 
 impl OperationClient for OllamaCatalogClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        let body = match request.url() {
-            "http://localhost:11434/api/tags" => br#"{"models":[{"name":"llama3.1:8b"}]}"#.to_vec(),
-            "http://localhost:11434/api/show" => {
-                br#"{"capabilities":["completion","tools"]}"#.to_vec()
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
             }
-            endpoint => panic!("unexpected Ollama endpoint: {endpoint}"),
-        };
-        Ok(ClientResponse::new(200, Vec::new(), body))
+            let body = match request.url() {
+                "http://localhost:11434/api/tags" => {
+                    br#"{"models":[{"name":"llama3.1:8b"}]}"#.to_vec()
+                }
+                "http://localhost:11434/api/show" => {
+                    br#"{"capabilities":["completion","tools"]}"#.to_vec()
+                }
+                endpoint => panic!("unexpected Ollama endpoint: {endpoint}"),
+            };
+            Ok(ClientResponse::new(200, Vec::new(), body))
+        })
     }
 }
 
-#[test]
-fn local_catalog_includes_models_installed_in_configured_ollama() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_catalog_includes_models_installed_in_configured_ollama() {
     let path = config_path("ollama-model-catalog");
     let config = Arc::new(ConfigStore::open(&path).unwrap());
     config
@@ -5128,17 +5401,17 @@ fn local_catalog_includes_models_installed_in_configured_ollama() {
         provider_configs,
         models_manager: catalog_provider.models_manager(),
         catalog_provider,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
     };
 
-    let initial = model.list().unwrap();
+    let initial = model.list().await.unwrap();
     let models = model
         .refresh(&ash_protocol::ModelConnectionId::new("ollama").unwrap())
+        .await
         .unwrap();
-    assert_eq!(model.list().unwrap(), initial);
+    assert_eq!(model.list().await.unwrap(), initial);
 
     assert!(models.iter().any(|entry| {
         entry.model.provider.as_str() == "ollama" && entry.model.model.as_str() == "llama3.1:8b"
@@ -5146,13 +5419,15 @@ fn local_catalog_includes_models_installed_in_configured_ollama() {
     remove_config_files(&path);
 }
 
-fn invoke_text(model: &dyn ModelService, prompt: &str) -> String {
+async fn invoke_text(model: &dyn ModelService, prompt: &str) -> String {
     model
-        .invoke(
+        .execute_async(
             core_api::ModelSelection::ConfiguredDefault,
             &ModelRequest::text(prompt),
             &CancellationSource::new().token(),
+            None,
         )
+        .await
         .unwrap()
         .text()
 }
@@ -5195,33 +5470,45 @@ fn test_provider_registry_for(id: &str, api: ApiProfile) -> ProviderConfigRegist
     product_registry
 }
 
-#[test]
-fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
     struct CatalogClient;
     impl OperationClient for CatalogClient {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
-            let chat = request.url().ends_with("/chat/completions");
-            let tools = body["tools"].as_array().unwrap();
-            for name in ["call_mcp_tool", "web_search", "read_file"] {
-                let tool = tools
-                    .iter()
-                    .map(|tool| if chat { &tool["function"] } else { tool })
-                    .find(|tool| tool["name"] == name)
-                    .unwrap_or_else(|| panic!("missing {name}"));
-                assert_eq!(tool["strict"], name == "read_file", "{name}");
-            }
-            let response = if chat {
-                serde_json::json!({"id":"test","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]})
-            } else {
-                assert!(request.url().ends_with("/responses"));
-                serde_json::json!({"id":"test","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]})
-            };
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                response.to_string().into_bytes(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
+                let chat = request.url().ends_with("/chat/completions");
+                let tools = body["tools"].as_array().unwrap();
+                for name in ["call_mcp_tool", "web_search", "read_file"] {
+                    let tool = tools
+                        .iter()
+                        .map(|tool| if chat { &tool["function"] } else { tool })
+                        .find(|tool| tool["name"] == name)
+                        .unwrap_or_else(|| panic!("missing {name}"));
+                    assert_eq!(tool["strict"], name == "read_file", "{name}");
+                }
+                let response = if chat {
+                    serde_json::json!({"id":"test","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]})
+                } else {
+                    assert!(request.url().ends_with("/responses"));
+                    serde_json::json!({"id":"test","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]})
+                };
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    response.to_string().into_bytes(),
+                ))
+            })
         }
     }
 
@@ -5234,6 +5521,7 @@ fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
             .with_web_search_backend(Arc::new(UnusedSearchBackend)),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut request = ModelRequest::text("check the tool definitions");
     request.tools = server.tool_catalog_for_export();
@@ -5253,13 +5541,25 @@ fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
                 ModelRef::new(provider, ModelId::new("before-update").unwrap()),
                 config,
             ))
+            .await
             .unwrap();
-        assert_eq!(model.invoke(&request).unwrap().text(), "ok");
+        assert_eq!(
+            model
+                .execute_async(
+                    &request,
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None
+                )
+                .await
+                .unwrap()
+                .text(),
+            "ok"
+        );
     }
 }
 
-#[test]
-fn missing_model_or_provider_is_a_configuration_failure_before_invocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_model_or_provider_is_a_configuration_failure_before_invocation() {
     let provider = Arc::new(RecordingModelProvider::default());
     let resolver = ModelProviderSnapshotResolver {
         model_provider: provider.clone(),
@@ -5274,9 +5574,15 @@ fn missing_model_or_provider_is_a_configuration_failure_before_invocation() {
             ..ResolvedConfig::default()
         },
     ] {
-        let model = resolver.resolve(&config, None);
+        let model = resolver.resolve(&config, None).await;
         assert_eq!(
-            model.invoke(&ash_protocol::ModelRequest::text("hello")),
+            model
+                .execute_async(
+                    &ash_protocol::ModelRequest::text("hello"),
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None
+                )
+                .await,
             Err(ModelProviderError::ConfigurationMissing)
         );
         assert!(provider.request.lock().unwrap().is_none());
@@ -5299,10 +5605,12 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             .without_built_in_skills()
             .with_dir_root(repo.path())
     };
-    let server = open_app_server(options(), crate::TEST_ADAPTERS).unwrap();
+    let server = open_app_server(options(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let mut connection = server.connection();
     let initialize_request = || serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"message-checkpoints","version":"1"},"capabilities":{}}});
-    local_call(&server, &mut connection, initialize_request());
+    local_call(&server, &mut connection, initialize_request()).await;
     let policy = local_call(
         &server,
         &mut connection,
@@ -5310,13 +5618,13 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             "jsonrpc":"2.0","id":2,"method":"execPolicy/rule/upsert",
             "params":{"commandId":"allow-shell","expectedRevision":0,"rule":{"id":"allow-shell","selector":{"type":"source","source":"built_in_tool","sourceId":"shell-command"},"effect":{"type":"allowUnsandboxed"},"justification":"test owns this temporary repository"}}
         }),
-    );
+    ).await;
     assert!(policy.get("error").is_none(), "{policy}");
     let session = local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/create","params":{"commandId":"root","title":"Restore messages","access":"workspace", "executionTarget":{"type":"local","root":repo.path()}}}),
-    );
+    ).await;
     let session_id = session["result"]["session"]["sessionId"]
         .as_str()
         .unwrap()
@@ -5338,7 +5646,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             "jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"write","sessionId":session_id,
             "request":{"type":"startShellTurn","threadId":thread_id,"expectedSequence":1,"approvalMode":"bypassPermissions","command":command,"workingDirectory":"."}}
         }),
-    );
+    ).await;
     assert!(started.get("error").is_none(), "{started}");
     let mut request_id = 10;
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
@@ -5348,7 +5656,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"turnChanges/list","params":{"sessionId":session_id,"threadId":thread_id}}),
-        );
+        ).await;
         if changes["result"]["changeSets"][0]["captureState"] == "sealed" {
             break;
         }
@@ -5368,7 +5676,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"session/thread/checkpoints","params":{"sessionId":session_id,"threadId":thread_id}}),
-    );
+    ).await;
     let points = checkpoints["result"]["checkpoints"].as_array().unwrap();
     assert_eq!(points.len(), 2, "{checkpoints}");
     assert!(
@@ -5392,7 +5700,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"session/request","params":{"commandId":id,"sessionId":session_id,
             "request":{"type":"restoreMessage","threadId":thread_id,"itemId":item,"boundary":boundary,"title":id}}}),
-        );
+        ).await;
         assert!(restored.get("error").is_none(), "{restored}");
         let restored_id = restored["result"]["value"]["threadId"].as_str().unwrap();
         let directories = worktrees.list(repo.path()).await.unwrap();
@@ -5405,7 +5713,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"session/thread/read","params":{"sessionId":session_id,"threadId":restored_id}}),
-        );
+        ).await;
         assert_eq!(
             std::path::Path::new(read["result"]["directory"]["root"].as_str().unwrap()),
             directory.dir()
@@ -5415,7 +5723,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":request_id,"method":"fs/readFile","params":{"sessionDirectory":{"sessionId":session_id,"path":directory.dir()},"path":"tracked.txt"}}),
-        );
+        ).await;
         assert!(files.get("error").is_none(), "{files}");
         assert_eq!(
             std::fs::read_to_string(directory.dir().join("tracked.txt"))
@@ -5448,15 +5756,17 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
         run_local_git(repo.path(), &["worktree", "remove", "--force", path]);
     }
     run_local_git(repo.path(), &["gc", "--prune=now"]);
-    let reopened = open_app_server(options(), crate::TEST_ADAPTERS).unwrap();
+    let reopened = open_app_server(options(), crate::TEST_ADAPTERS)
+        .await
+        .unwrap();
     let mut connection = reopened.connection();
-    local_call(&reopened, &mut connection, initialize_request());
+    local_call(&reopened, &mut connection, initialize_request()).await;
     let restored = local_call(
         &reopened,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/request","params":{"commandId":"after-restart","sessionId":session_id,
         "request":{"type":"restoreMessage","threadId":"restore:after","itemId":before_item,"boundary":"before","title":"after restart"}}}),
-    );
+    ).await;
     assert!(restored.get("error").is_none(), "{restored}");
     let directories = worktrees.list(repo.path()).await.unwrap();
     let directory = directories
@@ -5471,7 +5781,7 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
         &reopened,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/request","params":{"commandId":"delete","sessionId":session_id,"request":{"type":"delete"}}}),
-    );
+    ).await;
     assert!(deleted.get("error").is_none(), "{deleted}");
     let remaining = run_local_git(repo.path(), &["for-each-ref", "refs/ash/messages/"]);
     assert!(
@@ -5480,8 +5790,8 @@ async fn message_restore_points_preserve_git_versions_after_restart() {
     );
 }
 
-#[test]
-fn storage_cleanup_preserves_archived_session_and_refuses_dirty_worktree() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn storage_cleanup_preserves_archived_session_and_refuses_dirty_worktree() {
     let profile = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
     run_local_git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
@@ -5496,9 +5806,10 @@ fn storage_cleanup_preserves_archived_session_and_refuses_dirty_worktree() {
             .with_dir_root(repo.path()),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.product_host_connection();
-    let mut call = |id, method: &str, params| {
+    let mut call = async |id, method: &str, params| {
         local_call(
             &server,
             &mut connection,
@@ -5506,27 +5817,29 @@ fn storage_cleanup_preserves_archived_session_and_refuses_dirty_worktree() {
                 "jsonrpc": "2.0", "id": id, "method": method, "params": params,
             }),
         )
+        .await
     };
     let initialized = call(
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"storage-test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
     assert!(initialized.get("error").is_none(), "{initialized}");
     let created = call(
         2,
         "session/create",
         serde_json::json!({"commandId":"storage-create","title":"Storage fixture","access":"workspace","executionTarget":{"type":"local","root":repo.path()}}),
-    );
+    ).await;
     assert!(created.get("error").is_none(), "{created}");
     let session_id = &created["result"]["session"]["sessionId"];
     let archived = call(
         3,
         "session/request",
         serde_json::json!({"commandId":"storage-archive","sessionId":session_id,"request":{"type":"archive"}}),
-    );
+    ).await;
     assert!(archived.get("error").is_none(), "{archived}");
-    let overview = call(4, "storage/overview", serde_json::json!({}));
+    let overview = call(4, "storage/overview", serde_json::json!({})).await;
     assert!(overview.get("error").is_none(), "{overview}");
     let worktree = &overview["result"]["worktrees"][0];
     assert!(worktree["sizeBytes"].as_u64().unwrap() > 0, "{overview}");
@@ -5536,19 +5849,19 @@ fn storage_cleanup_preserves_archived_session_and_refuses_dirty_worktree() {
     let checkout = std::path::Path::new(identity["checkoutRoot"].as_str().unwrap());
     let uncommitted = checkout.join("uncommitted.txt");
     std::fs::write(&uncommitted, "keep me").unwrap();
-    let refused = call(5, "storage/worktree/cleanup", identity.clone());
+    let refused = call(5, "storage/worktree/cleanup", identity.clone()).await;
     assert!(refused.get("error").is_some(), "{refused}");
     assert_eq!(std::fs::read_to_string(&uncommitted).unwrap(), "keep me");
     run_local_git(checkout, &["add", "uncommitted.txt"]);
     run_local_git(checkout, &["commit", "--quiet", "-m", "detached change"]);
-    let refused = call(6, "storage/worktree/cleanup", identity.clone());
+    let refused = call(6, "storage/worktree/cleanup", identity.clone()).await;
     assert!(refused.get("error").is_some(), "{refused}");
     assert!(uncommitted.is_file());
     run_local_git(
         checkout,
         &["switch", "--quiet", "-c", "keep-detached-change"],
     );
-    let cleaned = call(7, "storage/worktree/cleanup", identity.clone());
+    let cleaned = call(7, "storage/worktree/cleanup", identity.clone()).await;
     assert!(cleaned.get("error").is_none(), "{cleaned}");
     assert!(!checkout.exists());
     assert_eq!(
@@ -5558,47 +5871,55 @@ fn storage_cleanup_preserves_archived_session_and_refuses_dirty_worktree() {
         ),
         "keep me"
     );
-    let sessions = call(8, "session/list", serde_json::json!({}));
+    let sessions = call(8, "session/list", serde_json::json!({})).await;
     assert_eq!(sessions["result"]["sessions"][0]["sessionId"], *session_id);
     assert_eq!(sessions["result"]["sessions"][0]["status"], "archived");
 }
 
-#[test]
-fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
     use ash_secrets::SecretStore;
     struct Proxy {
         window: std::sync::atomic::AtomicU32,
     }
     impl OperationClient for Proxy {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(
-                request.url(),
-                "https://cli-chat-proxy.grok.com/v1/models-v2"
-            );
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&serde_json::json!({"data":[{
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        assert_eq!(
+                            request.url(),
+                            "https://cli-chat-proxy.grok.com/v1/responses"
+                        );
+                        let body: serde_json::Value =
+                            serde_json::from_slice(request.body()).unwrap();
+                        assert_eq!(body["model"], "grok-4.7");
+                        sink.emit(b"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"hello\"}]}]}}\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        assert_eq!(
+                            request.url(),
+                            "https://cli-chat-proxy.grok.com/v1/models-v2"
+                        );
+                        Ok(ClientResponse::new(
+                            200,
+                            vec![],
+                            serde_json::to_vec(&serde_json::json!({"data":[{
                 "model":"grok-test", "apiBackend":"responses",
                 "contextWindow":self.window.load(std::sync::atomic::Ordering::SeqCst),
                 "reasoningEfforts":["high"], "reasoningEffort":"high"
             }, {"model":"grok-older", "apiBackend":"responses"}]}))
-                .unwrap(),
-            ))
-        }
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            assert_eq!(
-                request.url(),
-                "https://cli-chat-proxy.grok.com/v1/responses"
-            );
-            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
-            assert_eq!(body["model"], "grok-4.7");
-            sink.emit(b"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"hello\"}]}]}}\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
+                            .unwrap(),
+                        ))
+                    }
+                }
+            })
         }
     }
     let profile = tempfile::tempdir().unwrap();
@@ -5625,12 +5946,11 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime,
         }),
     };
-    let entries = service.list().unwrap();
+    let entries = service.list().await.unwrap();
     let model = ModelRef::new(
         ProviderId::new("xai").unwrap(),
         ModelId::new("grok-4.7").unwrap(),
@@ -5638,6 +5958,7 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
     assert!(entries.iter().any(|entry| entry.model == model));
     let discovered_before_selection = service
         .refresh(&ash_protocol::ModelConnectionId::new("xai-subscription").unwrap())
+        .await
         .unwrap();
     assert!(
         discovered_before_selection
@@ -5670,6 +5991,7 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
 
     let observed = service
         .refresh(&ash_protocol::ModelConnectionId::new("xai-subscription").unwrap())
+        .await
         .unwrap();
     assert!(
         observed
@@ -5681,12 +6003,13 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
             .iter()
             .any(|entry| entry.model.model.as_str() == "grok-4.7")
     );
-    assert_eq!(service.list().unwrap(), entries);
+    assert_eq!(service.list().await.unwrap(), entries);
     let availability = service
         .execution_availability(Some(&ModelRef::new(
             ProviderId::new("xai").unwrap(),
             ModelId::new("grok-test").unwrap(),
         )))
+        .await
         .unwrap();
     use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
     assert_eq!(availability.selected, ModelExecutionAvailability::Ready);
@@ -5698,16 +6021,19 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
     assert_eq!(
         service
             .billing_scope(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ModelBillingScope::SubscriptionPlan
     );
     let frozen = service
         .snapshot(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(
         frozen
             .billing_scope(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ModelBillingScope::SubscriptionPlan
     );
@@ -5717,16 +6043,19 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
     );
     let frozen_discovered = service
         .snapshot(ModelSelection::Session(&discovered))
+        .await
         .unwrap()
         .unwrap();
     let old_budget = frozen_discovered
         .context_budget(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap();
     client
         .window
         .store(240_000, std::sync::atomic::Ordering::SeqCst);
     let refreshed = service
         .refresh(&ash_protocol::ModelConnectionId::new("xai-subscription").unwrap())
+        .await
         .unwrap();
     let row = refreshed
         .iter()
@@ -5735,11 +6064,13 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
     assert_eq!(row.context_window, Some(240_000));
     let new_budget = service
         .context_budget(ModelSelection::Session(&discovered))
+        .await
         .unwrap();
     assert_ne!(new_budget, old_budget);
     assert_eq!(
         frozen_discovered
             .context_budget(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         old_budget
     );
@@ -5750,42 +6081,48 @@ fn xai_subscription_catalog_drives_model_selection_context_and_invocation() {
         row.available_context_window,
         Some(limits.maximum_input().get())
     );
-    assert_eq!(invoke_text(&service, "hi"), "hello");
+    assert_eq!(invoke_text(&service, "hi").await, "hello");
 }
 
-#[test]
-fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_model() {
     use ash_glm::{GlmOAuth, GlmProvider};
     use ash_protocol::ModelConnectionId;
     use ash_secrets::{SecretKey, SecretStore, SecretValue};
     #[derive(Default)]
     struct Requests(Mutex<Vec<(String, String, serde_json::Value)>>);
     impl OperationClient for Requests {
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            self.execute(request)?;
-            sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n")?;
-            sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1,\"total_tokens\":8}}\n\ndata: [DONE]\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
-        }
-
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            let key = request
-                .headers()
-                .iter()
-                .find(|header| header.name().eq_ignore_ascii_case("authorization"))
-                .unwrap()
-                .value()
-                .to_owned();
-            self.0.lock().unwrap().push((
-                request.url().to_owned(),
-                key,
-                serde_json::from_slice(request.body()).unwrap(),
-            ));
-            Ok(ClientResponse::new(200, vec![], br#"{"id":"test","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":1,"total_tokens":8}}"#.to_vec()))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        self.execute(request).await?;
+                        sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n")?;
+                        sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1,\"total_tokens\":8}}\n\ndata: [DONE]\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        let key = request
+                            .headers()
+                            .iter()
+                            .find(|header| header.name().eq_ignore_ascii_case("authorization"))
+                            .unwrap()
+                            .value()
+                            .to_owned();
+                        self.0.lock().unwrap().push((
+                            request.url().to_owned(),
+                            key,
+                            serde_json::from_slice(request.body()).unwrap(),
+                        ));
+                        Ok(ClientResponse::new(200, vec![], br#"{"id":"test","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":1,"total_tokens":8}}"#.to_vec()))
+                    }
+                }
+            })
         }
     }
     let profile = tempfile::tempdir().unwrap();
@@ -5812,12 +6149,11 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime,
         }),
     };
-    let mut catalog = service.list().unwrap();
+    let mut catalog = service.list().await.unwrap();
     let mut previous: Option<(Arc<dyn ModelService>, ModelRef)> = None;
     let routes = [
         (
@@ -5887,23 +6223,25 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
             .unwrap();
         let frozen = service
             .snapshot(ModelSelection::Session(&model))
+            .await
             .unwrap()
             .unwrap();
         assert_eq!(
             frozen
                 .billing_scope(ModelSelection::ConfiguredDefault)
+                .await
                 .unwrap(),
             *billing
         );
-        assert_eq!(invoke_text(frozen.as_ref(), "hi"), "ok");
+        assert_eq!(invoke_text(frozen.as_ref(), "hi").await, "ok");
         let latest = requests.0.lock().unwrap().last().unwrap().clone();
         assert_eq!(latest.0, *endpoint);
         assert_eq!(latest.1, format!("Bearer key-{id}"));
         assert_eq!(latest.2["model"], "glm-5.1");
         if let Some((old, old_model)) = previous {
-            let (_, review) = old.approval_review_model().unwrap().unwrap();
+            let (_, review) = old.approval_review_model().await.unwrap().unwrap();
             assert_eq!(
-                invoke_text(review.as_ref(), "review in the running turn"),
+                invoke_text(review.as_ref(), "review in the running turn").await,
                 "ok"
             );
             assert_eq!(
@@ -5912,17 +6250,18 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
             );
             let related = old
                 .snapshot(ModelSelection::Session(&old_model))
+                .await
                 .unwrap()
                 .unwrap();
             assert_eq!(
-                invoke_text(related.as_ref(), "consultation in the running turn"),
+                invoke_text(related.as_ref(), "consultation in the running turn").await,
                 "ok"
             );
             assert_eq!(
                 requests.0.lock().unwrap().last().unwrap().0,
                 routes[index - 1].1
             );
-            assert_eq!(invoke_text(old.as_ref(), "already running"), "ok");
+            assert_eq!(invoke_text(old.as_ref(), "already running").await, "ok");
             assert_eq!(
                 requests.0.lock().unwrap().last().unwrap().0,
                 routes[index - 1].1
@@ -5940,7 +6279,7 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
                 entry.source.as_mut().unwrap().connection_id = ModelConnectionId::new(*id).unwrap();
             }
         }
-        assert_eq!(service.list().unwrap(), catalog);
+        assert_eq!(service.list().await.unwrap(), catalog);
         assert_eq!(
             config
                 .read_snapshot()
@@ -5954,8 +6293,8 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
     assert_eq!(config.read_snapshot().unwrap().values.connections.len(), 4);
 }
 
-#[test]
-fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_updates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_updates() {
     use crate::model_catalog::ModelPreferencesCommand;
     use crate::model_catalog::ModelPreferencesError;
     use ash_models_manager::ModelPreferencesUpdate;
@@ -6004,7 +6343,6 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -6027,12 +6365,15 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
         },
     };
     assert!(matches!(
-        service.set_preferences(command("invalid-option", saved.revision, false)),
+        service
+            .set_preferences(command("invalid-option", saved.revision, false))
+            .await,
         Err(ModelPreferencesError::InvalidPreferences(_))
     ));
     assert_eq!(config.read_snapshot().unwrap().revision, saved.revision);
     let updated = service
         .set_preferences(command("expand", saved.revision, true))
+        .await
         .unwrap();
     let read = config.read_snapshot().unwrap();
     let mut expected = original;
@@ -6050,7 +6391,7 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
         .unwrap()
         .long_context = Some(true);
     assert_eq!(read.values.connections[&expected.connection], expected);
-    let catalog = service.list().unwrap();
+    let catalog = service.list().await.unwrap();
     let entry = catalog.iter().find(|entry| entry.model == model).unwrap();
     assert_eq!(entry.selected_acceleration.as_deref(), Some("priority"));
     assert_eq!(
@@ -6079,6 +6420,7 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
     assert_eq!(
         service
             .context_budget(ModelSelection::Session(&model))
+            .await
             .unwrap(),
         ContextBudget::core_managed(
             ContextTokenCount::new(872_000),
@@ -6093,7 +6435,9 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
         .unwrap();
     assert_eq!(grok.long_context, None);
     assert!(matches!(
-        service.set_preferences(command("stale", saved.revision, false)),
+        service
+            .set_preferences(command("stale", saved.revision, false))
+            .await,
         Err(ModelPreferencesError::Configuration(
             ash_config::ConfigCommandError::RevisionConflict { .. }
         ))
@@ -6113,7 +6457,7 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
             },
         })
         .unwrap();
-    let restricted_catalog = service.list().unwrap();
+    let restricted_catalog = service.list().await.unwrap();
     let entry = restricted_catalog
         .iter()
         .find(|entry| entry.model == model)
@@ -6121,7 +6465,9 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
     assert!(entry.acceleration_options.is_empty());
     assert_eq!(entry.selected_acceleration.as_deref(), Some("priority"));
     assert!(matches!(
-        service.set_preferences(command("denied-selection", restricted.revision, true)),
+        service
+            .set_preferences(command("denied-selection", restricted.revision, true))
+            .await,
         Err(ModelPreferencesError::InvalidPreferences(_))
     ));
     assert_eq!(
@@ -6139,6 +6485,7 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
                 ultra: None,
             },
         })
+        .await
         .unwrap();
     denied.model_acceleration.remove(&model.model);
     assert_eq!(
@@ -6148,8 +6495,9 @@ fn model_preferences_survive_unready_connections_and_reject_stale_or_invalid_upd
     remove_config_files(&path);
 }
 
-#[test]
-fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revoked_choices() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revoked_choices()
+{
     use crate::model_catalog::ModelPreferencesCommand;
     use crate::model_catalog::ModelPreferencesError;
     use ash_models_manager::ModelPreferencesUpdate;
@@ -6187,7 +6535,7 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
         ash_chatgpt::ChatGptAuthManagement::Codex,
     );
     let cancellation = ash_async_utils::CancellationSource::new().token();
-    auth.refresh_speed_access(&cancellation).unwrap();
+    auth.refresh_speed_access(&cancellation).await.unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());
     let provider = ModelProviderConfig::for_connection(
         ash_protocol::ModelConnectionId::new("chatgpt-subscription").unwrap(),
@@ -6213,7 +6561,6 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime,
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(RecordingSnapshotResolver {
             gate: Arc::new(ResponseGate::default()),
         }),
@@ -6222,9 +6569,10 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
         ProviderId::new("openai").unwrap(),
         ModelId::new("gpt-6-astra").unwrap(),
     );
-    let entry = || {
+    let entry = async || {
         service
             .list()
+            .await
             .unwrap()
             .into_iter()
             .find(|entry| entry.model == model)
@@ -6242,6 +6590,7 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
     };
     assert!(
         entry()
+            .await
             .acceleration_options
             .iter()
             .any(|option| option.id == "ultrafast")
@@ -6252,8 +6601,12 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
             saved.revision,
             ash_protocol::Patch::Value("ultrafast".into()),
         ))
+        .await
         .unwrap();
-    assert_eq!(entry().selected_acceleration.as_deref(), Some("ultrafast"));
+    assert_eq!(
+        entry().await.selected_acceleration.as_deref(),
+        Some("ultrafast")
+    );
     let snapshot = config.read_snapshot().unwrap();
     // Account permissions never become editable option denials in the user's configuration.
     assert!(
@@ -6262,8 +6615,8 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
             .is_empty()
     );
     *client.response.lock().unwrap() = (200, bundle(false));
-    auth.refresh_speed_access(&cancellation).unwrap();
-    let revoked = entry();
+    auth.refresh_speed_access(&cancellation).await.unwrap();
+    let revoked = entry().await;
     assert!(
         !revoked
             .acceleration_options
@@ -6272,11 +6625,13 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
     );
     assert_eq!(revoked.selected_acceleration.as_deref(), Some("ultrafast"));
     assert!(matches!(
-        service.set_preferences(command(
-            "reject-revoked-ultrafast",
-            selected.revision,
-            ash_protocol::Patch::Value("ultrafast".into())
-        )),
+        service
+            .set_preferences(command(
+                "reject-revoked-ultrafast",
+                selected.revision,
+                ash_protocol::Patch::Value("ultrafast".into())
+            ))
+            .await,
         Err(ModelPreferencesError::InvalidPreferences(_))
     ));
     assert_eq!(config.read_snapshot().unwrap(), snapshot);
@@ -6286,22 +6641,24 @@ fn model_preferences_follow_chatgpt_ultrafast_permission_and_allow_clearing_revo
             selected.revision,
             ash_protocol::Patch::Null,
         ))
+        .await
         .unwrap();
-    assert_eq!(entry().selected_acceleration, None);
+    assert_eq!(entry().await.selected_acceleration, None);
     assert_eq!(
         config.read_snapshot().unwrap().values.connections[&provider.connection],
         provider
     );
 }
 
-#[test]
-fn remote_message_board_configuration_requires_host_credential() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_message_board_configuration_requires_host_credential() {
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(profile.path().join("config.toml"), format!(
         "schemaVersion = {}\n[messageBoard]\ntype = \"remote\"\nendpoint = \"http://127.0.0.1:8092\"\ncredentialEnv = \"ASH_TEST_MISSING_BOARD_CREDENTIAL_987654321\"\n",
         ash_config::CONFIG_FILE_SCHEMA_VERSION,
     )).unwrap();
     let error = open_app_server(AppServerOptions::new(profile.path()), crate::TEST_ADAPTERS)
+        .await
         .err()
         .expect("missing board credential must fail startup");
     assert!(
@@ -6310,8 +6667,8 @@ fn remote_message_board_configuration_requires_host_credential() {
     );
 }
 
-#[test]
-fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
     let path = config_path("model-settings-snapshot");
     let config = Arc::new(ConfigStore::open(&path).unwrap());
     configure_openai_fixture(&config);
@@ -6328,17 +6685,18 @@ fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
         provider_configs: registry.clone(),
         models_manager: ModelsManager::new(registry.clone()),
         catalog_provider: Arc::new(ModelProviderRuntime::new(registry)),
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: provider.clone(),
         }),
     };
     let frozen = service
         .snapshot(ModelSelection::Session(&model))
+        .await
         .unwrap()
         .unwrap();
     frozen
         .context_budget(ModelSelection::ConfiguredDefault)
+        .await
         .unwrap();
     let captured = provider.request.lock().unwrap().clone().unwrap();
     let captured_info = captured.info.unwrap();
@@ -6348,14 +6706,14 @@ fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
     assert_eq!(captured_info.auto_compact_token_limit, Some(450_000));
 }
 
-#[test]
-fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_hosts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let recordings = profile.path().join("recordings");
     // Fix the initial preference without mutating the process environment used by other tests.
-    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     runtime
         .config
         .apply(ConfigCommandRequest {
@@ -6368,8 +6726,8 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
         })
         .unwrap();
     drop(runtime);
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
-    let open = |runtime: &Arc<LocalProfileRuntime>, dir: &Path| {
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
+    let open = async |runtime: &Arc<LocalProfileRuntime>, dir: &Path| {
         let server = open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(runtime))
@@ -6377,16 +6735,17 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         let mut connection = server.connection();
         local_call(
             &server,
             &mut connection,
             serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"trace-test","version":"1"},"capabilities":{}}}),
-        );
+        ).await;
         (server, connection)
     };
-    let (server, mut connection) = open(&runtime, first_dir.path());
+    let (server, mut connection) = open(&runtime, first_dir.path()).await;
     let saved = local_call(
         &server,
         &mut connection,
@@ -6395,14 +6754,15 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
                 "commandId":"trace-enable","expectedRevision":1,"trace":{"enabled":true,"directory":recordings}
             }
         }),
-    );
+    ).await;
     assert_eq!(saved["result"]["revision"], 2, "{saved}");
-    let (sibling, mut sibling_connection) = open(&runtime, second_dir.path());
+    let (sibling, mut sibling_connection) = open(&runtime, second_dir.path()).await;
     let config = local_call(
         &sibling,
         &mut sibling_connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         config["result"]["trace"],
         serde_json::json!({"enabled":true,"directory":recordings})
@@ -6414,13 +6774,14 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
     drop(sibling);
     drop(server);
     drop(runtime);
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
-    let (server, mut connection) = open(&runtime, first_dir.path());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
+    let (server, mut connection) = open(&runtime, first_dir.path()).await;
     let config = local_call(
         &server,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":4,"method":"config/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         config["result"]["traceRecording"],
         serde_json::json!({"type":"enabled","directory":recordings})
@@ -6433,7 +6794,7 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
                 "commandId":"trace-invalid","expectedRevision":2,"trace":{"enabled":true,"directory":"relative"}
             }
         }),
-    );
+    ).await;
     assert!(invalid.get("error").is_some(), "{invalid}");
     let disabled = local_call(
         &server,
@@ -6443,7 +6804,7 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
                 "commandId":"trace-disable","expectedRevision":2,"trace":{"enabled":false,"directory":recordings}
             }
         }),
-    );
+    ).await;
     assert_eq!(disabled["result"]["revision"], 3);
     assert!(matches!(
         runtime.trace_recorder.state(),
@@ -6451,15 +6812,15 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
     ));
     drop(server);
     drop(runtime);
-    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     assert_eq!(
         runtime.trace_recorder.state(),
         ash_rollout_trace::RecorderState::Disabled
     );
 }
 
-#[test]
-fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() {
     use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
     use std::sync::atomic::AtomicBool;
     use std::sync::atomic::AtomicUsize;
@@ -6469,21 +6830,33 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
         unavailable: AtomicBool,
     }
     impl OperationClient for ModelsEndpoint {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.calls.fetch_add(1, Ordering::Relaxed);
-            if self.unavailable.load(Ordering::Relaxed) {
-                return Err(ClientError::Transport("unreachable".into()));
-            }
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                if request.url() == "https://agent-gw.kimi.com/coding/v1/models" {
-                    br#"{"data":[{"id":"external-model","display_name":"External Model","context_length":1000000}]}"#.to_vec()
-                } else {
-                    br#"{"data":[{"id":"external-model","display_name":"External Model"}]}"#
-                        .to_vec()
-                },
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                if self.unavailable.load(Ordering::Relaxed) {
+                    return Err(ClientError::Transport("unreachable".into()));
+                }
+                Ok(ClientResponse::new(
+                    200,
+                    Vec::new(),
+                    if request.url() == "https://agent-gw.kimi.com/coding/v1/models" {
+                        br#"{"data":[{"id":"external-model","display_name":"External Model","context_length":1000000}]}"#.to_vec()
+                    } else {
+                        br#"{"data":[{"id":"external-model","display_name":"External Model"}]}"#
+                            .to_vec()
+                    },
+                ))
+            })
         }
     }
     for connection_name in ["kimi-desktop", "kimi-cli"] {
@@ -6526,7 +6899,6 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
             provider_configs: registry,
             models_manager: runtime.models_manager(),
             catalog_provider: runtime.clone(),
-            catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
             resolver: Arc::new(ModelProviderSnapshotResolver {
                 model_provider: runtime,
             }),
@@ -6540,11 +6912,11 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
                 .map(|entry| entry.model.model.as_str().to_owned())
                 .collect::<Vec<_>>()
         };
-        let before = service.catalog_snapshot().unwrap();
+        let before = service.catalog_snapshot().await.unwrap();
         assert!(external(&before).is_empty());
         assert_eq!(endpoint.calls.load(Ordering::Relaxed), 0);
-        service.refresh(&connection).unwrap();
-        let accepted = service.catalog_snapshot().unwrap();
+        service.refresh(&connection).await.unwrap();
+        let accepted = service.catalog_snapshot().await.unwrap();
         assert_eq!(external(&accepted), ["external-model"]);
         let entry = accepted
             .models
@@ -6553,6 +6925,7 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
             .unwrap();
         let availability = service
             .execution_availability(Some(&entry.model))
+            .await
             .unwrap()
             .selected;
         if connection_name == "kimi-desktop" {
@@ -6561,6 +6934,7 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
             assert!(
                 service
                     .context_budget(ModelSelection::Session(&entry.model))
+                    .await
                     .is_ok()
             );
         } else {
@@ -6569,19 +6943,19 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
         }
         assert_eq!(endpoint.calls.load(Ordering::Relaxed), 1);
         endpoint.unavailable.store(true, Ordering::Relaxed);
-        assert!(service.refresh(&connection).is_err());
+        assert!(service.refresh(&connection).await.is_err());
         assert_eq!(
-            external(&service.catalog_snapshot().unwrap()),
+            external(&service.catalog_snapshot().await.unwrap()),
             ["external-model"]
         );
         std::fs::write(&path, content.replace("credential-a", "credential-b")).unwrap();
-        let replaced = service.catalog_snapshot().unwrap();
+        let replaced = service.catalog_snapshot().await.unwrap();
         assert!(external(&replaced).is_empty());
         assert_ne!(accepted.catalog_scopes, replaced.catalog_scopes);
-        assert!(service.refresh(&connection).is_err());
-        assert!(external(&service.catalog_snapshot().unwrap()).is_empty());
+        assert!(service.refresh(&connection).await.is_err());
+        assert!(external(&service.catalog_snapshot().await.unwrap()).is_empty());
         std::fs::remove_file(&path).unwrap();
-        let revoked = service.catalog_snapshot().unwrap();
+        let revoked = service.catalog_snapshot().await.unwrap();
         assert_eq!(
             revoked
                 .catalog_scopes
@@ -6603,8 +6977,8 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
     }
 }
 
-#[test]
-fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
     use ash_protocol::ModelConnectionId;
     use ash_secrets::SecretKey;
     use ash_secrets::SecretValue;
@@ -6618,42 +6992,49 @@ fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
         invocations: Mutex<Vec<(String, String, String)>>,
     }
     impl OperationClient for Endpoint {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), "https://agent-gw.kimi.com/coding/v1/models");
-            let data: Vec<_> = self
-                .desktop_models
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|id| serde_json::json!({"id": id}))
-                .collect();
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&serde_json::json!({"data": data})).unwrap(),
-            ))
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
-            let authorization = request
-                .headers()
-                .iter()
-                .find(|header| header.name().eq_ignore_ascii_case("authorization"))
-                .unwrap()
-                .value()
-                .to_owned();
-            self.invocations.lock().unwrap().push((
-                request.url().into(),
-                authorization,
-                body["model"].as_str().unwrap().into(),
-            ));
-            sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(request.body()).unwrap();
+                        let authorization = request
+                            .headers()
+                            .iter()
+                            .find(|header| header.name().eq_ignore_ascii_case("authorization"))
+                            .unwrap()
+                            .value()
+                            .to_owned();
+                        self.invocations.lock().unwrap().push((
+                            request.url().into(),
+                            authorization,
+                            body["model"].as_str().unwrap().into(),
+                        ));
+                        sink.emit(b"data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        assert_eq!(request.url(), "https://agent-gw.kimi.com/coding/v1/models");
+                        let data: Vec<_> = self
+                            .desktop_models
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .map(|id| serde_json::json!({"id": id}))
+                            .collect();
+                        Ok(ClientResponse::new(
+                            200,
+                            vec![],
+                            serde_json::to_vec(&serde_json::json!({"data": data})).unwrap(),
+                        ))
+                    }
+                }
+            })
         }
     }
 
@@ -6692,7 +7073,6 @@ fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
         provider_configs: registry,
         models_manager: runtime.models_manager(),
         catalog_provider: runtime.clone(),
-        catalog_runtime: crate::server::request_dispatch::runtime().unwrap(),
         resolver: Arc::new(ModelProviderSnapshotResolver {
             model_provider: runtime.clone(),
         }),
@@ -6705,37 +7085,40 @@ fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
     };
     let kimi = model("kimi", MODEL);
     let desktop_model = model("kimi-desktop", MODEL);
-    let select = |model: &ModelRef| {
+    let select = async |model: &ModelRef| {
         service
             .snapshot(ModelSelection::Session(model))
+            .await
             .unwrap()
             .unwrap()
     };
-    let invoke = |model: &dyn ModelService, url: &str, authorization: &str, upstream: &str| {
-        assert_eq!(invoke_text(model, "hello"), "ok");
-        let (actual_url, actual_auth, actual_upstream) =
-            client.invocations.lock().unwrap().pop().unwrap();
-        assert_eq!(
-            (
-                actual_url.as_str(),
-                actual_auth.as_str(),
-                actual_upstream.as_str()
-            ),
-            (url, authorization, upstream)
-        );
+    let invoke =
+        async |model: &dyn ModelService, url: &str, authorization: &str, upstream: &str| {
+            assert_eq!(invoke_text(model, "hello").await, "ok");
+            let (actual_url, actual_auth, actual_upstream) =
+                client.invocations.lock().unwrap().pop().unwrap();
+            assert_eq!(
+                (
+                    actual_url.as_str(),
+                    actual_auth.as_str(),
+                    actual_upstream.as_str()
+                ),
+                (url, authorization, upstream)
+            );
+        };
+    let oauth_request = async |model: &dyn ModelService| {
+        invoke(model, OAUTH_URL, "Bearer oauth-fixture", "kimi-for-coding").await
     };
-    let oauth_request = |model: &dyn ModelService| {
-        invoke(model, OAUTH_URL, "Bearer oauth-fixture", "kimi-for-coding")
+    let desktop_request = async |model: &dyn ModelService| {
+        invoke(model, DESKTOP_URL, "Bearer desktop-fixture", MODEL).await
     };
-    let desktop_request =
-        |model: &dyn ModelService| invoke(model, DESKTOP_URL, "Bearer desktop-fixture", MODEL);
 
-    service.refresh(&oauth).unwrap();
-    oauth_request(select(&kimi).as_ref());
-    service.refresh(&desktop).unwrap();
-    let bound = select(&kimi);
-    desktop_request(bound.as_ref());
-    let catalog = service.list().unwrap();
+    service.refresh(&oauth).await.unwrap();
+    oauth_request(select(&kimi).await.as_ref()).await;
+    service.refresh(&desktop).await.unwrap();
+    let bound = select(&kimi).await;
+    desktop_request(bound.as_ref()).await;
+    let catalog = service.list().await.unwrap();
     let entry = catalog.iter().find(|entry| entry.model == kimi).unwrap();
     assert_eq!(entry.source.as_ref().unwrap().connection_id, desktop);
     assert_eq!(entry.context_window, Some(256_000));
@@ -6743,24 +7126,27 @@ fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
     assert_eq!(
         bound
             .billing_scope(ModelSelection::ConfiguredDefault)
+            .await
             .unwrap(),
         ModelBillingScope::SubscriptionPlan
     );
 
-    runtime.set_kimi_desktop_reuse(false).unwrap();
+    runtime.set_kimi_desktop_reuse(false).await.unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), desktop_credential);
     assert!(
         runtime
             .read_kimi_desktop_usage(&CancellationSource::new().token())
+            .await
             .is_err()
     );
-    oauth_request(select(&kimi).as_ref());
-    oauth_request(select(&desktop_model).as_ref());
-    runtime.set_kimi_desktop_reuse(true).unwrap();
-    desktop_request(select(&kimi).as_ref());
+    oauth_request(select(&kimi).await.as_ref()).await;
+    oauth_request(select(&desktop_model).await.as_ref()).await;
+    runtime.set_kimi_desktop_reuse(true).await.unwrap();
+    desktop_request(select(&kimi).await.as_ref()).await;
     assert_eq!(
         service
             .execution_availability(Some(&kimi))
+            .await
             .unwrap()
             .selected,
         ash_app_server_protocol::protocol::model::ModelExecutionAvailability::Ready
@@ -6768,45 +7154,47 @@ fn kimi_subscription_requests_prefer_desktop_for_the_same_observed_model() {
 
     // Removal from the catalog affects new bindings. A bound Turn keeps its route.
     *client.desktop_models.lock().unwrap() = vec!["desktop-only"];
-    service.refresh(&desktop).unwrap();
-    oauth_request(select(&kimi).as_ref());
-    desktop_request(bound.as_ref());
-    oauth_request(select(&desktop_model).as_ref());
+    service.refresh(&desktop).await.unwrap();
+    oauth_request(select(&kimi).await.as_ref()).await;
+    desktop_request(bound.as_ref()).await;
+    oauth_request(select(&desktop_model).await.as_ref()).await;
 
     *client.desktop_models.lock().unwrap() = vec![MODEL];
-    service.refresh(&desktop).unwrap();
+    service.refresh(&desktop).await.unwrap();
     std::fs::write(
         &path,
         desktop_credential.replace("desktop-fixture", "rotated-fixture"),
     )
     .unwrap();
-    oauth_request(select(&kimi).as_ref());
+    oauth_request(select(&kimi).await.as_ref()).await;
     std::fs::remove_file(&path).unwrap();
-    oauth_request(select(&desktop_model).as_ref());
+    oauth_request(select(&desktop_model).await.as_ref()).await;
     assert!(
         service
-            .invoke(
+            .execute_async(
                 ModelSelection::Session(&model("kimi-desktop", "desktop-only")),
                 &ModelRequest::text("hello"),
                 &CancellationSource::new().token(),
+                None
             )
+            .await
             .is_err()
     );
     assert!(client.invocations.lock().unwrap().is_empty());
 
     std::fs::write(&path, desktop_credential).unwrap();
-    service.refresh(&desktop).unwrap();
+    service.refresh(&desktop).await.unwrap();
     secrets.delete(&oauth_key).unwrap();
-    desktop_request(select(&kimi).as_ref());
+    desktop_request(select(&kimi).await.as_ref()).await;
 }
 
-#[test]
-fn shared_profile_runtime_owns_one_editor_extension_policy_across_real_env_hosts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_runtime_owns_one_editor_extension_policy_across_real_env_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
-    let open = |dir: &Path| {
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
+    let open = async |dir: &Path| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(runtime.clone())
@@ -6814,22 +7202,23 @@ fn shared_profile_runtime_owns_one_editor_extension_policy_across_real_env_hosts
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open(first_dir.path());
-    let second = open(second_dir.path());
-    let read = |server: &AppServer| {
+    let first = open(first_dir.path()).await;
+    let second = open(second_dir.path()).await;
+    let read = async |server: &AppServer| {
         let mut connection = server.product_host_connection();
-        server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#);
+        server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#).await;
         let result: serde_json::Value = serde_json::from_str(&server.handle_json(
             &mut connection,
             r#"{"jsonrpc":"2.0","id":2,"method":"extensions/builtInProviders","params":{}}"#,
-        ))
+        ).await)
         .unwrap();
         result["result"]["revision"].as_u64().unwrap()
     };
-    assert_eq!(read(&first), 1);
-    assert_eq!(read(&second), 1);
+    assert_eq!(read(&first).await, 1);
+    assert_eq!(read(&second).await, 1);
     runtime
         .editor_extension_policy
         .set_built_in_enablement(
@@ -6838,12 +7227,12 @@ fn shared_profile_runtime_owns_one_editor_extension_policy_across_real_env_hosts
             1,
         )
         .unwrap();
-    assert_eq!(read(&first), 2);
-    assert_eq!(read(&second), 2);
+    assert_eq!(read(&first).await, 2);
+    assert_eq!(read(&second).await, 2);
 }
 
-#[test]
-fn ordinary_local_host_installs_standalone_mcp_oauth_without_provider_injection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ordinary_local_host_installs_standalone_mcp_oauth_without_provider_injection() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = open_app_server(
@@ -6853,9 +7242,10 @@ fn ordinary_local_host_installs_standalone_mcp_oauth_without_provider_injection(
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut connection = server.connection();
-    let initialized: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"oauth-production-fixture","version":"1"},"capabilities":{}}}"#)).unwrap();
+    let initialized: serde_json::Value = serde_json::from_str(&server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"oauth-production-fixture","version":"1"},"capabilities":{}}}"#).await).unwrap();
     assert_eq!(initialized["result"]["capabilities"]["mcpOAuth"], true);
     assert!(
         server
@@ -6864,7 +7254,7 @@ fn ordinary_local_host_installs_standalone_mcp_oauth_without_provider_injection(
             .unwrap()
             .supports(&ash_config::McpServerId::new("user:mcp:any-http-server").unwrap())
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
 fn github_mcp_connector(
@@ -6893,14 +7283,14 @@ fn github_mcp_connector(
     Some((connectors.mcp.clone(), entry.definition().clone()))
 }
 
-#[test]
-fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     let executable = std::env::current_exe().unwrap();
-    let open = |dir: &Path| {
+    let open = async |dir: &Path| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(runtime.clone())
@@ -6909,26 +7299,27 @@ fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open(first_dir.path());
+    let first = open(first_dir.path()).await;
     let first_api = runtime.github_extension.lock().unwrap().clone().unwrap();
-    let second = open(second_dir.path());
+    let second = open(second_dir.path()).await;
     let second_api = runtime.github_extension.lock().unwrap().clone().unwrap();
     assert!(Arc::ptr_eq(&first_api, &second_api));
-    let read = |server: &AppServer| {
+    let read = async |server: &AppServer| {
         let mut connection = server.product_host_connection();
-        server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#);
+        server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#).await;
         let result: serde_json::Value = serde_json::from_str(&server.handle_json(
             &mut connection,
             r#"{"jsonrpc":"2.0","id":2,"method":"extensions/builtInProviders","params":{}}"#,
-        ))
+        ).await)
         .unwrap();
-        server.close_connection(connection);
+        server.close_connection(connection).await;
         result["result"].clone()
     };
-    let first_view = read(&first);
-    assert_eq!(first_view, read(&second));
+    let first_view = read(&first).await;
+    assert_eq!(first_view, read(&second).await);
     let github = first_view["providers"]
         .as_array()
         .unwrap()
@@ -6953,10 +7344,10 @@ fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
             ash_secrets::SecretValue::new(b"fixture".to_vec()),
         )
     };
-    assert!(fence.acquire().is_some());
+    assert!(fence.acquire().await.is_some());
     assert!(transport().is_ok());
     toggle(EditorExtensionPolicyAction::Disable);
-    assert!(fence.acquire().is_none());
+    assert!(fence.acquire().await.is_none());
     assert!(transport().is_err());
     let wait_for_connector = |present| {
         let timeout = if cfg!(windows) { 30 } else { 10 };
@@ -6981,15 +7372,15 @@ fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
     assert!(default_options.github_authentication_extension.is_none());
 }
 
-#[test]
-fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers() {
     use ash_core_plugins::EditorExtensionPolicyAction;
     use ash_external_ext::BuiltInExtensionRuntime;
 
     let profile = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     let executable = std::env::current_exe().unwrap();
-    let open = |dir: &Path| {
+    let open = async |dir: &Path| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(runtime.clone())
@@ -6999,6 +7390,7 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
     let policy = &runtime.editor_extension_policy;
@@ -7019,11 +7411,11 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
     };
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
-    let first = open(first_dir.path());
+    let first = open(first_dir.path()).await;
     assert!(has_issue_tools(&first));
     assert!(github_mcp().is_none());
     toggle(EditorExtensionPolicyAction::Disable);
-    let second = open(second_dir.path());
+    let second = open(second_dir.path()).await;
     assert!(!has_issue_tools(&second));
     let wait_for_both = |enabled| {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -7045,12 +7437,13 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
             "jsonrpc":"2.0", "id":1, "method":"initialize",
             "params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     let providers = local_call(
         &first,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":5,"method":"extensions/builtInProviders","params":{}}),
-    );
+    ).await;
     let github = providers["result"]["providers"]
         .as_array()
         .unwrap()
@@ -7059,7 +7452,7 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
         .unwrap();
     assert!(github.get("connectorId").is_none());
     assert_eq!(github["tools"].as_array().unwrap().len(), 16);
-    let mut details = |id: u64, tool: &str| {
+    let mut details = async |id: u64, tool: &str| {
         local_call(
             &first,
             &mut connection,
@@ -7068,8 +7461,9 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
                 "params":{"id":"ash.github","tool":tool}
             }),
         )
+        .await
     };
-    let response = details(2, "github_issue_create");
+    let response = details(2, "github_issue_create").await;
     assert_eq!(
         response["result"]["description"],
         crate::tool_descriptions::GITHUB_ISSUE_CREATE
@@ -7082,7 +7476,7 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
             .unwrap()
             .contains(&serde_json::json!("title"))
     );
-    assert_eq!(details(3, "unknown_tool")["error"]["code"], -32602);
+    assert_eq!(details(3, "unknown_tool").await["error"]["code"], -32602);
     let revision = policy.generation();
     let stale = local_call(
         &first,
@@ -7092,10 +7486,11 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
             "params":{"id":"ash.github","tools":{"github_issue_create":"0".repeat(64)},
                 "permission":"allow","expectedRevision":revision}
         }),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["code"], -32041);
     assert_eq!(policy.generation(), revision);
-    first.close_connection(connection);
+    first.close_connection(connection).await;
     toggle(EditorExtensionPolicyAction::Enable);
     wait_for_both(true);
     assert!(github_mcp().is_none());
@@ -7119,15 +7514,15 @@ fn github_tool_catalog_follows_profile_enablement_without_starting_the_providers
     );
 }
 
-#[test]
-fn shared_profile_keeps_github_authentication_dormant_until_account_demand() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_keeps_github_authentication_dormant_until_account_demand() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     // A process that cannot speak the protocol is safe here: composition must not launch it.
     let executable = std::env::current_exe().unwrap();
-    let open = |dir: &Path| {
+    let open = async |dir: &Path| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(runtime.clone())
@@ -7136,16 +7531,17 @@ fn shared_profile_keeps_github_authentication_dormant_until_account_demand() {
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let first = open(first_dir.path());
+    let first = open(first_dir.path()).await;
     let first_auth = runtime
         .github_authentication
         .lock()
         .unwrap()
         .clone()
         .unwrap();
-    let second = open(second_dir.path());
+    let second = open(second_dir.path()).await;
     let second_auth = runtime
         .github_authentication
         .lock()
@@ -7160,46 +7556,46 @@ fn shared_profile_keeps_github_authentication_dormant_until_account_demand() {
     drop(second);
 }
 
-#[test]
-fn production_review_model_bridge_preserves_streaming_for_guardian_metrics() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn production_review_model_bridge_preserves_streaming_for_guardian_metrics() {
     struct StreamingReview;
     impl ModelInvoker for StreamingReview {
         fn output_transport(&self) -> ash_protocol::ModelOutputTransport {
             ash_protocol::ModelOutputTransport::NativeStreaming
         }
-        fn invoke_with_cancellation(
-            &self,
-            _: &ModelRequest,
-            _: &CancellationToken,
-        ) -> Result<ModelResponse, ModelProviderError> {
-            panic!("streaming review must use the stream path")
-        }
-        fn stream_with_cancellation(
-            &self,
-            _: &ModelRequest,
-            _: &CancellationToken,
-            sink: &mut dyn ModelEventSink,
-        ) -> Result<ModelResponse, ModelProviderError> {
-            sink.emit(ash_protocol::ModelStreamEvent::TextDelta(
-                "private delta".into(),
-            ))?;
-            Ok(ModelResponse {
-                output: vec![ResponseItem::Text(
-                    r#"{"recommendation":"deny","reason":"private"}"#.into(),
-                )],
-                usage: Some(ash_protocol::ModelUsage {
-                    input_tokens: Some(9),
-                    output_tokens: Some(3),
-                    ..Default::default()
-                }),
-                billing: None,
-                stop_reason: StopReason::Completed,
+
+        fn execute_async<'a>(
+            &'a self,
+            _: &'a ModelRequest,
+            _: &'a CancellationToken,
+            sink: Option<&'a mut dyn ash_model_provider::ModelEventSink>,
+        ) -> ash_model_provider::ModelFuture<'a> {
+            Box::pin(async move {
+                if let Some(sink) = sink {
+                    sink.emit(ash_protocol::ModelStreamEvent::TextDelta(
+                        "private delta".into(),
+                    ))?;
+                    Ok(ModelResponse {
+                        output: vec![ResponseItem::Text(
+                            r#"{"recommendation":"deny","reason":"private"}"#.into(),
+                        )],
+                        usage: Some(ash_protocol::ModelUsage {
+                            input_tokens: Some(9),
+                            output_tokens: Some(3),
+                            ..Default::default()
+                        }),
+                        billing: None,
+                        stop_reason: StopReason::Completed,
+                    })
+                } else {
+                    panic!("streaming review must use the stream path")
+                }
             })
         }
     }
     let metrics = diagnostics::Metrics::default();
     let service = Arc::new(ProviderModelService::new(Arc::new(StreamingReview)));
-    let bridge = ReviewModelInvoker::new(service).unwrap();
+    let bridge = ReviewModelInvoker::new(service).await.unwrap();
     assert_eq!(
         bridge.output_transport(),
         ash_protocol::ModelOutputTransport::NativeStreaming
@@ -7231,7 +7627,8 @@ fn production_review_model_bridge_preserves_streaming_for_guardian_metrics() {
         ash_protocol::ActionPolicyRevision::new("test"),
     );
     registry
-        .review(&request, &CancellationSource::new().token(), None)
+        .review_async(&request, &CancellationSource::new().token(), None)
+        .await
         .unwrap();
     let snapshot = metrics.snapshot();
     assert!(
@@ -7292,8 +7689,8 @@ fn native_web_directory_consent_does_not_load_directory_configuration() {
     assert!(tracker.read_authorized(&snapshot).unwrap().is_none());
 }
 
-#[test]
-fn routed_catalog_uses_the_selected_identity_and_the_routes_supported_levels() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn routed_catalog_uses_the_selected_identity_and_the_routes_supported_levels() {
     let registry = ProviderConfigRegistry::builtin();
     let runtime = ModelProviderRuntime::new(registry.clone());
     let manager = ModelsManager::new(registry.clone());
@@ -7317,6 +7714,7 @@ fn routed_catalog_uses_the_selected_identity_and_the_routes_supported_levels() {
         config.model_reasoning_effort = Some(saved);
         let row =
             runtime_catalog_entry_for_model(&selected, entry.entry(), &config, &registry, &runtime)
+                .await
                 .unwrap();
         assert_eq!(row.model, selected);
         assert_eq!(row.source.unwrap().provider_id, route.provider);
@@ -7324,8 +7722,9 @@ fn routed_catalog_uses_the_selected_identity_and_the_routes_supported_levels() {
     }
 }
 
-#[test]
-fn catalog_reference_prices_are_scoped_to_public_api_connections_without_endpoint_overrides() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_reference_prices_are_scoped_to_public_api_connections_without_endpoint_overrides()
+{
     let registry = ProviderConfigRegistry::builtin();
     let runtime = ModelProviderRuntime::new(registry.clone());
     let manager = ModelsManager::new(registry.clone());
@@ -7337,7 +7736,9 @@ fn catalog_reference_prices_are_scoped_to_public_api_connections_without_endpoin
         .resolve_static(&model, &ModelRequirements::agent())
         .unwrap();
     let mut config = ResolvedConfig::default();
-    let public = runtime_catalog_entry(entry.entry(), &config, &registry, &runtime).unwrap();
+    let public = runtime_catalog_entry(entry.entry(), &config, &registry, &runtime)
+        .await
+        .unwrap();
     assert!(!public.pricing.is_empty());
     assert_eq!(
         public.source.as_ref().unwrap().connection_id.as_str(),
@@ -7349,7 +7750,9 @@ fn catalog_reference_prices_are_scoped_to_public_api_connections_without_endpoin
     config
         .providers
         .insert(model.provider.clone(), subscription);
-    let subscribed = runtime_catalog_entry(entry.entry(), &config, &registry, &runtime).unwrap();
+    let subscribed = runtime_catalog_entry(entry.entry(), &config, &registry, &runtime)
+        .await
+        .unwrap();
     assert!(subscribed.pricing.is_empty());
     assert_eq!(
         subscribed.source.unwrap().connection_id.as_str(),
@@ -7360,6 +7763,7 @@ fn catalog_reference_prices_are_scoped_to_public_api_connections_without_endpoin
     config.providers.insert(model.provider, custom_endpoint);
     assert!(
         runtime_catalog_entry(entry.entry(), &config, &registry, &runtime)
+            .await
             .unwrap()
             .pricing
             .is_empty()

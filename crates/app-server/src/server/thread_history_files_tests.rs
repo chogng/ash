@@ -5,37 +5,48 @@ use crate::ConnectionState;
 use crate::open_app_server;
 use serde_json::Value;
 
-fn rpc(server: &AppServer, connection: &mut ConnectionState, method: &str, params: Value) -> Value {
-    static REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let id = REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    serde_json::from_str(&server.handle_json(
-        connection,
-        &serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string(),
-    ))
-    .unwrap()
-}
-
-fn call(
+async fn rpc(
     server: &AppServer,
     connection: &mut ConnectionState,
     method: &str,
     params: Value,
 ) -> Value {
-    let response = rpc(server, connection, method, params);
+    static REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    serde_json::from_str(
+        &server
+            .handle_json(
+                connection,
+                &serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+                    .to_string(),
+            )
+            .await,
+    )
+    .unwrap()
+}
+
+async fn call(
+    server: &AppServer,
+    connection: &mut ConnectionState,
+    method: &str,
+    params: Value,
+) -> Value {
+    let response = rpc(server, connection, method, params).await;
     assert!(response.get("error").is_none(), "{method}: {response}");
     response["result"].clone()
 }
 
-fn initialize(server: &AppServer, connection: &mut ConnectionState) {
+async fn initialize(server: &AppServer, connection: &mut ConnectionState) {
     call(
         server,
         connection,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"history-test","version":"1"},"capabilities":{}}),
-    );
+    )
+    .await;
 }
 
-fn history(
+async fn history(
     server: &AppServer,
     connection: &mut ConnectionState,
     session: &str,
@@ -47,9 +58,10 @@ fn history(
         "session/thread/history",
         serde_json::json!({"sessionId":session,"threadId":thread}),
     )
+    .await
 }
 
-fn move_history(
+async fn move_history(
     server: &AppServer,
     connection: &mut ConnectionState,
     session: &str,
@@ -57,17 +69,17 @@ fn move_history(
     command: &str,
     direction: &str,
 ) {
-    let state = history(server, connection, session, thread);
+    let state = history(server, connection, session, thread).await;
     let result = call(
         server,
         connection,
         "session/request",
         serde_json::json!({"commandId":command,"sessionId":session,"request":{"type":"moveThreadHistory","threadId":thread,"expectedSequence":state["sequence"],"direction":direction}}),
-    );
+    ).await;
     assert_eq!(result["value"]["threadId"], thread);
 }
 
-fn conversation_changes(
+async fn conversation_changes(
     server: &AppServer,
     connection: &mut ConnectionState,
     session: &str,
@@ -79,9 +91,10 @@ fn conversation_changes(
         "turnChanges/summary",
         serde_json::json!({"sessionId":session,"threadId":thread}),
     )
+    .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
     use core_api::ModelService;
     use git_turn_changes::TurnCommitStore;
@@ -91,32 +104,35 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
 
     struct WriteModel(AtomicUsize);
     impl ModelService for WriteModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            _: &ash_protocol::ModelRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, core_api::CoreError> {
-            let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
-            Ok(ash_protocol::ModelResponse {
-                output: if first {
-                    vec![ash_protocol::ResponseItem::ToolCall(
-                        ash_protocol::ToolCall {
-                            id: ash_protocol::ToolCallId::new("nested-write").unwrap(),
-                            name: ash_protocol::ToolName::new("exec").unwrap(),
-                            arguments: serde_json::json!({"source":"await tools.read_file({path: 'note'}); text(await tools.write_file({path: 'note', content: 'nested edit\\n'}));"}),
-                        },
-                    )]
-                } else {
-                    vec![ash_protocol::ResponseItem::Text("done".into())]
-                },
-                usage: None,
-                billing: None,
-                stop_reason: if first {
-                    ash_protocol::StopReason::ToolUse
-                } else {
-                    ash_protocol::StopReason::Completed
-                },
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            _: &'a ash_protocol::ModelRequest,
+            _: &'a ash_async_utils::CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move {
+                let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+                Ok(ash_protocol::ModelResponse {
+                    output: if first {
+                        vec![ash_protocol::ResponseItem::ToolCall(
+                            ash_protocol::ToolCall {
+                                id: ash_protocol::ToolCallId::new("nested-write").unwrap(),
+                                name: ash_protocol::ToolName::new("exec").unwrap(),
+                                arguments: serde_json::json!({"source":"await tools.read_file({path: 'note'}); text(await tools.write_file({path: 'note', content: 'nested edit\\n'}));"}),
+                            },
+                        )]
+                    } else {
+                        vec![ash_protocol::ResponseItem::Text("done".into())]
+                    },
+                    usage: None,
+                    billing: None,
+                    stop_reason: if first {
+                        ash_protocol::StopReason::ToolUse
+                    } else {
+                        ash_protocol::StopReason::Completed
+                    },
+                })
             })
         }
     }
@@ -152,10 +168,11 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
             .with_agent_model_service(Arc::new(WriteModel(AtomicUsize::new(0)))),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap()
     .with_model_catalog(crate::model_catalog::unavailable_model_catalog());
     let mut connection = server.product_host_connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let created = call(
         &server,
         &mut connection,
@@ -163,7 +180,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
         serde_json::json!({
             "commandId":"nested-session", "title":"Nested write", "access":"workspace", "executionTarget":{"type":"local","root":source.path()}
         }),
-    );
+    ).await;
     let session = created["session"]["sessionId"].as_str().unwrap();
     let thread = ash_protocol::ThreadId::new(session).unwrap();
     call(
@@ -176,7 +193,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
                 "input":[{"type":"text", "text":"Write note using Code Mode"}]
             }
         }),
-    );
+    ).await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let snapshot = server.threads().read_thread(&thread).await.unwrap();
@@ -238,7 +255,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
             "selections":[{"changeSetId":record.change_set_id, "expectedRevision":record.revision, "paths":["note"]}],
             "message":"Preserve nested tool ownership"
         }),
-    );
+    ).await;
     assert_eq!(preview["files"].as_array().unwrap().len(), 1);
     call(
         &server,
@@ -247,7 +264,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
         serde_json::json!({
             "commandId":"nested-commit", "sessionId":session, "threadId":thread, "commitId":preview["commitId"]
         }),
-    );
+    ).await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let commit = runtime
@@ -279,7 +296,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restart() {
     for git in [true, false] {
         let profile = tempfile::tempdir().unwrap();
@@ -320,22 +337,25 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                 .without_built_in_skills()
                 .with_dir_root(source.path())
         };
-        let server =
-            crate::test_shell::install(open_app_server(options(), crate::TEST_ADAPTERS).unwrap());
+        let server = crate::test_shell::install(
+            open_app_server(options(), crate::TEST_ADAPTERS)
+                .await
+                .unwrap(),
+        );
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         call(
             &server,
             &mut connection,
             "execPolicy/rule/upsert",
             serde_json::json!({"commandId":"shell-policy","expectedRevision":0,"rule":{"id":"shell-policy","selector":{"type":"source","source":"built_in_tool","sourceId":"shell-command"},"effect":{"type":"allowUnsandboxed"},"justification":"test owns this temporary directory"}}),
-        );
+        ).await;
         let session = call(
             &server,
             &mut connection,
             "session/create",
             serde_json::json!({"commandId":"session","title":"History","access":"workspace", "executionTarget":{"type":"local","root":source.path()}}),
-        );
+        ).await;
         let session_id = session["session"]["sessionId"]
             .as_str()
             .unwrap()
@@ -349,7 +369,8 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &mut connection,
             "session/thread/read",
             serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-        );
+        )
+        .await;
         let directory = PathBuf::from(read["directory"]["root"].as_str().unwrap());
         if git {
             assert_eq!(
@@ -362,7 +383,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &mut connection,
             "session/request",
             serde_json::json!({"commandId":"write","sessionId":session_id,"request":{"type":"startShellTurn","threadId":thread_id,"expectedSequence":read["thread"]["sequence"],"approvalMode":"bypassPermissions","command":if cfg!(windows) { "echo changed>note" } else { "printf 'changed\\n' > note" },"workingDirectory":"."}}),
-        );
+        ).await;
         // Checkpoint availability precedes command execution. Read changes only after
         // the command and its immutable Git capture have both completed.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -382,11 +403,13 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                     &mut connection,
                     "turnChanges/list",
                     serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-                )["changeSets"][0]["captureState"]
+                )
+                .await["changeSets"][0]["captureState"]
                     == "sealed";
             if completed
                 && sealed
-                && history(&server, &mut connection, &session_id, &thread_id)["canUndo"] == true
+                && history(&server, &mut connection, &session_id, &thread_id).await["canUndo"]
+                    == true
             {
                 break;
             }
@@ -401,7 +424,8 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &mut connection,
             "session/thread/checkpoints",
             serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-        );
+        )
+        .await;
         assert_eq!(points["checkpoints"].as_array().unwrap().len(), 2);
         assert!(
             points["checkpoints"]
@@ -411,7 +435,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                 .all(|point| point["workspace"]["type"] == if git { "git" } else { "directory" })
         );
         let original_summary =
-            conversation_changes(&server, &mut connection, &session_id, &thread_id);
+            conversation_changes(&server, &mut connection, &session_id, &thread_id).await;
         if git {
             assert_eq!(original_summary["worktreePath"], read["directory"]["root"]);
             assert_ne!(directory, dunce::canonicalize(source.path()).unwrap());
@@ -443,6 +467,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                 "turnChanges/summary",
                 serde_json::json!({"sessionId":"wrong-owner","threadId":thread_id})
             )
+            .await
             .get("error")
             .is_some()
         );
@@ -453,13 +478,15 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                 &mut connection,
                 "turnChanges/summaryFile",
                 file_params.clone(),
-            );
+            )
+            .await;
             assert_eq!(file["before"], "initial\n");
             assert_eq!(file["after"].as_str().unwrap().trim(), "changed");
             let mut outside = file_params.clone();
             outside["path"] = serde_json::json!("../note");
             assert!(
                 rpc(&server, &mut connection, "turnChanges/summaryFile", outside)
+                    .await
                     .get("error")
                     .is_some()
             );
@@ -471,9 +498,10 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &thread_id,
             "undo",
             "undo",
-        );
+        )
+        .await;
         let undone_summary =
-            conversation_changes(&server, &mut connection, &session_id, &thread_id);
+            conversation_changes(&server, &mut connection, &session_id, &thread_id).await;
         assert_eq!(
             undone_summary["statistics"],
             serde_json::json!({"files":0,"additions":0,"deletions":0})
@@ -487,6 +515,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                     "turnChanges/summaryFile",
                     file_params
                 )
+                .await
                 .get("error")
                 .is_some()
             );
@@ -502,23 +531,28 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &mut connection,
             "session/thread/read",
             serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-        );
+        )
+        .await;
         assert!(read["thread"]["turns"].as_array().unwrap().is_empty());
         let changes = call(
             &server,
             &mut connection,
             "turnChanges/list",
             serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-        );
+        )
+        .await;
         assert!(changes["changeSets"].as_array().unwrap().is_empty());
-        server.close_connection(connection);
+        server.close_connection(connection).await;
         drop(server);
-        let server =
-            crate::test_shell::install(open_app_server(options(), crate::TEST_ADAPTERS).unwrap());
+        let server = crate::test_shell::install(
+            open_app_server(options(), crate::TEST_ADAPTERS)
+                .await
+                .unwrap(),
+        );
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         assert_eq!(
-            history(&server, &mut connection, &session_id, &thread_id)["canRedo"],
+            history(&server, &mut connection, &session_id, &thread_id).await["canRedo"],
             true
         );
         move_history(
@@ -528,7 +562,8 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &thread_id,
             "redo",
             "redo",
-        );
+        )
+        .await;
         assert_eq!(
             std::fs::read_to_string(directory.join("note"))
                 .unwrap()
@@ -537,12 +572,12 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
         );
         let changed_content = std::fs::read(directory.join("note")).unwrap();
         let redone_summary =
-            conversation_changes(&server, &mut connection, &session_id, &thread_id);
+            conversation_changes(&server, &mut connection, &session_id, &thread_id).await;
         assert_eq!(redone_summary["statistics"], original_summary["statistics"]);
         assert_ne!(redone_summary["revision"], original_summary["revision"]);
         let runtime = server.git_turn_changes.as_ref().unwrap();
         let thread = ThreadId::new(thread_id.clone()).unwrap();
-        let state = history(&server, &mut connection, &session_id, &thread_id);
+        let state = history(&server, &mut connection, &session_id, &thread_id).await;
         let backup = if git {
             // A fully applied file transaction with no journal event.
             std::fs::write(directory.join("note"), "initial\n").unwrap();
@@ -580,7 +615,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
         );
         assert!(!intent_path.exists());
         assert_eq!(
-            history(&server, &mut connection, &session_id, &thread_id)["sequence"],
+            history(&server, &mut connection, &session_id, &thread_id).await["sequence"],
             state["sequence"]
         );
         std::fs::write(directory.join("note"), "offline user edit").unwrap();
@@ -599,14 +634,15 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             &mut connection,
             "session/thread/history",
             serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-        );
+        )
+        .await;
         assert_eq!(blocked["error"]["data"]["kind"], "ThreadHistoryConflict");
         let rejected_request = rpc(
             &server,
             &mut connection,
             "session/request",
             serde_json::json!({"commandId":"pending-files","sessionId":session_id,"request":{"type":"startShellTurn","threadId":thread_id,"expectedSequence":state["sequence"],"approvalMode":"bypassPermissions","command":"echo forbidden>note","workingDirectory":"."}}),
-        );
+        ).await;
         assert_eq!(
             rejected_request["error"]["data"]["kind"],
             "ThreadHistoryConflict"
@@ -635,13 +671,13 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             "offline user edit"
         );
         std::fs::write(directory.join("note"), "user edit").unwrap();
-        let state = history(&server, &mut connection, &session_id, &thread_id);
+        let state = history(&server, &mut connection, &session_id, &thread_id).await;
         let rejected = rpc(
             &server,
             &mut connection,
             "session/request",
             serde_json::json!({"commandId":"conflict","sessionId":session_id,"request":{"type":"moveThreadHistory","threadId":thread_id,"expectedSequence":state["sequence"],"direction":"undo"}}),
-        );
+        ).await;
         assert_eq!(
             rejected["error"]["data"]["kind"], "ThreadHistoryConflict",
             "{rejected}"
@@ -651,41 +687,43 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             "user edit"
         );
         assert_eq!(
-            history(&server, &mut connection, &session_id, &thread_id)["sequence"],
+            history(&server, &mut connection, &session_id, &thread_id).await["sequence"],
             state["sequence"]
         );
         if !git {
             // The immutable directory evidence outlives the original checkout.
             let runtime_lifetime = Arc::downgrade(runtime);
-            server.close_connection(connection);
+            server.close_connection(connection).await;
             drop(server);
             assert!(runtime_lifetime.upgrade().is_none());
             assert!(directory.starts_with(dunce::canonicalize(profile.path()).unwrap()));
             std::fs::remove_dir_all(directory.parent().unwrap()).unwrap();
             let server = crate::test_shell::install(
-                open_app_server(options(), crate::TEST_ADAPTERS).unwrap(),
+                open_app_server(options(), crate::TEST_ADAPTERS)
+                    .await
+                    .unwrap(),
             );
             let mut connection = server.connection();
-            initialize(&server, &mut connection);
+            initialize(&server, &mut connection).await;
             let restored = call(
                 &server,
                 &mut connection,
                 "session/request",
                 serde_json::json!({"commandId":"restore","sessionId":session_id,"request":{"type":"restoreMessage","threadId":thread_id,"itemId":points["checkpoints"][0]["itemId"],"boundary":"before","title":"Restored"}}),
-            );
+            ).await;
             let read = call(
                 &server,
                 &mut connection,
                 "session/thread/read",
                 serde_json::json!({"sessionId":session_id,"threadId":restored["value"]["threadId"]}),
-            );
+            ).await;
             let restored_directory = PathBuf::from(read["directory"]["root"].as_str().unwrap());
             assert_ne!(directory, restored_directory);
             assert_eq!(
                 std::fs::read_to_string(restored_directory.join("note")).unwrap(),
                 "initial\n"
             );
-            server.close_connection(connection);
+            server.close_connection(connection).await;
         } else {
             // Continue from an earlier checkpoint. The old future must not contribute, and
             // a subsequent reversal must net to zero instead of summing both new Turns.
@@ -697,7 +735,8 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                 &thread_id,
                 "branch-undo",
                 "undo",
-            );
+            )
+            .await;
             for (command_id, command, expected_files) in [
                 (
                     "continue",
@@ -718,13 +757,13 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                     0,
                 ),
             ] {
-                let state = history(&server, &mut connection, &session_id, &thread_id);
+                let state = history(&server, &mut connection, &session_id, &thread_id).await;
                 call(
                     &server,
                     &mut connection,
                     "session/request",
                     serde_json::json!({"commandId":command_id,"sessionId":session_id,"request":{"type":"startShellTurn","threadId":thread_id,"expectedSequence":state["sequence"],"approvalMode":"bypassPermissions","command":command,"workingDirectory":"."}}),
-                );
+                ).await;
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
                 loop {
                     let read = call(
@@ -732,7 +771,8 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                         &mut connection,
                         "session/thread/read",
                         serde_json::json!({"sessionId":session_id,"threadId":thread_id}),
-                    );
+                    )
+                    .await;
                     if read["thread"]["turns"]
                         .as_array()
                         .unwrap()
@@ -745,10 +785,10 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 let summary =
-                    conversation_changes(&server, &mut connection, &session_id, &thread_id);
+                    conversation_changes(&server, &mut connection, &session_id, &thread_id).await;
                 assert_eq!(summary["statistics"]["files"], expected_files, "{summary}");
                 assert_eq!(
-                    history(&server, &mut connection, &session_id, &thread_id)["canRedo"],
+                    history(&server, &mut connection, &session_id, &thread_id).await["canRedo"],
                     false
                 );
                 if expected_files > 0 {
@@ -757,7 +797,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                         &mut connection,
                         "turnChanges/summaryFile",
                         serde_json::json!({"sessionId":session_id,"threadId":thread_id,"revision":summary["revision"],"repositoryId":summary["repositories"][0]["repositoryId"],"path":"note"}),
-                    );
+                    ).await;
                     assert_eq!(file["before"], "initial\n");
                     assert_eq!(file["after"].as_str().unwrap().trim(), "continued");
                 }
@@ -770,16 +810,18 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             );
             assert!(
                 conversation_changes(&server, &mut connection, &session_id, &thread_id)
+                    .await
                     .get("worktreePath")
                     .is_none()
             );
             runtime.dirs.file_access.unbind_thread_dir(&typed_thread_id);
             assert!(
                 conversation_changes(&server, &mut connection, &session_id, &thread_id)
+                    .await
                     .get("worktreePath")
                     .is_none()
             );
-            server.close_connection(connection);
+            server.close_connection(connection).await;
         }
         assert_eq!(
             std::fs::read_to_string(source.path().join("note")).unwrap(),
@@ -789,7 +831,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_resumes_published_turn_checkout_and_index_from_the_production_store() {
     published_turn_checkout_resumes(true).await;
 }
@@ -840,10 +882,13 @@ async fn published_turn_checkout_resumes(restart: bool) {
             .without_built_in_skills()
             .with_dir_root(source.path())
     };
-    let server =
-        crate::test_shell::install(open_app_server(options(), crate::TEST_ADAPTERS).unwrap());
+    let server = crate::test_shell::install(
+        open_app_server(options(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap(),
+    );
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let created = call(
         &server,
         &mut connection,
@@ -852,7 +897,8 @@ async fn published_turn_checkout_resumes(restart: bool) {
             "commandId":"recovery-session", "title":"Recovery", "access":"workspace",
             "executionTarget":{"type":"local","root":source.path()}
         }),
-    );
+    )
+    .await;
     let session =
         ash_protocol::SessionId::new(created["session"]["sessionId"].as_str().unwrap()).unwrap();
     let thread = ash_protocol::ThreadId::new(
@@ -866,13 +912,14 @@ async fn published_turn_checkout_resumes(restart: bool) {
         &mut connection,
         "session/thread/read",
         serde_json::json!({"sessionId":session,"threadId":thread}),
-    );
+    )
+    .await;
     call(
         &server,
         &mut connection,
         "execPolicy/rule/upsert",
         serde_json::json!({"commandId":"recovery-shell-policy","expectedRevision":0,"rule":{"id":"recovery-shell-policy","selector":{"type":"source","source":"built_in_tool","sourceId":"shell-command"},"effect":{"type":"allowUnsandboxed"},"justification":"test owns this temporary directory"}}),
-    );
+    ).await;
     call(
         &server,
         &mut connection,
@@ -883,7 +930,7 @@ async fn published_turn_checkout_resumes(restart: bool) {
                 "approvalMode":"bypassPermissions","command":"printf 'sealed turn\\n' > note","workingDirectory":"."
             }
         }),
-    );
+    ).await;
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let capture = loop {
@@ -992,7 +1039,9 @@ exec "$real_git" "$@"
         drop(connection);
         drop(server);
         // Product startup discovers and completes the journal.
-        open_app_server(options(), crate::TEST_ADAPTERS).unwrap()
+        open_app_server(options(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap()
     } else {
         let response = call(
             &server,
@@ -1001,7 +1050,7 @@ exec "$real_git" "$@"
             serde_json::json!({
                 "sessionId":session,"threadId":thread,"commandId":"retry-checkout","commitId":"startup-commit"
             }),
-        );
+        ).await;
         assert_eq!(response["changeSets"][0]["commitState"], "recovering");
         assert_eq!(response["changeSets"][0]["commitId"], "startup-commit");
         assert_eq!(

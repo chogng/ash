@@ -2280,13 +2280,13 @@ fn no_op_command_keeps_the_resolved_snapshot_generation() {
     remove_config_files(&path);
 }
 
-#[test]
-fn committed_changes_publish_after_the_sqlite_snapshot_advances() {
+#[tokio::test]
+async fn committed_changes_publish_after_the_sqlite_snapshot_advances() {
     let path = config_path("change-subscription");
     let store = ConfigStore::open(&path).unwrap();
-    let changes = store.subscribe_changes();
+    let mut changes = store.subscribe_changes();
     let configured = configure_provider(&store, 0, "openai");
-    let _ = changes.recv_timeout(std::time::Duration::from_secs(1));
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), changes.recv()).await;
     let changed = store
         .apply(update_preferences(
             "set-model-and-notify",
@@ -2294,8 +2294,9 @@ fn committed_changes_publish_after_the_sqlite_snapshot_advances() {
             Patch::Value(model_ref("openai", "model")),
         ))
         .unwrap();
-    let notification = changes
-        .recv_timeout(std::time::Duration::from_secs(1))
+    let notification = tokio::time::timeout(std::time::Duration::from_secs(1), changes.recv())
+        .await
+        .unwrap()
         .unwrap();
 
     assert_eq!(notification.revision, changed.revision);
@@ -2311,16 +2312,17 @@ fn committed_changes_publish_after_the_sqlite_snapshot_advances() {
     remove_config_files(&path);
 }
 
-#[test]
-fn changes_committed_by_another_connection_publish_to_local_subscribers() {
+#[tokio::test]
+async fn changes_committed_by_another_connection_publish_to_local_subscribers() {
     let path = config_path("cross-connection-subscription");
     let observing_store = ConfigStore::open(&path).unwrap();
     let writing_store = ConfigStore::open(&path).unwrap();
-    let changes = observing_store.subscribe_changes();
+    let mut changes = observing_store.subscribe_changes();
 
     let changed = configure_provider(&writing_store, 0, "openai");
-    let notification = changes
-        .recv_timeout(std::time::Duration::from_secs(2))
+    let notification = tokio::time::timeout(std::time::Duration::from_secs(2), changes.recv())
+        .await
+        .unwrap()
         .unwrap();
 
     assert_eq!(notification.revision, changed.revision);
@@ -2334,12 +2336,12 @@ fn changes_committed_by_another_connection_publish_to_local_subscribers() {
     remove_config_files(&path);
 }
 
-#[test]
-fn valid_external_toml_edits_advance_revision_and_publish() {
+#[tokio::test]
+async fn valid_external_toml_edits_advance_revision_and_publish() {
     let path = config_path("external-toml-edit");
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
-    let changes = store.subscribe_changes();
+    let mut changes = store.subscribe_changes();
     let config_path = store.config_path().to_path_buf();
     let mut document =
         crate::document_migration::decode(&std::fs::read_to_string(&config_path).unwrap())
@@ -2352,8 +2354,9 @@ fn valid_external_toml_edits_advance_revision_and_publish() {
     )
     .unwrap();
 
-    let change = changes
-        .recv_timeout(std::time::Duration::from_secs(2))
+    let change = tokio::time::timeout(std::time::Duration::from_secs(2), changes.recv())
+        .await
+        .unwrap()
         .unwrap();
     assert_eq!(change.revision, configured.revision.next());
     assert_eq!(
@@ -2362,8 +2365,9 @@ fn valid_external_toml_edits_advance_revision_and_publish() {
     );
     document.agent.model = Some(model_ref("openai", "external-nextx"));
     crate::store_file::write_document(&config_path, &document).unwrap();
-    let next = changes
-        .recv_timeout(std::time::Duration::from_secs(2))
+    let next = tokio::time::timeout(std::time::Duration::from_secs(2), changes.recv())
+        .await
+        .unwrap()
         .unwrap();
     assert_eq!(next.revision, change.revision.next());
     assert_eq!(
@@ -2437,7 +2441,7 @@ async fn invalid_external_toml_does_not_replace_the_last_valid_metadata() {
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
     let accepted = store.committed_snapshot();
-    let changes = store.subscribe_changes();
+    let mut changes = store.subscribe_changes();
     std::fs::write(store.config_path(), "unknown = true").unwrap();
 
     assert!(store.read_snapshot().is_err());
@@ -2449,8 +2453,8 @@ async fn invalid_external_toml_does_not_replace_the_last_valid_metadata() {
     assert_eq!(metadata_revision as u64, configured.revision.get());
     assert_eq!(store.committed_snapshot(), accepted);
     assert!(
-        changes
-            .recv_timeout(std::time::Duration::from_millis(250))
+        tokio::time::timeout(std::time::Duration::from_millis(250), changes.recv())
+            .await
             .is_err()
     );
     assert_eq!(store.committed_snapshot(), accepted);
@@ -2671,8 +2675,8 @@ fn plugin_and_hook_declarations_are_durable_desired_config() {
     remove_config_files(&path);
 }
 
-#[test]
-fn standalone_hook_edits_publish_without_rewriting_user_settings() {
+#[tokio::test]
+async fn standalone_hook_edits_publish_without_rewriting_user_settings() {
     let tmp = config_path("hook-edits").with_extension("");
     std::fs::create_dir(&tmp).unwrap();
     let path = tmp.join("config.toml");
@@ -2695,10 +2699,11 @@ fn standalone_hook_edits_publish_without_rewriting_user_settings() {
         hook
     );
 
-    let changes = store.subscribe_changes();
+    let mut changes = store.subscribe_changes();
     std::fs::write(&hooks_path, "").unwrap();
-    let change = changes
-        .recv_timeout(std::time::Duration::from_secs(3))
+    let change = tokio::time::timeout(std::time::Duration::from_secs(3), changes.recv())
+        .await
+        .unwrap()
         .unwrap();
     assert_eq!(change.revision, ConfigRevision::INITIAL.next());
     assert!(store.committed_snapshot().values.hooks.hooks.is_empty());
@@ -4429,12 +4434,12 @@ fn commit_message_toggle_preserves_the_model_and_inherited_authorization_is_exac
 fn cancelling_a_listener_disconnects_only_its_own_waiter() {
     let path = config_path("cancel-change-listener");
     let store = ConfigStore::open(&path).unwrap();
-    let (changes, cancel) = store.subscribe_changes_cancellable();
-    let survivor = store.subscribe_changes();
+    let (mut changes, cancel) = store.subscribe_changes_cancellable();
+    let mut survivor = store.subscribe_changes();
     cancel();
     assert_eq!(
         changes.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Disconnected)
+        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
     );
     let committed = configure_provider(&store, 0, "openai");
     assert_eq!(

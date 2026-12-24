@@ -58,7 +58,7 @@ fn ide_picker_keyboard_selection_and_escape_restore_composer() {
 
 struct ScriptedTransport(std::collections::VecDeque<(IdeRequest, IdeResult)>);
 impl JsonRpcTransport for ScriptedTransport {
-    fn round_trip(&mut self, raw: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, raw: &str) -> Result<String, ClientError> {
         let request: serde_json::Value = serde_json::from_str(raw).unwrap();
         let (expected, response) = self.0.pop_front().expect("unexpected IDE request");
         assert_eq!(request["method"], "ide/request");
@@ -67,8 +67,8 @@ impl JsonRpcTransport for ScriptedTransport {
     }
 }
 
-#[test]
-fn ide_toggle_automatically_matches_the_workspace_and_repeated_command_disconnects() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_toggle_automatically_matches_the_workspace_and_repeated_command_disconnects() {
     let window = IdeWindow {
         id: "12345678901234567890123456789012".into(),
         title: "Project".into(),
@@ -118,7 +118,11 @@ fn ide_toggle_automatically_matches_the_workspace_and_repeated_command_disconnec
             .top_text_for_width(80, app.status_line_runtime())
             .contains("IDE")
     );
-    app.update(toggle(&mut client, Path::new("/project/src"), "").unwrap());
+    app.update(
+        toggle(&mut client, Path::new("/project/src"), "")
+            .await
+            .unwrap(),
+    );
     assert!(
         app.list_selection().is_none(),
         "one matching window connects without a picker"
@@ -128,7 +132,11 @@ fn ide_toggle_automatically_matches_the_workspace_and_repeated_command_disconnec
             .top_text_for_width(80, app.status_line_runtime())
             .contains("IDE context")
     );
-    app.update(toggle(&mut client, Path::new("/project/src"), "").unwrap());
+    app.update(
+        toggle(&mut client, Path::new("/project/src"), "")
+            .await
+            .unwrap(),
+    );
     assert!(
         !app.status_line()
             .top_text_for_width(80, app.status_line_runtime())
@@ -136,8 +144,8 @@ fn ide_toggle_automatically_matches_the_workspace_and_repeated_command_disconnec
     );
 }
 
-#[test]
-fn ide_toggle_only_offers_matching_windows_and_rejects_subcommands() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_toggle_only_offers_matching_windows_and_rejects_subcommands() {
     let windows = vec![
         IdeWindow {
             id: "12345678901234567890123456789012".into(),
@@ -166,13 +174,18 @@ fn ide_toggle_only_offers_matching_windows_and_rejects_subcommands() {
         )]
         .into(),
     ));
-    let Event::Opened(view) = toggle(&mut client, Path::new("/project"), "").unwrap() else {
+    let Event::Opened(view) = toggle(&mut client, Path::new("/project"), "")
+        .await
+        .unwrap()
+    else {
         panic!("matching windows require a choice")
     };
     assert_eq!(view.actions.len(), 2);
     for argument in ["status", "disconnect", "off"] {
         assert!(matches!(
-            toggle(&mut client, Path::new("/project"), argument).unwrap(),
+            toggle(&mut client, Path::new("/project"), argument)
+                .await
+                .unwrap(),
             Event::Notice(_)
         ));
     }
@@ -184,8 +197,8 @@ fn ide_toggle_only_offers_matching_windows_and_rejects_subcommands() {
     );
 }
 
-#[test]
-fn ide_integrated_terminal_attaches_quietly_and_toggle_returns_to_its_origin() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ide_integrated_terminal_attaches_quietly_and_toggle_returns_to_its_origin() {
     let window = IdeWindow {
         id: "12345678901234567890123456789012".into(),
         title: "Originating window".into(),
@@ -263,7 +276,7 @@ fn ide_integrated_terminal_attaches_quietly_and_toggle_returns_to_its_origin() {
         .into(),
     ));
     let mut app = App::new();
-    let event = attach(&mut client, key.into()).unwrap();
+    let event = attach(&mut client, key.into()).await.unwrap();
     assert!(
         matches!(&event, Event::ConnectionChanged { notice, .. } if notice.to_string().is_empty())
     );
@@ -273,14 +286,30 @@ fn ide_integrated_terminal_attaches_quietly_and_toggle_returns_to_its_origin() {
             .top_text_for_width(80, app.status_line_runtime())
             .contains("IDE context")
     );
-    app.update(toggle(&mut client, Path::new("/project"), "").unwrap());
-    app.update(toggle(&mut client, Path::new("/project"), "").unwrap());
+    app.update(
+        toggle(&mut client, Path::new("/project"), "")
+            .await
+            .unwrap(),
+    );
+    app.update(
+        toggle(&mut client, Path::new("/project"), "")
+            .await
+            .unwrap(),
+    );
     assert!(
         app.list_selection().is_none(),
         "known originating windows never need a picker"
     );
-    app.update(toggle(&mut client, Path::new("/project"), "").unwrap());
-    app.update(toggle(&mut client, Path::new("/project"), "").unwrap());
+    app.update(
+        toggle(&mut client, Path::new("/project"), "")
+            .await
+            .unwrap(),
+    );
+    app.update(
+        toggle(&mut client, Path::new("/project"), "")
+            .await
+            .unwrap(),
+    );
     assert!(app.list_selection().is_none());
     assert!(
         !app.status_line()
@@ -289,8 +318,8 @@ fn ide_integrated_terminal_attaches_quietly_and_toggle_returns_to_its_origin() {
     );
 }
 
-#[test]
-fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowledgement() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowledgement() {
     let session_id = ash_protocol::SessionId::new("session").unwrap();
     let thread_id = ash_protocol::ThreadId::new("thread").unwrap();
     let request = IdeRequest::OpenConversation {
@@ -308,7 +337,9 @@ fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowl
         .into(),
     ));
     let Event::Notice(mut busy) =
-        open_conversation(&mut client, session_id.clone(), thread_id.clone()).unwrap()
+        open_conversation(&mut client, session_id.clone(), thread_id.clone())
+            .await
+            .unwrap()
     else {
         panic!("busy must stay in terminal")
     };
@@ -318,11 +349,15 @@ fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowl
         "先完成或停止当前任务，并处理排队消息，再输入 /desktop。"
     );
     assert!(matches!(
-        open_conversation(&mut client, session_id.clone(), thread_id.clone()).unwrap(),
+        open_conversation(&mut client, session_id.clone(), thread_id.clone())
+            .await
+            .unwrap(),
         Event::Notice(_)
     ));
     let Event::Notice(mut running) =
-        open_conversation(&mut client, session_id.clone(), thread_id.clone()).unwrap()
+        open_conversation(&mut client, session_id.clone(), thread_id.clone())
+            .await
+            .unwrap()
     else {
         panic!("a running source stays in the terminal")
     };
@@ -331,7 +366,9 @@ fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowl
         running.to_string(),
         "已在 Ash 桌面打开会话。任务运行期间请保留此终端。"
     );
-    let Event::Notice(mut opened) = open_conversation(&mut client, session_id, thread_id).unwrap()
+    let Event::Notice(mut opened) = open_conversation(&mut client, session_id, thread_id)
+        .await
+        .unwrap()
     else {
         panic!("expected a successful handoff notice")
     };
@@ -342,11 +379,11 @@ fn desktop_handoff_uses_the_existing_identity_and_only_accepts_an_opened_acknowl
     );
 }
 
-#[test]
-fn desktop_handoff_error_keeps_the_terminal_and_does_not_retry_the_open() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_handoff_error_keeps_the_terminal_and_does_not_retry_the_open() {
     struct FailedTransport;
     impl JsonRpcTransport for FailedTransport {
-        fn round_trip(&mut self, _: &str) -> Result<String, ClientError> {
+        async fn round_trip(&mut self, _: &str) -> Result<String, ClientError> {
             Err(ClientError::Protocol("desktop navigation failed".into()))
         }
     }
@@ -357,6 +394,7 @@ fn desktop_handoff_error_keeps_the_terminal_and_does_not_retry_the_open() {
             ash_protocol::SessionId::new("session").unwrap(),
             ash_protocol::ThreadId::new("thread").unwrap()
         )
+        .await
         .is_err()
     );
 }

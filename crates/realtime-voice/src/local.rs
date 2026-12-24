@@ -49,7 +49,7 @@ impl RecognizerCache {
         &self,
         request: &crate::ModelRequest,
         cancellation: &CancellationToken,
-        progress: &dyn Fn(crate::ModelProgress),
+        progress: &(dyn Fn(crate::ModelProgress) + Sync),
     ) -> Result<(), String> {
         let _lease = tokio::select! {
             _ = cancellation.cancelled() => return Err("Dictation model preparation cancelled".into()),
@@ -68,11 +68,13 @@ impl RecognizerCache {
             return Ok(());
         }
         progress(crate::ModelProgress::Loading);
-        let recognizer = package.recognizer(
-            &request.home,
-            &request.media_network,
-            LocalSpeechMode::Dictation,
-        )?;
+        let recognizer = package
+            .recognizer(
+                &request.home,
+                &request.media_network,
+                LocalSpeechMode::Dictation,
+            )
+            .await?;
         self.store(path, recognizer, cancellation);
         cancellation.check().map_err(|error| error.to_string())
     }
@@ -189,7 +191,9 @@ async fn run_with_audio(
             on_event(LocalSpeechEvent::ModelProgress(
                 crate::ModelProgress::Loading,
             ));
-            package.recognizer(&request.home, &request.media_network, mode)?
+            package
+                .recognizer(&request.home, &request.media_network, mode)
+                .await?
         }
     };
     if cancellation.is_cancelled() {
@@ -210,7 +214,7 @@ async fn run_with_audio(
             _ = &mut *stopped => break,
             capture = audio.next_capture() => {
                 let Some(samples) = capture? else { break; };
-                let result = recognizer.accept_audio(&samples).map_err(|error| error.to_string())?;
+                let result = recognizer.accept_audio(&samples).await.map_err(|error| error.to_string())?;
                 if result.text != last_text {
                     last_text = result.text.clone();
                     on_event(LocalSpeechEvent::Partial { text: result.text.clone() });
@@ -219,7 +223,7 @@ async fn run_with_audio(
                     if !result.text.trim().is_empty() {
                         on_event(LocalSpeechEvent::Utterance { text: result.text });
                     }
-                    recognizer.reset().map_err(|error| error.to_string())?;
+                    recognizer.reset().await.map_err(|error| error.to_string())?;
                     last_text.clear();
                 }
             }
@@ -228,7 +232,7 @@ async fn run_with_audio(
     if cancellation.is_cancelled() {
         return audio.close().await;
     }
-    let result = recognizer.finish()?;
+    let result = recognizer.finish().await?;
     if mode == LocalSpeechMode::Dictation || !result.text.trim().is_empty() {
         on_event(LocalSpeechEvent::Utterance { text: result.text });
     }
@@ -237,7 +241,7 @@ async fn run_with_audio(
     if let Some(cache) = cache
         && !cancellation.is_cancelled()
         // A finished stream cannot accept another recording.
-        && recognizer.restart_stream().is_ok()
+        && recognizer.restart_stream().await.is_ok()
     {
         cache.store(package_path, recognizer, cancellation);
     }

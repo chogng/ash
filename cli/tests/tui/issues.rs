@@ -48,13 +48,13 @@ fn prepare_repository(fixture: &Fixture) {
     );
 }
 
-#[test]
-fn actual_tui_issue_browser_searches_refreshes_and_restores_cached_results() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_tui_issue_browser_searches_refreshes_and_restores_cached_results() {
     let fixture = Fixture::new();
     let server = ScenarioServer::start([]);
     fixture.write_config(&server.base_url());
     prepare_repository(&fixture);
-    let issue_server = IssueServer::start(&fixture);
+    let issue_server = IssueServer::start(&fixture).await;
     let mut process = issue_server.connect(&fixture);
     process.wait_for_screen("Ash Code v");
     process.submit("/issue");
@@ -105,6 +105,7 @@ fn actual_tui_issue_browser_searches_refreshes_and_restores_cached_results() {
     reopened.escape();
     reopened.quit();
     assert!(server.request_bodies().is_empty());
+    issue_server.shutdown().await;
 }
 
 #[tokio::test]
@@ -130,7 +131,7 @@ async fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_mark
     fixture.write_config(&server.base_url());
     prepare_repository(&fixture);
     fs::write(fixture.workspace().join("tracked.txt"), "keep my changes\n").unwrap();
-    let issue_server = IssueServer::start(&fixture);
+    let issue_server = IssueServer::start(&fixture).await;
     let mut process = issue_server.connect(&fixture);
     process.wait_for_screen("Ash Code v");
     assert!(issue_server.sessions().await.is_empty());
@@ -167,4 +168,5 @@ async fn actual_tui_issue_start_uses_the_selected_github_provider_without_a_mark
     );
 
     process.quit();
+    issue_server.shutdown().await;
 }

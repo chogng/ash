@@ -29,7 +29,7 @@ build-identity = { workspace = true }
 ash-app-server-daemon = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time"] }
 ash-app-server-diff = { workspace = true }
 ash-app-server = { workspace = true }
 ash-state = { workspace = true }

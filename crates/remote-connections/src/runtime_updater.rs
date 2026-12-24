@@ -9,8 +9,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use ash_http_client::BlockingHttpClient;
 use ash_http_client::HttpBodySink;
-use ash_http_client::HttpClient;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;
@@ -179,7 +179,7 @@ impl RemoteRuntimeCatalogUpdater {
     pub fn fetch_for_with_client(
         &self,
         platform: RemotePlatform,
-        client: &dyn HttpClient,
+        client: &dyn BlockingHttpClient,
         mut report_progress: impl FnMut(RemoteRuntimeDownloadProgress),
     ) -> Result<RemoteRuntimeArtifact, RemoteRuntimeUpdateError> {
         let generation_root = self.prepare_generation_root()?;
@@ -268,7 +268,7 @@ impl RemoteRuntimeCatalogUpdater {
 
     fn download_catalog(
         &self,
-        client: &dyn HttpClient,
+        client: &dyn BlockingHttpClient,
         catalog_path: &Path,
     ) -> Result<(), RemoteRuntimeUpdateError> {
         let response = release_download(&self.release.catalog_url, |url| {

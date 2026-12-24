@@ -219,10 +219,7 @@ impl CodexAuthStore {
         Some(self.home.join("models_cache.json"))
     }
 
-    fn config(&self) -> Result<AuthConfig, ChatGptError> {
-        ash_async_utils::block_on(self.config_async())
-    }
-    async fn config_async(&self) -> Result<AuthConfig, ChatGptError> {
+    async fn config(&self) -> Result<AuthConfig, ChatGptError> {
         let Some(bytes) = read_file(&self.home.join("config.toml")).await? else {
             return Ok(AuthConfig::default());
         };
@@ -231,13 +228,7 @@ impl CodexAuthStore {
         toml::from_str(text).map_err(|_| ChatGptError::new("Codex auth configuration is invalid"))
     }
 
-    fn read_location(
-        &self,
-        config: &AuthConfig,
-    ) -> Result<(CredentialLocation, Option<Zeroizing<Vec<u8>>>), ChatGptError> {
-        ash_async_utils::block_on(self.read_location_async(config))
-    }
-    async fn read_location_async(
+    async fn read_location(
         &self,
         config: &AuthConfig,
     ) -> Result<(CredentialLocation, Option<Zeroizing<Vec<u8>>>), ChatGptError> {
@@ -273,22 +264,15 @@ impl CodexAuthStore {
         }
     }
 
-    pub(crate) fn load(&self) -> Result<Option<TokenCredential>, ChatGptError> {
-        ash_async_utils::block_on(self.load_async())
-    }
-
-    pub(crate) async fn load_async(&self) -> Result<Option<TokenCredential>, ChatGptError> {
-        let config = self.config_async().await?;
-        let (_, bytes) = self.read_location_async(&config).await?;
+    pub(crate) async fn load(&self) -> Result<Option<TokenCredential>, ChatGptError> {
+        let config = self.config().await?;
+        let (_, bytes) = self.read_location(&config).await?;
         let Some(bytes) = bytes else {
             return Ok(None);
         };
         parse_credential(&bytes, &config).map(Some)
     }
 
-    pub(crate) fn lock_updates(&self) -> Result<AuthWriteGuard, ChatGptError> {
-        ash_async_utils::block_on(Self::wait_for_update_lock(self.open_update_lock()?))
-    }
     fn open_update_lock(&self) -> Result<fs::File, ChatGptError> {
         let mut options = fs::OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
@@ -301,7 +285,7 @@ impl CodexAuthStore {
             .open(self.home.join("ash-auth.lock"))
             .map_err(|_| ChatGptError::new("ChatGPT credential update lock is unavailable"))
     }
-    pub(crate) async fn lock_updates_async(&self) -> Result<AuthWriteGuard, ChatGptError> {
+    pub(crate) async fn lock_updates(&self) -> Result<AuthWriteGuard, ChatGptError> {
         let store = self.clone();
         let file = crate::maintenance::credential_io(move || store.open_update_lock()).await?;
         Self::wait_for_update_lock(file).await
@@ -326,12 +310,9 @@ impl CodexAuthStore {
         }
     }
 
-    fn snapshot(&self) -> Result<Option<AuthSnapshot>, ChatGptError> {
-        ash_async_utils::block_on(self.snapshot_async())
-    }
-    pub(crate) async fn snapshot_async(&self) -> Result<Option<AuthSnapshot>, ChatGptError> {
-        let config = self.config_async().await?;
-        let (location, bytes) = self.read_location_async(&config).await?;
+    pub(crate) async fn snapshot(&self) -> Result<Option<AuthSnapshot>, ChatGptError> {
+        let config = self.config().await?;
+        let (location, bytes) = self.read_location(&config).await?;
         let Some(bytes) = bytes else {
             return Ok(None);
         };
@@ -351,8 +332,8 @@ impl CodexAuthStore {
         expected: &AuthSnapshot,
         bytes: &[u8],
     ) -> Result<(), ChatGptError> {
-        let config = self.config_async().await?;
-        let (location, current) = self.read_location_async(&config).await?;
+        let config = self.config().await?;
+        let (location, current) = self.read_location(&config).await?;
         let current = current.ok_or_else(|| {
             ChatGptError::new("ChatGPT credentials were removed during the update")
         })?;
@@ -465,7 +446,7 @@ impl CodexAuthStore {
             serde_json::to_vec_pretty(&snapshot.document)
                 .map_err(|_| ChatGptError::new("ChatGPT refresh could not be encoded"))?,
         );
-        let credential = parse_credential(&encoded, &self.config_async().await?)?;
+        let credential = parse_credential(&encoded, &self.config().await?)?;
         if !credential.is_usable() {
             return Err(ChatGptError::new(
                 "OpenAI returned an expired refreshed token",
@@ -475,17 +456,18 @@ impl CodexAuthStore {
         Ok(credential)
     }
 
-    pub(crate) fn write_login(
+    pub(crate) async fn write_login(
         &self,
         tokens: &TokenResponse,
         write: LoginWrite,
     ) -> Result<TokenCredential, ChatGptError> {
         let LoginWrite::Replace { revision } = write else {
-            return self.create(tokens);
+            return self.create(tokens).await;
         };
-        let guard = self.lock_updates()?;
+        let guard = self.lock_updates().await?;
         let snapshot = self
-            .snapshot()?
+            .snapshot()
+            .await?
             .ok_or_else(|| ChatGptError::new("ChatGPT credentials were removed during login"))?;
         if snapshot.credential.storage_revision != revision {
             return Err(ChatGptError::new(
@@ -494,23 +476,23 @@ impl CodexAuthStore {
         }
         let credential =
             TokenCredential::from_parts(&tokens.id_token, tokens.access_token.clone(), None)?;
-        validate_account(&self.config()?, &credential)?;
+        validate_account(&self.config().await?, &credential)?;
         if !credential.is_usable() || tokens.refresh_token.trim().is_empty() {
             return Err(ChatGptError::new(
                 "OpenAI returned unusable ChatGPT credentials",
             ));
         }
         let encoded = encode_new_auth(tokens, &credential)?;
-        ash_async_utils::block_on(self.replace_bytes(guard, &snapshot, &encoded))?;
-        parse_credential(&encoded, &self.config()?)
+        self.replace_bytes(guard, &snapshot, &encoded).await?;
+        parse_credential(&encoded, &self.config().await?)
     }
 
-    pub(crate) fn logout(
+    pub(crate) async fn logout(
         &self,
         _guard: &AuthWriteGuard,
         account_id: &str,
     ) -> Result<(), ChatGptError> {
-        let Some(snapshot) = self.snapshot()? else {
+        let Some(snapshot) = self.snapshot().await? else {
             return Ok(());
         };
         if snapshot
@@ -526,7 +508,7 @@ impl CodexAuthStore {
         }
         match &snapshot.location {
             CredentialLocation::File => {
-                let current = ash_async_utils::block_on(read_file(&self.home.join("auth.json")))?;
+                let current = read_file(&self.home.join("auth.json")).await?;
                 if current
                     .as_deref()
                     .map(|value| <[u8; 32]>::from(sha2::Sha256::digest(value)))
@@ -545,10 +527,8 @@ impl CodexAuthStore {
                 })?;
                 // Codex clears the file cache with keyring logout. Only remove a
                 // compatible file for this same account, never another auth mode.
-                if let Some(bytes) =
-                    ash_async_utils::block_on(read_file(&self.home.join("auth.json")))?
-                {
-                    if let Ok(file_account) = parse_credential(&bytes, &self.config()?) {
+                if let Some(bytes) = read_file(&self.home.join("auth.json")).await? {
+                    if let Ok(file_account) = parse_credential(&bytes, &self.config().await?) {
                         if file_account.account_id == snapshot.credential.account_id {
                             fs::remove_file(self.home.join("auth.json")).map_err(|_| {
                                 ChatGptError::new("ChatGPT file cache could not be removed")
@@ -561,8 +541,8 @@ impl CodexAuthStore {
         Ok(())
     }
 
-    pub(crate) fn ensure_creatable(&self) -> Result<(), ChatGptError> {
-        let config = self.config()?;
+    pub(crate) async fn ensure_creatable(&self) -> Result<(), ChatGptError> {
+        let config = self.config().await?;
         if config
             .forced_login_method
             .as_deref()
@@ -577,7 +557,7 @@ impl CodexAuthStore {
                 "Codex requires keyring storage; complete the first login in Codex",
             ));
         }
-        if self.read_location(&config)?.1.is_some()
+        if self.read_location(&config).await?.1.is_some()
             || self.home.join("auth.json").symlink_metadata().is_ok()
         {
             return Err(ChatGptError::new(
@@ -587,7 +567,10 @@ impl CodexAuthStore {
         Ok(())
     }
 
-    pub(crate) fn create(&self, tokens: &TokenResponse) -> Result<TokenCredential, ChatGptError> {
+    pub(crate) async fn create(
+        &self,
+        tokens: &TokenResponse,
+    ) -> Result<TokenCredential, ChatGptError> {
         let credential =
             TokenCredential::from_parts(&tokens.id_token, tokens.access_token.clone(), None)?;
         if !credential.is_usable() || tokens.refresh_token.trim().is_empty() {
@@ -595,8 +578,8 @@ impl CodexAuthStore {
                 "OpenAI returned unusable ChatGPT credentials",
             ));
         }
-        validate_account(&self.config()?, &credential)?;
-        self.ensure_creatable()?;
+        validate_account(&self.config().await?, &credential)?;
+        self.ensure_creatable().await?;
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -616,7 +599,7 @@ impl CodexAuthStore {
             .write_all(&encoded)
             .and_then(|_| temporary.as_file().sync_all())
             .map_err(|_| ChatGptError::new("Codex credential file could not be written"))?;
-        self.ensure_creatable()?;
+        self.ensure_creatable().await?;
         temporary
             .persist_noclobber(self.home.join("auth.json"))
             .map_err(|_| {

@@ -58,7 +58,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::RwLock;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -195,6 +194,7 @@ mod input_completions_processor;
 mod instruction_import;
 #[path = "server/request_processors/instructions.rs"]
 mod instruction_operations;
+mod instruction_tool;
 mod interaction_runtime;
 #[path = "server/request_processors/issues.rs"]
 mod issue_operations;
@@ -329,6 +329,8 @@ use update_broker::UpdateBroker;
 pub use ash_codebase::CodebaseModels;
 
 pub struct AppServer {
+    // Drain admitted work before releasing directory services or the embedded runtime.
+    background: crate::host_runtime::BackgroundTasks,
     pub(crate) session_runtimes:
         Option<Arc<crate::session_runtime_provider::SessionRuntimeProvider>>,
     pub(crate) task_delivery: Option<Arc<task_delivery::Runtime>>,
@@ -468,6 +470,8 @@ pub struct AppServer {
     message_history_processor: message_history_processor::MessageHistoryRequestProcessor,
     symphony: Option<Arc<ash_symphony::Store>>,
     pub(crate) updates: Arc<UpdateBroker>,
+    // Drop services and their subscriptions before the embedded runtime.
+    host_runtime: crate::host_runtime::HostRuntime,
 }
 
 #[derive(Clone, Default)]
@@ -509,10 +513,33 @@ enum ConnectionAuthority {
 }
 
 #[derive(Debug, Default)]
-struct ConnectionMutableState {
+struct ConnectionWatches {
     session_git: Option<Arc<git_runtime::SessionGitScope>>,
-    storage_watch: Option<storage_watch::StorageWatch>,
-    git_worktree_watches: BTreeMap<ash_protocol::CommandId, git_runtime::GitWatcher>,
+    storage: Option<storage_watch::StorageWatch>,
+    worktrees: BTreeMap<ash_protocol::CommandId, git_runtime::GitWatcher>,
+}
+
+impl ConnectionWatches {
+    async fn shutdown(self) {
+        let git = self
+            .session_git
+            .and_then(Arc::into_inner)
+            .map(|scope| scope.watcher);
+        let watches = git.into_iter().chain(self.worktrees.into_values());
+        tokio::join!(
+            futures::future::join_all(watches.map(git_runtime::GitWatcher::shutdown)),
+            async {
+                if let Some(watch) = self.storage {
+                    watch.shutdown().await;
+                }
+            },
+        );
+    }
+}
+
+#[derive(Debug, Default)]
+struct ConnectionMutableState {
+    watches: ConnectionWatches,
     extension_hosts: Option<extension_host_runtime::ExtensionHostRuntime>,
     closed: bool,
     initialized: bool,
@@ -540,7 +567,7 @@ impl ConnectionState {
     }
 
     fn session_git_scope(&self) -> Option<Arc<git_runtime::SessionGitScope>> {
-        connection_state(self).session_git.clone()
+        connection_state(self).watches.session_git.clone()
     }
 
     fn replace_session_git_scope(&self, scope: Option<Arc<git_runtime::SessionGitScope>>) {
@@ -549,7 +576,7 @@ impl ConnectionState {
             if state.closed {
                 return;
             }
-            std::mem::replace(&mut state.session_git, scope)
+            std::mem::replace(&mut state.watches.session_git, scope)
         };
         // A watcher can be waiting for Git I/O. Never join it with the connection locked.
         drop(previous);
@@ -567,20 +594,17 @@ impl ConnectionState {
         connection_state(self).closed
     }
 
-    fn mark_closed(&self) -> bool {
+    fn mark_closed(&self) -> Option<ConnectionWatches> {
         let mut state = connection_state(self);
-        let was_open = !state.closed;
+        if state.closed {
+            return None;
+        }
         state.closed = true;
-        let git_scope = state.session_git.take();
-        let storage_watch = state.storage_watch.take();
-        let git_worktree_watches = std::mem::take(&mut state.git_worktree_watches);
+        let watches = std::mem::take(&mut state.watches);
         let uploads = std::mem::take(&mut state.file_uploads);
         drop(state);
-        drop(git_scope);
-        drop(storage_watch);
-        drop(git_worktree_watches);
         drop(uploads);
-        was_open
+        Some(watches)
     }
 
     fn is_initialized(&self) -> bool {
@@ -769,9 +793,9 @@ pub struct ConnectionNotifications {
 }
 
 impl ConnectionNotifications {
-    /// Blocks until notifications are available or the connection closes.
-    pub fn wait(&self) -> bool {
-        self.listener.wait()
+    /// Waits until notifications are available or the connection closes.
+    pub async fn wait(&self) -> bool {
+        self.listener.wait().await
     }
 
     /// Drains all currently queued notifications as JSON-RPC messages.
@@ -1119,14 +1143,14 @@ impl AppServer {
         )
     }
 
-    fn secret_storage_recovery_response(
+    async fn secret_storage_recovery_response(
         &self,
         state: ash_app_server_protocol::protocol::secrets::SecretStorageStatusResult,
     ) -> Result<Value, RpcError> {
         if state.status
             == ash_app_server_protocol::protocol::secrets::SecretStorageStatus::Available
             && let Some(login) = &self.login
-            && let Err(error) = login.refresh()
+            && let Err(error) = login.refresh().await
         {
             // The storage action succeeded independently of optional account providers.
             // A successful projection refresh publishes account/updated through its owner.
@@ -1321,7 +1345,7 @@ impl AppServer {
         self
     }
 
-    pub(crate) fn with_artifact_catalog(
+    pub(crate) async fn with_artifact_catalog(
         mut self,
         store: Arc<ash_artifact_catalog::SqliteArtifactCatalog>,
         directory: std::path::PathBuf,
@@ -1338,7 +1362,7 @@ impl AppServer {
             );
         self.documents_processor =
             documents_processor::DocumentPublication::new(documents, completions);
-        ash_async_utils::block_on(self.documents_processor.publish_native(&self.updates));
+        self.documents_processor.publish_native(&self.updates).await;
         let executor = self
             .turn_executor_snapshot()
             .with_thread_updates(self.thread_update_sink());
@@ -1384,14 +1408,44 @@ impl AppServer {
             .sum()
     }
 
-    /// Constructs shared services with the stateless diff adapter selected by the product host.
-    pub fn new(
+    /// Opens the shared services on the calling host's Tokio runtime.
+    pub async fn new(
         threads: Arc<ThreadController>,
         model: Arc<dyn ModelService>,
         diff_handler: crate::DiffRequestHandler,
-    ) -> Self {
-        let updates = Arc::new(UpdateBroker::default());
-        Self::new_with_updates(threads, model, updates, Default::default(), diff_handler)
+    ) -> std::io::Result<Self> {
+        let host = crate::host_runtime::HostRuntime::current()?;
+        let workflows = workflows::Store::in_memory()
+            .await
+            .map_err(std::io::Error::other)?;
+        Ok(Self::new_with_updates(
+            threads,
+            model,
+            Arc::default(),
+            ash_http_client::OutboundNetworkPolicy::default(),
+            diff_handler,
+            host,
+            Arc::new(workflows),
+        ))
+    }
+
+    /// Stop admitting background work and wait for the directory's admitted jobs to settle.
+    pub async fn shutdown(&self) {
+        if let Some(watcher) = &self._config_watcher {
+            watcher.shutdown().await;
+        }
+        if let Some(watcher) = &self._plugin_watcher {
+            watcher.shutdown().await;
+        }
+        if let Some(hosts) = &self.extension_hosts {
+            hosts.shutdown().await;
+        }
+        self.dictation_models.shutdown().await;
+        self.background.shutdown().await;
+    }
+
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.host_runtime.handle()
     }
 
     pub(crate) fn new_with_updates(
@@ -1400,6 +1454,8 @@ impl AppServer {
         updates: Arc<UpdateBroker>,
         network_policy: ash_http_client::OutboundNetworkPolicy,
         diff_handler: crate::DiffRequestHandler,
+        host_runtime: crate::host_runtime::HostRuntime,
+        workflows: Arc<workflows::Store>,
     ) -> Self {
         let mut builder = ash_extension_api::ExtensionRegistryBuilder::new();
         goal::install(&mut builder, &threads);
@@ -1409,6 +1465,7 @@ impl AppServer {
             .expect("a new Thread controller accepts its initial extension registry");
         let environment_runtime_gate = Arc::new(async_lock::Mutex::new(()));
         let interaction_deadline_watcher = interaction_runtime::InteractionDeadlineWatcher::start(
+            host_runtime.handle(),
             threads.clone(),
             updates.clone(),
             environment_runtime_gate.clone(),
@@ -1432,11 +1489,12 @@ impl AppServer {
         .expect("static application tools compose")
         .expect("application tools are present");
         let directory_grants = Arc::new(crate::dir_grants::DirGrants::default());
-        let turn_executor = TurnExecutor::new(
+        let turn_executor = TurnExecutor::new_with_executor(
             threads.clone(),
             model.clone(),
             application.tools,
             application.policy,
+            host_runtime.handle().clone(),
         )
         .with_execution_activity(runtime_extensions::ExecutionActivity::shared())
         .with_thread_updates(Arc::new(AppServerThreadUpdates {
@@ -1475,24 +1533,24 @@ impl AppServer {
             Arc::clone(&client_host),
             Arc::new(move |thread, turn, paths, cancellation| {
                 // Runtime tool composition owns this host; weak references avoid retaining it.
-                let browser_files = browser_files
-                    .upgrade()
-                    .ok_or(core_api::BrowserError::CapabilityUnavailable)?;
-                let browser_config = browser_config
-                    .upgrade()
-                    .ok_or(core_api::BrowserError::CapabilityUnavailable)?;
-                let browser_threads = browser_threads
-                    .upgrade()
-                    .ok_or(core_api::BrowserError::CapabilityUnavailable)?;
-                ash_async_utils::block_on(browser_file_access::read(
-                    &browser_files,
-                    &browser_config,
-                    &browser_threads,
-                    thread,
-                    turn,
-                    paths,
-                    cancellation,
-                ))
+                let files = browser_files.upgrade();
+                let config = browser_config.upgrade();
+                let threads = browser_threads.upgrade();
+                Box::pin(async move {
+                    let files = files.ok_or(core_api::BrowserError::CapabilityUnavailable)?;
+                    let config = config.ok_or(core_api::BrowserError::CapabilityUnavailable)?;
+                    let threads = threads.ok_or(core_api::BrowserError::CapabilityUnavailable)?;
+                    browser_file_access::read(
+                        &files,
+                        &config,
+                        &threads,
+                        thread,
+                        turn,
+                        paths,
+                        cancellation,
+                    )
+                    .await
+                })
             }),
         ));
         let browser_tool_source = crate::tool_composition::ToolSource::host(
@@ -1515,6 +1573,7 @@ impl AppServer {
         let dictation = realtime_voice::DictationManager::default();
         let dictation_models = realtime_voice::DictationModelManager::with_dictation(&dictation);
         Self {
+            background: crate::host_runtime::BackgroundTasks::new(host_runtime.handle()),
             trace_recorder: Arc::new(ash_rollout_trace::TraceRecorder::default()),
             task_delivery: None,
             queue: None,
@@ -1551,7 +1610,10 @@ impl AppServer {
             memories: None,
             approval_environment: None,
             attachment_uploads: AttachmentUploads::default(),
-            calls: Arc::new(call_runtime::Calls::new(network_policy.clone())),
+            calls: Arc::new(call_runtime::Calls::new(
+                network_policy.clone(),
+                host_runtime.handle().clone(),
+            )),
             network_policy,
             voices: voice_operations::Voices::default(),
             dictation,
@@ -1634,10 +1696,7 @@ impl AppServer {
             git_attribution_policy: None,
             notes: None,
             message_board: None,
-            workflows: Arc::new(
-                ash_async_utils::block_on(workflows::Store::in_memory())
-                    .expect("new workflow store"),
-            ),
+            workflows,
             skills: None,
             _skill_watcher: None,
             _config_watcher: None,
@@ -1662,6 +1721,7 @@ impl AppServer {
                 message_history_processor::MessageHistoryRequestProcessor::default(),
             symphony: None,
             updates,
+            host_runtime,
         }
     }
 
@@ -1784,6 +1844,7 @@ impl AppServer {
             .local_hook_runtime()
             .ok_or_else(|| "local directory services require the Hook runtime".to_string())?;
         let dirs = thread_dirs::ThreadDirs::open(
+            self.executor().clone(),
             profile_root,
             dir_root,
             &config,
@@ -1796,6 +1857,7 @@ impl AppServer {
         .await?;
         let runtime = git_turn_changes_runtime::GitTurnChangesRuntime::open(
             turn_changes,
+            self.background.handle().clone(),
             config,
             Arc::clone(&self.threads),
             Arc::clone(&self.model),
@@ -1822,12 +1884,13 @@ impl AppServer {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_local_projects(
+    pub(crate) async fn with_local_projects(
         self,
         database_path: &std::path::Path,
     ) -> Result<Self, String> {
         let store: Arc<dyn ash_projects::ProjectStore> = Arc::new(
-            ash_async_utils::block_on(ash_projects::SqliteProjectStore::open(database_path))
+            ash_projects::SqliteProjectStore::open(database_path)
+                .await
                 .map_err(|error| error.to_string())?
                 .with_delete_hook(ash_symphony::retire_shared_project),
         );
@@ -1844,9 +1907,13 @@ impl AppServer {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_local_teams(self, database_path: &std::path::Path) -> Result<Self, String> {
+    pub(crate) async fn with_local_teams(
+        self,
+        database_path: &std::path::Path,
+    ) -> Result<Self, String> {
         let store: Arc<dyn ash_teams::TeamStore> = Arc::new(
-            ash_async_utils::block_on(ash_state::SqliteTeamStore::open(database_path))
+            ash_state::SqliteTeamStore::open(database_path)
+                .await
                 .map_err(|error| error.to_string())?,
         );
         self.with_teams(Arc::new(ash_teams::TeamCoordinator::new(store)))
@@ -1865,9 +1932,13 @@ impl AppServer {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_local_assets(self, database_path: &std::path::Path) -> Result<Self, String> {
+    pub(crate) async fn with_local_assets(
+        self,
+        database_path: &std::path::Path,
+    ) -> Result<Self, String> {
         let store = Arc::new(
-            ash_async_utils::block_on(ash_state::SqliteAssetStore::open(database_path))
+            ash_state::SqliteAssetStore::open(database_path)
+                .await
                 .map_err(|error| error.to_string())?,
         );
         Ok(self.with_asset_store(store))
@@ -1880,11 +1951,12 @@ impl AppServer {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_local_memories(
+    pub(crate) async fn with_local_memories(
         self,
         database_path: &std::path::Path,
     ) -> Result<Self, String> {
-        let store = ash_async_utils::block_on(ash_state::SqliteMemoryStore::open(database_path))
+        let store = ash_state::SqliteMemoryStore::open(database_path)
+            .await
             .map_err(|error| error.to_string())?;
         self.with_memories(Some(Arc::new(memories::Memories::new(Arc::new(store)))))
     }
@@ -2072,15 +2144,13 @@ impl AppServer {
     }
 
     /// Releases connection-scoped subscriptions and runtime resources.
-    pub fn close_connection(&self, connection: ConnectionState) {
-        ash_async_utils::block_on(self.close_connection_async(connection));
-    }
-
-    pub(crate) async fn close_connection_async(&self, connection: ConnectionState) {
-        if !connection.mark_closed() {
+    pub async fn close_connection(&self, connection: ConnectionState) {
+        let Some(watches) = connection.mark_closed() else {
             return;
-        }
+        };
         let id = connection.connection_id;
+        self.request_scheduler.cancel_connection(id);
+        self.request_cancellations.cancel_connection(id);
         self.terminal_processor().release_command_terminals(id);
         connection.wire_log.lock().unwrap().close();
         connection.tcp_streams.close_all();
@@ -2090,13 +2160,13 @@ impl AppServer {
         self.feedback.close(id);
         self.voices.close(id);
         self.calls.close(id).await;
-        self.dictation.close(id);
-        self.request_scheduler.cancel_connection(id);
-        self.request_cancellations.cancel_connection(id);
+        self.dictation.close(id).await;
+        watches.shutdown().await;
         self.syntax_processor.connection_closed(id);
         self.language_processor(id).connection_closed();
         self.git_processor(&connection, None, None)
-            .connection_closed();
+            .connection_closed()
+            .await;
         self.extension_packages_processor()
             .connection_closed(&connection);
         self.ide_processor().disconnect(id);
@@ -2115,7 +2185,8 @@ impl AppServer {
         self.testing.close_owner(id);
         self.debug_processor().connection_closed(id);
         self.extension_host_processor()
-            .connection_closed(&connection);
+            .connection_closed(&connection)
+            .await;
         self.request_scheduler.finish_connection(id);
     }
 
@@ -2298,7 +2369,6 @@ impl AppServer {
         credentials: Arc<dyn github::GitHubCredentialProvider>,
         provider: Arc<dyn github::GitHubProvider>,
     ) -> Result<Self, String> {
-        request_dispatch::runtime().map_err(|error| error.to_string())?;
         let mut server = self.with_github_credentials(credentials.clone());
         let processor = Arc::new(github_processor::GitHubRequestProcessor::new(
             credentials,
@@ -2323,28 +2393,31 @@ impl AppServer {
         runtime.register_credentials(
             "github".into(),
             Arc::new(move |host, account, cancellation| {
-                let denied = || external_ext_protocol::HostFailure {
-                    code: external_ext_protocol::HostErrorCode::PermissionDenied,
-                    message: "GitHub credential is unavailable for this host".into(),
-                };
-                cancellation.check().map_err(|_| denied())?;
-                let grant = if let Some(account) = account {
-                    credentials.authorization_for(account)
-                } else {
-                    credentials.authorization()
-                }
-                .map_err(|_| denied())?;
-                if grant.host != host {
-                    return Err(denied());
-                }
-                let password = credentials.token(&grant).map_err(|_| denied())?;
-                cancellation.check().map_err(|_| denied())?;
-                Ok(
-                    external_ext_protocol::services::CoreServiceResponse::Credential {
-                        username: "x-access-token".into(),
-                        password: password.expose().to_vec(),
-                    },
-                )
+                let credentials = credentials.clone();
+                Box::pin(async move {
+                    let denied = || external_ext_protocol::HostFailure {
+                        code: external_ext_protocol::HostErrorCode::PermissionDenied,
+                        message: "GitHub credential is unavailable for this host".into(),
+                    };
+                    cancellation.check().map_err(|_| denied())?;
+                    let grant = if let Some(account) = account {
+                        credentials.authorization_for(account).await
+                    } else {
+                        credentials.authorization().await
+                    }
+                    .map_err(|_| denied())?;
+                    if grant.host != host {
+                        return Err(denied());
+                    }
+                    let password = credentials.token(&grant).await.map_err(|_| denied())?;
+                    cancellation.check().map_err(|_| denied())?;
+                    Ok(
+                        external_ext_protocol::services::CoreServiceResponse::Credential {
+                            username: "x-access-token".into(),
+                            password: password.expose().to_vec(),
+                        },
+                    )
+                })
             }),
         );
     }
@@ -2354,8 +2427,11 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))
     }
 
-    fn github_client(&self, cancellation: &CancellationToken) -> Result<github::GitHub, RpcError> {
-        self.github_processor()?.client(cancellation)
+    async fn github_client(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<github::GitHub, RpcError> {
+        self.github_processor()?.client(cancellation).await
     }
 
     pub fn with_issue_reporter(mut self, reporter: github::GitHubIssueReporter) -> Self {
@@ -2369,6 +2445,7 @@ impl AppServer {
             .as_ref()
             .expect("subscription observation requires a login service");
         self._subscription_observer = Some(subscription_adapter::start(
+            self.executor(),
             Arc::clone(login),
             subscriptions,
             Arc::clone(&self.model_catalog),
@@ -2535,7 +2612,7 @@ impl AppServer {
     /// Requires product modules, Plugin authority, or Extensions Manager paired with admission policy.
     /// Without this opt-in,
     /// App Server advertises no executable Extension Host capability and never starts package code.
-    pub fn with_extension_host_runtime(
+    pub async fn with_extension_host_runtime(
         mut self,
         launcher: Arc<dyn ash_external_ext::ExtensionHostLauncher>,
         limits: ash_external_ext::ExtensionHostLimits,
@@ -2562,6 +2639,7 @@ impl AppServer {
                 network_policy: self.network_policy.clone(),
             });
         let runtime = extension_host_runtime::ExtensionHostRuntime::start_with_debug(
+            self.host_runtime.clone(),
             self.built_in_editor_extensions,
             self.plugins.clone(),
             self.plugins_manager.clone(),
@@ -2574,6 +2652,7 @@ impl AppServer {
             Default::default(),
             debug_access,
         )
+        .await
         .map_err(|error| error.to_string())?;
         if let Some(storage) = &self.extension_state {
             runtime.bind_storage(Arc::clone(storage));
@@ -2584,6 +2663,7 @@ impl AppServer {
         if let Some(authorization) = self.extension_dir_authorization() {
             runtime
                 .bind_dir(authorization)
+                .await
                 .map_err(|_| "failed to bind Extension Host directory authority".to_string())?;
         }
         self.bind_extension_credentials(&runtime);
@@ -2782,7 +2862,11 @@ impl AppServer {
         if let Some(backend) = web_search_backend {
             ash_web_search_extension::install(&mut builder, backend);
         }
-        self._skill_watcher = Some(runtime.start_watching());
+        self._skill_watcher = Some(
+            runtime
+                .start_watching(self.executor())
+                .map_err(|error| error.to_string())?,
+        );
         self.skills = Some(runtime);
         self.with_agent_extensions(builder)
     }
@@ -2873,7 +2957,8 @@ impl AppServer {
         mut self,
         dir: ash_file_access::Dir,
     ) -> Result<Self, fs_watcher::FileSystemWatcherError> {
-        let watcher = fs_watcher::FileSystemWatcher::start(dir, Arc::clone(&self.updates))?;
+        let watcher =
+            fs_watcher::FileSystemWatcher::start(self.executor(), dir, Arc::clone(&self.updates))?;
         self.environment_runtime_mut()
             .workspace
             ._file_system_watcher = Some(watcher);
@@ -2933,7 +3018,7 @@ impl AppServer {
 
     /// Test host with both repository access and explicitly granted directory watching.
     #[cfg(test)]
-    pub(crate) fn with_git_root(
+    pub(crate) async fn with_git_root(
         mut self,
         authorization: ash_file_access::Authorization,
     ) -> Result<Self, git_runtime::GitRuntimeError> {
@@ -2944,7 +3029,9 @@ impl AppServer {
         )
         .authorize(ash_file_access::Permission::WatchFiles)
         .expect("test host grants watching");
-        let runtime = git_runtime::GitRuntime::new(authorization, Arc::clone(&self.updates))?;
+        let runtime =
+            git_runtime::GitRuntime::new(self.executor(), authorization, Arc::clone(&self.updates))
+                .await?;
         let watcher = runtime.start_watching(self.config.clone(), vec![watch]);
         {
             let mut state = self.environment_runtime_mut();
@@ -3091,6 +3178,9 @@ impl AppServer {
                 return;
             }
         };
+        // Acquire the transition gate before borrowing a thread snapshot. Retire resources
+        // synchronously under the same target check that fences a subsequent switch back.
+        let transition = self.environment_runtime_gate.lock().await;
         if let Err(error) = self
             .threads
             .with_execution_target(&thread, |target| {
@@ -3104,7 +3194,7 @@ impl AppServer {
                         runtime.release_switched_directory(&member.thread_id);
                     }
                 }
-                self.release_session_directory_resources(session_id);
+                self.release_session_directory_resources(session_id, &transition);
             })
             .await
         {
@@ -3400,15 +3490,22 @@ impl AppServer {
     pub async fn resume_recovered_agent_coordinations(&self) -> Result<usize, CoreError> {
         let workflows = self
             .workflow_runtime()
-            .recover(async |thread, request, routing, precondition| {
+            .recover(|thread, request, routing, precondition| async move {
                 let command = request.command_id.clone();
+                let thread_for_submit = thread.clone();
                 self.with_workflow_recovery_admission(
-                    thread,
+                    &thread,
                     &command,
-                    precondition,
-                    async |admission| {
+                    precondition.as_ref(),
+                    |admission: Option<ash_core::ThreadEventPrecondition>| async move {
                         self.threads
-                            .start_turn_with_admission(thread, request, None, routing, admission)
+                            .start_turn_with_admission(
+                                &thread_for_submit,
+                                request,
+                                None,
+                                routing,
+                                admission.as_ref(),
+                            )
                             .await
                     },
                 )
@@ -3474,24 +3571,29 @@ impl AppServer {
             .map_err(resource_error)
     }
 
-    pub fn serve_stdio(&self) -> Result<(), std::io::Error> {
+    pub async fn serve_stdio(self: &Arc<Self>) -> Result<(), std::io::Error> {
         self.serve_product_host_jsonl(BufReader::new(std::io::stdin()), std::io::stdout())
+            .await
     }
 
-    pub fn serve_jsonl<R: BufRead, W: Write + Send>(
-        &self,
+    pub async fn serve_jsonl<R: BufRead + Send + 'static, W: Write + Send + 'static>(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
     ) -> Result<(), std::io::Error> {
         self.serve_jsonl_connection(reader, writer, self.connection(), InputEnd::Drain)
+            .await
     }
 
     /// Serves a product-owned transport that may negotiate host-only capabilities.
     ///
     /// The caller must restrict the transport to the product's own process boundary, such as
     /// process stdio or a user-private local socket. Arbitrary JSONL peers must use `serve_jsonl`.
-    pub fn serve_product_host_jsonl<R: BufRead, W: Write + Send>(
-        &self,
+    pub async fn serve_product_host_jsonl<
+        R: BufRead + Send + 'static,
+        W: Write + Send + 'static,
+    >(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
     ) -> Result<(), std::io::Error> {
@@ -3501,11 +3603,15 @@ impl AppServer {
             self.product_host_connection(),
             InputEnd::Drain,
         )
+        .await
     }
 
     /// Unlike finite stdio input, a socket EOF ends its renderer's request and host lifetimes.
-    pub(crate) fn serve_product_host_stream<R: BufRead, W: Write + Send>(
-        &self,
+    pub(crate) async fn serve_product_host_stream<
+        R: BufRead + Send + 'static,
+        W: Write + Send + 'static,
+    >(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
     ) -> Result<(), std::io::Error> {
@@ -3515,11 +3621,15 @@ impl AppServer {
             self.product_host_connection(),
             InputEnd::Disconnect,
         )
+        .await
     }
 
     /// Continues a managed connection that already answered its first protocol request.
-    pub(crate) fn serve_product_host_stream_after_hello<R: BufRead, W: Write + Send>(
-        &self,
+    pub(crate) async fn serve_product_host_stream_after_hello<
+        R: BufRead + Send + 'static,
+        W: Write + Send + 'static,
+    >(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
         hello_id: u64,
@@ -3527,11 +3637,15 @@ impl AppServer {
         let connection = self.product_host_connection();
         connection.record_request_id(hello_id);
         self.serve_jsonl_connection(reader, writer, connection, InputEnd::Disconnect)
+            .await
     }
 
     /// Remote workspaces retain editor/Agent host services, while devices stay on the client.
-    pub(crate) fn serve_remote_jsonl<R: BufRead, W: Write + Send>(
-        &self,
+    pub(crate) async fn serve_remote_jsonl<
+        R: BufRead + Send + 'static,
+        W: Write + Send + 'static,
+    >(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
     ) -> Result<(), std::io::Error> {
@@ -3541,10 +3655,14 @@ impl AppServer {
             self.open_connection(ConnectionAuthority::RemoteHost),
             InputEnd::Drain,
         )
+        .await
     }
 
-    pub(crate) fn serve_remote_stream<R: BufRead, W: Write + Send>(
-        &self,
+    pub(crate) async fn serve_remote_stream<
+        R: BufRead + Send + 'static,
+        W: Write + Send + 'static,
+    >(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
     ) -> Result<(), std::io::Error> {
@@ -3554,6 +3672,7 @@ impl AppServer {
             self.open_connection(ConnectionAuthority::RemoteHost),
             InputEnd::Disconnect,
         )
+        .await
     }
 
     /// Delivers a host response from a profile gateway to the App Server that issued it.
@@ -3577,8 +3696,11 @@ impl AppServer {
     }
 
     /// The authenticated browser listener creates this authority after validating its ticket.
-    pub(crate) fn serve_browser_jsonl<R: BufRead, W: Write + Send>(
-        &self,
+    pub(crate) async fn serve_browser_jsonl<
+        R: BufRead + Send + 'static,
+        W: Write + Send + 'static,
+    >(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
     ) -> Result<(), std::io::Error> {
@@ -3588,10 +3710,11 @@ impl AppServer {
             self.browser_connection(),
             InputEnd::Disconnect,
         )
+        .await
     }
 
-    fn serve_jsonl_connection<R: BufRead, W: Write + Send>(
-        &self,
+    async fn serve_jsonl_connection<R: BufRead + Send + 'static, W: Write + Send + 'static>(
+        self: &Arc<Self>,
         reader: R,
         writer: W,
         mut connection: ConnectionState,
@@ -3601,112 +3724,131 @@ impl AppServer {
         let notifications = self.connection_notifications(&connection);
         let (outbound_tx, outbound_rx) =
             message_queue::outbound_queue(OUTBOUND_MESSAGE_QUEUE_CAPACITY);
-        thread::scope(|scope| {
-            let requests = match request_dispatch::RequestDispatcher::start(scope) {
-                Ok(requests) => requests,
-                Err(error) => {
-                    self.close_connection(connection);
-                    return Err(error);
-                }
-            };
-            let wire_log = Arc::clone(&connection.wire_log);
-            let writer_handle = scope.spawn(move || {
-                let mut writer = JsonlWriter::new(writer, DEFAULT_MAX_MESSAGE_BYTES);
-                while let Ok(message) = outbound_rx.recv() {
-                    message.write_to(&mut writer, &self.telemetry, |raw| {
-                        wire_log.lock().unwrap().sent(raw);
-                    })?;
-                }
-                Ok::<(), std::io::Error>(())
-            });
-            let notification_tx = outbound_tx.clone();
-            let notification_handle = scope.spawn(move || {
-                while notifications.wait() {
-                    for notification in notifications.drain() {
-                        if notification_tx.send(notification.into()).is_err() {
-                            return Ok(());
-                        }
-                    }
-                }
-                Ok::<(), std::io::Error>(())
-            });
-            let read_result = ash_async_utils::block_on(async {
-                while let Some(line) = reader.read_message()? {
-                    let mut line = request_dispatch::IncomingRequest::from(line);
-                    let envelope = serde_json::from_str::<Value>(&line).map_err(|error| {
-                        std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            format!("invalid App Server inbound JSON: {error}"),
-                        )
-                    })?;
-                    connection
-                        .wire_log
-                        .lock()
-                        .unwrap()
-                        .received(&line, &envelope);
-                    if envelope.get("method").is_none() {
-                        let handled = self
-                            .client_host
-                            .handle_response(connection.connection_id, envelope)
-                            .map_err(|error| {
-                                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
-                            })?;
-                        line.clear();
-                        if handled {
-                            continue;
-                        }
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "App Server received an unknown JSON-RPC response",
-                        ));
-                    }
-                    if connection.is_initialized() {
-                        let output = outbound_tx.clone();
-                        requests.dispatch(self, &connection, line, move |response| {
-                            output.send(response.into()).map_err(|_| {
-                                std::io::Error::new(
-                                    std::io::ErrorKind::BrokenPipe,
-                                    "App Server outbound writer closed",
-                                )
-                            })
-                        })?;
-                    } else {
-                        self.handle_json_with_delivery(&mut connection, &line, |response| {
-                            outbound_tx.send(response.into()).map_err(|_| {
-                                std::io::Error::new(
-                                    std::io::ErrorKind::BrokenPipe,
-                                    "App Server outbound writer closed",
-                                )
-                            })
-                        })
-                        .await?;
-                        line.clear();
-                    }
-                }
-                Ok::<(), std::io::Error>(())
-            });
-            if read_result.is_err() || matches!(input_end, InputEnd::Disconnect) {
-                self.cancel_connection_requests(&connection);
-            } else {
-                // EOF cannot provide another host reply, even when accepted stdio requests drain.
-                self.ide_registry
-                    .unregister(&self.client_host, connection.connection_id);
-                self.browser_host.unregister(connection.connection_id);
+
+        let requests = match request_dispatch::RequestDispatcher::start(self.executor()) {
+            Ok(requests) => requests,
+            Err(error) => {
+                self.close_connection(connection).await;
+                return Err(error);
             }
-            let request_result = requests.finish();
-            self.close_connection(connection);
-            drop(outbound_tx);
-            let notification_result = notification_handle
-                .join()
-                .map_err(|_| std::io::Error::other("App Server notification thread panicked"))?;
-            let writer_result = writer_handle
-                .join()
-                .map_err(|_| std::io::Error::other("App Server writer thread panicked"))?;
-            read_result?;
-            request_result?;
-            notification_result?;
-            writer_result
-        })
+        };
+        let wire_log = Arc::clone(&connection.wire_log);
+        let telemetry = self.telemetry.clone();
+        let writer_handle = tokio::task::spawn_blocking(move || {
+            let mut writer = JsonlWriter::new(writer, DEFAULT_MAX_MESSAGE_BYTES);
+            while let Ok(message) = outbound_rx.recv() {
+                message.write_to(&mut writer, &telemetry, |raw| {
+                    wire_log.lock().unwrap().sent(raw);
+                })?;
+            }
+            Ok::<(), std::io::Error>(())
+        });
+        let notification_tx = outbound_tx.clone();
+        let notification_handle = self.executor().spawn(async move {
+            while notifications.wait().await {
+                for notification in notifications.drain() {
+                    if notification_tx
+                        .send_response(notification.into())
+                        .await
+                        .is_err()
+                    {
+                        return Ok(());
+                    }
+                }
+            }
+            Ok::<(), std::io::Error>(())
+        });
+        let read_result = async {
+            loop {
+                let (next_reader, Some(line)) = read_connection_frame(reader).await? else {
+                    break;
+                };
+                reader = next_reader;
+                let mut line = request_dispatch::IncomingRequest::from(line);
+                let envelope = serde_json::from_str::<Value>(&line).map_err(|error| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("invalid App Server inbound JSON: {error}"),
+                    )
+                })?;
+                connection
+                    .wire_log
+                    .lock()
+                    .unwrap()
+                    .received(&line, &envelope);
+                if envelope.get("method").is_none() {
+                    let handled = self
+                        .client_host
+                        .handle_response(connection.connection_id, envelope)
+                        .map_err(|error| {
+                            std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+                        })?;
+                    line.clear();
+                    if handled {
+                        continue;
+                    }
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "App Server received an unknown JSON-RPC response",
+                    ));
+                }
+                if connection.is_initialized() {
+                    let output = outbound_tx.clone();
+                    requests
+                        .dispatch(
+                            Arc::clone(self),
+                            &connection,
+                            line,
+                            move |response| async move {
+                                output.send_response(response.into()).await.map_err(|_| {
+                                    std::io::Error::new(
+                                        std::io::ErrorKind::BrokenPipe,
+                                        "App Server outbound writer closed",
+                                    )
+                                })
+                            },
+                        )
+                        .await?;
+                } else {
+                    self.handle_json_with_delivery(&mut connection, &line, async |response| {
+                        outbound_tx
+                            .send_response(response.into())
+                            .await
+                            .map_err(|_| {
+                                std::io::Error::new(
+                                    std::io::ErrorKind::BrokenPipe,
+                                    "App Server outbound writer closed",
+                                )
+                            })
+                    })
+                    .await?;
+                    line.clear();
+                }
+            }
+            Ok::<(), std::io::Error>(())
+        }
+        .await;
+        if read_result.is_err() || matches!(input_end, InputEnd::Disconnect) {
+            self.cancel_connection_requests(&connection);
+        } else {
+            // EOF cannot provide another host reply, even when accepted stdio requests drain.
+            self.ide_registry
+                .unregister(&self.client_host, connection.connection_id);
+            self.browser_host.unregister(connection.connection_id);
+        }
+        let request_result = requests.finish().await;
+        self.close_connection(connection).await;
+        drop(outbound_tx);
+        let notification_result = notification_handle
+            .await
+            .map_err(|_| std::io::Error::other("App Server notification task panicked"))?;
+        let writer_result = writer_handle
+            .await
+            .map_err(|_| std::io::Error::other("App Server writer thread panicked"))?;
+        read_result?;
+        request_result?;
+        notification_result?;
+        writer_result
     }
 
     async fn check_workspace_session_access(&self, params: &Value) -> Result<(), RpcError> {
@@ -3818,9 +3960,11 @@ impl AppServer {
                     )
                     .await
             }
-            Some(ClientMethod::BrowserNetworkAuthorize) => self
-                .browser_processor()
-                .authorize_network(connection, &request.params, cancellation),
+            Some(ClientMethod::BrowserNetworkAuthorize) => {
+                self.browser_processor()
+                    .authorize_network(connection, &request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::BrowserFaviconRead) => {
                 browser_processor::BrowserRequestProcessor::read_favicon(
                     connection.authority,
@@ -3829,6 +3973,7 @@ impl AppServer {
                     &request.params,
                     cancellation,
                 )
+                .await
             }
             Some(ClientMethod::BrowserFaviconCancel) => self
                 .browser_processor()
@@ -3836,6 +3981,7 @@ impl AppServer {
             Some(ClientMethod::BrowserSharingSet) => {
                 self.browser_processor()
                     .set_sharing(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::EnvDirRead) => {
                 self.environment_processor()
@@ -3915,7 +4061,10 @@ impl AppServer {
                 | ClientMethod::ChannelMessages
                 | ClientMethod::ChannelNotes
                 | ClientMethod::ChannelCall),
-            ) => channel_operations::execute(&self.channels, connection, method, &request.params),
+            ) => {
+                channel_operations::execute(&self.channels, connection, method, &request.params)
+                    .await
+            }
             Some(ClientMethod::RoomStatus) => {
                 self.collaboration_processor.room_status(&request.params)
             }
@@ -3996,12 +4145,15 @@ impl AppServer {
             }
             Some(
                 method @ (ClientMethod::GitHubAccountList | ClientMethod::GitHubAccountConnect),
-            ) => github_processor::account_request(
-                self.github_accounts.as_ref(),
-                method,
-                &request.params,
-                cancellation,
-            ),
+            ) => {
+                github_processor::account_request(
+                    self.github_accounts.as_ref(),
+                    method,
+                    &request.params,
+                    cancellation,
+                )
+                .await
+            }
             Some(
                 method @ (ClientMethod::GitHubSessionPullRequests
                 | ClientMethod::GitHubSessionPullRequestAttach
@@ -4037,15 +4189,19 @@ impl AppServer {
             Some(ClientMethod::IssueReporterRead) => {
                 self.issue_reporter_processor().issue_reporter_read()
             }
-            Some(ClientMethod::IssueReporterSearch) => self
-                .issue_reporter_processor()
-                .issue_reporter_search(&request.params, cancellation),
+            Some(ClientMethod::IssueReporterSearch) => {
+                self.issue_reporter_processor()
+                    .issue_reporter_search(&request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::IssueReporterSearchCancel) => self
                 .issue_reporter_processor()
                 .issue_reporter_search_cancel(connection, &request.params),
-            Some(ClientMethod::IssueReporterSubmit) => self
-                .issue_reporter_processor()
-                .issue_reporter_submit(&request.params),
+            Some(ClientMethod::IssueReporterSubmit) => {
+                self.issue_reporter_processor()
+                    .issue_reporter_submit(&request.params)
+                    .await
+            }
             Some(ClientMethod::SessionEnvironmentProfileSave) => (|| {
                 let params: ash_app_server_protocol::protocol::session::SessionEnvironmentProfileSaveParams = decode(&request.params)?;
                 self.session_environments
@@ -4077,6 +4233,7 @@ impl AppServer {
                     &request.params,
                     cancellation,
                 )
+                .await
             }
             Some(ClientMethod::SessionRuntimeCancel) => self
                 .session_runtime_processor()
@@ -4362,7 +4519,7 @@ impl AppServer {
                     .task_delivery_request(method, &request.params, cancellation)
                     .await
             }
-            Some(ClientMethod::NetworkRead) => self.network_processor().network_read(),
+            Some(ClientMethod::NetworkRead) => self.network_processor().network_read().await,
             Some(ClientMethod::SpeechInstructionsRead) => speech_instructions::request(
                 self.home.as_deref(),
                 connection,
@@ -4378,18 +4535,20 @@ impl AppServer {
             Some(ClientMethod::NetworkHttpConfigure) => self
                 .network_processor()
                 .network_http_configure(&request.params),
-            Some(ClientMethod::NetworkDiagnosticsRun) => self
-                .network_processor()
-                .network_diagnostics_run(cancellation),
+            Some(ClientMethod::NetworkDiagnosticsRun) => {
+                self.network_processor()
+                    .network_diagnostics_run(cancellation)
+                    .await
+            }
             Some(ClientMethod::DiagnosticsRead) => self.diagnostics_processor().diagnostics_read(),
             Some(ClientMethod::FeedbackPrepare) => self
                 .diagnostics_processor()
                 .feedback_prepare(connection, &request.params),
-            Some(ClientMethod::FeedbackUpload) => self.diagnostics_processor().feedback_upload(
-                connection,
-                &request.params,
-                cancellation,
-            ),
+            Some(ClientMethod::FeedbackUpload) => {
+                self.diagnostics_processor()
+                    .feedback_upload(connection, &request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::MemoryDiagnosticsStart) => self
                 .memory_diagnostics_processor
                 .start(connection, &request.params),
@@ -4552,7 +4711,7 @@ impl AppServer {
                 } else {
                     ash_automation::AutomationScope::CodeOnly
                 };
-                self.automation_processor.automation_list(scope)
+                self.automation_processor.automation_list(scope).await
             }
             Some(ClientMethod::AutomationPreview) => self
                 .automation_processor
@@ -4578,26 +4737,36 @@ impl AppServer {
                 }
                 let response = self
                     .automation_processor
-                    .automation_write(params, connection.automation_scope())?;
+                    .automation_write(params, connection.automation_scope())
+                    .await?;
                 self.advance_stopping_automations().await?;
                 Ok(response)
             }
-            Some(ClientMethod::AutomationDelete) => self
-                .automation_processor
-                .automation_delete(decode(&request.params)?, connection.automation_scope()),
-            Some(ClientMethod::AutomationRun) => self
-                .automation_processor
-                .automation_run(decode(&request.params)?, connection.automation_scope()),
-            Some(ClientMethod::AutomationRunRead) => self
-                .automation_processor
-                .automation_run_read(&request.params, connection.automation_scope()),
-            Some(ClientMethod::AutomationRuns) => self
-                .automation_processor
-                .automation_runs(decode(&request.params)?, connection.automation_scope()),
+            Some(ClientMethod::AutomationDelete) => {
+                self.automation_processor
+                    .automation_delete(decode(&request.params)?, connection.automation_scope())
+                    .await
+            }
+            Some(ClientMethod::AutomationRun) => {
+                self.automation_processor
+                    .automation_run(decode(&request.params)?, connection.automation_scope())
+                    .await
+            }
+            Some(ClientMethod::AutomationRunRead) => {
+                self.automation_processor
+                    .automation_run_read(&request.params, connection.automation_scope())
+                    .await
+            }
+            Some(ClientMethod::AutomationRuns) => {
+                self.automation_processor
+                    .automation_runs(decode(&request.params)?, connection.automation_scope())
+                    .await
+            }
             Some(ClientMethod::AutomationStop) => {
                 let response = self
                     .automation_processor
-                    .automation_stop(decode(&request.params)?, connection.automation_scope())?;
+                    .automation_stop(decode(&request.params)?, connection.automation_scope())
+                    .await?;
                 self.advance_stopping_automations().await?;
                 Ok(response)
             }
@@ -4697,7 +4866,7 @@ impl AppServer {
                     .team_message_list(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::ConfigRead) => self.config_processor().config_read(),
+            Some(ClientMethod::ConfigRead) => self.config_processor().config_read().await,
             Some(ClientMethod::ApprovalEnvironmentRead) => {
                 self.approval_environment_processor()
                     .approval_environment_read(connection, &request.params)
@@ -4716,47 +4885,67 @@ impl AppServer {
             Some(ClientMethod::ApprovalEnvironmentCancel) => self
                 .approval_environment_processor()
                 .approval_environment_cancel(connection, &request.params),
-            Some(ClientMethod::AccountRead) => self.account_processor().account_read(),
-            Some(ClientMethod::AccountRateLimitsRead) => self
-                .account_processor()
-                .account_rate_limits_read(&request.params, cancellation),
-            Some(ClientMethod::AccountLoginStart) => self
-                .account_processor()
-                .account_login_start(connection, &request.params),
-            Some(ClientMethod::AccountLoginCancel) => self
-                .account_processor()
-                .account_login_cancel(connection, &request.params),
+            Some(ClientMethod::AccountRead) => self.account_processor().account_read().await,
+            Some(ClientMethod::AccountRateLimitsRead) => {
+                self.account_processor()
+                    .account_rate_limits_read(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::AccountLoginStart) => {
+                self.account_processor()
+                    .account_login_start(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::AccountLoginCancel) => {
+                self.account_processor()
+                    .account_login_cancel(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::AccountLogout) => {
-                self.account_processor().account_logout(&request.params)
+                self.account_processor()
+                    .account_logout(&request.params)
+                    .await
             }
             Some(ClientMethod::ConnectorList) => self.connector_processor.connector_list(),
             Some(ClientMethod::ConnectorApiTokenConnect) => self
                 .connector_processor
                 .connector_api_token_connect(std::mem::take(&mut request.params)),
-            Some(ClientMethod::ConnectorOAuthStart) => self
-                .connector_processor
-                .connector_oauth_start(&request.params),
-            Some(ClientMethod::ConnectorOAuthComplete) => self
-                .connector_processor
-                .connector_oauth_complete(std::mem::take(&mut request.params)),
+            Some(ClientMethod::ConnectorOAuthStart) => {
+                self.connector_processor
+                    .connector_oauth_start(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ConnectorOAuthComplete) => {
+                self.connector_processor
+                    .connector_oauth_complete(std::mem::take(&mut request.params))
+                    .await
+            }
             Some(ClientMethod::ConnectorOAuthCancel) => self
                 .connector_processor
                 .connector_oauth_cancel(&request.params),
-            Some(ClientMethod::ConnectorDeviceOAuthStart) => self
-                .connector_processor
-                .connector_device_oauth_start(&request.params),
-            Some(ClientMethod::ConnectorDeviceOAuthPoll) => self
-                .connector_processor
-                .connector_device_oauth_poll(&request.params),
+            Some(ClientMethod::ConnectorDeviceOAuthStart) => {
+                self.connector_processor
+                    .connector_device_oauth_start(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ConnectorDeviceOAuthPoll) => {
+                self.connector_processor
+                    .connector_device_oauth_poll(&request.params)
+                    .await
+            }
             Some(ClientMethod::ConnectorDeviceOAuthCancel) => self
                 .connector_processor
                 .connector_device_oauth_cancel(&request.params),
-            Some(ClientMethod::ConnectorOAuthRefresh) => self
-                .connector_processor
-                .connector_oauth_refresh(&request.params),
-            Some(ClientMethod::ConnectorOAuthRevoke) => self
-                .connector_processor
-                .connector_oauth_revoke(&request.params),
+            Some(ClientMethod::ConnectorOAuthRefresh) => {
+                self.connector_processor
+                    .connector_oauth_refresh(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ConnectorOAuthRevoke) => {
+                self.connector_processor
+                    .connector_oauth_revoke(&request.params)
+                    .await
+            }
             Some(ClientMethod::ConnectorSetEnabled) => self
                 .connector_processor
                 .connector_set_enabled(&request.params),
@@ -4865,6 +5054,7 @@ impl AppServer {
                 } else {
                     self.extension_packages_processor()
                         .extension_packages_set_editor_extension_policy(&request.params)
+                        .await
                 }
             }
             Some(ClientMethod::ExtensionsAcquireCapability) => self
@@ -4904,6 +5094,7 @@ impl AppServer {
                         connection,
                         &request.params,
                     )
+                    .await
             }
             Some(ClientMethod::ExtensionsReleaseCapability) => self
                 .extension_packages_processor()
@@ -4926,36 +5117,56 @@ impl AppServer {
             Some(ClientMethod::PluginUninstall) => {
                 self.plugin_processor().plugin_uninstall(&request.params)
             }
-            Some(ClientMethod::ModelList) => self.models_processor().model_list(&request.params),
-            Some(ClientMethod::ModelAvailability) => {
-                self.models_processor().model_availability(&request.params)
+            Some(ClientMethod::ModelList) => {
+                self.models_processor().model_list(&request.params).await
             }
-            Some(ClientMethod::ModelPreferencesUpdate) => self
-                .models_processor()
-                .model_preferences_update(&request.params),
-            Some(ClientMethod::ProviderModelsList) => self
-                .models_processor()
-                .provider_models_list(&request.params),
-            Some(ClientMethod::ProviderProbe) => self
-                .provider_processor()
-                .provider_probe(std::mem::take(&mut request.params)),
-            Some(ClientMethod::ProviderList) => self.provider_processor().provider_list(),
-            Some(ClientMethod::ProviderSubscriptionQuotaRead) => self
-                .provider_processor()
-                .provider_subscription_quota_read(&request.params, cancellation),
-            Some(ClientMethod::ProviderSubscriptionReuseSet) => self
-                .provider_processor()
-                .provider_subscription_reuse_set(&request.params),
+            Some(ClientMethod::ModelAvailability) => {
+                self.models_processor()
+                    .model_availability(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ModelPreferencesUpdate) => {
+                self.models_processor()
+                    .model_preferences_update(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ProviderModelsList) => {
+                self.models_processor()
+                    .provider_models_list(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ProviderProbe) => {
+                self.provider_processor()
+                    .provider_probe(std::mem::take(&mut request.params))
+                    .await
+            }
+            Some(ClientMethod::ProviderList) => self.provider_processor().provider_list().await,
+            Some(ClientMethod::ProviderSubscriptionQuotaRead) => {
+                self.provider_processor()
+                    .provider_subscription_quota_read(&request.params, cancellation)
+                    .await
+            }
+            Some(ClientMethod::ProviderSubscriptionReuseSet) => {
+                self.provider_processor()
+                    .provider_subscription_reuse_set(&request.params)
+                    .await
+            }
             Some(ClientMethod::SecretsStatus) => {
                 self.secret_processor.secrets_status(&request.params)
             }
-            Some(ClientMethod::SecretsAuthorize) => self.secret_storage_recovery_response(
-                self.secret_processor.secrets_authorize(&request.params)?,
-            ),
-            Some(ClientMethod::SecretsStorageModeSet) => self.secret_storage_recovery_response(
-                self.secret_processor
-                    .secrets_storage_mode_set(&request.params)?,
-            ),
+            Some(ClientMethod::SecretsAuthorize) => {
+                self.secret_storage_recovery_response(
+                    self.secret_processor.secrets_authorize(&request.params)?,
+                )
+                .await
+            }
+            Some(ClientMethod::SecretsStorageModeSet) => {
+                self.secret_storage_recovery_response(
+                    self.secret_processor
+                        .secrets_storage_mode_set(&request.params)?,
+                )
+                .await
+            }
             Some(ClientMethod::ProviderApiKeySet) => self
                 .provider_processor()
                 .provider_api_key_set(std::mem::take(&mut request.params)),
@@ -4963,7 +5174,7 @@ impl AppServer {
                 .provider_processor()
                 .provider_api_key_remove(std::mem::take(&mut request.params)),
             Some(ClientMethod::ConfigUpdate) => {
-                self.config_processor().config_update(&request.params)
+                self.config_processor().config_update(&request.params).await
             }
             Some(ClientMethod::ExecPolicyRuleUpsert) => self
                 .config_processor()
@@ -4971,9 +5182,11 @@ impl AppServer {
             Some(ClientMethod::ExecPolicyRuleRemove) => self
                 .config_processor()
                 .exec_policy_rule_remove(&request.params),
-            Some(ClientMethod::ToolSearchConfigure) => self
-                .config_processor()
-                .tool_search_configure(&request.params),
+            Some(ClientMethod::ToolSearchConfigure) => {
+                self.config_processor()
+                    .tool_search_configure(&request.params)
+                    .await
+            }
             Some(ClientMethod::CodebaseConfigure) => {
                 self.config_processor()
                     .codebase_configure(&request.params)
@@ -4995,7 +5208,9 @@ impl AppServer {
                 .config_processor()
                 .language_server_remove(&request.params),
             Some(ClientMethod::ProviderConfigure) => {
-                self.config_processor().provider_configure(&request.params)
+                self.config_processor()
+                    .provider_configure(&request.params)
+                    .await
             }
             Some(ClientMethod::ProviderRemove) => {
                 self.config_processor().provider_remove(&request.params)
@@ -5010,7 +5225,7 @@ impl AppServer {
                 .config_processor()
                 .mcp_server_set_enablement(&request.params),
             Some(ClientMethod::McpChatProvider) => {
-                self.mcp_processor().chat_provider(&request.params)
+                self.mcp_processor().chat_provider(&request.params).await
             }
             Some(ClientMethod::McpServerStatus) => self.mcp_processor().mcp_server_status(),
             Some(ClientMethod::SessionMcpServersRead) => {
@@ -5032,23 +5247,29 @@ impl AppServer {
             Some(ClientMethod::McpServerDisconnect) => {
                 self.mcp_processor().mcp_server_disconnect(&request.params)
             }
-            Some(ClientMethod::McpOAuthStart) => self
-                .mcp_processor()
-                .mcp_oauth_start(connection, &request.params),
-            Some(ClientMethod::McpOAuthComplete) => self
-                .mcp_processor()
-                .mcp_oauth_complete(connection, std::mem::take(&mut request.params)),
+            Some(ClientMethod::McpOAuthStart) => {
+                self.mcp_processor()
+                    .mcp_oauth_start(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::McpOAuthComplete) => {
+                self.mcp_processor()
+                    .mcp_oauth_complete(connection, std::mem::take(&mut request.params))
+                    .await
+            }
             Some(ClientMethod::McpOAuthCancel) => self
                 .mcp_processor()
                 .mcp_oauth_cancel(connection, &request.params),
             Some(ClientMethod::McpOAuthLogout) => {
-                self.mcp_processor().mcp_oauth_logout(&request.params)
+                self.mcp_processor().mcp_oauth_logout(&request.params).await
             }
             Some(ClientMethod::McpOAuthRefresh) => {
-                self.mcp_processor().mcp_oauth_refresh(&request.params)
+                self.mcp_processor()
+                    .mcp_oauth_refresh(&request.params)
+                    .await
             }
             Some(ClientMethod::McpOAuthRevoke) => {
-                self.mcp_processor().mcp_oauth_revoke(&request.params)
+                self.mcp_processor().mcp_oauth_revoke(&request.params).await
             }
             Some(ClientMethod::SkillSourceAdd) => {
                 self.config_processor().skill_source_add(&request.params)
@@ -5071,10 +5292,11 @@ impl AppServer {
             Some(ClientMethod::AgentToolsList) => {
                 let _: ash_app_server_protocol::protocol::config::AgentToolsListParams =
                     decode(&request.params)?;
-                self.agent_tools(connection, None)
+                self.agent_tools(connection, None).await
             }
             Some(ClientMethod::AgentToolsUpdate) => {
                 self.agent_tools(connection, Some(decode(&request.params)?))
+                    .await
             }
             Some(ClientMethod::HookList) => {
                 self.extension_config_processor()
@@ -5132,21 +5354,29 @@ impl AppServer {
             Some(ClientMethod::ExtensionColorThemeRead) => self
                 .extension_processor()
                 .extension_color_theme_read(&request.params),
-            Some(ClientMethod::ExtensionHostActivate) => self
-                .extension_host_processor()
-                .extension_host_activate(connection, &request.params),
-            Some(ClientMethod::ExtensionHostStart) => self
-                .extension_host_processor()
-                .extension_host_start(connection, &request.params),
+            Some(ClientMethod::ExtensionHostActivate) => {
+                self.extension_host_processor()
+                    .extension_host_activate(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ExtensionHostStart) => {
+                self.extension_host_processor()
+                    .extension_host_start(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ExtensionHostList) => self
                 .extension_host_processor()
                 .extension_host_list(connection),
-            Some(ClientMethod::ExtensionHostReconcile) => self
-                .extension_host_processor()
-                .extension_host_reconcile(connection, &request.params),
-            Some(ClientMethod::ExtensionHostInvokeStart) => self
-                .extension_host_processor()
-                .extension_host_invoke_start(connection, &request.params),
+            Some(ClientMethod::ExtensionHostReconcile) => {
+                self.extension_host_processor()
+                    .extension_host_reconcile(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ExtensionHostInvokeStart) => {
+                self.extension_host_processor()
+                    .extension_host_invoke_start(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ExtensionHostInvokeRead) => self
                 .extension_host_processor()
                 .extension_host_invoke_read(connection, &request.params),
@@ -5284,36 +5514,52 @@ impl AppServer {
             Some(ClientMethod::DictationAudio) => self
                 .dictation_processor()
                 .dictation_audio(connection, &request.params),
-            Some(ClientMethod::DictationCleanup) => self.dictation_processor().dictation_cleanup(
-                connection,
-                &request.params,
-                self.model.as_ref(),
-                cancellation,
-            ),
-            Some(ClientMethod::DictationOptions) => self
-                .dictation_processor()
-                .dictation_options(connection, &request.params),
-            Some(ClientMethod::DictationStop) => self
-                .dictation_processor()
-                .dictation_stop(connection, &request.params),
-            Some(ClientMethod::DictationCancel) => self
-                .dictation_processor()
-                .dictation_cancel(connection, &request.params),
+            Some(ClientMethod::DictationCleanup) => {
+                self.dictation_processor()
+                    .dictation_cleanup(
+                        connection,
+                        &request.params,
+                        self.model.as_ref(),
+                        cancellation,
+                    )
+                    .await
+            }
+            Some(ClientMethod::DictationOptions) => {
+                self.dictation_processor()
+                    .dictation_options(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DictationStop) => {
+                self.dictation_processor()
+                    .dictation_stop(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DictationCancel) => {
+                self.dictation_processor()
+                    .dictation_cancel(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DictationModelRead) => self
                 .dictation_processor()
                 .dictation_model_read(connection, &request.params),
-            Some(ClientMethod::DictationModelStart) => self
-                .dictation_processor()
-                .dictation_model_start(connection, &request.params),
-            Some(ClientMethod::DictationModelStop) => self
-                .dictation_processor()
-                .dictation_model_stop(connection, &request.params),
+            Some(ClientMethod::DictationModelStart) => {
+                self.dictation_processor()
+                    .dictation_model_start(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DictationModelStop) => {
+                self.dictation_processor()
+                    .dictation_model_stop(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DictationModelList) => {
                 self.dictation_processor().dictation_model_list(connection)
             }
-            Some(ClientMethod::DictationModelCancel) => self
-                .dictation_processor()
-                .dictation_model_cancel(connection, &request.params),
+            Some(ClientMethod::DictationModelCancel) => {
+                self.dictation_processor()
+                    .dictation_model_cancel(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DictationModelDelete) => {
                 self.dictation_processor()
                     .dictation_model_delete(connection, &request.params)
@@ -5328,9 +5574,11 @@ impl AppServer {
             Some(ClientMethod::AttachmentUploadCancel) => self
                 .attachment_processor()
                 .attachment_upload_cancel(connection, &request.params),
-            Some(ClientMethod::AttachmentImportRemote) => self
-                .attachment_processor()
-                .attachment_import_remote(&request.params),
+            Some(ClientMethod::AttachmentImportRemote) => {
+                self.attachment_processor()
+                    .attachment_import_remote(&request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::FsGetMetadata) => {
                 self.fs_processor().fs_get_metadata(&request.params).await
             }
@@ -5671,10 +5919,12 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::GitInit) => git().git_init(&request.params, cancellation).await,
-            Some(ClientMethod::GitCatalog) => git().git_catalog(&request.params),
-            Some(ClientMethod::GitCommand) => git().git_command(&request.params, cancellation),
-            Some(ClientMethod::GitIndexDiff) => git().git_index_diff(&request.params),
-            Some(ClientMethod::GitIndexEdit) => git().git_index_edit(&request.params),
+            Some(ClientMethod::GitCatalog) => git().git_catalog(&request.params).await,
+            Some(ClientMethod::GitCommand) => {
+                git().git_command(&request.params, cancellation).await
+            }
+            Some(ClientMethod::GitIndexDiff) => git().git_index_diff(&request.params).await,
+            Some(ClientMethod::GitIndexEdit) => git().git_index_edit(&request.params).await,
             Some(ClientMethod::GitRepositoryContexts) => {
                 git()
                     .git_repository_contexts(&request.params, cancellation)
@@ -5686,7 +5936,9 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::GitWorktreeChanges) => {
-                git().git_worktree_changes(connection, &request.params, cancellation)
+                git()
+                    .git_worktree_changes(connection, &request.params, cancellation)
+                    .await
             }
             Some(ClientMethod::GitRepositories) => git().git_repositories(&request.params).await,
             Some(ClientMethod::GitClone) => {
@@ -5702,44 +5954,54 @@ impl AppServer {
             Some(ClientMethod::GitCloneCancel) => {
                 git().git_clone_cancel(connection, &request.params)
             }
-            Some(ClientMethod::GitStatus) => git().git_status(&request.params),
+            Some(ClientMethod::GitStatus) => git().git_status(&request.params).await,
             Some(ClientMethod::GitStagedCommitPreview) => {
-                git().git_staged_commit_preview(&request.params)
+                git().git_staged_commit_preview(&request.params).await
             }
-            Some(ClientMethod::GitTransport) => git().git_transport(&request.params, cancellation),
+            Some(ClientMethod::GitTransport) => {
+                git().git_transport(&request.params, cancellation).await
+            }
             Some(ClientMethod::GitTransportCancel) => {
                 git().git_check_ignore_cancel(connection, &request.params)
             }
             Some(ClientMethod::GitVersion) => git().git_version(&request.params).await,
-            Some(ClientMethod::GitPullPreflight) => git().git_pull_preflight(&request.params),
-            Some(ClientMethod::GitBlame) => git().git_blame(&request.params),
-            Some(ClientMethod::GitFileHistory) => git().git_file_history(&request.params),
+            Some(ClientMethod::GitPullPreflight) => git().git_pull_preflight(&request.params).await,
+            Some(ClientMethod::GitBlame) => git().git_blame(&request.params).await,
+            Some(ClientMethod::GitFileHistory) => git().git_file_history(&request.params).await,
             Some(ClientMethod::GitCheckIgnore) => {
-                git().git_check_ignore(&request.params, cancellation)
+                git().git_check_ignore(&request.params, cancellation).await
             }
             Some(ClientMethod::GitCheckIgnoreCancel) => {
                 git().git_check_ignore_cancel(connection, &request.params)
             }
-            Some(ClientMethod::GitChangesSummary) => git().git_changes_summary(&request.params),
-            Some(ClientMethod::GitTextDiff) => git().git_text_diff(&request.params),
-            Some(ClientMethod::GitBranchList) => git().git_branch_list(&request.params),
-            Some(ClientMethod::GitHistory) => git().git_history(&request.params),
-            Some(ClientMethod::GitHistoryRefs) => git().git_history_refs(&request.params),
-            Some(ClientMethod::GitGraph) => {
-                git().git_graph(connection.connection_id, &request.params)
+            Some(ClientMethod::GitChangesSummary) => {
+                git().git_changes_summary(&request.params).await
             }
-            Some(ClientMethod::GitCommitChanges) => git().git_commit_changes(&request.params),
-            Some(ClientMethod::GitCompareChanges) => git().git_compare_changes(&request.params),
-            Some(ClientMethod::GitCommitMessage) => git().git_commit_message(&request.params),
-            Some(ClientMethod::GitCommitDetails) => git().git_commit_details(&request.params),
-            Some(ClientMethod::GitCommitFile) => git().git_commit_file(&request.params),
-            Some(ClientMethod::GitChangeFile) => git().git_change_file(&request.params),
-            Some(ClientMethod::GitChangeFiles) => git().git_change_files(&request.params),
-            Some(ClientMethod::GitConflictFile) => git().git_conflict_file(&request.params),
-            Some(ClientMethod::GitCompleteConflict) => git().git_complete_conflict(&request.params),
-            Some(ClientMethod::GitBranchSwitch) => git().git_branch_switch(&request.params),
-            Some(ClientMethod::GitBranchCreate) => git().git_branch_create(&request.params),
-            Some(ClientMethod::GitBranchDelete) => git().git_branch_delete(&request.params),
+            Some(ClientMethod::GitTextDiff) => git().git_text_diff(&request.params).await,
+            Some(ClientMethod::GitBranchList) => git().git_branch_list(&request.params).await,
+            Some(ClientMethod::GitHistory) => git().git_history(&request.params).await,
+            Some(ClientMethod::GitHistoryRefs) => git().git_history_refs(&request.params).await,
+            Some(ClientMethod::GitGraph) => {
+                git()
+                    .git_graph(connection.connection_id, &request.params)
+                    .await
+            }
+            Some(ClientMethod::GitCommitChanges) => git().git_commit_changes(&request.params).await,
+            Some(ClientMethod::GitCompareChanges) => {
+                git().git_compare_changes(&request.params).await
+            }
+            Some(ClientMethod::GitCommitMessage) => git().git_commit_message(&request.params).await,
+            Some(ClientMethod::GitCommitDetails) => git().git_commit_details(&request.params).await,
+            Some(ClientMethod::GitCommitFile) => git().git_commit_file(&request.params).await,
+            Some(ClientMethod::GitChangeFile) => git().git_change_file(&request.params).await,
+            Some(ClientMethod::GitChangeFiles) => git().git_change_files(&request.params).await,
+            Some(ClientMethod::GitConflictFile) => git().git_conflict_file(&request.params).await,
+            Some(ClientMethod::GitCompleteConflict) => {
+                git().git_complete_conflict(&request.params).await
+            }
+            Some(ClientMethod::GitBranchSwitch) => git().git_branch_switch(&request.params).await,
+            Some(ClientMethod::GitBranchCreate) => git().git_branch_create(&request.params).await,
+            Some(ClientMethod::GitBranchDelete) => git().git_branch_delete(&request.params).await,
             Some(ClientMethod::GitWorktreeCreate) => {
                 git().git_worktree_create(&request.params).await
             }
@@ -5750,22 +6012,26 @@ impl AppServer {
                 git().git_worktree_list(connection, &request.params).await
             }
             Some(ClientMethod::GitWorktreeWatch) => git().git_worktree_watch(&request.params).await,
-            Some(ClientMethod::GitWorktreeUnwatch) => git().git_worktree_unwatch(&request.params),
+            Some(ClientMethod::GitWorktreeUnwatch) => {
+                git().git_worktree_unwatch(&request.params).await
+            }
             Some(ClientMethod::GitWorktreeResolve) => {
                 git().git_worktree_resolve(&request.params).await
             }
-            Some(ClientMethod::GitStage) => git().git_stage(&request.params),
-            Some(ClientMethod::GitUnstage) => git().git_unstage(&request.params),
+            Some(ClientMethod::GitStage) => git().git_stage(&request.params).await,
+            Some(ClientMethod::GitUnstage) => git().git_unstage(&request.params).await,
             Some(ClientMethod::GitAIContribution) => {
                 git().git_ai_contribution(&request.params).await
             }
-            Some(ClientMethod::GitReviewRemoval) => git().git_review_removal(&request.params),
-            Some(ClientMethod::GitRemoveFiles) => git().git_remove_files(&request.params),
-            Some(ClientMethod::GitDiscardWorktree) => git().git_discard_worktree(&request.params),
-            Some(ClientMethod::GitCommit) => git().git_commit(&request.params),
-            Some(ClientMethod::GitFetch) => git().git_fetch(&request.params, cancellation),
-            Some(ClientMethod::GitPull) => git().git_pull(&request.params, cancellation),
-            Some(ClientMethod::GitPush) => git().git_push(&request.params, cancellation),
+            Some(ClientMethod::GitReviewRemoval) => git().git_review_removal(&request.params).await,
+            Some(ClientMethod::GitRemoveFiles) => git().git_remove_files(&request.params).await,
+            Some(ClientMethod::GitDiscardWorktree) => {
+                git().git_discard_worktree(&request.params).await
+            }
+            Some(ClientMethod::GitCommit) => git().git_commit(&request.params).await,
+            Some(ClientMethod::GitFetch) => git().git_fetch(&request.params, cancellation).await,
+            Some(ClientMethod::GitPull) => git().git_pull(&request.params, cancellation).await,
+            Some(ClientMethod::GitPush) => git().git_push(&request.params, cancellation).await,
             Some(ClientMethod::FileGlob) => {
                 self.search_processor()
                     .file_glob(&request.params, cancellation)
@@ -5844,9 +6110,11 @@ impl AppServer {
             Some(ClientMethod::GrepIndexRebuild) => {
                 self.search_processor().grep_index_rebuild(&request.params)
             }
-            Some(ClientMethod::GrepIndexDisableAndDelete) => self
-                .config_processor()
-                .grep_index_disable_and_delete(&request.params),
+            Some(ClientMethod::GrepIndexDisableAndDelete) => {
+                self.config_processor()
+                    .grep_index_disable_and_delete(&request.params)
+                    .await
+            }
             Some(ClientMethod::CloudCodebaseStatus) => {
                 self.cloud_codebase_processor()
                     .cloud_codebase_status(&request.params)
@@ -5956,9 +6224,11 @@ impl AppServer {
                     .terminal_close(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::DebugAdapterStart) => self
-                .debug_processor()
-                .debug_adapter_start(connection, &request.params),
+            Some(ClientMethod::DebugAdapterStart) => {
+                self.debug_processor()
+                    .debug_adapter_start(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::TestingDiscover) => self
                 .testing_processor()
                 .testing_discover(connection, &request.params),
@@ -5983,18 +6253,26 @@ impl AppServer {
             Some(ClientMethod::DebugWorkspaceWrite) => self
                 .debug_processor()
                 .debug_workspace_write(&request.params),
-            Some(ClientMethod::DebugBreakpointsSet) => self
-                .debug_processor()
-                .debug_breakpoints_set(connection, &request.params),
-            Some(ClientMethod::DebugBreakpointsRead) => self
-                .debug_processor()
-                .debug_breakpoints_read(connection, &request.params),
-            Some(ClientMethod::DebugInspectionStart) => self
-                .debug_processor()
-                .debug_inspection_start(connection, &request.params),
-            Some(ClientMethod::DebugInspectionRead) => self
-                .debug_processor()
-                .debug_inspection_read(connection, &request.params),
+            Some(ClientMethod::DebugBreakpointsSet) => {
+                self.debug_processor()
+                    .debug_breakpoints_set(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugBreakpointsRead) => {
+                self.debug_processor()
+                    .debug_breakpoints_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugInspectionStart) => {
+                self.debug_processor()
+                    .debug_inspection_start(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugInspectionRead) => {
+                self.debug_processor()
+                    .debug_inspection_read(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DebugSessionPrepare) => self
                 .debug_processor()
                 .debug_session_prepare(connection, &request.params),
@@ -6007,33 +6285,51 @@ impl AppServer {
             Some(ClientMethod::DebugConsole) => self
                 .debug_processor()
                 .debug_console(connection, &request.params),
-            Some(ClientMethod::DebugSessionInitialize) => self
-                .debug_processor()
-                .debug_session_initialize(connection, &request.params),
-            Some(ClientMethod::DebugExceptionsSet) => self
-                .debug_processor()
-                .debug_exceptions_set(connection, &request.params),
-            Some(ClientMethod::DebugSessionConfigure) => self
-                .debug_processor()
-                .debug_session_configure(connection, &request.params),
-            Some(ClientMethod::DebugSessionRequest) => self
-                .debug_processor()
-                .debug_session_request(connection, &request.params),
-            Some(ClientMethod::DebugSessionResponse) => self
-                .debug_processor()
-                .debug_session_response(connection, &request.params),
-            Some(ClientMethod::DebugSessionInput) => self
-                .debug_processor()
-                .debug_session_input(connection, &request.params),
-            Some(ClientMethod::DebugAdapterSend) => self
-                .debug_processor()
-                .debug_adapter_send(connection, &request.params),
-            Some(ClientMethod::DebugAdapterRead) => self
-                .debug_processor()
-                .debug_adapter_read(connection, &request.params),
-            Some(ClientMethod::DebugAdapterClose) => self
-                .debug_processor()
-                .debug_adapter_close(connection, &request.params),
+            Some(ClientMethod::DebugSessionInitialize) => {
+                self.debug_processor()
+                    .debug_session_initialize(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugExceptionsSet) => {
+                self.debug_processor()
+                    .debug_exceptions_set(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugSessionConfigure) => {
+                self.debug_processor()
+                    .debug_session_configure(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugSessionRequest) => {
+                self.debug_processor()
+                    .debug_session_request(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugSessionResponse) => {
+                self.debug_processor()
+                    .debug_session_response(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugSessionInput) => {
+                self.debug_processor()
+                    .debug_session_input(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugAdapterSend) => {
+                self.debug_processor()
+                    .debug_adapter_send(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugAdapterRead) => {
+                self.debug_processor()
+                    .debug_adapter_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::DebugAdapterClose) => {
+                self.debug_processor()
+                    .debug_adapter_close(connection, &request.params)
+                    .await
+            }
             None => Err(RpcError::new(-32601, AppServerErrorName::MethodNotFound)),
         }
     }
@@ -6047,11 +6343,16 @@ struct AppServerThreadUpdates {
     documents: documents_processor::DocumentPublication,
 }
 
+#[async_trait::async_trait]
 impl ThreadUpdateSink for AppServerThreadUpdates {
     fn publish(&self, update: ThreadUpdateEnvelope) {
+        self.updates.publish_thread_update(update);
+    }
+
+    async fn publish_committed(&self, update: ThreadUpdateEnvelope) {
         if let ash_protocol::ThreadUpdate::Committed { event } = &update.update {
             if matches!(event, ash_protocol::ThreadEvent::TurnCompleted { .. }) {
-                ash_async_utils::block_on(self.documents.publish_native(&self.updates));
+                self.documents.publish_native(&self.updates).await;
             }
             match event {
                 ash_protocol::ThreadEvent::TurnCompleted { turn_id, .. }
@@ -6092,25 +6393,26 @@ impl ThreadUpdateSink for AppServerThreadUpdates {
                 )),
                 ash_protocol::ThreadEvent::ModelUsageRecorded { turn_id, .. }
                 | ash_protocol::ThreadEvent::ModelInvocationRecorded { turn_id, .. }
-                | ash_protocol::ThreadEvent::TurnFailed { turn_id, .. } => {
-                    ash_async_utils::block_on(self.threads.get_goal(&update.thread_id))
-                        .ok()
-                        .flatten()
-                        .map(|goal| {
-                            GoalNotification::Updated(
+                | ash_protocol::ThreadEvent::TurnFailed { turn_id, .. } => self
+                    .threads
+                    .get_goal(&update.thread_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|goal| {
+                        GoalNotification::Updated(
                             ash_app_server_protocol::protocol::goal::ThreadGoalUpdatedNotification {
                                 thread_id: update.thread_id.clone(),
                                 turn_id: Some(turn_id.clone()),
                                 goal,
                             },
                         )
-                        })
-                }
+                    }),
                 _ => None,
             },
             _ => None,
         };
-        self.updates.publish_thread_update(update);
+        self.publish(update);
         match goal_notification {
             Some(GoalNotification::Updated(updated)) => {
                 self.updates.publish_thread_goal_updated(updated)
@@ -6470,12 +6772,13 @@ mod mcp_resource_tests;
 
 impl AppServer {
     #[cfg(test)]
-    pub(crate) fn with_local_approval_environment(
+    pub(crate) async fn with_local_approval_environment(
         self,
         database: &std::path::Path,
     ) -> Result<Self, String> {
         let store = std::sync::Arc::new(
-            ash_async_utils::block_on(ash_state::SqliteEnvironmentStore::open(database))
+            ash_state::SqliteEnvironmentStore::open(database)
+                .await
                 .map_err(|error| error.to_string())?,
         );
         Ok(self.with_approval_environment_store(store))
@@ -6572,3 +6875,16 @@ impl AppServer {
 #[cfg(test)]
 #[path = "test_shell.rs"]
 pub(crate) mod test_shell;
+
+/// Keep the native reader in one blocking operation at a time. Reading the next
+/// frame only after dispatch applies backpressure and leaves no detached read on error.
+pub(crate) async fn read_connection_frame<R: BufRead + Send + 'static>(
+    mut reader: JsonlReader<R>,
+) -> std::io::Result<(JsonlReader<R>, Option<String>)> {
+    tokio::task::spawn_blocking(move || {
+        let message = reader.read_message()?;
+        Ok((reader, message))
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}

@@ -74,8 +74,9 @@ pub use supervisor::ExtensionInvocationTarget;
 
 /// A product-installed capability runtime controlled by the shared profile enablement owner.
 /// Disabling must cancel in-flight work and stop the current process before returning.
+#[async_trait::async_trait]
 pub trait BuiltInExtensionRuntime: Send + Sync {
     fn id(&self) -> &str;
     fn is_running(&self) -> bool;
-    fn reconcile_enablement(&self) -> Result<(), ExtensionHostError>;
+    async fn reconcile_enablement(&self) -> Result<(), ExtensionHostError>;
 }

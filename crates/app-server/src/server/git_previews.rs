@@ -62,7 +62,12 @@ impl GitPreviews {
         }
     }
 
-    fn acquire(&self, authorization: &Authorization, root: &Path) -> Arc<Preview> {
+    fn acquire(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        authorization: &Authorization,
+        root: &Path,
+    ) -> Arc<Preview> {
         let mut entries = self
             .repositories
             .lock()
@@ -70,9 +75,6 @@ impl GitPreviews {
         let now = Instant::now();
         let directory = authorization.dir().canonical_path();
         if entries.is_empty() {
-            let Ok(runtime) = super::request_dispatch::runtime() else {
-                return Arc::new(Preview::default());
-            };
             let weak = Arc::downgrade(&self.repositories);
             runtime.spawn(async move {
                 let mut deadline = now + IDLE;
@@ -133,7 +135,7 @@ pub(super) struct PreviewScope<'a> {
 #[derive(Default)]
 pub(super) struct Preview {
     pub(super) store: GitPreviewStore,
-    observed: Mutex<Option<Observation>>,
+    observed: tokio::sync::Mutex<Option<Observation>>,
 }
 
 pub(super) type PreviewFiles = HashMap<PathBuf, GitChangeFile>;
@@ -146,7 +148,7 @@ pub(super) struct PreviewRead {
 }
 
 impl PreviewRead {
-    pub(super) fn load(
+    pub(super) async fn load(
         scope: Option<PreviewScope<'_>>,
         service: &GitService,
         authorization: &Authorization,
@@ -154,7 +156,7 @@ impl PreviewRead {
         cancellation: &CancellationToken,
     ) -> Result<Self, GitServiceError> {
         let Some(scope) = scope else {
-            let (repository, snapshot) = service.snapshot_for_request(cancellation)?;
+            let (repository, snapshot) = service.snapshot_for_request(cancellation).await?;
             return Ok(Self {
                 repository,
                 snapshot,
@@ -162,13 +164,17 @@ impl PreviewRead {
                 preview: None,
             });
         };
-        let preview = scope.pool.acquire(authorization, service.dir_root());
-        scope.read(&preview, service, authorization, budget, cancellation)
+        let preview = scope
+            .pool
+            .acquire(service.executor(), authorization, service.dir_root());
+        scope
+            .read(&preview, service, authorization, budget, cancellation)
+            .await
     }
 }
 
 impl PreviewScope<'_> {
-    fn read(
+    async fn read(
         self,
         preview: &Arc<Preview>,
         service: &GitService,
@@ -181,9 +187,10 @@ impl PreviewScope<'_> {
             .check()
             .map_err(|_| GitServiceError::Cancelled)?;
         let root = service.dir_root();
-        let fresh = || {
-            let (repository, snapshot) =
-                service.preview_snapshot_for_request(&preview.store, cancellation)?;
+        let fresh = async || {
+            let (repository, snapshot) = service
+                .preview_snapshot_for_request(&preview.store, cancellation)
+                .await?;
             Ok(PreviewRead {
                 repository,
                 snapshot,
@@ -193,7 +200,7 @@ impl PreviewScope<'_> {
         };
         // Never queue behind a concurrent scan or keep another request's cancellation token.
         let Ok(mut slot) = preview.observed.try_lock() else {
-            return fresh();
+            return fresh().await;
         };
         let Some(watch) = self.watch.filter(|proof| {
             proof.permission() == Permission::WatchFiles
@@ -203,20 +210,20 @@ impl PreviewScope<'_> {
                 && root == proof.dir().canonical_path()
         }) else {
             *slot = None;
-            return fresh();
+            return fresh().await;
         };
         if slot.as_ref().is_some_and(|state| !state.active()) {
             *slot = None;
         }
         let Some(version) = GitPreviewVersion::capture(root) else {
             *slot = None;
-            return fresh();
+            return fresh().await;
         };
         if slot.is_none() {
-            *slot = Observation::start(watch, self.config);
+            *slot = Observation::start(service.executor(), watch, self.config);
         }
         let Some(state) = slot.as_mut() else {
-            return fresh();
+            return fresh().await;
         };
         let pending = state.take_changes();
         if let Some(cached) = state.cached.as_ref()
@@ -224,13 +231,15 @@ impl PreviewScope<'_> {
         {
             // Mutable text never lives in this cache. Reread it even if the OS
             // hasn't delivered the write yet, including equal-size replacements.
-            let files = service.preview_files(
-                &preview.store,
-                &cached.repository,
-                &cached.snapshot,
-                budget,
-                cancellation,
-            )?;
+            let files = service
+                .preview_files(
+                    &preview.store,
+                    &cached.repository,
+                    &cached.snapshot,
+                    budget,
+                    cancellation,
+                )
+                .await?;
             if cached.matches(&files) && state.quiet() {
                 return Ok(PreviewRead {
                     repository: cached.repository.clone(),
@@ -242,7 +251,7 @@ impl PreviewScope<'_> {
         }
         state.cached = None;
         let started = Instant::now();
-        let read = fresh()?;
+        let read = fresh().await?;
         if read.repository.worktree_root() != root
             || read.repository.git_dir() != root.join(".git")
             || read.repository.common_dir() != read.repository.git_dir()
@@ -364,8 +373,11 @@ impl Drop for Observation {
 }
 
 impl Observation {
-    fn start(authorization: Authorization, config: Option<Arc<ConfigStore>>) -> Option<Self> {
-        let runtime = super::request_dispatch::runtime().ok()?;
+    fn start(
+        runtime: &tokio::runtime::Handle,
+        authorization: Authorization,
+        config: Option<Arc<ConfigStore>>,
+    ) -> Option<Self> {
         let _context = runtime.enter();
         let root = authorization.dir().canonical_path().to_owned();
         let mut config = config.as_ref().map(|store| store.subscribe_committed());

@@ -23,30 +23,30 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[test]
-fn retiring_a_pending_discovery_subscription_prevents_the_first_scan() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retiring_a_pending_discovery_subscription_prevents_the_first_scan() {
     let registration = Arc::new(super::DiscoveryRegistration::default());
     let worker = Arc::clone(&registration);
     let (started, waiting) = std::sync::mpsc::channel();
     let (unblock, blocked) = std::sync::mpsc::channel();
     let (published, result) = std::sync::mpsc::channel();
-    let (shutdown, mut stopped) = tokio::sync::oneshot::channel();
-    let mut watcher = super::GitWatcher {
-        discovery_registration: Some(registration),
-        shutdown: Some(shutdown),
-        thread: Some(std::thread::spawn(move || {
+    let host = crate::host_runtime::HostRuntime::current().unwrap();
+    let mut watcher = super::GitWatcher::default();
+    watcher.discovery_registration = Some(registration);
+    let stopped = watcher.cancellation.token();
+    watcher.tasks.spawn_blocking_on(
+        move || {
             let subscription = worker.register(|| {
                 started.send(()).unwrap();
                 blocked.recv_timeout(Duration::from_secs(5)).unwrap();
             });
             published.send(subscription.is_some()).unwrap();
-        })),
-        cancellation: None,
-        children: Vec::new(),
-    };
+        },
+        host.handle(),
+    );
     waiting.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(watcher.cancel_pending_registration());
-    stopped.try_recv().unwrap();
+    assert!(stopped.is_cancelled());
     unblock.send(()).unwrap();
     drop(watcher);
     assert!(!result.recv().unwrap());
@@ -55,21 +55,17 @@ fn retiring_a_pending_discovery_subscription_prevents_the_first_scan() {
 #[test]
 fn an_active_discovery_worker_still_requires_synchronous_shutdown() {
     let registration = Arc::new(super::DiscoveryRegistration::default());
-    let mut watcher = super::GitWatcher {
-        discovery_registration: Some(Arc::clone(&registration)),
-        shutdown: None,
-        thread: None,
-        cancellation: None,
-        children: Vec::new(),
-    };
+    let mut watcher = super::GitWatcher::default();
+    watcher.discovery_registration = Some(Arc::clone(&registration));
     assert!(!watcher.cancel_pending_registration());
     assert_eq!(registration.register(|| 42), Some(42));
     assert!(!watcher.cancel_pending_registration());
     assert!(!super::GitWatcher::default().cancel_pending_registration());
 }
 
-#[test]
-fn repository_context_reads_head_and_remotes_without_status_or_stashes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repository_context_reads_head_and_remotes_without_status_or_stashes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.git(&[
         "remote",
@@ -80,9 +76,16 @@ fn repository_context_reads_head_and_remotes_without_status_or_stashes() {
     std::fs::write(repository.root().join("untracked.txt"), "dirty").unwrap();
     let authorization = inspection_authorization(repository.root());
     let cancellation = ash_async_utils::CancellationSource::new();
-    let (contexts, timings) = crate::git_service::with_process_timings(|| {
-        super::repository_contexts(&authorization, None, &cancellation.token())
-    });
+    let (contexts, timings) = crate::git_service::observe_request(async {
+        super::repository_contexts(
+            test_host.handle(),
+            &authorization,
+            None,
+            &cancellation.token(),
+        )
+        .await
+    })
+    .await;
     let contexts = contexts.unwrap();
     assert_eq!(contexts.len(), 1);
     assert_eq!(contexts[0].remotes.len(), 1);
@@ -96,10 +99,12 @@ fn repository_context_reads_head_and_remotes_without_status_or_stashes() {
     assert!(!operations.contains(&"stash"), "{operations:?}");
 }
 
-#[test]
-fn deferred_directory_git_is_discovered_by_the_first_query() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deferred_directory_git_is_discovered_by_the_first_query() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     let runtime = GitRuntime::new_deferred(
+        test_host.handle(),
         inspection_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     );
@@ -107,39 +112,38 @@ fn deferred_directory_git_is_discovered_by_the_first_query() {
     assert!(runtime.repositories().repositories.is_empty());
 
     // Status and discovery can arrive in either order on the first connection.
-    let (discovered, status) = std::thread::scope(|scope| {
-        let discover = scope.spawn(|| runtime.discover_for(1, None).unwrap());
-        let status = scope.spawn(|| runtime.status_for(None).unwrap());
-        (discover.join().unwrap(), status.join().unwrap())
-    });
+    let (discovered, status) =
+        tokio::try_join!(runtime.discover_for(1, None), runtime.status_for(None)).unwrap();
     assert_eq!(discovered.repositories.len(), 1);
     assert_eq!(discovered.repositories[0].id, status.repository_id);
     assert!(runtime.has_discovered().unwrap());
 }
 
-#[test]
-fn discovery_reuses_repository_probes_across_distinct_scan_policies() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_reuses_repository_probes_across_distinct_scan_policies() {
     let repository = TestRepository::init();
     repository.git(&["init", "-b", "main", "nested"]);
     let authorization = inspection_authorization(repository.root());
     let root = authorization.dir().canonical_path();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let ((), timings) = crate::git_service::with_process_timings(|| {
+    let ((), timings) = crate::git_service::observe_request(async {
         let mut scans = super::GitDiscoveryScans::default();
-        let discover = |options, scans: &mut super::GitDiscoveryScans| {
+        let discover = async |options, scans: &mut super::GitDiscoveryScans| {
             super::discover_repository_roots(&authorization, &options, scans, &cancellation.token())
+                .await
                 .unwrap()
         };
         assert_eq!(
-            discover(super::GitDiscoveryOptions::default(), &mut scans),
+            discover(super::GitDiscoveryOptions::default(), &mut scans).await,
             [root.to_path_buf(), root.join("nested")]
         );
         let shallow = super::GitDiscoveryOptions {
             max_depth: 0,
             ..Default::default()
         };
-        assert_eq!(discover(shallow, &mut scans), [root.to_path_buf()]);
-    });
+        assert_eq!(discover(shallow, &mut scans).await, [root.to_path_buf()]);
+    })
+    .await;
     assert_eq!(
         timings
             .records
@@ -152,15 +156,18 @@ fn discovery_reuses_repository_probes_across_distinct_scan_policies() {
 }
 
 #[cfg(unix)]
-#[test]
-fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories_next_time() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories_next_time() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
 
     let repository = TestRepository::init();
     let runtime = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let log = scripts.path().join("commands");
@@ -181,19 +188,22 @@ fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories
     let client =
         ash_git::GitClient::with_executable(executable, ash_git::GitExecutionLimits::default())
             .unwrap();
-    let discover = |connection| {
-        crate::git_service::with_client(client.clone(), || {
-            runtime.discover_for(
-                connection,
-                Some(vec![super::GitDiscoveryOptions::default()]),
-            )
+    let discover = async |connection| {
+        crate::git_service::with_client(client.clone(), async {
+            runtime
+                .discover_for(
+                    connection,
+                    Some(vec![super::GitDiscoveryOptions::default()]),
+                )
+                .await
         })
+        .await
         .unwrap()
     };
-    assert_eq!(discover(1).repositories.len(), 1);
+    assert_eq!(discover(1).await.repositories.len(), 1);
     let first = std::fs::read_to_string(&log).unwrap();
     std::fs::write(&log, "").unwrap();
-    assert_eq!(discover(2).repositories.len(), 1);
+    assert_eq!(discover(2).await.repositories.len(), 1);
     let second = std::fs::read_to_string(&log).unwrap();
     assert!(!first.is_empty());
     assert_eq!(
@@ -203,7 +213,7 @@ fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories
 
     repository.git(&["init", "-b", "main", "nested"]);
     assert_eq!(
-        discover(2).repositories.len(),
+        discover(2).await.repositories.len(),
         2,
         "a later request must scan again"
     );
@@ -215,6 +225,7 @@ fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories
                 ..Default::default()
             }]),
         )
+        .await
         .unwrap();
     assert_eq!(
         shallow.repositories.len(),
@@ -224,8 +235,8 @@ fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories
 }
 
 #[cfg(unix)]
-#[test]
-fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots() {
     use std::os::unix::fs::PermissionsExt;
 
     let repository = TestRepository::init();
@@ -260,16 +271,17 @@ fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots(
     let token = cancellation.token();
     let (completed, result) = std::sync::mpsc::channel();
     let (stopped_sender, stopped_result) = std::sync::mpsc::channel();
-    let (retry, retry_ready) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        crate::git_service::with_client(client, || {
+    let (retry, retry_ready) = tokio::sync::oneshot::channel();
+    let worker = tokio::spawn(async move {
+        crate::git_service::with_client(client, async move {
             let mut scans = super::GitDiscoveryScans::default();
             let stopped = super::discover_repository_roots(
                 &authorization,
                 &super::GitDiscoveryOptions::default(),
                 &mut scans,
                 &token,
-            );
+            )
+            .await;
             assert!(matches!(
                 stopped,
                 Err(super::GitRuntimeError::Service(
@@ -281,7 +293,7 @@ fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots(
                 "a cancelled scan cannot publish partial discovery"
             );
             stopped_sender.send(()).unwrap();
-            retry_ready.recv().unwrap();
+            retry_ready.await.unwrap();
             // Retry against the same cache and real repository with a fresh lease.
             let roots = super::discover_repository_roots(
                 &authorization,
@@ -289,9 +301,11 @@ fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots(
                 &mut scans,
                 &ash_async_utils::CancellationSource::new().token(),
             )
+            .await
             .unwrap();
             completed.send(roots).unwrap();
-        });
+        })
+        .await;
     });
     let deadline = Instant::now() + Duration::from_secs(10);
     while !marker.exists() {
@@ -308,31 +322,36 @@ fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots(
         .recv_timeout(Duration::from_secs(3))
         .expect("fresh discovery must complete after cancellation");
     assert_eq!(roots, [repository.root().canonicalize().unwrap()]);
-    worker.join().unwrap();
+    worker.await.unwrap();
 }
 
-#[test]
-fn published_startup_status_requires_live_post_registration_watch_coverage() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn published_startup_status_requires_live_post_registration_watch_coverage() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let descriptors = runtime.repositories().repositories;
     assert!(
         runtime
             .published_statuses_for(&descriptors)
+            .await
             .unwrap()
             .is_empty()
     );
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
     assert!(
         runtime
             .published_statuses_for(&descriptors)
+            .await
             .unwrap()
             .is_empty()
     );
@@ -341,7 +360,7 @@ fn published_startup_status_requires_live_post_registration_watch_coverage() {
     let watcher = runtime.start_watching(None, vec![watch_authorization(repository.root())]);
     let deadline = Instant::now() + Duration::from_secs(10);
     let initial = loop {
-        let states = runtime.published_statuses_for(&descriptors).unwrap();
+        let states = runtime.published_statuses_for(&descriptors).await.unwrap();
         if let Some(state) = states.first() {
             assert_eq!(state.changes.len(), 1);
             break state.clone();
@@ -353,14 +372,23 @@ fn published_startup_status_requires_live_post_registration_watch_coverage() {
         std::thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(
-        runtime.published_statuses_for(&descriptors).unwrap(),
+        runtime.published_statuses_for(&descriptors).await.unwrap(),
         [initial.clone()]
     );
-    assert!(runtime.published_statuses_for(&[]).unwrap().is_empty());
+    assert!(
+        runtime
+            .published_statuses_for(&[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     // Explicit status remains authoritative, even without waiting for a watcher hint.
     repository.git(&["add", "tracked.txt"]);
-    let staged = runtime.status_for(Some(&initial.repository_id)).unwrap();
+    let staged = runtime
+        .status_for(Some(&initial.repository_id))
+        .await
+        .unwrap();
     assert_eq!(
         staged.changes[0].index_status,
         super::GitChangeStatusDto::Modified
@@ -370,22 +398,26 @@ fn published_startup_status_requires_live_post_registration_watch_coverage() {
     assert!(
         runtime
             .published_statuses_for(&descriptors)
+            .await
             .unwrap()
             .is_empty()
     );
 }
 
-#[test]
-fn cancelled_watch_coverage_cannot_publish_old_status_to_a_new_client() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_watch_coverage_cannot_publish_old_status_to_a_new_client() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    let owner = runtime.repository(None).unwrap();
-    runtime.status().unwrap();
-    let mut watcher = runtime.start_watching(None, vec![watch_authorization(repository.root())]);
+    let owner = runtime.repository(None).await.unwrap();
+    runtime.status().await.unwrap();
+    let watcher = runtime.start_watching(None, vec![watch_authorization(repository.root())]);
     let deadline = Instant::now() + Duration::from_secs(10);
     while owner.published_status().unwrap().is_none() {
         assert!(
@@ -399,13 +431,16 @@ fn cancelled_watch_coverage_cannot_publish_old_status_to_a_new_client() {
     assert!(owner.status_watchers.lock().unwrap().is_empty());
 }
 
-#[test]
-fn revoked_watch_permission_disables_cached_status_without_disabling_explicit_queries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoked_watch_permission_disables_cached_status_without_disabling_explicit_queries() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let grant = Grant::for_environment(
         Dir::open_local(repository.root()).unwrap(),
@@ -418,6 +453,7 @@ fn revoked_watch_permission_disables_cached_status_without_disabling_explicit_qu
     let deadline = Instant::now() + Duration::from_secs(10);
     while runtime
         .published_statuses_for(&descriptors)
+        .await
         .unwrap()
         .is_empty()
     {
@@ -431,15 +467,17 @@ fn revoked_watch_permission_disables_cached_status_without_disabling_explicit_qu
     assert!(
         runtime
             .published_statuses_for(&descriptors)
+            .await
             .unwrap()
             .is_empty()
     );
     repository.write("after.txt", "explicit queries still work\n");
-    assert!(!runtime.status().unwrap().changes.is_empty());
+    assert!(!runtime.status().await.unwrap().changes.is_empty());
 }
 
-#[test]
-fn scoped_commit_publishes_real_index_changes_to_all_connections_after_failure() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scoped_commit_publishes_real_index_changes_to_all_connections_after_failure() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -454,17 +492,25 @@ fn scoped_commit_publishes_real_index_changes_to_all_connections_after_failure()
     let second = NotificationQueue::default();
     broker.register(1, false, &first);
     broker.register(2, false, &second);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     first.drain();
     second.drain();
-    let failure = runtime.commit_for(
-        Some(&initial.repository_id),
-        GitCommitRequest::new("retry after fixing identity".into())
-            .unwrap()
-            .with_untracked_changes()
-            .sign_off(),
-    );
+    let failure = runtime
+        .commit_for(
+            Some(&initial.repository_id),
+            GitCommitRequest::new("retry after fixing identity".into())
+                .unwrap()
+                .with_untracked_changes()
+                .sign_off(),
+        )
+        .await;
     assert!(matches!(
         failure,
         Err(super::GitRuntimeError::Service(
@@ -496,8 +542,9 @@ fn scoped_commit_publishes_real_index_changes_to_all_connections_after_failure()
     );
 }
 
-#[test]
-fn failed_commit_preserves_original_error_with_poisoned_graph_cache() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_commit_preserves_original_error_with_poisoned_graph_cache() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -510,19 +557,30 @@ fn failed_commit_preserves_original_error_with_poisoned_graph_cache() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     queue.drain();
-    let owner = runtime.repository(Some(&initial.repository_id)).unwrap();
+    let owner = runtime
+        .repository(Some(&initial.repository_id))
+        .await
+        .unwrap();
     poison_graph_cache(&owner);
 
-    let failure = runtime.commit_for(
-        Some(&initial.repository_id),
-        GitCommitRequest::new("retain original commit failure".into())
-            .unwrap()
-            .with_untracked_changes()
-            .sign_off(),
-    );
+    let failure = runtime
+        .commit_for(
+            Some(&initial.repository_id),
+            GitCommitRequest::new("retain original commit failure".into())
+                .unwrap()
+                .with_untracked_changes()
+                .sign_off(),
+        )
+        .await;
     let error = failure
         .err()
         .expect("commit must fail without Git identity");
@@ -553,8 +611,9 @@ fn failed_commit_preserves_original_error_with_poisoned_graph_cache() {
     assert!(owner.graph_sessions.is_poisoned());
 }
 
-#[test]
-fn successful_commit_reports_poisoned_graph_cache_invalidation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn successful_commit_reports_poisoned_graph_cache_invalidation() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -563,18 +622,22 @@ fn successful_commit_reports_poisoned_graph_cache_invalidation() {
     repository.write("tracked.txt", "changed\n");
     repository.git(&["add", "tracked.txt"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     poison_graph_cache(&owner);
 
-    let failure = runtime.commit_for(
-        None,
-        GitCommitRequest::new("commit succeeded before invalidation".into()).unwrap(),
-    );
+    let failure = runtime
+        .commit_for(
+            None,
+            GitCommitRequest::new("commit succeeded before invalidation".into()).unwrap(),
+        )
+        .await;
     assert!(matches!(
         failure,
         Err(super::GitRuntimeError::Service(
@@ -602,8 +665,9 @@ fn poison_graph_cache(owner: &super::GitRepositoryRuntime) {
     assert!(owner.graph_sessions.is_poisoned());
 }
 
-#[test]
-fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -612,11 +676,13 @@ fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages()
     repository.write("tracked.txt", "changed\n");
     repository.write("new.txt", "untracked\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    let repository_id = runtime.status().unwrap().repository_id;
+    let repository_id = runtime.status().await.unwrap().repository_id;
     let committed = runtime
         .commit_for(
             Some(&repository_id),
@@ -624,6 +690,7 @@ fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages()
                 .unwrap()
                 .with_tracked_changes(),
         )
+        .await
         .unwrap();
     assert_eq!(repository.git_output(&["ls-files", "new.txt"]), "");
     let amended = runtime
@@ -634,12 +701,14 @@ fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages()
                 .amend()
                 .sign_off(),
         )
+        .await
         .unwrap();
     assert_ne!(committed.object_id, amended.object_id);
     assert_eq!(repository.git_output(&["rev-parse", "HEAD^"]), parent);
     assert_eq!(
         runtime
             .commit_message_for(Some(&repository_id), &amended.object_id)
+            .await
             .unwrap(),
         "Amended subject\n\nComplete body.\n\nSigned-off-by: Ash Test <ash@example.invalid>"
     );
@@ -651,6 +720,7 @@ fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages()
             },
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert_eq!(outcome, ash_git::GitCommandOutcome::Completed);
     assert_eq!(undone.repository_id, repository_id);
@@ -659,8 +729,9 @@ fn commit_amend_and_undo_use_one_repository_owner_and_return_complete_messages()
     assert_eq!(repository.git_output(&["ls-files", "new.txt"]), "");
 }
 
-#[test]
-fn cancelled_and_stale_undo_leave_the_head_and_index_unchanged() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_and_stale_undo_leave_the_head_and_index_unchanged() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for message in ["initial", "second"] {
         repository.write("tracked.txt", message);
@@ -671,9 +742,11 @@ fn cancelled_and_stale_undo_leave_the_head_and_index_unchanged() {
     let parent = repository.git_output(&["rev-parse", "HEAD^"]);
     let index = repository.git_output(&["ls-files", "--stage"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
     cancellation.cancel();
@@ -686,6 +759,7 @@ fn cancelled_and_stale_undo_leave_the_head_and_index_unchanged() {
                 },
                 &cancellation.token()
             )
+            .await
             .is_err()
     );
     assert!(
@@ -697,6 +771,7 @@ fn cancelled_and_stale_undo_leave_the_head_and_index_unchanged() {
                 },
                 &ash_async_utils::CancellationSource::new().token()
             )
+            .await
             .is_err()
     );
     assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
@@ -707,8 +782,9 @@ fn cancelled_and_stale_undo_leave_the_head_and_index_unchanged() {
     );
 }
 
-#[test]
-fn ignore_changes_keep_directory_scope_and_do_not_cross_authorized_connections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ignore_changes_keep_directory_scope_and_do_not_cross_authorized_connections() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_file_watcher::FileWatcherEvent;
     let repository = TestRepository::init();
     repository.write("nested/.gitignore", "*.log\n");
@@ -721,8 +797,14 @@ fn ignore_changes_keep_directory_scope_and_do_not_cross_authorized_connections()
     let unrelated = NotificationQueue::default();
     broker.register(1, false, &queue);
     broker.fork_scope().register(2, false, &unrelated);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let owner = runtime.repository(None).unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     for (paths, expected) in [
         (
             vec![owner.service.dir_root().join("nested/.gitignore")],
@@ -740,6 +822,7 @@ fn ignore_changes_keep_directory_scope_and_do_not_cross_authorized_connections()
     ] {
         let change = owner
             .ignore_change(&FileWatcherEvent::PathsChanged { paths })
+            .await
             .unwrap()
             .unwrap();
         owner.updates.publish_git_ignore_changed(change);
@@ -755,6 +838,7 @@ fn ignore_changes_keep_directory_scope_and_do_not_cross_authorized_connections()
             .ignore_change(&FileWatcherEvent::PathsChanged {
                 paths: vec![owner.identity.git_dir().join("refs/heads/main")],
             })
+            .await
             .unwrap()
             .is_none()
     );
@@ -767,8 +851,9 @@ fn ignore_changes_keep_directory_scope_and_do_not_cross_authorized_connections()
     );
 }
 
-#[test]
-fn branch_labels_refresh_all_connections_and_preserve_history_cursors() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn branch_labels_refresh_all_connections_and_preserve_history_cursors() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for value in ["initial", "updated"] {
         repository.write("tracked.txt", value);
@@ -780,8 +865,14 @@ fn branch_labels_refresh_all_connections_and_preserve_history_cursors() {
     let second = NotificationQueue::default();
     broker.register(1, false, &first);
     broker.register(2, false, &second);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     first.drain();
     second.drain();
     let limit = std::num::NonZeroUsize::new(1).unwrap();
@@ -789,12 +880,12 @@ fn branch_labels_refresh_all_connections_and_preserve_history_cursors() {
     for (created, expected_revision) in
         [(true, initial.revision + 1), (false, initial.revision + 2)]
     {
-        let initial_graph = runtime.graph(1, limit, None).unwrap();
+        let initial_graph = runtime.graph(1, limit, None).await.unwrap();
         let cursor = initial_graph.next_cursor.unwrap();
         let branches = if created {
-            runtime.create_branch_for(None, "topic").unwrap()
+            runtime.create_branch_for(None, "topic").await.unwrap()
         } else {
-            runtime.delete_branch_for(None, "topic").unwrap()
+            runtime.delete_branch_for(None, "topic").await.unwrap()
         };
         assert_eq!(
             branches.iter().any(|branch| branch.name == "topic"),
@@ -809,7 +900,7 @@ fn branch_labels_refresh_all_connections_and_preserve_history_cursors() {
             notifications[0]["params"]["status"]["revision"],
             expected_revision
         );
-        let next = runtime.graph(1, limit, Some(&cursor)).unwrap();
+        let next = runtime.graph(1, limit, Some(&cursor)).await.unwrap();
         assert_eq!(next.graph_revision, initial_graph.graph_revision);
         assert_eq!(
             next.references
@@ -819,13 +910,14 @@ fn branch_labels_refresh_all_connections_and_preserve_history_cursors() {
         );
     }
 
-    assert!(runtime.delete_branch_for(None, "main").is_err());
+    assert!(runtime.delete_branch_for(None, "main").await.is_err());
     assert!(first.drain().is_empty());
     assert!(second.drain().is_empty());
 }
 
-#[test]
-fn automatic_fetch_runs_from_shared_config_without_a_frontend() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_fetch_runs_from_shared_config_without_a_frontend() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let source = TestRepository::init();
     source.write("tracked.txt", "remote commit\n");
     source.git(&["add", "tracked.txt"]);
@@ -844,8 +936,14 @@ fn automatic_fetch_runs_from_shared_config_without_a_frontend() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(consumer.root()), broker).unwrap();
-    runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(consumer.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    runtime.status().await.unwrap();
     queue.drain();
     let watcher = runtime.start_watching(
         Some(config.clone()),
@@ -924,8 +1022,9 @@ fn automatic_fetch_runs_from_shared_config_without_a_frontend() {
     );
 }
 
-#[test]
-fn runtime_revisions_and_notifies_only_for_changed_repository_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_revisions_and_notifies_only_for_changed_repository_state() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("repository/tracked.txt", "initial\n");
     repository.write("outside.txt", "initial\n");
@@ -940,9 +1039,11 @@ fn runtime_revisions_and_notifies_only_for_changed_repository_state() {
         .unwrap()
         .canonical_path()
         .to_path_buf();
-    let runtime = GitRuntime::new(authorization, broker).unwrap();
+    let runtime = GitRuntime::new(test_host.handle(), authorization, broker)
+        .await
+        .unwrap();
 
-    let initial = runtime.status().unwrap();
+    let initial = runtime.status().await.unwrap();
     assert_eq!(initial.revision, 1);
     assert_eq!(initial.history_revision, 1);
     assert_eq!(initial.path, "repository");
@@ -966,14 +1067,14 @@ fn runtime_revisions_and_notifies_only_for_changed_repository_state() {
     );
 
     repository.write("outside.txt", "outside change\n");
-    let outside_only = runtime.status().unwrap();
+    let outside_only = runtime.status().await.unwrap();
     assert_eq!(outside_only.stream_instance_id, initial.stream_instance_id);
     assert_eq!(outside_only.revision, 1);
     assert!(outside_only.changes.is_empty());
     assert!(queue.drain().is_empty());
 
     repository.write("repository/tracked.txt", "repository change\n");
-    let changed = runtime.status().unwrap();
+    let changed = runtime.status().await.unwrap();
     assert_eq!(changed.stream_instance_id, initial.stream_instance_id);
     assert_eq!(changed.revision, 2);
     assert_eq!(changed.history_revision, initial.history_revision);
@@ -987,52 +1088,64 @@ fn runtime_revisions_and_notifies_only_for_changed_repository_state() {
     );
     assert_eq!(notifications[0]["params"]["status"]["revision"], 2);
 
-    let unchanged = runtime.status().unwrap();
+    let unchanged = runtime.status().await.unwrap();
     assert_eq!(unchanged.revision, 2);
     assert_eq!(unchanged.history_revision, initial.history_revision);
     assert!(queue.drain().is_empty());
 }
 
-#[test]
-fn restricted_runtime_exposes_read_only_git_and_rejects_mutations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restricted_runtime_exposes_read_only_git_and_rejects_mutations() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
     repository.git(&["commit", "-m", "initial"]);
     repository.write("tracked.txt", "changed\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
 
-    let status = runtime.status().unwrap();
+    let status = runtime.status().await.unwrap();
     assert_eq!(status.changes.len(), 1);
-    assert_eq!(runtime.recent_commits().unwrap().len(), 1);
-    assert_eq!(runtime.local_branches().unwrap().len(), 1);
-    assert!(runtime.text_diff().is_ok());
+    assert_eq!(runtime.recent_commits().await.unwrap().len(), 1);
+    assert_eq!(runtime.local_branches().await.unwrap().len(), 1);
+    assert!(runtime.text_diff().await.is_ok());
     assert!(matches!(
-        runtime.stage(vec![PathBuf::from("tracked.txt")]),
+        runtime.stage(vec![PathBuf::from("tracked.txt")]).await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Permission
         ))
     ));
-    assert!(runtime.switch_branch("main").is_err());
+    assert!(runtime.switch_branch("main").await.is_err());
 }
 
-#[test]
-fn runtime_incarnations_use_distinct_revision_scopes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_incarnations_use_distinct_revision_scopes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     let broker = Arc::new(UpdateBroker::default());
     let first = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::clone(&broker),
     )
+    .await
     .unwrap();
-    let second = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
+    let second = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
 
-    let first_status = first.status().unwrap();
-    let second_status = second.status().unwrap();
+    let first_status = first.status().await.unwrap();
+    let second_status = second.status().await.unwrap();
 
     assert!(first_status.path.is_empty());
     assert_ne!(
@@ -1043,8 +1156,9 @@ fn runtime_incarnations_use_distinct_revision_scopes() {
     assert_eq!(second_status.revision, 1);
 }
 
-#[test]
-fn incremental_watcher_merges_edits_clean_paths_and_directory_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incremental_watcher_merges_edits_clean_paths_and_directory_changes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for path in ["left/file.txt", "left/second.txt", "right/file.txt"] {
         repository.write(path, "initial\n");
@@ -1053,16 +1167,18 @@ fn incremental_watcher_merges_edits_clean_paths_and_directory_changes() {
     repository.git(&["commit", "-m", "initial"]);
     repository.write("right/file.txt", "unrelated dirty file\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
 
     repository.write("left/file.txt", "updated\n");
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("left/file.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("left/file.txt")]).await;
     repository.write("left/file.txt", "initial\n");
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("left/file.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("left/file.txt")]).await;
     repository.write("left/new.txt", "new\n");
     repository.write("left/nested/new.txt", "new\n");
     assert_incremental_matches_full(
@@ -1071,7 +1187,8 @@ fn incremental_watcher_merges_edits_clean_paths_and_directory_changes() {
             repository.root().join("left"),
             repository.root().join("left/new.txt"),
         ],
-    );
+    )
+    .await;
     std::fs::rename(
         repository.root().join("left/nested"),
         repository.root().join("right/moved"),
@@ -1083,67 +1200,81 @@ fn incremental_watcher_merges_edits_clean_paths_and_directory_changes() {
             repository.root().join("left/nested"),
             repository.root().join("right/moved"),
         ],
-    );
+    )
+    .await;
     std::fs::remove_file(repository.root().join("left/second.txt")).unwrap();
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("left/second.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("left/second.txt")])
+        .await;
     repository.write(".gitignore", "left/new.txt\nright/moved/\n");
-    assert_incremental_matches_full(&runtime, vec![repository.root().join(".gitignore")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join(".gitignore")]).await;
 }
 
-#[test]
-fn incremental_watcher_reconciles_cross_directory_index_renames_and_late_head_hints() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incremental_watcher_reconciles_cross_directory_index_renames_and_late_head_hints() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("left/file.txt", "original content\n");
     repository.write("right/keep.txt", "unchanged\n");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
 
     repository.git(&["mv", "left/file.txt", "right/renamed.txt"]);
     // Only one endpoint's hint has arrived; scoped rename pairing is insufficient.
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")])
+        .await;
     assert_eq!(
-        runtime.status().unwrap().changes[0]
+        runtime.status().await.unwrap().changes[0]
             .original_path
             .as_deref(),
         Some("left/file.txt")
     );
     repository.write("right/renamed.txt", "worktree edit after staged rename\n");
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")])
+        .await;
     repository.git(&["reset", "HEAD", "--", "left/file.txt", "right/renamed.txt"]);
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")])
+        .await;
     repository.git(&["commit", "--allow-empty", "-m", "external head"]);
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")]);
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("right/renamed.txt")])
+        .await;
 }
 
-#[test]
-fn cancelled_incremental_refresh_keeps_the_previous_snapshot() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_incremental_refresh_keeps_the_previous_snapshot() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("file.txt", "initial\n");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    let initial = runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    let initial = runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     repository.write("file.txt", "updated\n");
     let cancellation = ash_async_utils::CancellationSource::new();
     cancellation.cancel();
     assert!(matches!(
-        owner.refresh_from_watcher_for_request(
-            &ash_file_watcher::FileWatcherEvent::PathsChanged {
-                paths: vec![repository.root().join("file.txt")],
-            },
-            &cancellation.token(),
-        ),
+        owner
+            .refresh_from_watcher_for_request(
+                &ash_file_watcher::FileWatcherEvent::PathsChanged {
+                    paths: vec![repository.root().join("file.txt")],
+                },
+                &cancellation.token(),
+            )
+            .await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Cancelled
         ))
@@ -1151,12 +1282,13 @@ fn cancelled_incremental_refresh_keeps_the_previous_snapshot() {
     let retained = owner.state.lock().unwrap().status.clone().unwrap();
     assert_eq!(retained.changes, initial.changes);
     assert_eq!(retained.revision, initial.revision);
-    assert!(!runtime.status().unwrap().changes.is_empty());
+    assert!(!runtime.status().await.unwrap().changes.is_empty());
 }
 
 #[cfg(unix)]
-#[test]
-fn warm_edits_and_known_renames_each_need_only_one_scoped_git_process() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warm_edits_and_known_renames_each_need_only_one_scoped_git_process() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
 
     let repository = TestRepository::init();
@@ -1179,12 +1311,14 @@ fn warm_edits_and_known_renames_each_need_only_one_scoped_git_process() {
     repository.git(&["mv", "left/before.txt", "after.txt"]);
     repository.git(&["config", "core.fsmonitor", "this-helper-must-never-run"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let log = scripts.path().join("commands");
     let executable = scripts.path().join("git");
@@ -1206,7 +1340,7 @@ fn warm_edits_and_known_renames_each_need_only_one_scoped_git_process() {
             .unwrap();
     for path in ["tracked.txt", "after.txt", "sub/tracked.txt"] {
         repository.write(path, "edited in working tree\n");
-        crate::git_service::with_client(client.clone(), || {
+        crate::git_service::with_client(client.clone(), async {
             owner
                 .refresh_from_watcher_for_request(
                     &ash_file_watcher::FileWatcherEvent::PathsChanged {
@@ -1214,10 +1348,12 @@ fn warm_edits_and_known_renames_each_need_only_one_scoped_git_process() {
                     },
                     &ash_async_utils::CancellationSource::new().token(),
                 )
+                .await
                 .unwrap();
-        });
+        })
+        .await;
         let incremental = owner.state.lock().unwrap().status.clone().unwrap();
-        assert_eq!(incremental.changes, runtime.status().unwrap().changes);
+        assert_eq!(incremental.changes, runtime.status().await.unwrap().changes);
     }
     let commands = std::fs::read_to_string(log).unwrap();
     let commands = commands.lines().collect::<Vec<_>>();
@@ -1235,31 +1371,35 @@ fn warm_edits_and_known_renames_each_need_only_one_scoped_git_process() {
     );
 }
 
-#[test]
-fn incremental_watcher_keeps_authorized_subdirectory_paths_relative() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incremental_watcher_keeps_authorized_subdirectory_paths_relative() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("scope/file.txt", "initial\n");
     repository.write("outside.txt", "outside\n");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(&repository.root().join("scope")),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
     repository.write("scope/file.txt", "inside change\n");
     repository.write("outside.txt", "outside change\n");
-    assert_incremental_matches_full(&runtime, vec![repository.root().join("scope/file.txt")]);
-    let status = runtime.status().unwrap();
+    assert_incremental_matches_full(&runtime, vec![repository.root().join("scope/file.txt")]).await;
+    let status = runtime.status().await.unwrap();
     assert_eq!(status.changes.len(), 1);
     assert_eq!(status.changes[0].path, "file.txt");
     assert_eq!(status.path, "scope");
 }
 
 #[cfg(unix)]
-#[test]
-fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_index_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_index_changes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
 
     let repository = TestRepository::init();
@@ -1269,12 +1409,14 @@ fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_ind
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let log = scripts.path().join("commands");
     let executable = scripts.path().join("git");
@@ -1296,14 +1438,18 @@ fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_ind
             .unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
     let paths = vec![PathBuf::from("tracked.txt"), PathBuf::from("ignored.log")];
-    let query = || {
-        crate::git_service::with_client(client.clone(), || {
-            runtime.check_ignore_for(None, &paths, &token).unwrap()
+    let query = async || {
+        crate::git_service::with_client(client.clone(), async {
+            runtime
+                .check_ignore_for(None, &paths, &token)
+                .await
+                .unwrap()
         })
+        .await
     };
     let commands = || std::fs::read_to_string(&log).unwrap();
-    assert_eq!(query(), vec![PathBuf::from("ignored.log")]);
-    assert_eq!(query(), vec![PathBuf::from("ignored.log")]);
+    assert_eq!(query().await, vec![PathBuf::from("ignored.log")]);
+    assert_eq!(query().await, vec![PathBuf::from("ignored.log")]);
     assert_eq!(commands().lines().count(), 1);
     assert!(!commands().contains("rev-parse"));
 
@@ -1311,8 +1457,9 @@ fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_ind
         .ignore_change(&ash_file_watcher::FileWatcherEvent::PathsChanged {
             paths: vec![repository.root().join("unrelated.txt")],
         })
+        .await
         .unwrap();
-    assert_eq!(query(), vec![PathBuf::from("ignored.log")]);
+    assert_eq!(query().await, vec![PathBuf::from("ignored.log")]);
     assert_eq!(commands().lines().count(), 1);
 
     repository.git(&["add", "--force", "ignored.log"]);
@@ -1320,13 +1467,14 @@ fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_ind
         .ignore_change(&ash_file_watcher::FileWatcherEvent::PathsChanged {
             paths: vec![owner.identity.git_dir().join("index")],
         })
+        .await
         .unwrap();
-    assert!(query().is_empty());
+    assert!(query().await.is_empty());
     assert_eq!(commands().lines().count(), 2);
     repository.git(&["reset", "--quiet", "HEAD", "--", "ignored.log"]);
     // A caller may force refresh before the index watcher catches up.
-    runtime.status().unwrap();
-    assert_eq!(query(), vec![PathBuf::from("ignored.log")]);
+    runtime.status().await.unwrap();
+    assert_eq!(query().await, vec![PathBuf::from("ignored.log")]);
     assert_eq!(commands().lines().count(), 3);
 
     repository.write(".gitignore", "*.txt\n");
@@ -1334,16 +1482,19 @@ fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_ind
         .ignore_change(&ash_file_watcher::FileWatcherEvent::PathsChanged {
             paths: vec![repository.root().join(".gitignore")],
         })
+        .await
         .unwrap();
     assert!(
-        query().is_empty(),
+        query().await.is_empty(),
         "Tracked files remain excluded from ignore decorations"
     );
     assert_eq!(commands().lines().count(), 4);
     let cancelled = ash_async_utils::CancellationSource::new();
     cancelled.cancel();
     assert!(matches!(
-        runtime.check_ignore_for(None, &paths, &cancelled.token()),
+        runtime
+            .check_ignore_for(None, &paths, &cancelled.token())
+            .await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Cancelled
         ))
@@ -1351,16 +1502,17 @@ fn ignore_answers_reuse_identity_and_survive_unrelated_edits_but_not_rule_or_ind
     assert_eq!(commands().lines().count(), 4);
 }
 
-fn assert_incremental_matches_full(runtime: &GitRuntime, paths: Vec<PathBuf>) {
-    let owner = runtime.repository(None).unwrap();
+async fn assert_incremental_matches_full(runtime: &GitRuntime, paths: Vec<PathBuf>) {
+    let owner = runtime.repository(None).await.unwrap();
     owner
         .refresh_from_watcher_for_request(
             &ash_file_watcher::FileWatcherEvent::PathsChanged { paths },
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     let incremental = owner.state.lock().unwrap().status.clone().unwrap();
-    let full = runtime.status().unwrap();
+    let full = runtime.status().await.unwrap();
     assert_eq!(incremental.head, full.head);
     assert_eq!(incremental.changes, full.changes);
     assert_eq!(
@@ -1370,30 +1522,40 @@ fn assert_incremental_matches_full(runtime: &GitRuntime, paths: Vec<PathBuf>) {
     assert_eq!(incremental.history_revision, full.history_revision);
 }
 
-#[test]
-fn ignore_cache_is_bounded_and_preserves_complete_batched_answers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ignore_cache_is_bounded_and_preserves_complete_batched_answers() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write(".gitignore", "*.log\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let paths = (0..5000)
         .map(|index| PathBuf::from(format!("logs/{index}.log")))
         .collect::<Vec<_>>();
     let token = ash_async_utils::CancellationSource::new().token();
     assert_eq!(
-        runtime.check_ignore_for(None, &paths, &token).unwrap(),
+        runtime
+            .check_ignore_for(None, &paths, &token)
+            .await
+            .unwrap(),
         paths
     );
     assert_eq!(
-        runtime.check_ignore_for(None, &paths, &token).unwrap(),
+        runtime
+            .check_ignore_for(None, &paths, &token)
+            .await
+            .unwrap(),
         paths
     );
     assert!(
         runtime
             .repository(None)
+            .await
             .unwrap()
             .ignore_cache
             .lock()
@@ -1405,8 +1567,9 @@ fn ignore_cache_is_bounded_and_preserves_complete_batched_answers() {
 }
 
 #[cfg(unix)]
-#[test]
-fn ignore_query_finishing_after_invalidation_cannot_repopulate_the_cache() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ignore_query_finishing_after_invalidation_cannot_repopulate_the_cache() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
     struct ReleaseOnDrop(PathBuf);
     impl Drop for ReleaseOnDrop {
@@ -1417,11 +1580,13 @@ fn ignore_query_finishing_after_invalidation_cannot_repopulate_the_cache() {
     let repository = TestRepository::init();
     repository.write(".gitignore", "*.log\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    let owner = runtime.repository(None).unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let started = scripts.path().join("started");
     let release = ReleaseOnDrop(scripts.path().join("release"));
@@ -1438,37 +1603,49 @@ fn ignore_query_finishing_after_invalidation_cannot_repopulate_the_cache() {
             .unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
     let paths = vec![PathBuf::from("ignored.log")];
-    std::thread::scope(|scope| {
+    {
         let _release_on_failure = ReleaseOnDrop(release.0.clone());
-        let query = scope.spawn(|| {
-            crate::git_service::with_client(client.clone(), || {
-                runtime.check_ignore_for(None, &paths, &token).unwrap()
+        let query = async {
+            crate::git_service::with_client(client.clone(), async {
+                runtime
+                    .check_ignore_for(None, &paths, &token)
+                    .await
+                    .unwrap()
             })
+            .await
+        };
+        let (query, ()) = tokio::join!(query, async {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !started.exists() {
+                assert!(Instant::now() < deadline, "Ignore query did not start");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            owner
+                .ignore_change(&ash_file_watcher::FileWatcherEvent::PathsChanged {
+                    paths: vec![repository.root().join("ignored.log")],
+                })
+                .await
+                .unwrap();
+            std::fs::write(&release.0, "release").unwrap();
         });
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !started.exists() {
-            assert!(Instant::now() < deadline, "Ignore query did not start");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        owner
-            .ignore_change(&ash_file_watcher::FileWatcherEvent::PathsChanged {
-                paths: vec![repository.root().join("ignored.log")],
-            })
-            .unwrap();
-        std::fs::write(&release.0, "release").unwrap();
-        assert_eq!(query.join().unwrap(), paths);
-    });
+        assert_eq!(query, paths);
+    };
     assert_eq!(
-        crate::git_service::with_client(client, || runtime
-            .check_ignore_for(None, &paths, &token)
-            .unwrap()),
+        crate::git_service::with_client(client, async {
+            runtime
+                .check_ignore_for(None, &paths, &token)
+                .await
+                .unwrap()
+        })
+        .await,
         paths
     );
     assert_eq!(std::fs::read_to_string(started).unwrap().lines().count(), 2);
 }
 
-#[test]
-fn checkpoint_watch_hints_preserve_external_edits_and_rescans() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checkpoint_watch_hints_preserve_external_edits_and_rescans() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_async_utils::CancellationSource;
     use ash_file_watcher::FileWatcherEvent;
 
@@ -1477,12 +1654,14 @@ fn checkpoint_watch_hints_preserve_external_edits_and_rescans() {
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let git_dir = owner.identity.common_dir();
     let private_paths = vec![
         git_dir.join("ash-tree-index-test.lock"),
@@ -1507,6 +1686,7 @@ fn checkpoint_watch_hints_preserve_external_edits_and_rescans() {
     let event = owner.relevant_status_hints(event(paths)).unwrap();
     owner
         .refresh_from_watcher_for_request(&event, &CancellationSource::new().token())
+        .await
         .unwrap();
     let state = owner.state.lock().unwrap();
     assert_eq!(
@@ -1532,24 +1712,27 @@ fn checkpoint_watch_hints_preserve_external_edits_and_rescans() {
     );
 }
 
-#[test]
-fn live_git_watcher_reports_external_edits_and_branch_switch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_git_watcher_reports_external_edits_and_branch_switch() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "original\n");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     repository.git(&["branch", "external"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let descriptors = runtime.repositories().repositories;
     let _watcher = runtime.start_watching(None, vec![watch_authorization(repository.root())]);
-    let wait_for_status = |predicate: &dyn Fn(&super::GitStatusResult) -> bool| {
+    let wait_for_status = async |predicate: &dyn Fn(&super::GitStatusResult) -> bool| {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let statuses = runtime.published_statuses_for(&descriptors).unwrap();
+            let statuses = runtime.published_statuses_for(&descriptors).await.unwrap();
             if let Some(status) = statuses.first().filter(|status| predicate(status)) {
                 return status.clone();
             }
@@ -1560,23 +1743,24 @@ fn live_git_watcher_reports_external_edits_and_branch_switch() {
             std::thread::sleep(Duration::from_millis(10));
         }
     };
-    let initial = wait_for_status(&|status| status.changes.is_empty());
+    let initial = wait_for_status(&|status| status.changes.is_empty()).await;
 
     repository.write("tracked.txt", "external edit\n");
     repository.write("new.txt", "untracked\n");
-    let edited = wait_for_status(&|status| status.changes.len() == 2);
+    let edited = wait_for_status(&|status| status.changes.len() == 2).await;
     assert!(edited.revision > initial.revision);
 
     repository.git(&["switch", "external"]);
     let switched = wait_for_status(
         &|status| matches!(&status.head, super::GitHeadDto::Branch { name, .. } if name == "external"),
-    );
+    ).await;
     assert_eq!(switched.changes, edited.changes);
     assert!(switched.revision > edited.revision);
 }
 
-#[test]
-fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "."]);
@@ -1584,10 +1768,16 @@ fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     queue.drain();
-    let owner = runtime.repository(None).unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
     let edit = ash_file_watcher::FileWatcherEvent::PathsChanged {
         paths: vec![repository.root().join("tracked.txt")],
@@ -1599,6 +1789,7 @@ fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
     repository.write("tracked.txt", "updated\n");
     owner
         .refresh_from_watcher_for_request(&edit, &token)
+        .await
         .unwrap();
     let events = queue.drain();
     assert_eq!(events.len(), 1);
@@ -1630,6 +1821,7 @@ fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
             },
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(queue.drain().len(), 1);
     {
@@ -1650,6 +1842,7 @@ fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
     repository.git(&["commit", "--allow-empty", "-m", "external head"]);
     owner
         .refresh_from_watcher_for_request(&edit, &token)
+        .await
         .unwrap();
     assert_eq!(queue.drain().len(), 1);
     let state = owner.state.lock().unwrap();
@@ -1658,8 +1851,9 @@ fn watcher_file_updates_reuse_refs_until_metadata_changes_or_head_moves() {
 }
 
 #[cfg(unix)]
-#[test]
-fn file_read_finishes_during_background_ref_scan_while_writes_remain_excluded() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_read_finishes_during_background_ref_scan_while_writes_remain_excluded() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
     struct ReleaseOnDrop(PathBuf);
     impl Drop for ReleaseOnDrop {
@@ -1673,12 +1867,14 @@ fn file_read_finishes_during_background_ref_scan_while_writes_remain_excluded() 
     repository.git(&["commit", "-m", "initial"]);
     repository.write("tracked.txt", "working contents\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let started = scripts.path().join("started");
     let release = ReleaseOnDrop(scripts.path().join("release"));
@@ -1694,54 +1890,55 @@ fn file_read_finishes_during_background_ref_scan_while_writes_remain_excluded() 
         ash_git::GitClient::with_executable(executable, ash_git::GitExecutionLimits::default())
             .unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
-    std::thread::scope(|scope| {
-        // Release before scoped threads are joined, including assertion failures.
+    {
+        // Release the fixture even when an assertion fails.
         let _release = ReleaseOnDrop(release.0.clone());
-        let refresh = scope.spawn(|| {
-            crate::git_service::with_client(client, || {
-                owner.refresh_from_watcher_for_request(
-                    &ash_file_watcher::FileWatcherEvent::RescanRequired {
-                        watched_paths: vec![repository.root().to_path_buf()],
-                    },
-                    &token,
-                )
+        let refresh = async {
+            crate::git_service::with_client(client, async {
+                owner
+                    .refresh_from_watcher_for_request(
+                        &ash_file_watcher::FileWatcherEvent::RescanRequired {
+                            watched_paths: vec![repository.root().to_path_buf()],
+                        },
+                        &token,
+                    )
+                    .await
             })
-        });
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !started.exists() {
-            assert!(Instant::now() < deadline, "background scan did not start");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(
-            matches!(owner.operation.try_lock(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-        let (sent, received) = std::sync::mpsc::channel();
-        let reader = Arc::clone(&owner);
-        let file = scope.spawn(move || {
-            let result = reader.change_file(
+            .await
+        };
+        let (refresh, contents) = tokio::join!(refresh, async {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !started.exists() {
+                assert!(Instant::now() < deadline, "background scan did not start");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(
+                matches!(owner.operation.try_lock(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+            );
+            let read = owner.change_file(
                 Path::new("tracked.txt"),
                 ash_app_server_protocol::protocol::git::GitChangeFileComparisonDto::Unstaged,
             );
-            sent.send(result).unwrap();
+            tokio::pin!(read);
+            let early = tokio::time::timeout(Duration::from_secs(2), &mut read).await;
+            std::fs::write(&release.0, "release").unwrap();
+            early
+                .expect("file read must complete during the scan")
+                .unwrap()
         });
-        let result = received.recv_timeout(Duration::from_secs(2));
-        std::fs::write(&release.0, "release").unwrap();
-        refresh.join().unwrap().unwrap();
-        file.join().unwrap();
-        let contents = result
-            .expect("read-only file RPC queued behind background scan")
-            .unwrap();
+        refresh.unwrap();
         assert!(
             matches!(contents.original, ash_app_server_protocol::protocol::git::GitCommitFileContentDto::Text { text } if text == "index baseline\n")
         );
         assert!(
             matches!(contents.modified, ash_app_server_protocol::protocol::git::GitCommitFileContentDto::Text { text } if text == "working contents\n")
         );
-    });
+    };
 }
 
-#[test]
-fn watcher_config_sources_and_rescans_refresh_refs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watcher_config_sources_and_rescans_refresh_refs() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.write(
@@ -1754,10 +1951,16 @@ fn watcher_config_sources_and_rescans_refresh_refs() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     queue.drain();
-    let owner = runtime.repository(None).unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
 
     // Included config can live inside the worktree, but changing it invalidates
@@ -1773,6 +1976,7 @@ fn watcher_config_sources_and_rescans_refresh_refs() {
             },
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(queue.drain().len(), 1);
     assert_eq!(
@@ -1796,6 +2000,7 @@ fn watcher_config_sources_and_rescans_refresh_refs() {
             },
             &token,
         )
+        .await
         .unwrap();
     assert_eq!(queue.drain().len(), 1);
     let state = owner.state.lock().unwrap();
@@ -1807,8 +2012,9 @@ fn watcher_config_sources_and_rescans_refresh_refs() {
 }
 
 #[cfg(unix)]
-#[test]
-fn staged_read_does_not_use_a_rename_mapping_waiting_for_background_publication() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn staged_read_does_not_use_a_rename_mapping_waiting_for_background_publication() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
     struct ReleaseOnDrop(PathBuf);
     impl Drop for ReleaseOnDrop {
@@ -1822,12 +2028,14 @@ fn staged_read_does_not_use_a_rename_mapping_waiting_for_background_publication(
     repository.git(&["commit", "-m", "initial"]);
     repository.git(&["mv", "before.txt", "after.txt"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     // The old resource maps HEAD:before.txt to index:after.txt. A subsequent
     // external commit makes HEAD:after.txt the correct baseline for that path.
     repository.git(&["commit", "-m", "rename"]);
@@ -1848,50 +2056,55 @@ fn staged_read_does_not_use_a_rename_mapping_waiting_for_background_publication(
         ash_git::GitClient::with_executable(executable, ash_git::GitExecutionLimits::default())
             .unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
-    std::thread::scope(|scope| {
+    {
         let _release = ReleaseOnDrop(release.0.clone());
-        let refresh = scope.spawn(|| {
-            crate::git_service::with_client(client, || {
-                owner.refresh_from_watcher_for_request(
-                    &ash_file_watcher::FileWatcherEvent::RescanRequired {
-                        watched_paths: vec![repository.root().to_path_buf()],
-                    },
-                    &token,
-                )
+        let refresh = async {
+            crate::git_service::with_client(client, async {
+                owner
+                    .refresh_from_watcher_for_request(
+                        &ash_file_watcher::FileWatcherEvent::RescanRequired {
+                            watched_paths: vec![repository.root().to_path_buf()],
+                        },
+                        &token,
+                    )
+                    .await
             })
-        });
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !started.exists() {
-            assert!(Instant::now() < deadline, "background scan did not start");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let (sent, received) = std::sync::mpsc::channel();
-        let reader = Arc::clone(&owner);
-        let file = scope.spawn(move || {
-            sent.send(reader.change_file(
+            .await
+        };
+        let (refresh, contents) = tokio::join!(refresh, async {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !started.exists() {
+                assert!(Instant::now() < deadline, "background scan did not start");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let read = owner.change_file(
                 Path::new("after.txt"),
                 ash_app_server_protocol::protocol::git::GitChangeFileComparisonDto::Staged,
-            ))
+            );
+            tokio::pin!(read);
+            let early = tokio::time::timeout(Duration::from_millis(200), &mut read).await;
+            std::fs::write(&release.0, "release").unwrap();
+            match early {
+                Ok(file) => file,
+                Err(_) => tokio::time::timeout(Duration::from_secs(2), read)
+                    .await
+                    .unwrap(),
+            }
             .unwrap()
         });
-        let early = received.recv_timeout(Duration::from_millis(200));
-        std::fs::write(&release.0, "release").unwrap();
-        refresh.join().unwrap().unwrap();
-        file.join().unwrap();
-        let contents = early
-            .unwrap_or_else(|_| received.recv_timeout(Duration::from_secs(2)).unwrap())
-            .unwrap();
+        refresh.unwrap();
         assert!(
             matches!(contents.original, ash_app_server_protocol::protocol::git::GitCommitFileContentDto::Text { text } if text == "base\n")
         );
         assert!(
             matches!(contents.modified, ash_app_server_protocol::protocol::git::GitCommitFileContentDto::Text { text } if text == "fresh index\n")
         );
-    });
+    };
 }
 
-#[test]
-fn unchanged_watcher_refresh_keeps_graph_cursor_alive() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unchanged_watcher_refresh_keeps_graph_cursor_alive() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -1900,28 +2113,38 @@ fn unchanged_watcher_refresh_keeps_graph_cursor_alive() {
     repository.git(&["add", "tracked.txt"]);
     repository.git(&["commit", "-m", "updated"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
 
     let first_page = runtime
         .graph(1, std::num::NonZeroUsize::new(1).unwrap(), None)
+        .await
         .unwrap();
     let cursor = first_page.next_cursor.expect("graph continuation cursor");
 
-    runtime.repository(None).unwrap().refresh_from_watcher();
+    runtime
+        .repository(None)
+        .await
+        .unwrap()
+        .refresh_from_watcher()
+        .await;
 
     let final_page = runtime
         .graph(1, std::num::NonZeroUsize::new(1).unwrap(), Some(&cursor))
+        .await
         .unwrap();
     assert_eq!(final_page.commits.len(), 1);
     assert!(!final_page.has_more);
 }
 
-#[test]
-fn worktree_and_index_changes_preserve_history_revision_and_graph_cursor() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worktree_and_index_changes_preserve_history_revision_and_graph_cursor() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for message in ["first", "second", "third", "fourth"] {
         repository.write("tracked.txt", message);
@@ -1931,19 +2154,29 @@ fn worktree_and_index_changes_preserve_history_revision_and_graph_cursor() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     queue.drain();
     let limit = std::num::NonZeroUsize::new(1).unwrap();
-    let mut page = runtime.graph(1, limit, None).unwrap();
+    let mut page = runtime.graph(1, limit, None).await.unwrap();
     let mut previous = initial.clone();
     repository.write("tracked.txt", "worktree edit\n");
     for mutation in 0..3 {
         let status = match mutation {
-            0 => runtime.status().unwrap(),
-            1 => runtime.stage(vec![PathBuf::from("tracked.txt")]).unwrap(),
+            0 => runtime.status().await.unwrap(),
+            1 => runtime
+                .stage(vec![PathBuf::from("tracked.txt")])
+                .await
+                .unwrap(),
             2 => runtime
                 .unstage_for(None, vec![PathBuf::from("tracked.txt")])
+                .await
                 .unwrap(),
             _ => unreachable!(),
         };
@@ -1957,48 +2190,70 @@ fn worktree_and_index_changes_preserve_history_revision_and_graph_cursor() {
             initial.history_revision
         );
         let cursor = page.next_cursor.unwrap();
-        page = runtime.graph(1, limit, Some(&cursor)).unwrap();
+        page = runtime.graph(1, limit, Some(&cursor)).await.unwrap();
         previous = status;
     }
     assert!(!page.has_more);
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     let fetched = runtime
         .fetch(&ash_async_utils::CancellationSource::new().token())
+        .await
         .unwrap();
     assert_eq!(fetched.history_revision, initial.history_revision);
-    assert!(runtime.graph(1, limit, Some(&cursor)).is_ok());
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
-    runtime.stage(vec![PathBuf::from("tracked.txt")]).unwrap();
+    assert!(runtime.graph(1, limit, Some(&cursor)).await.is_ok());
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
+    runtime
+        .stage(vec![PathBuf::from("tracked.txt")])
+        .await
+        .unwrap();
     repository.git(&["config", "user.name", ""]);
     repository.git(&["config", "user.email", ""]);
     assert!(
         runtime
             .commit_for(None, GitCommitRequest::new("failed".into()).unwrap())
+            .await
             .is_err()
     );
     assert_eq!(
-        runtime.status().unwrap().history_revision,
+        runtime.status().await.unwrap().history_revision,
         initial.history_revision
     );
     assert!(
-        runtime.graph(1, limit, Some(&cursor)).is_ok(),
+        runtime.graph(1, limit, Some(&cursor)).await.is_ok(),
         "A failed commit that only staged files preserves history"
     );
     repository.git(&["config", "user.name", "History Test"]);
     repository.git(&["config", "user.email", "history@example.invalid"]);
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     let committed = runtime
         .commit_for(None, GitCommitRequest::new("fifth".into()).unwrap())
+        .await
         .unwrap();
     assert!(committed.status.history_revision > initial.history_revision);
     assert!(matches!(
-        runtime.graph(1, limit, Some(&cursor)),
+        runtime.graph(1, limit, Some(&cursor)).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
 }
 
-#[test]
-fn status_publications_capture_upstream_commits_and_preserve_missing_refs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_publications_capture_upstream_commits_and_preserve_missing_refs() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("file.txt", "first\n");
     repository.git(&["add", "."]);
@@ -2011,9 +2266,11 @@ fn status_publications_capture_upstream_commits_and_preserve_missing_refs() {
     repository.git(&["update-ref", "refs/remotes/origin/main", &base]);
     repository.git(&["branch", "--set-upstream-to=origin/main", "main"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let mut previous_revision = 0;
     for expected in [Some(base.as_str()), Some(tip.as_str()), None] {
@@ -2022,7 +2279,7 @@ fn status_publications_capture_upstream_commits_and_preserve_missing_refs() {
         } else {
             repository.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
         }
-        let status = runtime.status().unwrap();
+        let status = runtime.status().await.unwrap();
         let ash_app_server_protocol::protocol::git::GitHeadDto::Branch {
             upstream: Some(upstream),
             ..
@@ -2036,8 +2293,9 @@ fn status_publications_capture_upstream_commits_and_preserve_missing_refs() {
     }
 }
 
-#[test]
-fn history_refresh_reads_metadata_without_scanning_or_replacing_working_tree_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn history_refresh_reads_metadata_without_scanning_or_replacing_working_tree_state() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for message in ["first", "second"] {
         repository.write("file.txt", message);
@@ -2048,18 +2306,26 @@ fn history_refresh_reads_metadata_without_scanning_or_replacing_working_tree_sta
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     queue.drain();
     repository.write("new.txt", "not scanned by history\n");
     repository.git(&["tag", "new-label", "HEAD"]);
-    let ((refs, graph), timings) = crate::git_service::with_process_timings(|| {
-        let refs = runtime.history_refs_for(None).unwrap();
+    let ((refs, graph), timings) = crate::git_service::observe_request(async {
+        let refs = runtime.history_refs_for(None).await.unwrap();
         let graph = runtime
             .graph(1, std::num::NonZeroUsize::new(1).unwrap(), None)
+            .await
             .unwrap();
         (refs, graph)
-    });
+    })
+    .await;
     assert_eq!(
         refs.status.changes, initial.changes,
         "History preserves the last authoritative path snapshot"
@@ -2098,7 +2364,7 @@ fn history_refresh_reads_metadata_without_scanning_or_replacing_working_tree_sta
         1,
         "Reference changes still notify other history consumers"
     );
-    let updated = runtime.status().unwrap();
+    let updated = runtime.status().await.unwrap();
     assert!(
         updated
             .changes
@@ -2106,14 +2372,16 @@ fn history_refresh_reads_metadata_without_scanning_or_replacing_working_tree_sta
             .any(|change| change.path == "new.txt")
     );
     queue.drain();
-    let ((refs, _), timings) = crate::git_service::with_process_timings(|| {
+    let ((refs, _), timings) = crate::git_service::observe_request(async {
         (
-            runtime.history_refs_for(None).unwrap(),
+            runtime.history_refs_for(None).await.unwrap(),
             runtime
                 .graph(1, std::num::NonZeroUsize::new(1).unwrap(), None)
+                .await
                 .unwrap(),
         )
-    });
+    })
+    .await;
     assert_eq!(refs.status, updated);
     assert!(
         queue.drain().is_empty(),
@@ -2128,8 +2396,9 @@ fn history_refresh_reads_metadata_without_scanning_or_replacing_working_tree_sta
     );
 }
 
-#[test]
-fn new_graph_observes_external_changes_before_a_late_watcher_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_graph_observes_external_changes_before_a_late_watcher_refresh() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for message in ["first", "second"] {
         repository.write("file.txt", message);
@@ -2143,11 +2412,13 @@ fn new_graph_observes_external_changes_before_a_late_watcher_refresh() {
         "https://github.com/example/old.git",
     ]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
 
     // The graph request reaches the backend before the remote edit's watcher event.
     repository.git(&[
@@ -2157,15 +2428,20 @@ fn new_graph_observes_external_changes_before_a_late_watcher_refresh() {
         "https://github.com/example/new.git",
     ]);
     let limit = std::num::NonZeroUsize::new(1).unwrap();
-    let first_page = runtime.graph(1, limit, None).unwrap();
+    let first_page = runtime.graph(1, limit, None).await.unwrap();
     assert_eq!(
         first_page.remotes[0].identity.as_ref().unwrap().repository,
         "new"
     );
     let cursor = first_page.next_cursor.unwrap();
-    runtime.repository(None).unwrap().refresh_from_watcher();
+    runtime
+        .repository(None)
+        .await
+        .unwrap()
+        .refresh_from_watcher()
+        .await;
 
-    let final_page = runtime.graph(1, limit, Some(&cursor)).unwrap();
+    let final_page = runtime.graph(1, limit, Some(&cursor)).await.unwrap();
     assert_eq!(final_page.commits.len(), 1);
     assert_ne!(
         first_page.commits[0].object_id,
@@ -2175,8 +2451,9 @@ fn new_graph_observes_external_changes_before_a_late_watcher_refresh() {
     assert!(final_page.next_cursor.is_none());
 }
 
-#[test]
-fn external_ref_and_remote_changes_publish_without_head_or_file_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn external_ref_and_remote_changes_publish_without_head_or_file_changes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for message in ["first", "second"] {
         repository.write("file.txt", message);
@@ -2188,8 +2465,14 @@ fn external_ref_and_remote_changes_publish_without_head_or_file_changes() {
     let second = NotificationQueue::default();
     broker.register(1, false, &first);
     broker.register(2, false, &second);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.status().await.unwrap();
     first.drain();
     second.drain();
     let limit = std::num::NonZeroUsize::new(1).unwrap();
@@ -2209,9 +2492,14 @@ fn external_ref_and_remote_changes_publish_without_head_or_file_changes() {
         &["update-ref", "-d", "refs/remotes/origin/topic"],
     ];
     for (index, command) in commands.iter().enumerate() {
-        let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+        let cursor = runtime
+            .graph(1, limit, None)
+            .await
+            .unwrap()
+            .next_cursor
+            .unwrap();
         repository.git(command);
-        let status = runtime.status().unwrap();
+        let status = runtime.status().await.unwrap();
         assert_eq!(status.head, initial.head);
         assert_eq!(status.changes, initial.changes);
         assert_eq!(status.revision, initial.revision + index as u64 + 1);
@@ -2222,22 +2510,28 @@ fn external_ref_and_remote_changes_publish_without_head_or_file_changes() {
         let notifications = first.drain();
         assert_eq!(notifications, second.drain());
         assert_eq!(notifications.len(), 1);
-        let next = runtime.graph(1, limit, Some(&cursor)).unwrap();
+        let next = runtime.graph(1, limit, Some(&cursor)).await.unwrap();
         assert_eq!(
             next.graph_revision, 1,
             "Label and remote metadata changes preserve the traversal"
         );
     }
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     repository.git(&["pack-refs", "--all", "--prune"]);
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
     assert!(first.drain().is_empty());
     assert!(second.drain().is_empty());
-    assert!(runtime.graph(1, limit, Some(&cursor)).is_ok());
+    assert!(runtime.graph(1, limit, Some(&cursor)).await.is_ok());
 }
 
-#[test]
-fn default_reference_changes_publish_without_changing_head_or_traversal() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn default_reference_changes_publish_without_changing_head_or_traversal() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("file.txt", "base");
     repository.git(&["add", "."]);
@@ -2253,8 +2547,14 @@ fn default_reference_changes_publish_without_changing_head_or_traversal() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let initial = runtime.history_refs_for(None).unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let initial = runtime.history_refs_for(None).await.unwrap();
     assert!(initial.base_reference.is_none());
     queue.drain();
     for name in ["main", "release"] {
@@ -2263,7 +2563,7 @@ fn default_reference_changes_publish_without_changing_head_or_traversal() {
             "refs/remotes/origin/HEAD",
             &format!("refs/remotes/origin/{name}"),
         ]);
-        let refs = runtime.history_refs_for(None).unwrap();
+        let refs = runtime.history_refs_for(None).await.unwrap();
         assert_eq!(refs.status.head, initial.status.head);
         assert_eq!(refs.graph_revision, initial.graph_revision);
         assert_eq!(refs.base_reference.unwrap().name, format!("origin/{name}"));
@@ -2273,6 +2573,7 @@ fn default_reference_changes_publish_without_changing_head_or_traversal() {
     assert!(
         runtime
             .history_refs_for(None)
+            .await
             .unwrap()
             .base_reference
             .is_none()
@@ -2280,8 +2581,9 @@ fn default_reference_changes_publish_without_changing_head_or_traversal() {
     assert_eq!(queue.drain().len(), 1);
 }
 
-#[test]
-fn ref_snapshots_preserve_ancestor_labels_but_invalidate_added_and_removed_histories() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ref_snapshots_preserve_ancestor_labels_but_invalidate_added_and_removed_histories() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for value in ["first", "second", "third"] {
         repository.write("tracked.txt", value);
@@ -2289,14 +2591,16 @@ fn ref_snapshots_preserve_ancestor_labels_but_invalidate_added_and_removed_histo
         repository.git(&["commit", "-m", value]);
     }
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let limit = std::num::NonZeroUsize::new(1).unwrap();
-    let first = runtime.graph(1, limit, None).unwrap();
+    let first = runtime.graph(1, limit, None).await.unwrap();
     let cursor = first.next_cursor.as_deref().unwrap();
-    let original_head = runtime.status().unwrap().head;
+    let original_head = runtime.status().await.unwrap().head;
     for command in [
         &["tag", "label", "HEAD~1"][..],
         &["branch", "ancestor", "HEAD~2"][..],
@@ -2305,46 +2609,58 @@ fn ref_snapshots_preserve_ancestor_labels_but_invalidate_added_and_removed_histo
         &["branch", "-D", "ancestor"][..],
     ] {
         repository.git(command);
-        let refs = runtime.history_refs_for(None).unwrap();
+        let refs = runtime.history_refs_for(None).await.unwrap();
         assert_eq!(refs.graph_revision, first.graph_revision);
         assert_eq!(refs.status.head, original_head);
     }
     assert_eq!(
-        runtime.graph(1, limit, Some(cursor)).unwrap().commits[0].subject,
+        runtime.graph(1, limit, Some(cursor)).await.unwrap().commits[0].subject,
         "second"
     );
     assert_eq!(
-        runtime.graph(1, limit, Some(cursor)).unwrap().commits[0].subject,
+        runtime.graph(1, limit, Some(cursor)).await.unwrap().commits[0].subject,
         "first"
     );
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     let separate = repository.git_output(&["commit-tree", "HEAD^{tree}", "-m", "separate history"]);
     repository.git(&["update-ref", "refs/heads/separate", &separate]);
-    let added = runtime.history_refs_for(None).unwrap();
+    let added = runtime.history_refs_for(None).await.unwrap();
     assert!(added.graph_revision > first.graph_revision);
     assert_eq!(added.status.head, original_head);
     assert!(matches!(
-        runtime.graph(1, limit, Some(&cursor)),
+        runtime.graph(1, limit, Some(&cursor)).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
     let all = runtime
         .graph(1, std::num::NonZeroUsize::new(10).unwrap(), None)
+        .await
         .unwrap();
     assert!(
         all.commits
             .iter()
             .any(|commit| commit.object_id == separate)
     );
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     repository.git(&["branch", "-D", "separate"]);
-    let removed = runtime.history_refs_for(None).unwrap();
+    let removed = runtime.history_refs_for(None).await.unwrap();
     assert!(removed.graph_revision > added.graph_revision);
     assert!(matches!(
-        runtime.graph(1, limit, Some(&cursor)),
+        runtime.graph(1, limit, Some(&cursor)).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
     let all = runtime
         .graph(1, std::num::NonZeroUsize::new(10).unwrap(), None)
+        .await
         .unwrap();
     assert_eq!(
         all.commits
@@ -2355,8 +2671,9 @@ fn ref_snapshots_preserve_ancestor_labels_but_invalidate_added_and_removed_histo
     );
 }
 
-#[test]
-fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for index in 0..8 {
         repository.write("tracked.txt", &format!("{index}\n"));
@@ -2369,13 +2686,15 @@ fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
     repository.git(&["branch", "same-tip", &tip]);
     repository.git(&["branch", "ancestor", &ancestor]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let limit = std::num::NonZeroUsize::new(1).unwrap();
-    let initial = runtime.graph(1, limit, None).unwrap();
-    let mut previous = runtime.status().unwrap();
+    let initial = runtime.graph(1, limit, None).await.unwrap();
+    let mut previous = runtime.status().await.unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
     for (index, expected_name, expected_id) in [
         (0, Some("same-tip"), &tip),
@@ -2387,10 +2706,15 @@ fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
         (6, Some("main"), &ancestor),
         (7, Some("main"), &tip),
     ] {
-        let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+        let cursor = runtime
+            .graph(1, limit, None)
+            .await
+            .unwrap()
+            .next_cursor
+            .unwrap();
         let status = match index {
-            0 => runtime.switch_branch("same-tip").unwrap(),
-            1 => runtime.switch_branch("ancestor").unwrap(),
+            0 => runtime.switch_branch("same-tip").await.unwrap(),
+            1 => runtime.switch_branch("ancestor").await.unwrap(),
             2 => {
                 runtime
                     .command_for(
@@ -2400,21 +2724,22 @@ fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
                         },
                         &cancellation.token(),
                     )
+                    .await
                     .unwrap()
                     .0
             }
-            3 => runtime.switch_branch("main").unwrap(),
+            3 => runtime.switch_branch("main").await.unwrap(),
             4 | 6 => {
                 repository.git(&[
                     "reset",
                     if index == 4 { "--soft" } else { "--mixed" },
                     &ancestor,
                 ]);
-                runtime.status().unwrap()
+                runtime.status().await.unwrap()
             }
             5 | 7 => {
                 repository.git(&["reset", "--hard", &tip]);
-                runtime.status().unwrap()
+                runtime.status().await.unwrap()
             }
             _ => unreachable!(),
         };
@@ -2432,7 +2757,7 @@ fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
             }
             head => panic!("unexpected HEAD: {head:?}"),
         }
-        let refs = runtime.history_refs_for(None).unwrap();
+        let refs = runtime.history_refs_for(None).await.unwrap();
         assert_eq!(refs.graph_revision, initial.graph_revision);
         let current = refs
             .branches
@@ -2445,6 +2770,7 @@ fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
         }
         let rest = runtime
             .graph(1, std::num::NonZeroUsize::new(20).unwrap(), Some(&cursor))
+            .await
             .unwrap();
         assert_eq!(rest.graph_revision, initial.graph_revision);
         assert_eq!(rest.history_revision, status.history_revision);
@@ -2466,38 +2792,55 @@ fn head_moves_with_retained_history_update_metadata_without_retiring_cursors() {
         assert!(!rest.has_more);
         previous = status;
     }
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     let amended = runtime
         .commit_for(
             None,
             GitCommitRequest::new("amended tip".into()).unwrap().amend(),
         )
+        .await
         .unwrap();
-    let refs = runtime.history_refs_for(None).unwrap();
+    let refs = runtime.history_refs_for(None).await.unwrap();
     assert!(refs.graph_revision > initial.graph_revision);
     assert!(matches!(
-        runtime.graph(1, limit, Some(&cursor)),
+        runtime.graph(1, limit, Some(&cursor)).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
     repository.git(&["tag", "retained-amend", &amended.object_id]);
-    let retained = runtime.history_refs_for(None).unwrap();
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    let retained = runtime.history_refs_for(None).await.unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     repository.git(&["reset", "--hard", &tip]);
-    let reset = runtime.history_refs_for(None).unwrap();
+    let reset = runtime.history_refs_for(None).await.unwrap();
     assert_eq!(reset.graph_revision, retained.graph_revision);
-    assert!(runtime.graph(1, limit, Some(&cursor)).is_ok());
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    assert!(runtime.graph(1, limit, Some(&cursor)).await.is_ok());
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     repository.git(&["tag", "-d", "retained-amend"]);
-    let removed = runtime.history_refs_for(None).unwrap();
+    let removed = runtime.history_refs_for(None).await.unwrap();
     assert!(removed.graph_revision > reset.graph_revision);
     assert!(matches!(
-        runtime.graph(1, limit, Some(&cursor)),
+        runtime.graph(1, limit, Some(&cursor)).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
 }
 
-#[test]
-fn fetch_then_pull_reuses_fetched_history_and_ref_only_fetch_preserves_cursors() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fetch_then_pull_reuses_fetched_history_and_ref_only_fetch_preserves_cursors() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let source = TestRepository::init();
     for message in ["first", "second"] {
         source.write("tracked.txt", message);
@@ -2510,34 +2853,41 @@ fn fetch_then_pull_reuses_fetched_history_and_ref_only_fetch_preserves_cursors()
     consumer.git(&["fetch", "origin"]);
     consumer.git(&["switch", "-C", "main", "--track", "origin/main"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(consumer.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let limit = std::num::NonZeroUsize::new(1).unwrap();
-    let initial = runtime.graph(1, limit, None).unwrap();
+    let initial = runtime.graph(1, limit, None).await.unwrap();
     let cursor = initial.next_cursor.as_deref().unwrap();
-    let status = runtime.status().unwrap();
+    let status = runtime.status().await.unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let noop = runtime.fetch(&cancellation.token()).unwrap();
+    let noop = runtime.fetch(&cancellation.token()).await.unwrap();
     assert_eq!(noop.history_revision, status.history_revision);
-    assert!(runtime.graph(1, limit, Some(cursor)).is_ok());
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
+    assert!(runtime.graph(1, limit, Some(cursor)).await.is_ok());
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
     source.write("tracked.txt", "third");
     source.git(&["add", "."]);
     source.git(&["commit", "-m", "third"]);
     let third = source.git_output(&["rev-parse", "HEAD"]);
-    let fetched = runtime.fetch(&cancellation.token()).unwrap();
+    let fetched = runtime.fetch(&cancellation.token()).await.unwrap();
     assert!(fetched.history_revision > status.history_revision);
     assert!(
         !fetched.history_change_silent,
         "Explicit fetch is an active history update"
     );
     assert!(matches!(
-        runtime.graph(1, limit, Some(&cursor)),
+        runtime.graph(1, limit, Some(&cursor)).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
-    let page = runtime.graph(1, limit, None).unwrap();
+    let page = runtime.graph(1, limit, None).await.unwrap();
     assert_eq!(page.commits[0].object_id, third);
     let pulled = runtime
         .pull_for(
@@ -2545,12 +2895,14 @@ fn fetch_then_pull_reuses_fetched_history_and_ref_only_fetch_preserves_cursors()
             ash_git::GitPullMode::Configured,
             &cancellation.token(),
         )
+        .await
         .unwrap();
     assert_ne!(pulled.head, fetched.head);
-    let refs = runtime.history_refs_for(None).unwrap();
+    let refs = runtime.history_refs_for(None).await.unwrap();
     assert_eq!(refs.graph_revision, page.graph_revision);
     let rest = runtime
         .graph(1, limit, page.next_cursor.as_deref())
+        .await
         .unwrap();
     assert_eq!(rest.commits[0].object_id, second);
     assert_eq!(rest.history_revision, pulled.history_revision);
@@ -2562,15 +2914,21 @@ fn fetch_then_pull_reuses_fetched_history_and_ref_only_fetch_preserves_cursors()
     );
     // A forced remote rewind changes labels and ahead/behind, but local HEAD retains its commits.
     source.git(&["reset", "--hard", &second]);
-    let cursor = runtime.graph(1, limit, None).unwrap().next_cursor.unwrap();
-    let rewound = runtime.fetch(&cancellation.token()).unwrap();
+    let cursor = runtime
+        .graph(1, limit, None)
+        .await
+        .unwrap()
+        .next_cursor
+        .unwrap();
+    let rewound = runtime.fetch(&cancellation.token()).await.unwrap();
     assert!(rewound.history_revision > pulled.history_revision);
     assert_eq!(
-        runtime.history_refs_for(None).unwrap().graph_revision,
+        runtime.history_refs_for(None).await.unwrap().graph_revision,
         page.graph_revision
     );
     let rest = runtime
         .graph(1, std::num::NonZeroUsize::new(10).unwrap(), Some(&cursor))
+        .await
         .unwrap();
     assert_eq!(
         rest.commits
@@ -2586,8 +2944,9 @@ fn fetch_then_pull_reuses_fetched_history_and_ref_only_fetch_preserves_cursors()
     );
 }
 
-#[test]
-fn discovery_watches_empty_dirs_and_preserves_existing_repository_owners() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_watches_empty_dirs_and_preserves_existing_repository_owners() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     std::fs::remove_dir_all(repository.root().join(".git")).unwrap();
     let broker = Arc::new(UpdateBroker::default());
@@ -2595,13 +2954,19 @@ fn discovery_watches_empty_dirs_and_preserves_existing_repository_owners() {
     let second = NotificationQueue::default();
     broker.register(1, false, &first);
     broker.register(2, false, &second);
-    let runtime = GitRuntime::new(inspection_authorization(repository.root()), broker).unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        inspection_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
     assert!(runtime.repositories().repositories.is_empty());
     let watcher = runtime.start_watching(None, vec![watch_authorization(repository.root())]);
     repository.git(&["init", "-b", "main"]);
     await_repository_count(&runtime, 1);
-    let owner = runtime.repository(None).unwrap();
-    let status = owner.status().unwrap();
+    let owner = runtime.repository(None).await.unwrap();
+    let status = owner.status().await.unwrap();
     assert!(
         first
             .drain()
@@ -2617,13 +2982,16 @@ fn discovery_watches_empty_dirs_and_preserves_existing_repository_owners() {
     std::fs::create_dir(repository.root().join("nested")).unwrap();
     repository.git_at("nested", &["init", "-b", "nested"]);
     await_repository_count(&runtime, 2);
-    assert!(Arc::ptr_eq(&owner, &runtime.repository(None).unwrap()));
+    assert!(Arc::ptr_eq(
+        &owner,
+        &runtime.repository(None).await.unwrap()
+    ));
     assert_eq!(
-        owner.status().unwrap().stream_instance_id,
+        owner.status().await.unwrap().stream_instance_id,
         status.stream_instance_id
     );
     assert!(matches!(
-        runtime.create_branch_for(None, "denied"),
+        runtime.create_branch_for(None, "denied").await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Permission
         ))
@@ -2653,7 +3021,7 @@ fn discovery_watches_empty_dirs_and_preserves_existing_repository_owners() {
     await_repository_count(&runtime, 0);
     repository.git(&["init", "-b", "recreated"]);
     await_repository_count(&runtime, 1);
-    let recreated = runtime.status().unwrap();
+    let recreated = runtime.status().await.unwrap();
     assert_eq!(recreated.repository_id, status.repository_id);
     assert_ne!(recreated.stream_instance_id, status.stream_instance_id);
     drop(watcher);
@@ -2686,8 +3054,9 @@ fn await_directory_change(change: impl Fn() -> std::io::Result<()>) {
     }
 }
 
-#[test]
-fn discovery_skips_deep_worktrees_but_accepts_them_when_opened_directly() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_skips_deep_worktrees_but_accepts_them_when_opened_directly() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -2703,9 +3072,11 @@ fn discovery_skips_deep_worktrees_but_accepts_them_when_opened_directly() {
     ]);
 
     let runtime = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     assert_eq!(
         runtime
@@ -2718,23 +3089,26 @@ fn discovery_skips_deep_worktrees_but_accepts_them_when_opened_directly() {
     );
 
     let worktree = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(&repository.root().join(worktree_path)),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     assert_eq!(worktree.repositories().repositories.len(), 1);
     assert_eq!(
-        runtime.common_dir_for(None).unwrap(),
-        worktree.common_dir_for(None).unwrap()
+        runtime.common_dir_for(None).await.unwrap(),
+        worktree.common_dir_for(None).await.unwrap()
     );
     assert!(matches!(
-        worktree.status().unwrap().head,
+        worktree.status().await.unwrap().head,
         ash_app_server_protocol::protocol::git::GitHeadDto::Branch { name, .. } if name == "review"
     ));
 }
 
-#[test]
-fn enabling_worktree_discovery_wakes_idle_watchers_without_another_directory_event() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enabling_worktree_discovery_wakes_idle_watchers_without_another_directory_event() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "."]);
@@ -2743,7 +3117,13 @@ fn enabling_worktree_discovery_wakes_idle_watchers_without_another_directory_eve
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(inspection_authorization(repository.root()), broker).unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        inspection_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
     assert_eq!(runtime.repositories().repositories.len(), 1);
     let watcher = runtime.start_watching(None, vec![watch_authorization(repository.root())]);
     let detected = runtime
@@ -2754,13 +3134,14 @@ fn enabling_worktree_discovery_wakes_idle_watchers_without_another_directory_eve
                 ..Default::default()
             }]),
         )
+        .await
         .unwrap();
     let linked = detected
         .repositories
         .iter()
         .find(|repository| repository.path == "linked")
         .unwrap();
-    let owner = runtime.repository(Some(&linked.id)).unwrap();
+    let owner = runtime.repository(Some(&linked.id)).await.unwrap();
     // Starting the newly admitted watcher publishes its first authoritative state.
     // No directory creation or metadata change occurs after updating the policy.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -2804,8 +3185,9 @@ fn enabling_worktree_discovery_wakes_idle_watchers_without_another_directory_eve
     drop(watcher);
 }
 
-#[test]
-fn runtime_discovers_nested_repositories_and_routes_operations_by_repository_id() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_discovers_nested_repositories_and_routes_operations_by_repository_id() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write(".gitignore", "nested/\n");
     repository.write("root.txt", "root before\n");
@@ -2823,9 +3205,11 @@ fn runtime_discovers_nested_repositories_and_routes_operations_by_repository_id(
     repository.write("root.txt", "root after\n");
     repository.write("nested/nested.txt", "nested after\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let descriptors = runtime.repositories().repositories;
 
@@ -2850,16 +3234,16 @@ fn runtime_discovers_nested_repositories_and_routes_operations_by_repository_id(
         .clone();
 
     assert_eq!(
-        runtime.common_dir_for(None).unwrap(),
-        runtime.common_dir_for(Some(&root_id)).unwrap()
+        runtime.common_dir_for(None).await.unwrap(),
+        runtime.common_dir_for(Some(&root_id)).await.unwrap()
     );
     assert_ne!(
-        runtime.common_dir_for(Some(&root_id)).unwrap(),
-        runtime.common_dir_for(Some(&nested_id)).unwrap()
+        runtime.common_dir_for(Some(&root_id)).await.unwrap(),
+        runtime.common_dir_for(Some(&nested_id)).await.unwrap()
     );
 
-    let root_status = runtime.status_for(Some(&root_id)).unwrap();
-    let nested_status = runtime.status_for(Some(&nested_id)).unwrap();
+    let root_status = runtime.status_for(Some(&root_id)).await.unwrap();
+    let nested_status = runtime.status_for(Some(&nested_id)).await.unwrap();
     assert_eq!(root_status.repository_id, root_id);
     assert_eq!(nested_status.repository_id, nested_id);
     assert_eq!(root_status.changes.len(), 1);
@@ -2869,6 +3253,7 @@ fn runtime_discovers_nested_repositories_and_routes_operations_by_repository_id(
 
     let staged = runtime
         .stage_for(Some(&nested_id), vec![PathBuf::from("nested.txt")])
+        .await
         .unwrap();
     assert_eq!(staged.repository_id, nested_id);
     assert_ne!(
@@ -2876,13 +3261,14 @@ fn runtime_discovers_nested_repositories_and_routes_operations_by_repository_id(
         staged.changes[0].worktree_status
     );
     assert!(matches!(
-        runtime.status_for(Some("repo_missing")),
+        runtime.status_for(Some("repo_missing")).await,
         Err(super::GitRuntimeError::RepositoryNotFound)
     ));
 }
 
-#[test]
-fn worktrees_share_the_repository_admission_identity() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worktrees_share_the_repository_admission_identity() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial\n");
     repository.git(&["add", "tracked.txt"]);
@@ -2895,23 +3281,28 @@ fn worktrees_share_the_repository_admission_identity() {
         worktree.path().to_str().unwrap(),
     ]);
     let main = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let linked = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(worktree.path()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     assert_eq!(
-        main.common_dir_for(None).unwrap(),
-        linked.common_dir_for(None).unwrap()
+        main.common_dir_for(None).await.unwrap(),
+        linked.common_dir_for(None).await.unwrap()
     );
 }
 
-#[test]
-fn runtime_projects_text_diffs_and_switches_only_existing_local_branches() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_projects_text_diffs_and_switches_only_existing_local_branches() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "before\n");
     repository.git(&["add", "tracked.txt"]);
@@ -2927,12 +3318,14 @@ fn runtime_projects_text_diffs_and_switches_only_existing_local_branches() {
     repository.git(&["update-ref", "refs/remotes/origin/main", &head]);
     repository.write("tracked.txt", "after\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
 
-    let projection = runtime.text_diff().unwrap();
+    let projection = runtime.text_diff().await.unwrap();
 
     assert_eq!(projection.status.changes.len(), 1);
     assert_eq!(projection.diffs.len(), 1);
@@ -2940,17 +3333,17 @@ fn runtime_projects_text_diffs_and_switches_only_existing_local_branches() {
     assert_eq!(projection.diffs[0].original, "before\n");
     assert_eq!(projection.diffs[0].modified, "after\n");
     assert_eq!(projection.statistics.files, 1);
-    let summary = runtime.text_diff_summary_for(None).unwrap();
+    let summary = runtime.text_diff_summary_for(None).await.unwrap();
     assert!(summary.diffs.is_empty());
     assert_eq!(summary.statistics, projection.statistics);
     assert_eq!(summary.status.changes, projection.status.changes);
 
-    let history = runtime.recent_commits().unwrap();
+    let history = runtime.recent_commits().await.unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].subject, "initial");
     assert_eq!(history[0].object_id.len(), 40);
     assert!(history[0].parent_object_ids.is_empty());
-    let branches = runtime.local_branches().unwrap();
+    let branches = runtime.local_branches().await.unwrap();
     assert!(
         branches
             .iter()
@@ -2963,6 +3356,7 @@ fn runtime_projects_text_diffs_and_switches_only_existing_local_branches() {
     );
     let graph = runtime
         .graph(1, std::num::NonZeroUsize::new(50).unwrap(), None)
+        .await
         .unwrap();
     assert!(graph.references.iter().any(|reference| {
         reference.name == "origin/main"
@@ -2979,13 +3373,13 @@ fn runtime_projects_text_diffs_and_switches_only_existing_local_branches() {
         ash_app_server_protocol::protocol::git::GitRemoteProviderDto::Github
     );
 
-    let switched = runtime.switch_branch("topic").unwrap();
+    let switched = runtime.switch_branch("topic").await.unwrap();
     assert!(matches!(
         switched.head,
         ash_app_server_protocol::protocol::git::GitHeadDto::Branch { ref name, .. }
             if name == "topic"
     ));
-    assert!(runtime.switch_branch("missing").is_err());
+    assert!(runtime.switch_branch("missing").await.is_err());
 }
 
 struct TestRepository {
@@ -3093,8 +3487,9 @@ fn inspection_authorization(root: &Path) -> Authorization {
     .unwrap()
 }
 
-#[test]
-fn stopping_watchers_cancels_an_active_automatic_fetch_before_joining_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_watchers_cancels_an_active_automatic_fetch_before_joining_refresh() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::io::Read;
     use std::net::TcpListener;
     let repository = TestRepository::init();
@@ -3112,8 +3507,14 @@ fn stopping_watchers_cancels_an_active_automatic_fetch_before_joining_refresh() 
     let broker = Arc::new(UpdateBroker::default());
     let notifications = NotificationQueue::default();
     broker.register(1, false, &notifications);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    runtime.status().await.unwrap();
     notifications.drain();
     repository.write("watcher-ready.txt", "ready\n");
     let watcher = runtime.start_watching(
@@ -3219,11 +3620,12 @@ fn stopping_watchers_cancels_an_active_automatic_fetch_before_joining_refresh() 
             ) => {}
         result => panic!("automatic fetch connection stayed open after cancellation: {result:?}"),
     }
-    assert!(runtime.status().is_ok());
+    assert!(runtime.status().await.is_ok());
 }
 
-#[test]
-fn partially_failed_fetch_invalidates_the_graph_after_a_remote_ref_was_updated() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn partially_failed_fetch_invalidates_the_graph_after_a_remote_ref_was_updated() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_async_utils::CancellationSource;
     let repository = TestRepository::init();
     for value in ["initial", "updated"] {
@@ -3239,34 +3641,41 @@ fn partially_failed_fetch_invalidates_the_graph_after_a_remote_ref_was_updated()
     let missing = repository.root().join("missing-remote");
     repository.git(&["remote", "add", "second", missing.to_str().unwrap()]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
+    runtime.status().await.unwrap();
     let page = runtime
         .graph(1, std::num::NonZeroUsize::new(1).unwrap(), None)
+        .await
         .unwrap();
     let cursor = page.next_cursor.unwrap();
     let cancellation = CancellationSource::new();
-    assert!(runtime.fetch(&cancellation.token()).is_err());
+    assert!(runtime.fetch(&cancellation.token()).await.is_err());
     assert_eq!(
         repository.git_output(&["rev-parse", "refs/remotes/first/main"]),
         remote.git_output(&["rev-parse", "HEAD"])
     );
     assert!(matches!(
-        runtime.graph(1, std::num::NonZeroUsize::new(1).unwrap(), Some(&cursor)),
+        runtime
+            .graph(1, std::num::NonZeroUsize::new(1).unwrap(), Some(&cursor))
+            .await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
     assert!(
         runtime
             .graph(1, std::num::NonZeroUsize::new(10).unwrap(), None)
+            .await
             .is_ok()
     );
 }
 
-#[test]
-fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_read_only() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_read_only() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_async_utils::CancellationSource;
     use ash_git::GitCommand;
     use ash_git::GitCommandOutcome;
@@ -3285,8 +3694,14 @@ fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_
     let second = NotificationQueue::default();
     broker.register(1, false, &first);
     broker.register(2, false, &second);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    runtime.status().await.unwrap();
     first.drain();
     second.drain();
     let token = CancellationSource::new();
@@ -3298,6 +3713,7 @@ fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_
             },
             &token.token(),
         )
+        .await
         .unwrap();
     assert_eq!(outcome, GitCommandOutcome::Conflicted);
     let integration = status.integration.as_ref().unwrap();
@@ -3316,10 +3732,11 @@ fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_
             },
             &token.token(),
         )
+        .await
         .unwrap();
     first.drain();
     second.drain();
-    let before = runtime.status().unwrap();
+    let before = runtime.status().await.unwrap();
     let (after, _) = runtime
         .command_for(
             None,
@@ -3329,26 +3746,31 @@ fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_
             },
             &token.token(),
         )
+        .await
         .unwrap();
     assert_eq!(after.revision, before.revision + 1);
     let updates = first.drain();
     assert_eq!(updates, second.drain());
     assert_eq!(updates.len(), 1);
-    assert_eq!(runtime.catalog_for(None).unwrap().tags[0].0, "review");
+    assert_eq!(runtime.catalog_for(None).await.unwrap().tags[0].0, "review");
     let read_only = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    assert!(read_only.catalog_for(None).is_ok());
+    assert!(read_only.catalog_for(None).await.is_ok());
     assert!(matches!(
-        read_only.command_for(
-            None,
-            &GitCommand::DeleteTag {
-                name: "review".into()
-            },
-            &token.token()
-        ),
+        read_only
+            .command_for(
+                None,
+                &GitCommand::DeleteTag {
+                    name: "review".into()
+                },
+                &token.token()
+            )
+            .await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Permission
         ))
@@ -3356,8 +3778,9 @@ fn repository_intents_publish_conflicts_and_refs_to_every_connection_and_reject_
     assert_eq!(repository.git_output(&["tag", "--list"]), "review");
 }
 
-#[test]
-fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitIntegrationDto;
     use ash_async_utils::CancellationSource;
     use ash_git::GitCommand;
@@ -3391,14 +3814,16 @@ fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
         assert!(!output.status.success());
     };
     start_rebase();
-    let reopen = || {
+    let reopen = async || {
         GitRuntime::new(
+            test_host.handle(),
             mutation_authorization(repository.root()),
             Arc::new(UpdateBroker::default()),
         )
+        .await
         .unwrap()
     };
-    let initial = reopen().status().unwrap();
+    let initial = reopen().await.status().await.unwrap();
     let conflict_count = |status: &ash_app_server_protocol::protocol::git::GitStatusResult| {
         status
             .changes
@@ -3411,7 +3836,7 @@ fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
     repository.git(&["rebase", "--abort"]);
     start_rebase();
 
-    let runtime = reopen();
+    let runtime = reopen().await;
     let token = CancellationSource::new();
     assert!(
         runtime
@@ -3423,21 +3848,22 @@ fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
                 },
                 &token.token(),
             )
+            .await
             .is_err()
     );
-    let initial = runtime.status().unwrap();
+    let initial = runtime.status().await.unwrap();
     let integration = initial.integration.unwrap();
     assert_eq!(integration.operation, GitIntegrationDto::Rebase);
 
     repository.write("one.txt", "resolved one\n");
     repository.git(&["add", "one.txt"]);
-    let runtime = reopen();
-    let partial = runtime.status().unwrap();
+    let runtime = reopen().await;
+    let partial = runtime.status().await.unwrap();
     assert_eq!(conflict_count(&partial), 1);
     assert_eq!(partial.integration.as_ref(), Some(&integration));
     repository.write("two.txt", "resolved two\n");
     repository.git(&["add", "two.txt"]);
-    assert_eq!(conflict_count(&runtime.status().unwrap()), 0);
+    assert_eq!(conflict_count(&runtime.status().await.unwrap()), 0);
     let (finished, outcome) = runtime
         .command_for(
             None,
@@ -3447,6 +3873,7 @@ fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
             },
             &token.token(),
         )
+        .await
         .unwrap();
     assert_eq!(outcome, GitCommandOutcome::Completed);
     assert!(finished.integration.is_none());
@@ -3457,8 +3884,9 @@ fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
     );
 }
 
-#[test]
-fn watched_preview_reuses_status_and_reconciles_external_changes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watched_preview_reuses_status_and_reconciles_external_changes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use super::super::git_previews::GitPreviews;
     use super::super::git_previews::PreviewRead;
     let repository = TestRepository::init();
@@ -3475,10 +3903,14 @@ fn watched_preview_reuses_status_and_reconciles_external_changes() {
     let inspect = grant.authorize(Permission::InspectRepository).unwrap();
     let watch = grant.authorize(Permission::WatchFiles).unwrap();
     let pool = GitPreviews::default();
-    let service =
-        super::GitService::new(inspect.clone(), inspect.dir().canonical_path().to_owned()).unwrap();
+    let service = super::GitService::new(
+        test_host.handle(),
+        inspect.clone(),
+        inspect.dir().canonical_path().to_owned(),
+    )
+    .unwrap();
     let cancellation = ash_async_utils::CancellationSource::new();
-    let read = |observe: bool| {
+    let read = async |observe: bool| {
         PreviewRead::load(
             Some(pool.scope(observe.then(|| watch.clone()), None, None)),
             &service,
@@ -3486,20 +3918,22 @@ fn watched_preview_reuses_status_and_reconciles_external_changes() {
             super::COMPARISON_BYTES,
             &cancellation.token(),
         )
+        .await
         .unwrap()
     };
     // A newly initialized checkout can still report .git directory metadata
     // changes during the first scan. Check every result, including conservative
     // rescans, and require an actual cache hit once those events settle.
-    let verify = |expected: &[u8], cold: bool| {
+    let verify = async |expected: &[u8], cold: bool| {
         for attempt in 0..5 {
-            let current = read(true);
+            let current = read(true).await;
             let hit = current.files.is_some();
             if cold && attempt == 0 {
                 assert!(!hit);
             }
-            let files = current.files.unwrap_or_else(|| {
-                service
+            let files = match current.files {
+                Some(files) => files,
+                None => service
                     .preview_files(
                         &current.preview.as_ref().unwrap().store,
                         &current.repository,
@@ -3507,8 +3941,9 @@ fn watched_preview_reuses_status_and_reconciles_external_changes() {
                         super::COMPARISON_BYTES,
                         &cancellation.token(),
                     )
-                    .unwrap()
-            });
+                    .await
+                    .unwrap(),
+            };
             assert_eq!(files[Path::new("note.txt")].modified().unwrap(), expected);
             if hit {
                 return;
@@ -3516,15 +3951,15 @@ fn watched_preview_reuses_status_and_reconciles_external_changes() {
         }
         panic!("a quiescent checkout never reused its status");
     };
-    verify(b"edit\n", true);
+    verify(b"edit\n", true).await;
     repository.write("note.txt", "next\n");
-    verify(b"next\n", false);
+    verify(b"next\n", false).await;
     repository.write("note.txt", "base\n");
-    assert!(read(true).snapshot.is_clean());
+    assert!(read(true).await.snapshot.is_clean());
     repository.write("note.txt", "edit\n");
-    assert_eq!(read(true).snapshot.changes().len(), 1);
+    assert_eq!(read(true).await.snapshot.changes().len(), 1);
     repository.git(&["add", "note.txt"]);
-    let staged = read(true);
+    let staged = read(true).await;
     assert!(staged.files.is_none());
     assert_eq!(
         staged.snapshot.changes()[0].index_status(),
@@ -3532,18 +3967,19 @@ fn watched_preview_reuses_status_and_reconciles_external_changes() {
     );
     repository.write("clean.txt", "also changed\n");
     let until = Instant::now() + std::time::Duration::from_secs(5);
-    while read(true).snapshot.changes().len() != 2 {
+    while read(true).await.snapshot.changes().len() != 2 {
         assert!(Instant::now() < until);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(read(false).files.is_none());
+    assert!(read(false).await.files.is_none());
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "Update"]);
-    assert!(read(true).snapshot.is_clean());
+    assert!(read(true).await.snapshot.is_clean());
 }
 
-#[test]
-fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use super::super::git_previews::GitPreviews;
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
@@ -3560,31 +3996,33 @@ fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
     let cancellation = ash_async_utils::CancellationSource::new();
     let token = cancellation.token();
     let pool = GitPreviews::default();
-    let read = |known: &[String]| {
+    let read = async |known: &[String]| {
         let GitWorktreeChangesResult::Diff { mut files } = super::worktree_changes(
+            test_host.handle(),
             &grant,
             GitWorktreeChangesQuery::Diff,
             Some(pool.scope(None, None, Some(known))),
             &token,
             None,
         )
+        .await
         .unwrap() else {
             panic!("expected diff")
         };
         assert_eq!(files.len(), 1);
         files.remove(0)
     };
-    let first = read(&[]);
+    let first = read(&[]).await;
     let id = first.baseline_id.clone().unwrap();
     assert_eq!(id.len(), 64);
     assert!(
         matches!(&first.original, Some(GitCommitFileContentDto::Text { text }) if text.contains("base"))
     );
-    assert_eq!(read(&["0".repeat(64)]), first);
-    assert_eq!(read(&vec![id.clone(); 33]), first);
+    assert_eq!(read(&["0".repeat(64)]).await, first);
+    assert_eq!(read(&vec![id.clone(); 33]).await, first);
     let known = [id];
     repository.write("note.txt", "first\nnext\nlast\n");
-    let second = read(&known);
+    let second = read(&known).await;
     assert_eq!(second.original, None);
     assert!(
         matches!(&second.modified, GitComparisonTargetDto::Delta { line_edits, .. }
@@ -3594,12 +4032,14 @@ fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
         .unwrap()
         .id;
     let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+        test_host.handle(),
         &grant,
         &repository_id,
         GitSessionComparisonDto::Uncommitted,
         Some(pool.scope(None, None, Some(&known))),
         &token,
     )
+    .await
     .unwrap() else {
         panic!("expected session diff")
     };
@@ -3607,15 +4047,16 @@ fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "Update base"]);
     repository.write("note.txt", "first\nmore\nlast\n");
-    let revised = read(&known);
+    let revised = read(&known).await;
     assert_ne!(revised.baseline_id, first.baseline_id);
     assert!(
         matches!(revised.original, Some(GitCommitFileContentDto::Text { text }) if text.contains("next"))
     );
 }
 
-#[test]
-fn session_comparison_reports_the_remote_default_without_switching_branches() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_comparison_reports_the_remote_default_without_switching_branches() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
 
@@ -3637,12 +4078,14 @@ fn session_comparison_reports_the_remote_default_without_switching_branches() {
         references,
         default_ref,
     } = super::session_comparison(
+        test_host.handle(),
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Branches,
         None,
         &cancellation.token(),
     )
+    .await
     .unwrap()
     else {
         panic!("expected comparison branches")
@@ -3652,8 +4095,9 @@ fn session_comparison_reports_the_remote_default_without_switching_branches() {
     assert_eq!(repository.git_output(&["symbolic-ref", "HEAD"]), head);
 }
 
-#[test]
-fn branch_comparison_tracks_the_fork_point_and_final_worktree() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn branch_comparison_tracks_the_fork_point_and_final_worktree() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
 
@@ -3679,8 +4123,9 @@ fn branch_comparison_tracks_the_fork_point_and_final_worktree() {
     let id = super::repository_descriptor(None, &grant, grant.dir().canonical_path())
         .unwrap()
         .id;
-    let compare = || {
+    let compare = async || {
         let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+            test_host.handle(),
             &grant,
             &id,
             GitSessionComparisonDto::Branch {
@@ -3689,6 +4134,7 @@ fn branch_comparison_tracks_the_fork_point_and_final_worktree() {
             None,
             &cancellation.token(),
         )
+        .await
         .unwrap() else {
             panic!("expected branch changes")
         };
@@ -3696,17 +4142,18 @@ fn branch_comparison_tracks_the_fork_point_and_final_worktree() {
         paths.sort();
         paths
     };
-    assert_eq!(compare(), ["feature", "new", "shared", "staged"]);
+    assert_eq!(compare().await, ["feature", "new", "shared", "staged"]);
     repository.git(&["branch", "-f", "base-review", "HEAD"]);
-    assert_eq!(compare(), ["new", "shared", "staged"]);
+    assert_eq!(compare().await, ["new", "shared", "staged"]);
     assert_eq!(
         repository.git_output(&["diff", "--cached", "--name-only"]),
         "staged"
     );
 }
 
-#[test]
-fn native_comparison_uses_the_merge_base_and_final_worktree() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_comparison_uses_the_merge_base_and_final_worktree() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
@@ -3749,18 +4196,21 @@ fn native_comparison_uses_the_merge_base_and_final_worktree() {
             assert_eq!(line_edits[0].replacement.as_deref(), Some(expected));
         };
     let GitWorktreeChangesResult::Diff { files } = super::worktree_changes(
+        test_host.handle(),
         &authorization,
         GitWorktreeChangesQuery::Diff,
         Some(super::super::git_previews::GitPreviews::default().scope(None, None, None)),
         &token,
         None,
     )
+    .await
     .unwrap() else {
         panic!("expected files")
     };
     assert_delta(&files[0], "worktree");
     repository.git(&["commit", "-m", "Staged"]);
     let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+        test_host.handle(),
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Branch {
@@ -3769,14 +4219,16 @@ fn native_comparison_uses_the_merge_base_and_final_worktree() {
         Some(super::super::git_previews::GitPreviews::default().scope(None, None, None)),
         &token,
     )
+    .await
     .unwrap() else {
         panic!("expected branch snapshot")
     };
     assert_delta(&files[0], "worktree");
 }
 
-#[test]
-fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use ash_app_server_protocol::protocol::git::GitComparisonOmissionDto;
     use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
@@ -3852,12 +4304,14 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
     };
 
     let GitWorktreeChangesResult::Diff { files } = super::worktree_changes(
+        test_host.handle(),
         &authorization,
         GitWorktreeChangesQuery::Diff,
         None,
         &token,
         None,
     )
+    .await
     .unwrap() else {
         panic!("expected a worktree diff");
     };
@@ -3865,12 +4319,14 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
 
     repository.git(&["add", "."]);
     let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+        test_host.handle(),
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Uncommitted,
         None,
         &token,
     )
+    .await
     .unwrap() else {
         panic!("expected staged changes");
     };
@@ -3878,6 +4334,7 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
 
     repository.git(&["commit", "-m", "Modified files"]);
     let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+        test_host.handle(),
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Branch {
@@ -3886,14 +4343,16 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
         None,
         &token,
     )
+    .await
     .unwrap() else {
         panic!("expected branch changes");
     };
     assert_previews(files);
 }
 
-#[test]
-fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     let repository = TestRepository::init();
     repository.write("scope/old.txt", "inside unchanged content\n");
@@ -3907,15 +4366,19 @@ fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
     repository.git(&["commit", "-m", "Rename", "-m", "Complete body."]);
     let selected = repository.git_output(&["rev-parse", "HEAD"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         inspection_authorization(&repository.root().join("scope")),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let page = runtime
         .graph(1, std::num::NonZeroUsize::new(1).unwrap(), None)
+        .await
         .unwrap();
     let comparison = runtime
         .compare_changes_for(None, &selected, &base, ash_git::GitComparisonMode::Direct)
+        .await
         .unwrap();
     assert_eq!(comparison.base_object_id, base);
     assert_eq!(comparison.changes.len(), 1);
@@ -3926,6 +4389,7 @@ fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
     );
     let file = runtime
         .commit_file_for(None, &selected, Path::new("new.txt"), Some(&base))
+        .await
         .unwrap();
     assert_eq!(
         file.original,
@@ -3937,10 +4401,11 @@ fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
     assert!(
         runtime
             .commit_file_for(None, &selected, Path::new("../outside.txt"), Some(&base))
+            .await
             .is_err()
     );
     assert_eq!(
-        runtime.commit_message_for(None, &selected).unwrap(),
+        runtime.commit_message_for(None, &selected).await.unwrap(),
         "Rename\n\nComplete body."
     );
     let next = runtime
@@ -3949,12 +4414,13 @@ fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
             std::num::NonZeroUsize::new(1).unwrap(),
             page.next_cursor.as_deref(),
         )
+        .await
         .unwrap();
     assert_eq!(next.commits[0].object_id, base);
 }
 
-#[test]
-fn blame_uses_the_open_documents_encoding_for_unsaved_text() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn blame_uses_the_open_documents_encoding_for_unsaved_text() {
     let repository = TestRepository::init();
     std::fs::write(repository.root().join("legacy.txt"), b"caf\xe9\nold\n").unwrap();
     repository.git(&["add", "legacy.txt"]);
@@ -3969,8 +4435,11 @@ fn blame_uses_the_open_documents_encoding_for_unsaved_text() {
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_git_root(inspection_authorization(repository.root()))
+    .await
     .unwrap();
     let connection = crate::ConnectionState::default();
     let git = server.git_processor(&connection, None, None);
@@ -3978,16 +4447,17 @@ fn blame_uses_the_open_documents_encoding_for_unsaved_text() {
         "repositoryId": null, "path": "legacy.txt", "line": 1, "ignoreWhitespace": false,
         "contents": "café\nnew\n", "encoding": "windows1252"
     });
-    assert_eq!(git.git_blame(&params).unwrap()["objectId"], head);
+    assert_eq!(git.git_blame(&params).await.unwrap()["objectId"], head);
     params["line"] = serde_json::json!(2);
     assert_eq!(
-        git.git_blame(&params).unwrap()["objectId"],
+        git.git_blame(&params).await.unwrap()["objectId"],
         "0".repeat(head.len())
     );
 }
 
-#[test]
-fn filtered_graph_cursor_is_bound_to_selection_and_binary_history_retains_bytes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn filtered_graph_cursor_is_bound_to_selection_and_binary_history_retains_bytes() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use base64::Engine;
     let repository = TestRepository::init();
@@ -4005,28 +4475,33 @@ fn filtered_graph_cursor_is_bound_to_selection_and_binary_history_retains_bytes(
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "unselected main"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let roots = vec![topic.clone()];
     let limit = std::num::NonZeroUsize::new(1).unwrap();
     let first = runtime
         .graph_for(None, 7, limit, None, Some(&roots))
+        .await
         .unwrap();
     assert_eq!(first.commits[0].object_id, topic);
     let cursor = first.next_cursor.unwrap();
     assert!(matches!(
-        runtime.graph_for(None, 7, limit, Some(&cursor), None),
+        runtime.graph_for(None, 7, limit, Some(&cursor), None).await,
         Err(super::GitRuntimeError::InvalidGraphCursor)
     ));
     let last = runtime
         .graph_for(None, 7, limit, Some(&cursor), Some(&roots))
+        .await
         .unwrap();
     assert_eq!(last.commits[0].object_id, base);
     assert!(!last.has_more);
     let file = runtime
         .commit_file_for(None, &topic, Path::new("image.bin"), None)
+        .await
         .unwrap();
     let GitCommitFileContentDto::Binary { data: Some(data) } = file.modified else {
         panic!("binary bytes expected")
@@ -4039,8 +4514,8 @@ fn filtered_graph_cursor_is_bound_to_selection_and_binary_history_retains_bytes(
     );
 }
 
-#[test]
-fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
     let (source, target) = pull_test_repositories();
     source.git(&["tag", "release"]);
     target.git(&["tag", "release"]);
@@ -4058,25 +4533,34 @@ fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_git_root(mutation_authorization(target.root()))
+    .await
     .unwrap();
     let connection = crate::ConnectionState::default();
     let git = server.git_processor(&connection, None, None);
     let cancellation = ash_async_utils::CancellationSource::new();
-    let head = git.git_status(&serde_json::json!({})).unwrap()["head"].clone();
+    let head = git.git_status(&serde_json::json!({})).await.unwrap()["head"].clone();
     let mut request = serde_json::json!({"operationId":"tag-conflict","repositoryId":null,
         "transport":ash_app_server_protocol::protocol::git::GitTransportOptionsDto::default(),
         "operation":{"kind":"pull","mode":"configured","expectedHead":head}});
     request["transport"]["pullTags"] = serde_json::json!(true);
-    let conflict = git.git_transport(&request, &cancellation.token()).unwrap();
+    let conflict = git
+        .git_transport(&request, &cancellation.token())
+        .await
+        .unwrap();
     assert_eq!(
         conflict["outcome"],
         serde_json::json!({"kind":"tagConflict","tags":["release"]})
     );
     assert_eq!(conflict["status"]["head"]["objectId"], before);
     request["transport"]["replaceTags"] = serde_json::json!(true);
-    let completed = git.git_transport(&request, &cancellation.token()).unwrap();
+    let completed = git
+        .git_transport(&request, &cancellation.token())
+        .await
+        .unwrap();
     assert_eq!(
         completed["outcome"],
         serde_json::json!({"kind":"completed"})
@@ -4093,7 +4577,9 @@ fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
     request["operation"]["expectedHead"] = completed["status"]["head"].clone();
     request["transport"]["pullTags"] = serde_json::json!(false);
     request["transport"]["replaceTags"] = serde_json::json!(false);
-    git.git_transport(&request, &cancellation.token()).unwrap();
+    git.git_transport(&request, &cancellation.token())
+        .await
+        .unwrap();
     assert_eq!(
         target.git_output(&["rev-parse", "implicit"]),
         source.git_output(&["rev-parse", "implicit"])
@@ -4101,7 +4587,7 @@ fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn git_version_reports_an_unsupported_installation_and_operations_require_an_upgrade() {
     use std::os::unix::fs::PermissionsExt;
     let repository = TestRepository::init();
@@ -4125,8 +4611,11 @@ async fn git_version_reports_an_unsupported_installation_and_operations_require_
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_git_root(mutation_authorization(repository.root()))
+    .await
     .unwrap();
     let connection = crate::ConnectionState::default();
     let git = server.git_processor(&connection, None, None);
@@ -4143,8 +4632,11 @@ async fn git_version_reports_an_unsupported_installation_and_operations_require_
             "kind":"unsupported", "version":"git version 2.39.9", "minimumVersion":"2.40.0"
         })
     );
-    let error = crate::git_service::with_client(client, || git.git_status(&serde_json::json!({})))
-        .unwrap_err();
+    let error = crate::git_service::with_client(client, async {
+        git.git_status(&serde_json::json!({})).await
+    })
+    .await
+    .unwrap_err();
     assert!(
         error.to_string().contains("requires Git 2.40.0 or newer"),
         "{error}"
@@ -4156,8 +4648,8 @@ async fn git_version_reports_an_unsupported_installation_and_operations_require_
     );
 }
 
-#[test]
-fn reviewed_sync_pull_reaches_the_explicit_target_and_rejects_changed_tracking() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reviewed_sync_pull_reaches_the_explicit_target_and_rejects_changed_tracking() {
     let (source, target) = pull_test_repositories();
     let server = crate::AppServer::new(
         Arc::new(ash_core::ThreadController::with_store(Arc::new(
@@ -4168,12 +4660,15 @@ fn reviewed_sync_pull_reaches_the_explicit_target_and_rejects_changed_tracking()
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_git_root(mutation_authorization(target.root()))
+    .await
     .unwrap();
     let connection = crate::ConnectionState::default();
     let git = server.git_processor(&connection, None, None);
-    let head = git.git_status(&serde_json::json!({})).unwrap()["head"].clone();
+    let head = git.git_status(&serde_json::json!({})).await.unwrap()["head"].clone();
     let before = target.git_output(&["rev-parse", "HEAD"]);
     source.write("remote.txt", "upstream update\n");
     source.git(&["add", "."]);
@@ -4185,10 +4680,17 @@ fn reviewed_sync_pull_reaches_the_explicit_target_and_rejects_changed_tracking()
         "operation":{"kind":"pull","mode":"configured","expectedHead":head}
     });
     target.git(&["config", "branch.main.merge", "refs/heads/other"]);
-    assert!(git.git_transport(&request, &cancellation.token()).is_err());
+    assert!(
+        git.git_transport(&request, &cancellation.token())
+            .await
+            .is_err()
+    );
     assert_eq!(target.git_output(&["rev-parse", "HEAD"]), before);
     target.git(&["config", "branch.main.merge", "refs/heads/main"]);
-    let pulled = git.git_transport(&request, &cancellation.token()).unwrap();
+    let pulled = git
+        .git_transport(&request, &cancellation.token())
+        .await
+        .unwrap();
     assert_eq!(
         pulled["status"]["head"]["objectId"],
         source.git_output(&["rev-parse", "HEAD"])
@@ -4200,11 +4702,15 @@ fn reviewed_sync_pull_reaches_the_explicit_target_and_rejects_changed_tracking()
 
     let mut invalid = request;
     invalid["operation"]["expectedHead"] = serde_json::json!({"type":"detached","objectId":before});
-    assert!(git.git_transport(&invalid, &cancellation.token()).is_err());
+    assert!(
+        git.git_transport(&invalid, &cancellation.token())
+            .await
+            .is_err()
+    );
 }
 
-#[test]
-fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
     let (source, target) = pull_test_repositories();
     target.git(&["config", "pull.rebase", "false"]);
     let directory = tempfile::tempdir().unwrap();
@@ -4218,9 +4724,12 @@ fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_config_store(config)
     .with_git_root(mutation_authorization(target.root()))
+    .await
     .unwrap();
     let connection = crate::ConnectionState::default();
     let git = server.git_processor(&connection, None, None);
@@ -4234,16 +4743,17 @@ fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
     .into_iter()
     .enumerate()
     {
-        let revision = server.config_processor().config_read().unwrap()["revision"].clone();
+        let revision = server.config_processor().config_read().await.unwrap()["revision"].clone();
         server
             .config_processor()
             .config_update(&serde_json::json!({
                 "commandId":format!("pull-policy-{index}"), "expectedRevision":revision,
                 "git":{"autofetch":"off", "autofetchPeriod":180, "rebaseWhenSync":rebase_when_sync}
             }))
+            .await
             .unwrap();
         assert_eq!(
-            server.config_processor().config_read().unwrap()["git"]["rebaseWhenSync"],
+            server.config_processor().config_read().await.unwrap()["git"]["rebaseWhenSync"],
             rebase_when_sync
         );
         source.write(&format!("remote-{index}.txt"), "remote\n");
@@ -4255,6 +4765,7 @@ fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
         let old_head = target.git_output(&["rev-parse", "HEAD"]);
         let response = git
             .git_pull(&serde_json::json!({"mode":mode}), &cancellation.token())
+            .await
             .unwrap();
         assert_eq!(response["status"]["head"]["type"], "branch");
         let parents = target.git_output(&["rev-list", "--parents", "-n", "1", "HEAD"]);
@@ -4278,8 +4789,9 @@ fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
     }
 }
 
-#[test]
-fn conflicted_pull_publishes_scm_state_and_retains_continue_abort_operation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conflicted_pull_publishes_scm_state_and_retains_continue_abort_operation() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use ash_git::GitCommand;
     use ash_git::GitIntegration;
     for (mode, operation) in [
@@ -4298,10 +4810,21 @@ fn conflicted_pull_publishes_scm_state_and_retains_continue_abort_operation() {
         let broker = Arc::new(UpdateBroker::default());
         let queue = NotificationQueue::default();
         broker.register(1, false, &queue);
-        let runtime = GitRuntime::new(mutation_authorization(target.root()), broker).unwrap();
+        let runtime = GitRuntime::new(
+            test_host.handle(),
+            mutation_authorization(target.root()),
+            broker,
+        )
+        .await
+        .unwrap();
         queue.drain();
         let cancellation = ash_async_utils::CancellationSource::new();
-        assert!(runtime.pull_for(None, mode, &cancellation.token()).is_err());
+        assert!(
+            runtime
+                .pull_for(None, mode, &cancellation.token())
+                .await
+                .is_err()
+        );
         let updates = queue.drain();
         let status = &updates
             .iter()
@@ -4315,7 +4838,7 @@ fn conflicted_pull_publishes_scm_state_and_retains_continue_abort_operation() {
                 .any(|change| change["conflicted"] == true)
         );
         assert_eq!(
-            runtime.catalog_for(None).unwrap().operation,
+            runtime.catalog_for(None).await.unwrap().operation,
             Some(operation)
         );
         runtime
@@ -4327,8 +4850,9 @@ fn conflicted_pull_publishes_scm_state_and_retains_continue_abort_operation() {
                 },
                 &cancellation.token(),
             )
+            .await
             .unwrap();
-        assert_eq!(runtime.catalog_for(None).unwrap().operation, None);
+        assert_eq!(runtime.catalog_for(None).await.unwrap().operation, None);
         assert_eq!(target.git_output(&["rev-parse", "HEAD"]), original_head);
     }
 }
@@ -4355,11 +4879,13 @@ fn watch_authorization(root: &Path) -> Authorization {
     .unwrap()
 }
 
-#[test]
-fn capability_scoped_git_watch_paths_exclude_other_roots_and_revoked_proofs() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn capability_scoped_git_watch_paths_exclude_other_roots_and_revoked_proofs() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let first = TestRepository::init();
     let second = TestRepository::init();
     let runtime = GitRuntime::new_for_dirs(
+        test_host.handle(),
         vec![
             ("first".into(), inspection_authorization(first.root())),
             ("second".into(), inspection_authorization(second.root())),
@@ -4376,7 +4902,7 @@ fn capability_scoped_git_watch_paths_exclude_other_roots_and_revoked_proofs() {
     let paths = runtime.discovery_paths(&proofs);
     assert!(paths.iter().any(|path| path.path == second.root()));
     assert!(!paths.iter().any(|path| path.path.starts_with(first.root())));
-    runtime.ensure_discovered().unwrap();
+    runtime.ensure_discovered().await.unwrap();
     let watched = runtime.watched_repositories(&proofs);
     assert_eq!(watched.len(), 1);
     assert_eq!(watched[0].service.dir().id(), grant.dir().id());
@@ -4385,8 +4911,9 @@ fn capability_scoped_git_watch_paths_exclude_other_roots_and_revoked_proofs() {
     assert!(runtime.watched_repositories(&proofs).is_empty());
 }
 
-#[test]
-fn caller_rename_threshold_does_not_replace_shared_status_or_publish_view_events() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn caller_rename_threshold_does_not_replace_shared_status_or_publish_view_events() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     let original = (0..100)
         .map(|index| format!("original line {index}\n"))
@@ -4401,8 +4928,14 @@ fn caller_rename_threshold_does_not_replace_shared_status_or_publish_view_events
     let broker = Arc::new(UpdateBroker::default());
     let notifications = NotificationQueue::default();
     broker.register(1, false, &notifications);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let canonical = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let canonical = runtime.status().await.unwrap();
     assert_eq!(canonical.changes.len(), 1);
     assert_eq!(
         canonical.changes[0].index_status,
@@ -4413,32 +4946,37 @@ fn caller_rename_threshold_does_not_replace_shared_status_or_publish_view_events
         ash_git::GitClient::system()
             .with_similarity_threshold(100)
             .unwrap(),
-        || runtime.status_view_for(None),
+        async { runtime.status_view_for(None).await },
     )
+    .await
     .unwrap();
     assert_eq!(view.changes.len(), 2);
     assert_eq!(view.revision, canonical.revision);
     assert_eq!(view.history_revision, canonical.history_revision);
     assert!(notifications.drain().is_empty());
-    let reread = runtime.status().unwrap();
+    let reread = runtime.status().await.unwrap();
     assert_eq!(reread.changes, canonical.changes);
     assert_eq!(reread.revision, canonical.revision);
 }
 
-#[test]
-fn reviewed_removal_preserves_replacements_and_rejects_git_metadata_and_stale_heads() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reviewed_removal_preserves_replacements_and_rejects_git_metadata_and_stale_heads() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "initial");
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     repository.write("untracked.txt", "reviewed");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
     let reviewed = runtime
         .review_removal_for(None, vec!["untracked.txt".into()])
+        .await
         .unwrap();
     assert!(!reviewed.entries[0].committed);
     repository.write("untracked.txt", "replacement");
@@ -4454,6 +4992,7 @@ fn reviewed_removal_preserves_replacements_and_rejects_git_metadata_and_stale_he
                 ash_file_system::FileRemovalMode::Permanent,
                 &reviewed.head
             )
+            .await
             .is_err()
     );
     assert_eq!(
@@ -4463,15 +5002,18 @@ fn reviewed_removal_preserves_replacements_and_rejects_git_metadata_and_stale_he
     assert!(
         runtime
             .review_removal_for(None, vec![".git/config".into()])
+            .await
             .is_err()
     );
     assert!(
         runtime
             .review_removal_for(None, vec!["../outside".into()])
+            .await
             .is_err()
     );
     let reviewed = runtime
         .review_removal_for(None, vec!["untracked.txt".into()])
+        .await
         .unwrap();
     repository.git(&["commit", "--allow-empty", "-m", "new head"]);
     assert!(
@@ -4486,10 +5028,12 @@ fn reviewed_removal_preserves_replacements_and_rejects_git_metadata_and_stale_he
                 ash_file_system::FileRemovalMode::Permanent,
                 &reviewed.head
             )
+            .await
             .is_err()
     );
     let reviewed = runtime
         .review_removal_for(None, vec!["untracked.txt".into()])
+        .await
         .unwrap();
     runtime
         .remove_files_for(
@@ -4502,12 +5046,14 @@ fn reviewed_removal_preserves_replacements_and_rejects_git_metadata_and_stale_he
             ash_file_system::FileRemovalMode::Permanent,
             &reviewed.head,
         )
+        .await
         .unwrap();
     assert!(!repository.root().join("untracked.txt").exists());
 }
 
-#[test]
-fn ai_editor_evidence_is_bound_to_candidate_bytes_commit_scope_and_directory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ai_editor_evidence_is_bound_to_candidate_bytes_commit_scope_and_directory() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use crate::git_service::GitCommitScope;
     use crate::git_service::GitService;
     let repository = TestRepository::init();
@@ -4519,16 +5065,18 @@ fn ai_editor_evidence_is_bound_to_candidate_bytes_commit_scope_and_directory() {
     repository.write("outside.txt", "outside generated");
     let authorization = mutation_authorization(repository.root());
     let nested = authorization.dir().canonical_path().join("nested");
-    let service = GitService::new(authorization, nested).unwrap();
+    let service = GitService::new(test_host.handle(), authorization, nested).unwrap();
     let evidence = vec![(PathBuf::from("file.txt"), "generated".into())];
     assert!(
         service
             .has_ai_contribution(&[], GitCommitScope::Tracked, &evidence)
+            .await
             .unwrap()
     );
     assert!(
         !service
             .has_ai_contribution(&[], GitCommitScope::Staged, &evidence)
+            .await
             .unwrap()
     );
     assert!(
@@ -4538,6 +5086,7 @@ fn ai_editor_evidence_is_bound_to_candidate_bytes_commit_scope_and_directory() {
                 GitCommitScope::Tracked,
                 &[(PathBuf::from("file.txt"), "stale".into())]
             )
+            .await
             .unwrap()
     );
     assert!(
@@ -4547,29 +5096,34 @@ fn ai_editor_evidence_is_bound_to_candidate_bytes_commit_scope_and_directory() {
                 GitCommitScope::Tracked,
                 &[(PathBuf::from("../outside.txt"), "outside generated".into())]
             )
+            .await
             .unwrap()
     );
     repository.git(&["add", "nested/file.txt"]);
     assert!(
         service
             .has_ai_contribution(&[], GitCommitScope::Staged, &evidence)
+            .await
             .unwrap()
     );
     repository.write("nested/file.txt", "manual change");
     assert!(
         !service
             .has_ai_contribution(&[], GitCommitScope::Tracked, &evidence)
+            .await
             .unwrap()
     );
     assert!(
         service
             .has_ai_contribution(&[], GitCommitScope::Staged, &evidence)
+            .await
             .unwrap()
     );
 }
 
-#[test]
-fn repository_context_projection_respects_cancellation_and_retired_authority() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repository_context_projection_respects_cancellation_and_retired_authority() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     let grant = Grant::for_environment(
         Dir::open_local(repository.root()).unwrap(),
@@ -4580,7 +5134,13 @@ fn repository_context_projection_respects_cancellation_and_retired_authority() {
     let cancellation = ash_async_utils::CancellationSource::new();
     cancellation.cancel();
     assert!(matches!(
-        super::repository_contexts(&authorization, None, &cancellation.token()),
+        super::repository_contexts(
+            test_host.handle(),
+            &authorization,
+            None,
+            &cancellation.token()
+        )
+        .await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Cancelled
         ))
@@ -4588,15 +5148,22 @@ fn repository_context_projection_respects_cancellation_and_retired_authority() {
     grant.revoke();
     let cancellation = ash_async_utils::CancellationSource::new();
     assert!(matches!(
-        super::repository_contexts(&authorization, None, &cancellation.token()),
+        super::repository_contexts(
+            test_host.handle(),
+            &authorization,
+            None,
+            &cancellation.token()
+        )
+        .await,
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Permission
         ))
     ));
 }
 
-#[test]
-fn changes_summary_reads_fresh_counts_without_publishing_status_or_history() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changes_summary_reads_fresh_counts_without_publishing_status_or_history() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("tracked.txt", "base\n");
     repository.git(&["add", "."]);
@@ -4604,33 +5171,40 @@ fn changes_summary_reads_fresh_counts_without_publishing_status_or_history() {
     let broker = Arc::new(UpdateBroker::default());
     let queue = NotificationQueue::default();
     broker.register(1, false, &queue);
-    let runtime = GitRuntime::new(mutation_authorization(repository.root()), broker).unwrap();
-    let published = runtime.status().unwrap();
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        broker,
+    )
+    .await
+    .unwrap();
+    let published = runtime.status().await.unwrap();
     queue.drain();
     repository.write("tracked.txt", "fresh\nsecond\n");
     repository.write("binary.bin", "\0binary");
-    let summary = runtime.changes_summary_for(None).unwrap();
+    let summary = runtime.changes_summary_for(None).await.unwrap();
     assert_eq!(summary.files, 2);
     assert_eq!(summary.statistics.files, 1);
     assert_eq!(summary.statistics.additions, 2);
     assert_eq!(summary.statistics.deletions, 1);
     assert!(queue.drain().is_empty());
-    let owner = runtime.repository(None).unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     assert_eq!(
         owner.state.lock().unwrap().status.as_ref(),
         Some(&published)
     );
     // A second read must see external changes even without a watcher notification.
     repository.write("tracked.txt", "base\n");
-    let fresh = runtime.changes_summary_for(None).unwrap();
+    let fresh = runtime.changes_summary_for(None).await.unwrap();
     assert_eq!(fresh.files, 1);
     assert_eq!(fresh.statistics.files, 0);
     assert!(queue.drain().is_empty());
 }
 
 #[cfg(unix)]
-#[test]
-fn changes_summary_allows_file_reads_excludes_writes_and_skips_reference_queries() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changes_summary_allows_file_reads_excludes_writes_and_skips_reference_queries() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
     struct ReleaseOnDrop(PathBuf);
     impl Drop for ReleaseOnDrop {
@@ -4644,12 +5218,14 @@ fn changes_summary_allows_file_reads_excludes_writes_and_skips_reference_queries
     repository.git(&["commit", "-m", "initial"]);
     repository.write("tracked.txt", "working\n");
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let started = scripts.path().join("started");
     let release = ReleaseOnDrop(scripts.path().join("release"));
@@ -4665,38 +5241,38 @@ fn changes_summary_allows_file_reads_excludes_writes_and_skips_reference_queries
     let client =
         ash_git::GitClient::with_executable(executable, ash_git::GitExecutionLimits::default())
             .unwrap();
-    std::thread::scope(|scope| {
+    {
         let _release = ReleaseOnDrop(release.0.clone());
-        let summary = scope.spawn(|| {
-            crate::git_service::with_client(client, || runtime.changes_summary_for(None))
-        });
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !started.exists() {
+        let summary = async {
+            crate::git_service::with_client(client, async {
+                runtime.changes_summary_for(None).await
+            })
+            .await
+        };
+        let (summary, contents) = tokio::join!(summary, async {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !started.exists() {
+                assert!(
+                    Instant::now() < deadline,
+                    "summary did not reach content read"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
             assert!(
-                Instant::now() < deadline,
-                "summary did not reach content read"
+                matches!(owner.operation.try_lock(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
             );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(
-            matches!(owner.operation.try_lock(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-        let (sent, received) = std::sync::mpsc::channel();
-        let reader = Arc::clone(&owner);
-        let file = scope.spawn(move || {
-            sent.send(reader.change_file(
+            let read = owner.change_file(
                 Path::new("tracked.txt"),
                 super::GitChangeFileComparisonDto::Unstaged,
-            ))
-            .unwrap();
+            );
+            tokio::pin!(read);
+            let early = tokio::time::timeout(Duration::from_secs(2), &mut read).await;
+            std::fs::write(&release.0, "release").unwrap();
+            early
+                .expect("file read must complete during the scan")
+                .unwrap()
         });
-        let early = received.recv_timeout(Duration::from_secs(2));
-        std::fs::write(&release.0, "release").unwrap();
-        let statistics = summary.join().unwrap().unwrap();
-        file.join().unwrap();
-        let contents = early
-            .expect("ordinary file read must complete while summary is blocked")
-            .unwrap();
+        let statistics = summary.unwrap();
         assert!(
             matches!(contents.original, super::GitCommitFileContentDto::Text { text } if text == "baseline\n")
         );
@@ -4711,7 +5287,7 @@ fn changes_summary_allows_file_reads_excludes_writes_and_skips_reference_queries
             ),
             (1, 1, 1)
         );
-    });
+    };
     let commands = std::fs::read_to_string(log).unwrap();
     for unrelated in ["for-each-ref", " stash ", " remote "] {
         assert!(
@@ -4722,8 +5298,9 @@ fn changes_summary_allows_file_reads_excludes_writes_and_skips_reference_queries
 }
 
 #[cfg(unix)]
-#[test]
-fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
     let repository = TestRepository::init();
     for i in 0..8 {
@@ -4732,12 +5309,14 @@ fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     let scripts = tempfile::tempdir().unwrap();
     let count = scripts.path().join("status-count");
     let executable = scripts.path().join("git");
@@ -4751,33 +5330,38 @@ fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
     for i in 0..8 {
         repository.write(&format!("file-{i}.txt"), "after\n");
     }
-    std::thread::scope(|scope| {
-        let scan = owner.watcher_scan.lock().unwrap();
+    {
+        let scan = owner.watcher_scan.lock().await;
         let handles: Vec<_> = (0..8)
             .map(|i| {
-                let owner = &owner;
+                let owner = Arc::clone(&owner);
                 let client = client.clone();
                 let path = repository.root().join(format!("file-{i}.txt"));
-                scope.spawn(move || {
-                    crate::git_service::with_client(client, || {
-                        owner.refresh_from_watcher_for_request(
-                            &ash_file_watcher::FileWatcherEvent::PathsChanged { paths: vec![path] },
-                            &ash_async_utils::CancellationSource::new().token(),
-                        )
+                tokio::spawn(async move {
+                    crate::git_service::with_client(client, async {
+                        owner
+                            .refresh_from_watcher_for_request(
+                                &ash_file_watcher::FileWatcherEvent::PathsChanged {
+                                    paths: vec![path],
+                                },
+                                &ash_async_utils::CancellationSource::new().token(),
+                            )
+                            .await
                     })
+                    .await
                 })
             })
             .collect();
         let deadline = Instant::now() + Duration::from_secs(5);
         while owner.watcher_refresh.lock().unwrap().requested < 8 {
             assert!(Instant::now() < deadline, "watcher requests did not arrive");
-            std::thread::sleep(Duration::from_millis(1));
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
         drop(scan);
         for handle in handles {
-            handle.join().unwrap().unwrap();
+            handle.await.unwrap().unwrap();
         }
-    });
+    };
     assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 1);
     let paths = owner
         .state
@@ -4800,6 +5384,7 @@ fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
             },
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert_eq!(
         owner
@@ -4815,8 +5400,9 @@ fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
     );
 }
 
-#[test]
-fn cancelled_watcher_refresh_retains_paths_for_the_next_scan() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_watcher_refresh_retains_paths_for_the_next_scan() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     for file in ["first.txt", "second.txt"] {
         repository.write(file, "before\n");
@@ -4824,12 +5410,14 @@ fn cancelled_watcher_refresh_retains_paths_for_the_next_scan() {
     repository.git(&["add", "."]);
     repository.git(&["commit", "-m", "initial"]);
     let runtime = GitRuntime::new(
+        test_host.handle(),
         mutation_authorization(repository.root()),
         Arc::new(UpdateBroker::default()),
     )
+    .await
     .unwrap();
-    runtime.status().unwrap();
-    let owner = runtime.repository(None).unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
     repository.write("first.txt", "after\n");
     repository.write("second.txt", "after\n");
     let cancelled = ash_async_utils::CancellationSource::new();
@@ -4842,6 +5430,7 @@ fn cancelled_watcher_refresh_retains_paths_for_the_next_scan() {
                 },
                 &cancelled.token()
             )
+            .await
             .is_err()
     );
     owner
@@ -4851,6 +5440,7 @@ fn cancelled_watcher_refresh_retains_paths_for_the_next_scan() {
             },
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap();
     assert_eq!(
         owner
@@ -4867,8 +5457,9 @@ fn cancelled_watcher_refresh_retains_paths_for_the_next_scan() {
 }
 
 #[cfg(unix)]
-#[test]
-fn hints_during_a_running_scan_are_refreshed_even_if_that_scan_is_cancelled() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hints_during_a_running_scan_are_refreshed_even_if_that_scan_is_cancelled() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use std::os::unix::fs::PermissionsExt;
     struct ReleaseOnDrop(PathBuf);
     impl Drop for ReleaseOnDrop {
@@ -4884,12 +5475,14 @@ fn hints_during_a_running_scan_are_refreshed_even_if_that_scan_is_cancelled() {
         repository.git(&["add", "."]);
         repository.git(&["commit", "-m", "initial"]);
         let runtime = GitRuntime::new(
+            test_host.handle(),
             mutation_authorization(repository.root()),
             Arc::new(UpdateBroker::default()),
         )
+        .await
         .unwrap();
-        runtime.status().unwrap();
-        let owner = runtime.repository(None).unwrap();
+        runtime.status().await.unwrap();
+        let owner = runtime.repository(None).await.unwrap();
         let scripts = tempfile::tempdir().unwrap();
         let started = scripts.path().join("started");
         let release = ReleaseOnDrop(scripts.path().join("release"));
@@ -4904,43 +5497,53 @@ fn hints_during_a_running_scan_are_refreshed_even_if_that_scan_is_cancelled() {
                 .unwrap();
         let source = ash_async_utils::CancellationSource::new();
         repository.write("first.txt", "after\n");
-        std::thread::scope(|scope| {
+        {
             let _release = ReleaseOnDrop(release.0.clone());
-            let first = scope.spawn(|| {
-                crate::git_service::with_client(client, || {
-                    owner.refresh_from_watcher_for_request(
-                        &ash_file_watcher::FileWatcherEvent::RescanRequired {
-                            watched_paths: Vec::new(),
-                        },
-                        &source.token(),
-                    )
+            let first = async {
+                crate::git_service::with_client(client, async {
+                    owner
+                        .refresh_from_watcher_for_request(
+                            &ash_file_watcher::FileWatcherEvent::RescanRequired {
+                                watched_paths: Vec::new(),
+                            },
+                            &source.token(),
+                        )
+                        .await
                 })
+                .await
+            };
+            let (first, second) = tokio::join!(first, async {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !started.exists() {
+                    assert!(Instant::now() < deadline, "first scan did not start");
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                repository.write("second.txt", "after\n");
+                let second = async {
+                    owner
+                        .refresh_from_watcher_for_request(
+                            &ash_file_watcher::FileWatcherEvent::PathsChanged {
+                                paths: vec![repository.root().join("second.txt")],
+                            },
+                            &ash_async_utils::CancellationSource::new().token(),
+                        )
+                        .await
+                };
+                let (second, ()) = tokio::join!(second, async {
+                    while owner.watcher_refresh.lock().unwrap().requested < 2 {
+                        assert!(Instant::now() < deadline, "follow-up hint did not arrive");
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    if cancel {
+                        source.cancel();
+                    }
+                    std::fs::write(&release.0, "release").unwrap();
+                });
+                second
             });
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !started.exists() {
-                assert!(Instant::now() < deadline, "first scan did not start");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            repository.write("second.txt", "after\n");
-            let second = scope.spawn(|| {
-                owner.refresh_from_watcher_for_request(
-                    &ash_file_watcher::FileWatcherEvent::PathsChanged {
-                        paths: vec![repository.root().join("second.txt")],
-                    },
-                    &ash_async_utils::CancellationSource::new().token(),
-                )
-            });
-            while owner.watcher_refresh.lock().unwrap().requested < 2 {
-                assert!(Instant::now() < deadline, "follow-up hint did not arrive");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            if cancel {
-                source.cancel();
-            }
-            std::fs::write(&release.0, "release").unwrap();
-            assert_eq!(first.join().unwrap().is_err(), cancel);
-            second.join().unwrap().unwrap();
-        });
+            assert_eq!(first.is_err(), cancel);
+            second.unwrap();
+        };
         assert_eq!(
             owner
                 .state
@@ -4956,8 +5559,9 @@ fn hints_during_a_running_scan_are_refreshed_even_if_that_scan_is_cancelled() {
     }
 }
 
-#[test]
-fn immutable_history_queries_do_not_wait_for_repository_mutations() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn immutable_history_queries_do_not_wait_for_repository_mutations() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let repository = TestRepository::init();
     repository.write("scope/file.txt", "before\n");
     repository.git(&["add", "."]);
@@ -4969,40 +5573,49 @@ fn immutable_history_queries_do_not_wait_for_repository_mutations() {
     let head = repository.git_output(&["rev-parse", "HEAD"]);
     let runtime = Arc::new(
         GitRuntime::new(
+            test_host.handle(),
             inspection_authorization(&repository.root().join("scope")),
             Arc::new(UpdateBroker::default()),
         )
+        .await
         .unwrap(),
     );
-    let owner = runtime.repository(None).unwrap();
-    let mutation = owner.operation.lock().unwrap();
+    let owner = runtime.repository(None).await.unwrap();
+    let mutation = owner.operation.lock().await.unwrap();
     let worker = runtime.clone();
     let (send, receive) = std::sync::mpsc::channel();
-    let thread = std::thread::spawn(move || {
-        let comparison = worker.commit_changes_for(None, &head).unwrap();
+    let thread = tokio::spawn(async move {
+        let comparison = worker.commit_changes_for(None, &head).await.unwrap();
         assert_eq!(comparison.changes.len(), 1);
         assert_eq!(
             worker
                 .compare_changes_for(None, &head, &base, ash_git::GitComparisonMode::Direct)
+                .await
                 .unwrap()
                 .changes
                 .len(),
             1
         );
-        assert_eq!(worker.commit_message_for(None, &head).unwrap(), "After");
+        assert_eq!(
+            worker.commit_message_for(None, &head).await.unwrap(),
+            "After"
+        );
         assert_eq!(
             worker
                 .commit_details_for(None, &head)
+                .await
                 .unwrap()
                 .statistics
                 .files,
             1
         );
-        let (file, timings) = crate::git_service::with_process_timings(|| {
+        let (file, timings) = crate::git_service::observe_request(async {
             worker
                 .commit_file_for(None, &head, Path::new("file.txt"), Some(&base))
+                .await
                 .unwrap()
-        });
+        })
+        .await;
         assert!(
             matches!(file.modified, ash_app_server_protocol::protocol::git::GitCommitFileContentDto::Text { text } if text == "after\n")
         );
@@ -5021,6 +5634,25 @@ fn immutable_history_queries_do_not_wait_for_repository_mutations() {
     // Release even on failure so a regressed history read fails promptly
     // instead of leaving a blocked thread behind the regression assertion.
     drop(mutation);
-    thread.join().unwrap();
+    thread.await.unwrap();
     result.expect("History must complete while a mutation holds the repository lease");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_git_lock_wait_does_not_wait_for_background_repository_work() {
+    let lock = tokio::sync::Mutex::new(());
+    let held = lock.lock().await;
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let token = cancellation.token();
+    let wait = super::acquire_repository_lock(async { Ok(lock.lock().await) }, Some(&token));
+    tokio::pin!(wait);
+    assert!(futures::poll!(&mut wait).is_pending());
+    cancellation.cancel();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), wait)
+            .await
+            .unwrap(),
+        Err(crate::git_service::GitServiceError::Cancelled)
+    ));
+    drop(held);
 }

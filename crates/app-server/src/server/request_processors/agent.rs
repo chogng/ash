@@ -240,7 +240,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         thread: &ash_protocol::ThreadId,
     ) -> Result<String, core_api::CoreError>;
 
-    fn read_host_context(
+    async fn read_host_context(
         &self,
         owner: u64,
         resource: &ash_app_server_protocol::protocol::host_resource::HostResourceRef,
@@ -287,7 +287,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_protocol::SessionId, super::RpcError>;
-    fn emit_hook_event(
+    async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
@@ -298,7 +298,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         title: String,
         comparison: Option<ash_app_server_protocol::protocol::session::ComparisonForkParams>,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionThreadResult, super::RpcError>;
-    fn resolve_project_bot(
+    async fn resolve_project_bot(
         &self,
         project_id: &ash_protocol::ProjectId,
         session_id: &ash_protocol::SessionId,
@@ -440,6 +440,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             None => self
                 .model_catalog
                 .configured_default()
+                .await
                 .map_err(core_error)?,
         };
         let instructions = match latest
@@ -773,18 +774,21 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             super::check_chat_reference_sources(
                 &self.context.agent_runtime(),
                 connection.reference_read_scope(),
-                input.iter().filter_map(|item| {
-                    if let InputItem::ChatReference {
-                        session_id,
-                        thread_id,
-                        ..
-                    } = item
-                    {
-                        Some((session_id, thread_id))
-                    } else {
-                        None
-                    }
-                }),
+                input
+                    .iter()
+                    .filter_map(|item| {
+                        if let InputItem::ChatReference {
+                            session_id,
+                            thread_id,
+                            ..
+                        } = item
+                        {
+                            Some((session_id, thread_id))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>(),
             )
             .await?;
         }
@@ -970,9 +974,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 {
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
                 }
-                let agent =
-                    self.context
-                        .resolve_project_bot(&project_id, &session_id, &member_id)?;
+                let agent = self
+                    .context
+                    .resolve_project_bot(&project_id, &session_id, &member_id)
+                    .await?;
                 let fork = self
                     .context
                     .agent_runtime()
@@ -1294,6 +1299,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         if !self
                             .model_catalog
                             .list()
+                            .await
                             .map_err(core_error)?
                             .iter()
                             .any(|entry| &entry.model == model)
@@ -1472,7 +1478,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 {
                     return Err(core_error(core_api::CoreError::CommandConflict));
                 }
-                let mut input = normalize()?;
+                let mut input = normalize().await?;
                 let (mode, selection) = self.prepare_coding_request(
                     &mut input,
                     command_interpretation.unwrap_or_default(),
@@ -1493,7 +1499,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             }
             SessionRequest::SteerTurn { turn_id, .. } => {
                 let receipt = runtime
-                    .replay_steer(&target.thread_id, command_id, turn_id, &normalize()?)
+                    .replay_steer(&target.thread_id, command_id, turn_id, &normalize().await?)
                     .await
                     .map_err(core_error)?;
                 Ok(receipt.map(|receipt| {
@@ -1539,7 +1545,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     return Ok(None);
                 };
                 let source_turn = rewrite_source_turn(target, before_turn_id)?;
-                let mut input = normalize()?;
+                let mut input = normalize().await?;
                 let (mode, selection) = self.prepare_rewrite_request(
                     &mut input,
                     source_turn,
@@ -1794,7 +1800,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 return Err(core_error(core_api::CoreError::WorkspaceCheckpointConflict));
             }
             if (has_directory && runtime.binding(&params.thread_id).is_none())
-                || !runtime.history_files_ready(&params.thread_id).map_err(|_| RpcError::new(-32010, ash_app_server_protocol::protocol::error::AppServerErrorName::CoreOperationFailed))? {
+                || !runtime
+                    .history_files_ready(&params.thread_id)
+                    .await
+                    .map_err(|_| RpcError::new(-32010, AppServerErrorName::CoreOperationFailed))?
+            {
                 state.can_undo = false;
                 state.can_redo = false;
             }
@@ -1881,8 +1891,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .read_session_thread_snapshot(&mutation.session_id, &rewrite.parent_thread_id)
             .await?;
         let source_turn = rewrite_source_turn(&source, &rewrite.before_turn_id)?;
-        let mut normalized_input =
-            self.normalize_input(Some(connection_id), &mutation.session_id, rewrite.input)?;
+        let mut normalized_input = self
+            .normalize_input(Some(connection_id), &mutation.session_id, rewrite.input)
+            .await?;
         let profile_access = self.is_profile_session(&mutation.session_id).await?;
         let (mode, selection) = self.prepare_rewrite_request(
             &mut normalized_input,
@@ -2428,8 +2439,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .resolve_turn_approval_mode(&mutation.session_id, approval_mode)
             .await?;
-        let mut input =
-            self.normalize_input(mutation.connection_id, &mutation.session_id, input)?;
+        let mut input = self
+            .normalize_input(mutation.connection_id, &mutation.session_id, input)
+            .await?;
         let (mode, selection) = self.prepare_coding_request(&mut input, command_interpretation)?;
         self.start_agent_turn_request(
             mutation,
@@ -2480,8 +2492,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .resolve_turn_approval_mode(&mutation.session_id, approval_mode)
             .await?;
         let model = TurnModelSelection::from_request(model, model_routing)?;
-        let mut input =
-            self.normalize_input(Some(connection.connection_id), &mutation.session_id, input)?;
+        let mut input = self
+            .normalize_input(Some(connection.connection_id), &mutation.session_id, input)
+            .await?;
         let question = input
             .iter_mut()
             .find_map(|item| match item {
@@ -2698,7 +2711,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         .await
     }
 
-    fn resolve_turn_model(
+    async fn resolve_turn_model(
         &self,
         thread: &ThreadView,
         selection: TurnModelSelection,
@@ -2756,6 +2769,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                                 effort,
                             }),
                         )
+                        .await
                         .map_err(core_error)?;
                     return match next {
                         Some(next) if next != *model => {
@@ -2768,6 +2782,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     && let Some(model) = self
                         .model_catalog
                         .select_automatic_model(input, None)
+                        .await
                         .map_err(core_error)?
                 {
                     return Ok((Some(model), Some(TurnModelRouting::Selected)));
@@ -2782,6 +2797,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .configured_default_for_turn(
                     self.context.thread_directory(&thread.thread_id)?.as_ref(),
                 )
+                .await
                 .map_err(core_error)?,
         };
         Ok((model, routing))
@@ -2860,15 +2876,17 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 UserInput::Text { text } => Some(text),
                 _ => None,
             })
-            && let HookEventDecision::Deny { reason } =
-                self.context.emit_hook_event(&HookEventRequest {
+            && let HookEventDecision::Deny { reason } = self
+                .context
+                .emit_hook_event(&HookEventRequest {
                     event: HookEvent::UserPromptSubmit,
                     scope: HookEventScope::Session {
                         session_id: mutation.session_id.clone(),
                     },
                     subject: Some(text.clone()),
                     tool_name: None,
-                })?
+                })
+                .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
@@ -2876,23 +2894,26 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             mode,
             ash_protocol::TaskExecution::Plan | ash_protocol::TaskExecution::Ask
         ) && matches!(&selection, TurnInstructionSelection::Setup(_))
-            && let HookEventDecision::Deny { reason } =
-                self.context.emit_hook_event(&HookEventRequest {
+            && let HookEventDecision::Deny { reason } = self
+                .context
+                .emit_hook_event(&HookEventRequest {
                     event: HookEvent::Setup,
                     scope: HookEventScope::Session {
                         session_id: mutation.session_id.clone(),
                     },
                     subject: None,
                     tool_name: None,
-                })?
+                })
+                .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
         if matches!(
             &selection,
             TurnInstructionSelection::Workflow(_) | TurnInstructionSelection::Setup(_)
-        ) && let HookEventDecision::Deny { reason } =
-            self.context.emit_hook_event(&HookEventRequest {
+        ) && let HookEventDecision::Deny { reason } = self
+            .context
+            .emit_hook_event(&HookEventRequest {
                 event: HookEvent::UserPromptExpansion,
                 scope: HookEventScope::Session {
                     session_id: mutation.session_id.clone(),
@@ -2902,7 +2923,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     _ => None,
                 }),
                 tool_name: None,
-            })?
+            })
+            .await?
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
@@ -2919,13 +2941,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             return Err(RpcError::new(-32125, AppServerErrorName::FeatureDisabled));
         }
         self.context.refresh_analytics()?;
-        let (model, model_routing) = self.resolve_turn_model(
-            &thread_before,
-            model_selection,
-            &input,
-            mode,
-            reasoning_effort,
-        )?;
+        let (model, model_routing) = self
+            .resolve_turn_model(
+                &thread_before,
+                model_selection,
+                &input,
+                mode,
+                reasoning_effort,
+            )
+            .await?;
         let base = thread_before
             .agent_configuration()
             .and_then(|agent| agent.base_instructions.clone())
@@ -3152,6 +3176,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let model = self
             .model_catalog
             .configured_default()
+            .await
             .map_err(core_error)?;
         let receipt = self
             .context
@@ -3214,17 +3239,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .iter()
             .find(|turn| turn.turn_id == turn_id)
             .ok_or_else(|| RpcError::new(-32011, AppServerErrorName::CoreOperationFailed))?;
-        let subscription = turn
-            .model
-            .as_ref()
-            .map(|model| {
+        let subscription = match turn.model.as_ref() {
+            Some(model) => {
                 self.model_catalog
                     .current_access(model)
-                    .map(|access| access == ModelAccess::Subscription)
-            })
-            .transpose()
-            .map_err(core_error)?
-            .unwrap_or(false);
+                    .await
+                    .map_err(core_error)?
+                    == ModelAccess::Subscription
+            }
+            None => false,
+        };
         if subscription
             && input.iter().any(|item| {
                 !matches!(
@@ -3244,7 +3268,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 AppServerErrorName::CoreOperationFailed,
             ));
         }
-        let input = self.normalize_input(mutation.connection_id, &mutation.session_id, input)?;
+        let input = self
+            .normalize_input(mutation.connection_id, &mutation.session_id, input)
+            .await?;
         if resolve_task_command(&input, ash_protocol::CommandInterpretation::Product).is_some() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
@@ -3488,7 +3514,7 @@ fn thread_mutation(
 }
 
 impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx, C> {
-    pub(super) fn normalize_input(
+    pub(super) async fn normalize_input(
         &self,
         owner: Option<u64>,
         session_id: &ash_protocol::SessionId,
@@ -3504,122 +3530,119 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 "Turn input may contain only one tool selection".into(),
             )));
         }
-        let mut normalized = input
-            .into_iter()
-            .map(|item| {
-                Ok(match item {
-                    InputItem::Issue { number } => {
-                        if number == 0 {
-                            return Err(core_error(core_api::CoreError::InvalidInput(
-                                "Issue number must be positive".into(),
-                            )));
-                        }
-                        UserInput::Context {
-                            local_attachment: None,
-                            source_url: None,
-                            name: "issue".into(),
-                            content: format!("[issue #{number}]"),
-                        }
+        let mut normalized = Vec::with_capacity(input.len());
+        for item in input {
+            normalized.push(match item {
+                InputItem::Issue { number } => {
+                    if number == 0 {
+                        return Err(core_error(core_api::CoreError::InvalidInput(
+                            "Issue number must be positive".into(),
+                        )));
                     }
-                    InputItem::Text { text } => UserInput::Text { text },
-                    InputItem::LocalAttachment { uri, kind } => {
-                        crate::local_attachments::input(uri, kind).ok_or_else(|| {
-                            core_error(core_api::CoreError::InvalidInput(
-                                "Invalid or unavailable local attachment".into(),
-                            ))
-                        })?
+                    UserInput::Context {
+                        local_attachment: None,
+                        source_url: None,
+                        name: "issue".into(),
+                        content: format!("[issue #{number}]"),
                     }
-                    InputItem::ChatReference {
-                        name,
-                        session_id,
-                        thread_id,
-                    } => UserInput::ChatReference {
-                        name,
-                        session_id,
-                        thread_id,
-                    },
-                    InputItem::Context {
+                }
+                InputItem::Text { text } => UserInput::Text { text },
+                InputItem::LocalAttachment { uri, kind } => {
+                    crate::local_attachments::input(uri, kind).ok_or_else(|| {
+                        core_error(core_api::CoreError::InvalidInput(
+                            "Invalid or unavailable local attachment".into(),
+                        ))
+                    })?
+                }
+                InputItem::ChatReference {
+                    name,
+                    session_id,
+                    thread_id,
+                } => UserInput::ChatReference {
+                    name,
+                    session_id,
+                    thread_id,
+                },
+                InputItem::Context {
+                    name,
+                    content,
+                    source_url,
+                } => {
+                    if source_url.as_ref().is_some_and(|source| {
+                        source.len() > 4096
+                            || url::Url::parse(source).map_or(true, |url| {
+                                url.scheme() != "https"
+                                    || url.host_str().is_none()
+                                    || !url.username().is_empty()
+                                    || url.password().is_some()
+                            })
+                    }) {
+                        return Err(core_error(core_api::CoreError::InvalidInput(
+                            "context source must be an HTTPS URL without credentials".into(),
+                        )));
+                    }
+                    UserInput::Context {
                         name,
                         content,
+                        local_attachment: None,
                         source_url,
-                    } => {
-                        if source_url.as_ref().is_some_and(|source| {
-                            source.len() > 4096
-                                || url::Url::parse(source).map_or(true, |url| {
-                                    url.scheme() != "https"
-                                        || url.host_str().is_none()
-                                        || !url.username().is_empty()
-                                        || url.password().is_some()
-                                })
-                        }) {
-                            return Err(core_error(core_api::CoreError::InvalidInput(
-                                "context source must be an HTTPS URL without credentials".into(),
-                            )));
-                        }
-                        UserInput::Context {
-                            name,
-                            content,
-                            local_attachment: None,
-                            source_url,
-                        }
                     }
-                    InputItem::HostResource { name, resource } => {
-                        let owner = owner.ok_or_else(|| {
-                            RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                        })?;
-                        UserInput::Context {
-                            local_attachment: None,
-                            source_url: None,
-                            name,
-                            content: self.context.read_host_context(owner, &resource)?,
-                        }
+                }
+                InputItem::HostResource { name, resource } => {
+                    let owner = owner
+                        .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+                    UserInput::Context {
+                        local_attachment: None,
+                        source_url: None,
+                        name,
+                        content: self.context.read_host_context(owner, &resource).await?,
                     }
-                    InputItem::ToolSelection {
-                        disabled,
-                        scope,
+                }
+                InputItem::ToolSelection {
+                    disabled,
+                    scope,
+                    artifact,
+                } => {
+                    if artifact.as_ref().is_some_and(|intent| !intent.is_valid()) {
+                        return Err(core_error(core_api::CoreError::InvalidInput(
+                            "Invalid artifact binding".into(),
+                        )));
+                    }
+                    if disabled.len() > 4096
+                        || disabled
+                            .iter()
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .len()
+                            != disabled.len()
+                    {
+                        return Err(core_error(core_api::CoreError::InvalidInput(
+                            "Tool selection must contain at most 4096 unique tool names".into(),
+                        )));
+                    }
+                    UserInput::ToolSelection {
                         artifact,
-                    } => {
-                        if artifact.as_ref().is_some_and(|intent| !intent.is_valid()) {
-                            return Err(core_error(core_api::CoreError::InvalidInput(
-                                "Invalid artifact binding".into(),
-                            )));
-                        }
-                        if disabled.len() > 4096
-                            || disabled
-                                .iter()
-                                .collect::<std::collections::BTreeSet<_>>()
-                                .len()
-                                != disabled.len()
-                        {
-                            return Err(core_error(core_api::CoreError::InvalidInput(
-                                "Tool selection must contain at most 4096 unique tool names".into(),
-                            )));
-                        }
-                        UserInput::ToolSelection {
-                            artifact,
-                            disabled,
-                            allowed: scope
-                                .as_ref()
-                                .map(|scope| self.context.agent_runtime().resolve_tool_scope(scope))
-                                .transpose()
-                                .map_err(core_error)?,
-                        }
+                        disabled,
+                        allowed: scope
+                            .as_ref()
+                            .map(|scope| self.context.agent_runtime().resolve_tool_scope(scope))
+                            .transpose()
+                            .map_err(core_error)?,
                     }
-                    InputItem::AudioAttachment { attachment } => {
-                        UserInput::AudioAttachment { attachment }
-                    }
-                    InputItem::Audio { url } => UserInput::Audio { url },
-                    InputItem::ImageAttachment { attachment } => {
-                        UserInput::ImageAttachment { attachment }
-                    }
-                    InputItem::Image { url } => UserInput::Image { url },
-                    InputItem::Instruction { path } => {
-                        self.context.attach_instruction(session_id, &path)?
-                    }
-                    InputItem::Skill { skill } => UserInput::Skill { skill },
-                })
-            })
-            .collect::<Result<Vec<_>, RpcError>>()?;
+                }
+                InputItem::AudioAttachment { attachment } => {
+                    UserInput::AudioAttachment { attachment }
+                }
+                InputItem::Audio { url } => UserInput::Audio { url },
+                InputItem::ImageAttachment { attachment } => {
+                    UserInput::ImageAttachment { attachment }
+                }
+                InputItem::Image { url } => UserInput::Image { url },
+                InputItem::Instruction { path } => {
+                    self.context.attach_instruction(session_id, &path)?
+                }
+                InputItem::Skill { skill } => UserInput::Skill { skill },
+            });
+        }
         if let Some(intent) = ash_protocol::ArtifactIntent::from_input(&normalized) {
             let context = app_tools::artifact_context(intent);
             let index = normalized

@@ -36,13 +36,13 @@ fn fixture_binary() -> std::ffi::OsString {
     std::env::var_os("ASH_CONNECTOR_TEST_SERVER").expect("run with just test")
 }
 
-#[test]
-fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
     let profile = tempfile::tempdir().unwrap();
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     let plugins = &runtime.plugin_authority;
     let package = plugins
         .install_local(
@@ -75,7 +75,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
     let reads = plugins.snapshot().activation().packages()[0]
         .data_root()
         .join(READ_LOG);
-    let open = |dir: &Path| {
+    let open = async |dir: &Path| {
         let server = open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(&runtime))
@@ -84,6 +84,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         let mut connection = server.connection();
         let initialized = local_call(
@@ -93,18 +94,19 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 "jsonrpc":"2.0", "id":1, "method":"initialize",
                 "params":{"clientInfo":{"name":"connector-revocation-test","version":"1"},"capabilities":{}}
             }),
-        );
+        ).await;
         assert_eq!(initialized["result"]["capabilities"]["connectors"], true);
         (server, connection)
     };
-    let (first, mut first_connection) = open(first_dir.path());
+    let (first, mut first_connection) = open(first_dir.path()).await;
     let listed = local_call(
         &first,
         &mut first_connection,
         json!({
             "jsonrpc":"2.0", "id":2, "method":"connector/list", "params":{}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         listed["result"]["connectors"][0]["state"]["status"],
         "disconnected"
@@ -120,13 +122,15 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 "accountDisplayName":"Fixture", "apiToken":FIXTURE_TOKEN
             }
         }),
-    );
+    )
+    .await;
     assert_eq!(connected["result"]["disposition"], "updated", "{connected}");
-    let (second, mut second_connection) = open(second_dir.path());
+    let (second, mut second_connection) = open(second_dir.path()).await;
     let cancellation = CancellationSource::new().token();
     let thread_id = ThreadId::new("connector-thread").unwrap();
     let turn_id = TurnId::new("connector-turn").unwrap();
-    let bindings = [&first, &second].map(|server| {
+    let mut bindings = Vec::new();
+    for server in [&first, &second] {
         let ports = server.local_tool_runtime().unwrap();
         let tools = ports
             .test_tool_service()
@@ -177,9 +181,13 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
             arguments: json!({}),
         };
         // Keep the old registry binding alive across disconnect and catalog replacement.
-        tools.prepare(&call).unwrap();
+        tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap();
         let artifact = tools
             .read_resource(&call, RESOURCE_URI, &cancellation)
+            .await
             .unwrap();
         assert_eq!(
             artifact.data,
@@ -187,8 +195,8 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 text: "fixture data".into()
             }
         );
-        (ports, tools, call)
-    });
+        bindings.push((ports, tools, call));
+    }
 
     let disconnected = local_call(
         &first,
@@ -200,14 +208,15 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 "connectorId":CONNECTOR_ID
             }
         }),
-    );
+    ).await;
     assert_eq!(
         disconnected["result"]["credentialCleanup"], "deleted",
         "{disconnected}"
     );
-    let assert_revoked = |tools: &dyn ash_core::ToolService, call: &ToolCall| {
+    let assert_revoked = async |tools: &dyn ash_core::ToolService, call: &ToolCall| {
         let error = tools
             .read_resource(call, RESOURCE_URI, &cancellation)
+            .await
             .unwrap_err();
         assert!(
             matches!(&error, CoreError::Policy(message) if message.contains("Connector is no longer authorized")),
@@ -215,7 +224,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
         );
     };
     for (_, tools, call) in &bindings {
-        assert_revoked(tools.as_ref(), call);
+        assert_revoked(tools.as_ref(), call).await;
     }
     for (ports, tools, call) in bindings {
         // Exercise the retained call after this directory has retired the tool for new calls.
@@ -239,7 +248,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 .iter()
                 .any(|set| set.id.starts_with("ash_apps.plugin.acme_revocation."))
         );
-        assert_revoked(tools.as_ref(), &call);
+        assert_revoked(tools.as_ref(), &call).await;
         tools.finish_turn(&thread_id, &turn_id);
     }
     assert_eq!(fs::read_to_string(reads).unwrap(), "read\nread\n");
@@ -249,7 +258,8 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
         json!({
             "jsonrpc":"2.0", "id":2, "method":"connector/list", "params":{}
         }),
-    );
+    )
+    .await;
     let generation = &disconnected["result"]["command"]["generation"];
     assert_eq!(&sibling["result"]["generation"], generation);
     assert_eq!(

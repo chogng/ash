@@ -1,7 +1,5 @@
 use super::*;
 use ash_async_utils::CancellationSource;
-use ash_client::ClientError;
-use ash_client::ClientRequest;
 use ash_client::ClientResponse;
 use ash_client::OperationClient;
 use ash_secrets::MemorySecretStore;
@@ -59,27 +57,39 @@ fn desktop_connection_rejects_other_endpoints_and_missing_credentials() {
     assert!(!desktop.is_ready());
 }
 
-#[test]
-fn desktop_quota_is_bound_to_the_gateway_and_the_current_credential() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_quota_is_bound_to_the_gateway_and_the_current_credential() {
     struct Gateway {
         rotate: Option<PathBuf>,
     }
 
     impl OperationClient for Gateway {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), format!("{DESKTOP_GATEWAY}/usages"));
-            assert_eq!(request.method(), ash_http_client::HttpMethod::Get);
-            assert!(request.headers().iter().any(|header| {
-                header.name() == "Authorization" && header.value() == "Bearer first-key"
-            }));
-            if let Some(path) = &self.rotate {
-                fs::write(path, config("second-key", DESKTOP_GATEWAY)).unwrap();
-            }
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                br#"{"totalQuota":{"limit":"400","used":"100"}}"#.to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                assert_eq!(request.url(), format!("{DESKTOP_GATEWAY}/usages"));
+                assert_eq!(request.method(), ash_http_client::HttpMethod::Get);
+                assert!(request.headers().iter().any(|header| {
+                    header.name() == "Authorization" && header.value() == "Bearer first-key"
+                }));
+                if let Some(path) = &self.rotate {
+                    fs::write(path, config("second-key", DESKTOP_GATEWAY)).unwrap();
+                }
+                Ok(ClientResponse::new(
+                    200,
+                    Vec::new(),
+                    br#"{"totalQuota":{"limit":"400","used":"100"}}"#.to_vec(),
+                ))
+            })
         }
     }
 
@@ -91,6 +101,7 @@ fn desktop_quota_is_bound_to_the_gateway_and_the_current_credential() {
     let cancellation = CancellationSource::new().token();
     let quota = desktop
         .read_usage(&Gateway { rotate: None }, &cancellation)
+        .await
         .unwrap()
         .total
         .unwrap();
@@ -101,27 +112,28 @@ fn desktop_quota_is_bound_to_the_gateway_and_the_current_credential() {
     assert_eq!(
         desktop
             .read_usage(&gateway, &cancellation)
+            .await
             .unwrap_err()
             .kind(),
         KimiErrorKind::AccountChanged
     );
 }
 
-#[test]
-fn sign_out_only_stops_ash_reuse_and_survives_reopening_the_profile() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sign_out_only_stops_ash_reuse_and_survives_reopening_the_profile() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");
     let original = config("first-key", DESKTOP_GATEWAY);
     fs::write(&path, &original).unwrap();
     let secrets = Arc::new(MemorySecretStore::default());
     let desktop = KimiDesktop::at(path.clone(), secrets.clone());
-    desktop.set_reuse_enabled(false).unwrap();
+    desktop.set_reuse_enabled(false).await.unwrap();
     let reopened = KimiDesktop::at(path.clone(), secrets);
     assert!(reopened.can_reconnect());
     assert!(reopened.api_target().is_err());
     assert!(reopened.catalog_identity().is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
-    reopened.set_reuse_enabled(true).unwrap();
+    reopened.set_reuse_enabled(true).await.unwrap();
     assert!(desktop.is_ready());
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
 }

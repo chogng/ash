@@ -2,6 +2,7 @@
 //! Provisioning belongs to the executable; the gateway reuses its admitted stdio entrypoint.
 
 use ash_async_utils::CancellationToken;
+use ash_async_utils::FutureCancellationExt;
 use ash_external_ext::ActivationAuthority;
 use ash_external_ext::ActivationLease;
 use ash_external_ext::ExtensionActivationSpec;
@@ -26,9 +27,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -53,28 +51,38 @@ impl RuntimeTarget {
     }
 }
 
-struct Authority(Arc<ash_core_plugins::EditorExtensionPolicy>);
+#[derive(Clone)]
+struct Authority {
+    policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
+    generation: u64,
+}
 impl ActivationLease for Authority {}
 impl ActivationAuthority for Authority {
     fn authorizes(&self) -> bool {
-        self.0.is_extension_enabled(PROVIDER_ID)
+        self.policy.is_extension_enabled(PROVIDER_ID) && self.policy.generation() == self.generation
     }
     fn acquire(&self) -> Option<Box<dyn ActivationLease>> {
         self.authorizes()
-            .then(|| Box::new(Self(self.0.clone())) as Box<dyn ActivationLease>)
+            .then(|| Box::new(self.clone()) as Box<dyn ActivationLease>)
     }
+}
+
+struct Activation {
+    generation: u64,
+    supervisor: ExtensionHostSupervisor,
 }
 
 /// One profile owns activation and the persisted set of admitted execution targets.
 pub(crate) struct SessionRuntimeProvider {
     executable: Option<PathBuf>,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
-    supervisor: Mutex<Option<ExtensionHostSupervisor>>,
-    operations: Mutex<()>,
+    _observer: ash_async_utils::runtime::Worker,
+    executor: tokio::runtime::Handle,
+    activation: Arc<tokio::sync::Mutex<Option<Activation>>>,
+    operations: tokio::sync::Mutex<()>,
     targets: Mutex<Vec<RuntimeTarget>>,
     target_file: PathBuf,
     environment: BTreeMap<OsString, OsString>,
-    generation: AtomicU64,
     probe: RuntimeConnectionProbe,
 }
 
@@ -109,6 +117,7 @@ pub(crate) fn product_installation() -> Option<SessionRuntimeInstallation> {
 
 impl SessionRuntimeProvider {
     pub(crate) fn open(
+        executor: &tokio::runtime::Handle,
         profile: &Path,
         policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
         installation: Option<SessionRuntimeInstallation>,
@@ -136,63 +145,57 @@ impl SessionRuntimeProvider {
             Some(installation) => (Some(installation.executable), installation.environment),
             None => (None, BTreeMap::new()),
         };
-        let updates = policy.subscribe();
-        let runtime = Arc::new(Self {
+        let mut updates = policy.subscribe_revision();
+        let activation = Arc::new(tokio::sync::Mutex::new(None::<Activation>));
+        let active = Arc::clone(&activation);
+        // Retain only the activation, never the provider that owns and joins this worker.
+        let observer = ash_async_utils::runtime::Worker::spawn(executor, |stop| async move {
+            loop {
+                let revision = tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => None,
+                    changed = updates.changed() => changed.ok().map(|_| *updates.borrow_and_update()),
+                };
+                    let retired = active
+                        .lock()
+                        .await
+                        .take_if(|current| {
+                            revision.is_none_or(|revision| current.generation < revision)
+                        });
+                    if let Some(retired) = retired {
+                        let _ = retired.supervisor.shutdown().await;
+                    }
+                if revision.is_none() {
+                    break;
+                }
+            }
+        }).map_err(|error|error.to_string())?;
+        Ok(Arc::new(Self {
             executable,
             policy,
-            supervisor: Mutex::new(None),
-            operations: Mutex::new(()),
+            _observer: observer,
+            executor: executor.clone(),
+            activation,
+            operations: tokio::sync::Mutex::new(()),
             targets: Mutex::new(targets),
             target_file,
             environment,
-            generation: AtomicU64::new(1),
             probe,
-        });
-        let weak = Arc::downgrade(&runtime);
-        std::thread::Builder::new()
-            .name("ash-session-runtime-authority".into())
-            .spawn(move || {
-                loop {
-                    // Policy changes wake the receiver immediately. The timeout
-                    // only reaps a detached observer if the policy outlives it.
-                    match updates.recv_timeout(Duration::from_secs(5)) {
-                        Ok(_) => {
-                            let Some(runtime) = weak.upgrade() else {
-                                break;
-                            };
-                            // Retire the activation even if disable/enable both completed before
-                            // this observer ran. Old routes cannot revive after a policy change.
-                            runtime.generation.fetch_add(1, Ordering::AcqRel);
-                            let supervisor = runtime
-                                .supervisor
-                                .lock()
-                                .ok()
-                                .and_then(|mut state| state.take());
-                            if let Some(supervisor) = supervisor {
-                                let _ = supervisor.shutdown();
-                            }
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                            if weak.strong_count() == 0 {
-                                break;
-                            }
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            })
-            .map_err(|error| error.to_string())?;
-        Ok(runtime)
+        }))
     }
 
-    fn start(&self) -> Result<std::sync::MutexGuard<'_, Option<ExtensionHostSupervisor>>, String> {
-        if !self.policy.is_extension_enabled(PROVIDER_ID) {
-            return Err("session runtime Provider is disabled".into());
+    async fn start(
+        &self,
+        generation: u64,
+    ) -> Result<tokio::sync::MutexGuard<'_, Option<Activation>>, String> {
+        let mut state = self.activation.lock().await;
+        if !self.is_enabled() || self.generation() != generation {
+            return Err("session runtime Provider is disabled or its policy changed".into());
         }
-        let mut state = self
-            .supervisor
-            .lock()
-            .map_err(|_| "runtime lock poisoned")?;
+        // A new request may reach the gate before the revision notification is processed.
+        if let Some(old) = state.take_if(|active| active.generation != generation) {
+            let _ = old.supervisor.shutdown().await;
+        }
         if state.is_none() {
             let path = self
                 .executable
@@ -227,10 +230,14 @@ impl SessionRuntimeProvider {
                     capabilities: vec![ExtensionCapability::DataChannel],
                 },
                 NonZeroU64::new(1).expect("generation"),
-                Arc::new(Authority(self.policy.clone())),
+                Arc::new(Authority {
+                    policy: self.policy.clone(),
+                    generation,
+                }),
             );
-            *state = Some(
-                ExtensionHostSupervisor::new(
+            *state = Some(Activation {
+                generation,
+                supervisor: ExtensionHostSupervisor::new(
                     Arc::new(launcher),
                     command,
                     activation,
@@ -242,17 +249,19 @@ impl SessionRuntimeProvider {
                     RestartPolicy::default(),
                 )
                 .map_err(|error| error.to_string())?,
-            );
+            });
         }
         state
             .as_ref()
             .expect("created supervisor")
+            .supervisor
             .start()
+            .await
             .map_err(|error| error.to_string())?;
         Ok(state)
     }
 
-    pub(crate) fn invoke(
+    pub(crate) async fn invoke(
         self: &Arc<Self>,
         provider: &str,
         request: SessionRuntimeRequest,
@@ -287,18 +296,13 @@ impl SessionRuntimeProvider {
         ) {
             None
         } else {
-            Some(loop {
-                cancellation.check().map_err(|error| error.to_string())?;
-                match self.operations.try_lock() {
-                    Ok(operation) => break operation,
-                    Err(std::sync::TryLockError::WouldBlock) => {
-                        std::thread::sleep(Duration::from_millis(25))
-                    }
-                    Err(std::sync::TryLockError::Poisoned(_)) => {
-                        return Err("runtime operation lock poisoned".into());
-                    }
-                }
-            })
+            Some(
+                self.operations
+                    .lock()
+                    .with_cancellation(cancellation.clone())
+                    .await
+                    .map_err(|error| error.to_string())?,
+            )
         };
         let generation = self.generation();
         let expected_workspace = match &request {
@@ -318,47 +322,44 @@ impl SessionRuntimeProvider {
                 return Err("container control requires an admitted workspace".into());
             }
         }
-        let state = match self.start() {
-            Ok(state) => state,
-            Err(_) if matches!(request, SessionRuntimeRequest::Probe { .. }) => {
-                return Ok(SessionRuntimeResult::Availability { available: false });
-            }
-            Err(error) => return Err(error),
-        };
-        let deadline = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_millis() as u64
-            + 600_000;
-        let handle = state
-            .as_ref()
-            .expect("started supervisor")
-            .begin_invoke(ExtensionInvocation {
-                registration_id: CHANNEL.into(),
-                operation: "receiveData".into(),
-                payload: serde_json::to_value(request).map_err(|error| error.to_string())?,
-                deadline_unix_millis: NonZeroU64::new(deadline).ok_or("invalid deadline")?,
-            })
-            .map_err(|error| error.to_string())?;
-        // Never hold activation's mutex while a build runs; another window may probe/cancel.
-        drop(state);
-        let completed = AtomicBool::new(false);
-        let output = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !completed.load(Ordering::Acquire) {
-                    if cancellation.is_cancelled() || !self.policy.is_extension_enabled(PROVIDER_ID)
-                    {
-                        let _ = handle.cancel(external_ext_protocol::CancelReason::Caller);
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(25));
+        let Some(handle) = (async {
+            let state = match self.start(generation).await {
+                Ok(state) => state,
+                Err(_) if matches!(request, SessionRuntimeRequest::Probe { .. }) => {
+                    return Ok(None);
                 }
-            });
-            let result = handle.wait();
-            completed.store(true, Ordering::Release);
-            result
+                Err(error) => return Err(error),
+            };
+            let deadline = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_millis() as u64
+                + 600_000;
+            let handle = state
+                .as_ref()
+                .expect("started supervisor")
+                .supervisor
+                .begin_invoke(ExtensionInvocation {
+                    registration_id: CHANNEL.into(),
+                    operation: "receiveData".into(),
+                    payload: serde_json::to_value(request).map_err(|error| error.to_string())?,
+                    deadline_unix_millis: NonZeroU64::new(deadline).ok_or("invalid deadline")?,
+                })
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(Some(handle))
         })
-        .map_err(|error| error.to_string())?;
+        .await?
+        else {
+            return Ok(SessionRuntimeResult::Availability { available: false });
+        };
+        // The invocation already observes authority and drains cancellation with a deadline.
+        let output = handle
+            .wait_while(|| {
+                !cancellation.is_cancelled() && self.generation() == generation && self.is_enabled()
+            })
+            .await
+            .map_err(|error| error.to_string())?;
         if cancellation.is_cancelled()
             || !self.policy.is_extension_enabled(PROVIDER_ID)
             || generation != self.generation()
@@ -379,7 +380,15 @@ impl SessionRuntimeProvider {
                 .ok_or("session runtime Provider is unavailable")?
                 .canonicalize()
                 .map_err(|error| error.to_string())?;
-            (self.probe)(self.clone(), target, executable, cancellation)?;
+            let provider = Arc::clone(self);
+            let probe_target = target.clone();
+            let probe = self.probe;
+            let source = cancellation.child_source();
+            let _cancel = source.cancel_on_drop();
+            self.executor
+                .spawn_blocking(move || probe(provider, &probe_target, executable, &source.token()))
+                .await
+                .map_err(|error| error.to_string())??;
             if cancellation.is_cancelled() || generation != self.generation() || !self.is_enabled()
             {
                 return Err("runtime preparation cancelled".into());
@@ -466,7 +475,7 @@ impl SessionRuntimeProvider {
         self.policy.is_extension_enabled(PROVIDER_ID)
     }
     pub(crate) fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
+        self.policy.generation()
     }
     pub(crate) fn environment(&self) -> Vec<(String, String)> {
         self.environment

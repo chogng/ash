@@ -42,8 +42,9 @@ impl MemoryEventSink for Scopes {
     }
 }
 
+#[async_trait::async_trait]
 impl MemoryScopeProvider for Scopes {
-    fn scopes(
+    async fn scopes(
         &self,
         session: &SessionId,
         thread: &ThreadId,

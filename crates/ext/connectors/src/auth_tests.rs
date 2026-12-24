@@ -263,7 +263,7 @@ fn disconnect_draining_an_old_call_does_not_delete_another_directorys_reconnect(
     };
     connect(&first_directory, "connect-old", 1, b"old-token");
     let expected_generation = authority.snapshot().generation();
-    let updates = authority.subscribe();
+    let mut updates = authority.subscribe();
 
     std::thread::scope(|scope| {
         let (admitted, admission) = mpsc::channel();
@@ -294,7 +294,7 @@ fn disconnect_draining_an_old_call_does_not_delete_another_directorys_reconnect(
                 )
                 .unwrap()
         });
-        updates.recv_timeout(Duration::from_secs(5)).unwrap();
+        updates.blocking_recv().unwrap();
         assert!(authority.credential_cleanup_pending(&connector_id));
         connect(&second_directory, "connect-new", 3, b"new-token");
         release.send(()).unwrap();
@@ -420,7 +420,7 @@ fn runtime_enablement_preserves_credentials_across_restart_and_fences_old_calls(
     );
     assert!(
         authority
-            .with_account_invocation(&connector_id, connection.generation(), &digest, || ())
+            .acquire_account_invocation(&connector_id, connection.generation(), &digest)
             .is_some()
     );
     assert_eq!(

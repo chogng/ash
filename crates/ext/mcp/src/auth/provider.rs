@@ -89,7 +89,7 @@ impl HttpOAuthProvider {
         }
     }
 
-    fn request(
+    async fn request(
         &self,
         method: HttpMethod,
         endpoint: &str,
@@ -97,9 +97,10 @@ impl HttpOAuthProvider {
         body: Vec<u8>,
     ) -> Result<HttpResponse, McpOAuthError> {
         self.request_authenticated(method, endpoint, content_type, body, None)
+            .await
     }
 
-    fn request_authenticated(
+    async fn request_authenticated(
         &self,
         method: HttpMethod,
         endpoint: &str,
@@ -131,22 +132,27 @@ impl HttpOAuthProvider {
         let request = HttpRequest::new(method, endpoint, headers, body)
             .map_err(|_| failure())?
             .without_redirects();
-        let response = self.http.execute(&request).map_err(|_| failure())?;
+        let response = self.http.execute(&request).await.map_err(|_| failure())?;
         if response.body().len() > 1024 * 1024 {
             return Err(failure());
         }
         Ok(response)
     }
 
-    fn json<T: serde::de::DeserializeOwned>(&self, endpoint: &str) -> Result<T, McpOAuthError> {
-        let response = self.request(HttpMethod::Get, endpoint, "application/json", Vec::new())?;
+    async fn json<T: serde::de::DeserializeOwned>(
+        &self,
+        endpoint: &str,
+    ) -> Result<T, McpOAuthError> {
+        let response = self
+            .request(HttpMethod::Get, endpoint, "application/json", Vec::new())
+            .await?;
         if !response.is_success() {
             return Err(failure());
         }
         serde_json::from_slice(response.body()).map_err(|_| failure())
     }
 
-    fn discover(
+    async fn discover(
         &self,
         target: &Url,
     ) -> Result<(ResourceMetadata, Metadata, Option<String>), McpOAuthError> {
@@ -156,7 +162,7 @@ impl HttpOAuthProvider {
             "jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
                 "protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"Ash","version":"1"}
             }
-        })).map_err(|_| failure())?)?;
+        })).map_err(|_| failure())?).await?;
         let challenge = response
             .headers()
             .iter()
@@ -166,32 +172,52 @@ impl HttpOAuthProvider {
         let scope = challenge.and_then(|h| challenge_value(h, "scope"));
         let base = target.origin().ascii_serialization();
         let resource: ResourceMetadata = if let Some(url) = metadata_url {
-            self.json(&url)?
+            self.json(&url).await?
         } else {
-            self.json(&format!(
-                "{base}/.well-known/oauth-protected-resource{}",
-                target.path().trim_end_matches('/')
-            ))
-            .or_else(|_| self.json(&format!("{base}/.well-known/oauth-protected-resource")))?
+            match self
+                .json(&format!(
+                    "{base}/.well-known/oauth-protected-resource{}",
+                    target.path().trim_end_matches('/')
+                ))
+                .await
+            {
+                Ok(metadata) => metadata,
+                Err(_) => {
+                    self.json(&format!("{base}/.well-known/oauth-protected-resource"))
+                        .await?
+                }
+            }
         };
         if resource.resource.trim_end_matches('/') != target.as_str().trim_end_matches('/') {
             return Err(failure());
         }
         let issuer = resource.authorization_servers.first().ok_or_else(failure)?;
-        let metadata = self.metadata(issuer)?;
+        let metadata = self.metadata(issuer).await?;
         Ok((resource, metadata, scope))
     }
 
-    fn metadata(&self, issuer: &str) -> Result<Metadata, McpOAuthError> {
+    async fn metadata(&self, issuer: &str) -> Result<Metadata, McpOAuthError> {
         let url = endpoint_url(issuer)?;
         let base = url.origin().ascii_serialization();
         let path = url.path().trim_end_matches('/');
-        let metadata: Metadata = self
+        let metadata: Metadata = match self
             .json(&format!(
                 "{base}/.well-known/oauth-authorization-server{path}"
             ))
-            .or_else(|_| self.json(&format!("{base}/.well-known/openid-configuration{path}")))
-            .or_else(|_| self.json(&format!("{issuer}/.well-known/openid-configuration")))?;
+            .await
+        {
+            Ok(metadata) => metadata,
+            Err(_) => match self
+                .json(&format!("{base}/.well-known/openid-configuration{path}"))
+                .await
+            {
+                Ok(metadata) => metadata,
+                Err(_) => {
+                    self.json(&format!("{issuer}/.well-known/openid-configuration"))
+                        .await?
+                }
+            },
+        };
         if metadata.issuer != issuer
             || !metadata
                 .code_challenge_methods_supported
@@ -205,7 +231,7 @@ impl HttpOAuthProvider {
         Ok(metadata)
     }
 
-    fn token(
+    async fn token(
         &self,
         registration: Registration,
         fields: &[(&str, &str)],
@@ -214,13 +240,15 @@ impl HttpOAuthProvider {
         let mut fields = fields.to_vec();
         fields.push(("client_id", &registration.client_id));
         fields.push(("resource", &registration.resource));
-        let response = self.request_authenticated(
-            HttpMethod::Post,
-            &registration.token_endpoint,
-            "application/x-www-form-urlencoded",
-            form(&fields),
-            Some(&registration),
-        )?;
+        let response = self
+            .request_authenticated(
+                HttpMethod::Post,
+                &registration.token_endpoint,
+                "application/x-www-form-urlencoded",
+                form(&fields),
+                Some(&registration),
+            )
+            .await?;
         if !response.is_success() {
             let rejected = serde_json::from_slice::<serde_json::Value>(response.body())
                 .ok()
@@ -271,6 +299,7 @@ impl HttpOAuthProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl McpOAuthProvider for HttpOAuthProvider {
     fn cancel(&self, challenge: &str) {
         self.pending
@@ -279,20 +308,20 @@ impl McpOAuthProvider for HttpOAuthProvider {
             .remove(challenge);
     }
 
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _: &McpOAuthTarget,
         challenge: McpOAuthChallenge<'_>,
     ) -> Result<String, McpOAuthError> {
-        self.authorization_url_for_resource(challenge)
+        self.authorization_url_for_resource(challenge).await
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthExchangeRequest<'_>,
     ) -> Result<McpOAuthCredential, McpOAuthError> {
-        self.exchange_for_resource(request)
+        self.exchange_for_resource(request).await
     }
 
     fn validate_credential(
@@ -324,29 +353,29 @@ impl McpOAuthProvider for HttpOAuthProvider {
         Ok(tokens.expires_at.is_none_or(|expiry| expiry > now()))
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthRefreshRequest<'_>,
     ) -> Result<McpOAuthCredentialReplacement, McpOAuthError> {
-        self.refresh_for_resource(request)
+        self.refresh_for_resource(request).await
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &McpOAuthTarget,
         request: McpOAuthRevokeRequest<'_>,
     ) -> Result<(), McpOAuthError> {
-        self.revoke_for_resource(request)
+        self.revoke_for_resource(request).await
     }
 }
 
 impl HttpOAuthProvider {
-    pub(super) fn authorization_url_for_resource(
+    pub(super) async fn authorization_url_for_resource(
         &self,
         challenge: McpOAuthChallenge<'_>,
     ) -> Result<String, McpOAuthError> {
-        let (resource, metadata, challenged_scope) = self.discover(challenge.resource)?;
+        let (resource, metadata, challenged_scope) = self.discover(challenge.resource).await?;
         if !metadata.authorization_response_iss_parameter_supported {
             use sha2::Digest;
             let expected_path = format!(
@@ -399,7 +428,7 @@ impl HttpOAuthProvider {
             let response = self.request(HttpMethod::Post, endpoint, "application/json", serde_json::to_vec(&serde_json::json!({
                 "client_name": "Ash", "redirect_uris": [challenge.redirect_uri], "grant_types": ["authorization_code", "refresh_token"],
                 "response_types": ["code"], "token_endpoint_auth_method": "none", "application_type": "native", "scope": scopes.join(" ")
-            })).map_err(|_| failure())?)?;
+            })).map_err(|_| failure())?).await?;
             #[derive(Deserialize)]
             struct Registered {
                 client_id: String,
@@ -452,7 +481,7 @@ impl HttpOAuthProvider {
         Ok(url.to_string())
     }
 
-    pub(super) fn exchange_for_resource(
+    pub(super) async fn exchange_for_resource(
         &self,
         request: McpOAuthExchangeRequest<'_>,
     ) -> Result<McpOAuthCredential, McpOAuthError> {
@@ -482,9 +511,10 @@ impl HttpOAuthProvider {
             ],
             None,
         )
+        .await
     }
 
-    pub(super) fn refresh_for_resource(
+    pub(super) async fn refresh_for_resource(
         &self,
         request: McpOAuthRefreshRequest<'_>,
     ) -> Result<McpOAuthCredentialReplacement, McpOAuthError> {
@@ -493,7 +523,7 @@ impl HttpOAuthProvider {
         if tokens.registration.resource != request.resource.as_str() {
             return Err(failure());
         }
-        let metadata = self.metadata(&tokens.registration.issuer)?;
+        let metadata = self.metadata(&tokens.registration.issuer).await?;
         if metadata.token_endpoint != tokens.registration.token_endpoint {
             return Err(failure());
         }
@@ -505,11 +535,13 @@ impl HttpOAuthProvider {
         })?;
         let registration: Registration = tokens.registration.clone();
         let mut refresh = refresh;
-        let result = self.token(
-            registration,
-            &[("grant_type", "refresh_token"), ("refresh_token", &refresh)],
-            Some(refresh.clone()),
-        );
+        let result = self
+            .token(
+                registration,
+                &[("grant_type", "refresh_token"), ("refresh_token", &refresh)],
+                Some(refresh.clone()),
+            )
+            .await;
         refresh.zeroize();
         let value = result?;
         Ok(McpOAuthCredentialReplacement {
@@ -518,7 +550,7 @@ impl HttpOAuthProvider {
         })
     }
 
-    pub(super) fn revoke_for_resource(
+    pub(super) async fn revoke_for_resource(
         &self,
         request: McpOAuthRevokeRequest<'_>,
     ) -> Result<(), McpOAuthError> {
@@ -538,13 +570,15 @@ impl HttpOAuthProvider {
             ("token", refresh),
             ("token_type_hint", "refresh_token"),
         ];
-        let response = self.request_authenticated(
-            HttpMethod::Post,
-            endpoint,
-            "application/x-www-form-urlencoded",
-            form(&fields),
-            Some(&tokens.registration),
-        )?;
+        let response = self
+            .request_authenticated(
+                HttpMethod::Post,
+                endpoint,
+                "application/x-www-form-urlencoded",
+                form(&fields),
+                Some(&tokens.registration),
+            )
+            .await?;
         if !response.is_success() {
             return Err(failure());
         }

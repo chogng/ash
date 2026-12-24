@@ -17,7 +17,6 @@ use serde_json::Value;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio_util::context::RuntimeExt as _;
 
 /// Directory-specific Issue adapter. Persistent cache and configuration stay with
 /// their domain stores; remote work runs on the shared request executor.
@@ -36,19 +35,18 @@ impl IssueRequestProcessor {
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<Value, RpcError> {
         let processor = processor.ok_or_else(|| issue_error("Issue runtime unavailable".into()))?;
-        super::request_dispatch::runtime()
-            .map_err(|error| issue_error(error.to_string()))?
-            .wrap(
-                processor.request(
-                    method,
-                    params,
-                    github
-                        .ok_or_else(|| {
-                            RpcError::new(-32030, AppServerErrorName::AccountUnavailable)
-                        })
-                        .and_then(|provider| provider.client(cancellation)),
-                    config,
-                ),
+        processor
+            .request(
+                method,
+                params,
+                match github {
+                    Some(provider) => provider.client(cancellation).await,
+                    None => Err(RpcError::new(
+                        -32030,
+                        AppServerErrorName::AccountUnavailable,
+                    )),
+                },
+                config,
             )
             .await
     }
@@ -166,6 +164,7 @@ impl IssueRequestProcessor {
                 .as_secs();
             github
                 .validate_authorization()
+                .await
                 .map_err(github_authentication_error)?;
             if let Some(cache) = &self.cache {
                 let _ = cache.write(&key, &page, fetched_at).await;
@@ -174,6 +173,7 @@ impl IssueRequestProcessor {
         };
         github
             .validate_authorization()
+            .await
             .map_err(github_authentication_error)?;
         result(&IssueListResult {
             repository: IssueRepository {

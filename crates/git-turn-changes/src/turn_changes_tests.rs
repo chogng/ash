@@ -242,8 +242,8 @@ fn open_or_incomplete_change_set_cannot_be_selected_for_commit() {
     }
 }
 
-#[test]
-fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
+#[tokio::test]
+async fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
     let directory = tempfile::tempdir().unwrap();
     run_git(
         directory.path(),
@@ -254,7 +254,7 @@ fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
     run_git(directory.path(), &["commit", "--quiet", "-m", "initial"]);
     let head = run_git(directory.path(), &["rev-parse", "HEAD"]);
     let store = std::sync::Arc::new(MemoryStore::default());
-    let ledger = crate::TurnChangeLedger::start(store).unwrap();
+    let ledger = crate::TurnChangeLedger::start(&tokio::runtime::Handle::current(), store);
     let session_id = SessionId::new("session-1").unwrap();
     let thread_id = ThreadId::new("thread-1").unwrap();
     let turn_id = TurnId::new("turn-1").unwrap();
@@ -273,6 +273,7 @@ fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
             commit_message_configured: true,
             opaque_dependencies: false,
         })
+        .await
         .unwrap();
 
     std::fs::rename(
@@ -291,9 +292,11 @@ fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
             repository_paths: BTreeMap::from([("repository-1".into(), PathBuf::from("."))]),
             opaque_dependencies: false,
         })
+        .await
         .unwrap();
     let open = ledger
         .refresh_turn(session_id.clone(), thread_id.clone(), turn_id.clone())
+        .await
         .unwrap();
     assert_eq!(open[0].capture_state, CaptureState::Open);
     assert!(
@@ -309,6 +312,7 @@ fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
             turn_id: turn_id.clone(),
             terminal_state: TerminalTurnState::Completed,
         })
+        .await
         .unwrap();
 
     assert_eq!(sealed.len(), 1);
@@ -325,13 +329,16 @@ fn ledger_seals_rename_mode_and_line_statistics_from_immutable_trees() {
     assert_eq!(sealed[0].files[0].before_mode.as_deref(), Some("100644"));
     assert_eq!(sealed[0].files[0].after_mode.as_deref(), Some("100644"));
     assert_eq!(
-        ledger.refresh_turn(session_id, thread_id, turn_id).unwrap(),
+        ledger
+            .refresh_turn(session_id, thread_id, turn_id)
+            .await
+            .unwrap(),
         sealed
     );
 }
 
-#[test]
-fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
+#[tokio::test]
+async fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     run_git(root, &["init", "--quiet", "--initial-branch=main"]);
@@ -348,9 +355,10 @@ fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
         target_unborn: false,
     };
     let store = std::sync::Arc::new(MemoryStore::default());
-    let ledger = crate::TurnChangeLedger::start(store.clone()).unwrap();
+    let ledger = crate::TurnChangeLedger::start(&tokio::runtime::Handle::current(), store.clone());
     let [first]: [_; 1] = ledger
         .capture_message("first".into(), vec![target.clone()], None)
+        .await
         .unwrap()
         .checkpoints
         .try_into()
@@ -359,7 +367,7 @@ fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
 
     std::fs::write(root.join("tracked.txt"), "external edit\n").unwrap();
     std::fs::write(root.join("new.txt"), "untracked file\n").unwrap();
-    let ledger = crate::TurnChangeLedger::start(store).unwrap();
+    let ledger = crate::TurnChangeLedger::start(&tokio::runtime::Handle::current(), store);
     assert_eq!(
         run_git(root, &["show", &format!("{}:tracked.txt", first.reference)]),
         "initial"
@@ -370,6 +378,7 @@ fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
     assert!(
         ledger
             .capture_message("first".into(), vec![target.clone()], None)
+            .await
             .is_err()
     );
     assert_eq!(
@@ -383,11 +392,12 @@ fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
 
     let [second]: [_; 1] = ledger
         .capture_message("second".into(), vec![target], None)
+        .await
         .unwrap()
         .checkpoints
         .try_into()
         .unwrap();
-    ledger.release_message(first).unwrap();
+    ledger.release_message(first).await.unwrap();
     drop(ledger);
     assert_eq!(
         run_git(
@@ -406,8 +416,8 @@ fn message_checkpoint_pins_survive_ledger_restart_and_a_conflicting_capture() {
     );
 }
 
-#[test]
-fn result_checkpoint_refreshes_open_changes_without_claiming_external_edits() {
+#[tokio::test]
+async fn result_checkpoint_refreshes_open_changes_without_claiming_external_edits() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     run_git(root, &["init", "--quiet", "--initial-branch=main"]);
@@ -428,8 +438,10 @@ fn result_checkpoint_refreshes_open_changes_without_claiming_external_edits() {
         target_head: head.clone(),
         target_unborn: false,
     };
-    let ledger =
-        crate::TurnChangeLedger::start(std::sync::Arc::new(MemoryStore::default())).unwrap();
+    let ledger = crate::TurnChangeLedger::start(
+        &tokio::runtime::Handle::current(),
+        std::sync::Arc::new(MemoryStore::default()),
+    );
     ledger
         .begin_turn(crate::TurnChangeBeginRequest {
             session_id: turn.session_id.clone(),
@@ -445,15 +457,18 @@ fn result_checkpoint_refreshes_open_changes_without_claiming_external_edits() {
             commit_message_configured: false,
             opaque_dependencies: false,
         })
+        .await
         .unwrap();
     let call = ledger
         .capture_message("call".into(), vec![target.clone()], None)
+        .await
         .unwrap();
 
     std::fs::write(root.join("tracked.txt"), "external edit\n").unwrap();
     std::fs::write(root.join("new.txt"), "untracked\n").unwrap();
     let result = ledger
         .capture_message("result".into(), vec![target], Some(turn.clone()))
+        .await
         .unwrap();
     let [live]: [_; 1] = result.refreshed.unwrap().try_into().unwrap();
     assert_eq!(live.capture_state, CaptureState::Open);
@@ -491,13 +506,14 @@ fn result_checkpoint_refreshes_open_changes_without_claiming_external_edits() {
             turn_id: turn.turn_id,
             terminal_state: TerminalTurnState::Completed,
         })
+        .await
         .unwrap();
     assert_eq!(sealed[0].capture_state, CaptureState::Incomplete);
     assert_eq!(sealed[0].files.len(), 3);
 }
 
-#[test]
-fn ledger_reuses_existing_baseline_after_git_metadata_becomes_unavailable() {
+#[tokio::test]
+async fn ledger_reuses_existing_baseline_after_git_metadata_becomes_unavailable() {
     let directory = tempfile::tempdir().unwrap();
     run_git(directory.path(), &["init", "--quiet"]);
     std::fs::write(
@@ -521,8 +537,8 @@ fn ledger_reuses_existing_baseline_after_git_metadata_becomes_unavailable() {
         opaque_dependencies: false,
     };
     let store = std::sync::Arc::new(MemoryStore::default());
-    let ledger = crate::TurnChangeLedger::start(store.clone()).unwrap();
-    let records = ledger.begin_turn(request.clone()).unwrap();
+    let ledger = crate::TurnChangeLedger::start(&tokio::runtime::Handle::current(), store.clone());
+    let records = ledger.begin_turn(request.clone()).await.unwrap();
     assert_eq!(
         records[0].baseline_dependency_paths,
         BTreeSet::from([PathBuf::from("baseline.txt")])
@@ -534,19 +550,21 @@ fn ledger_reuses_existing_baseline_after_git_metadata_becomes_unavailable() {
         directory.path().join("git-metadata"),
     )
     .unwrap();
-    let ledger = crate::TurnChangeLedger::start(store).unwrap();
-    assert_eq!(ledger.begin_turn(request.clone()).unwrap(), records);
+    let ledger = crate::TurnChangeLedger::start(&tokio::runtime::Handle::current(), store);
+    assert_eq!(ledger.begin_turn(request.clone()).await.unwrap(), records);
     assert!(matches!(
-        ledger.begin_turn(crate::TurnChangeBeginRequest {
-            turn_id: TurnId::new("turn-without-capture").unwrap(),
-            ..request
-        }),
+        ledger
+            .begin_turn(crate::TurnChangeBeginRequest {
+                turn_id: TurnId::new("turn-without-capture").unwrap(),
+                ..request
+            })
+            .await,
         Err(crate::TurnChangeLedgerError::Baseline(_))
     ));
 }
 
-#[test]
-fn opaque_reads_do_not_claim_writes_outside_a_recorded_execution_window() {
+#[tokio::test]
+async fn opaque_reads_do_not_claim_writes_outside_a_recorded_execution_window() {
     let directory = tempfile::tempdir().unwrap();
     run_git(
         directory.path(),
@@ -557,7 +575,7 @@ fn opaque_reads_do_not_claim_writes_outside_a_recorded_execution_window() {
     run_git(directory.path(), &["commit", "--quiet", "-m", "initial"]);
     let head = run_git(directory.path(), &["rev-parse", "HEAD"]);
     let store = std::sync::Arc::new(MemoryStore::default());
-    let ledger = crate::TurnChangeLedger::start(store).unwrap();
+    let ledger = crate::TurnChangeLedger::start(&tokio::runtime::Handle::current(), store);
     let session_id = SessionId::new("session-opaque").unwrap();
     let thread_id = ThreadId::new("thread-opaque").unwrap();
     let turn_id = TurnId::new("turn-opaque").unwrap();
@@ -576,6 +594,7 @@ fn opaque_reads_do_not_claim_writes_outside_a_recorded_execution_window() {
             commit_message_configured: false,
             opaque_dependencies: true,
         })
+        .await
         .unwrap();
 
     std::fs::write(directory.path().join("tracked.txt"), "outside lifecycle\n").unwrap();
@@ -586,6 +605,7 @@ fn opaque_reads_do_not_claim_writes_outside_a_recorded_execution_window() {
             turn_id,
             terminal_state: TerminalTurnState::Completed,
         })
+        .await
         .unwrap();
 
     assert_eq!(sealed[0].capture_state, CaptureState::Incomplete);
@@ -624,37 +644,30 @@ fn run_git(root: &std::path::Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-#[test]
-fn checkpoint_leases_exclude_writes_only_in_their_own_thread() {
+#[tokio::test]
+async fn checkpoint_leases_exclude_writes_only_in_their_own_thread() {
     let tracker = crate::WriteLifecycleTracker::default();
     let first = ThreadId::new("first").unwrap();
     let second = ThreadId::new("second").unwrap();
     let turn = TurnId::new("turn").unwrap();
-    tracker.begin(&first, &turn).unwrap();
+    tracker.begin(&first, &turn).await.unwrap();
     assert!(tracker.try_checkpoint(&first).unwrap().is_none());
     let lease = tracker.try_checkpoint(&second).unwrap().unwrap();
     tracker.end(&first, &turn);
     assert!(tracker.try_checkpoint(&first).unwrap().is_some());
-    let writer = tracker.clone();
-    let (started, waiting) = std::sync::mpsc::channel();
-    let (finished, complete) = std::sync::mpsc::channel();
-    let second_thread = second.clone();
-    let worker = std::thread::spawn(move || {
-        started.send(()).unwrap();
-        writer.begin(&second_thread, &turn).unwrap();
-        finished.send(()).unwrap();
-        writer.end(&second_thread, &turn);
-    });
-    waiting.recv().unwrap();
-    assert!(matches!(
-        complete.recv_timeout(std::time::Duration::from_millis(30)),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-    ));
+    let writer = tracker.begin(&second, &turn);
+    tokio::pin!(writer);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(30), &mut writer)
+            .await
+            .is_err()
+    );
     drop(lease);
-    complete
-        .recv_timeout(std::time::Duration::from_secs(2))
+    tokio::time::timeout(std::time::Duration::from_secs(2), writer)
+        .await
+        .unwrap()
         .unwrap();
-    worker.join().unwrap();
+    tracker.end(&second, &turn);
     assert!(tracker.try_checkpoint(&second).unwrap().is_some());
 }
 

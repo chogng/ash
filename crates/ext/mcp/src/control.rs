@@ -98,7 +98,7 @@ impl McpRuntimeControl {
 
     /// Avoid holding the control mutex across stdio. A replacement catalog
     /// retires the old result even if the process replied during the switch.
-    pub fn chat_provider(
+    pub async fn chat_provider(
         &self,
         server: &str,
         generation: u64,
@@ -111,7 +111,7 @@ impl McpRuntimeControl {
             }
             state.chat_providers.clone()
         };
-        let output = providers.project(server, generation, input)?;
+        let output = providers.project(server, generation, input).await?;
         (self.state().active.catalog_generation == generation).then_some(output)
     }
 

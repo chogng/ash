@@ -158,7 +158,7 @@ fn diagnostic_severity_to_dto(
 /// Coordinates the existing owners needed by the language adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait LanguageRequestProcessorContext: Send + Sync {
-    fn file_system_service_for(
+    async fn file_system_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError>;
@@ -222,33 +222,35 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         ),
         RpcError,
     > {
-        let snapshot = self
-            .extensions
-            .lock()
-            .map_err(|_| language_error(AppServerErrorName::ServerOverloaded))?
-            .list(ash_external_ext::packages::ExtensionPackagesReload::Cached);
-        let mut runtime = self
-            .language
-            .lock()
-            .map_err(|_| language_error(AppServerErrorName::ServerOverloaded))?;
-        let configuration = self
-            .config
-            .as_ref()
-            .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
-            .read_snapshot()
-            .map_err(|_| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
-        runtime.reconcile_configuration(&configuration.values.language_servers);
-        runtime
-            .reconcile_extensions(&snapshot, self.editor_extension_policy.as_deref())
-            .map_err(|error| {
-                log::error!("language extension discovery failed: {error}");
-                language_error(AppServerErrorName::LanguageServiceUnavailable)
-            })?;
-        Ok((
-            super::language_runtime::LanguageRuntimeGuard::acquire(runtime, self.connection_id)
-                .await,
-            configuration,
-        ))
+        let (pending, configuration) = {
+            let snapshot = self
+                .extensions
+                .lock()
+                .map_err(|_| language_error(AppServerErrorName::ServerOverloaded))?
+                .list(ash_external_ext::packages::ExtensionPackagesReload::Cached);
+            let mut runtime = self
+                .language
+                .lock()
+                .map_err(|_| language_error(AppServerErrorName::ServerOverloaded))?;
+            let configuration = self
+                .config
+                .as_ref()
+                .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
+                .read_snapshot()
+                .map_err(|_| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
+            runtime.reconcile_configuration(&configuration.values.language_servers);
+            runtime
+                .reconcile_extensions(&snapshot, self.editor_extension_policy.as_deref())
+                .map_err(|error| {
+                    log::error!("language extension discovery failed: {error}");
+                    language_error(AppServerErrorName::LanguageServiceUnavailable)
+                })?;
+            (
+                super::language_runtime::LanguageRuntimeGuard::acquire(runtime, self.connection_id),
+                configuration,
+            )
+        };
+        Ok((pending.await, configuration))
     }
 
     pub(super) fn language_cancel(
@@ -393,6 +395,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 target,
                 action,
             )
+            .await
             .map_err(|error| {
                 log::error!("language server control failed: {error}");
                 language_error(AppServerErrorName::LanguageRequestFailed)
@@ -560,7 +563,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }
         let file_system = self
             .context
-            .file_system_service_for(params.dir_id.as_deref())?;
+            .file_system_service_for(params.dir_id.as_deref())
+            .await?;
         let mut grouped = std::collections::BTreeMap::new();
         for diagnostic in response.diagnostics {
             let Some(relative) = dir
@@ -686,6 +690,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 service_document,
                 purpose,
             )
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         Ok(runtime)
     }
@@ -1262,6 +1267,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 document,
                 super::language_runtime::LanguageDocumentPurpose::SemanticRequest,
             )
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let service = runtime
             .manager()
@@ -1300,7 +1306,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         };
         let file_system = self
             .context
-            .file_system_service_for(params.document.dir_id.as_deref())?;
+            .file_system_service_for(params.document.dir_id.as_deref())
+            .await?;
         let projected = locations
             .targets
             .into_iter()
@@ -1369,6 +1376,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 document,
                 super::language_runtime::LanguageDocumentPurpose::SemanticRequest,
             )
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let service = runtime
             .manager()
@@ -1405,7 +1413,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         };
         let file_system = self
             .context
-            .file_system_service_for(params.document.dir_id.as_deref())?;
+            .file_system_service_for(params.document.dir_id.as_deref())
+            .await?;
         let entries = hierarchy
             .entries
             .into_iter()
@@ -1447,6 +1456,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 language_id,
                 super::language_runtime::LanguageDocumentPurpose::SemanticRequest,
             )
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
         let request_id = service
             .request_workspace_symbols(language_id, &params.query)
@@ -1461,7 +1471,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         };
         let file_system = self
             .context
-            .file_system_service_for(params.dir_id.as_deref())?;
+            .file_system_service_for(params.dir_id.as_deref())
+            .await?;
         let symbols = response
             .symbols
             .into_iter()
@@ -1547,7 +1558,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             &params.document.text,
             &documents,
             self.context
-                .file_system_service_for(params.document.dir_id.as_deref())?
+                .file_system_service_for(params.document.dir_id.as_deref())
+                .await?
                 .as_ref(),
             edit,
         )?)
@@ -1619,7 +1631,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         };
         let file_system = self
             .context
-            .file_system_service_for(params.document.dir_id.as_deref())?;
+            .file_system_service_for(params.document.dir_id.as_deref())
+            .await?;
         result(&LanguageCodeActionsResult {
             actions: actions
                 .into_iter()
@@ -1682,7 +1695,8 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             &params.document.text,
             &documents,
             self.context
-                .file_system_service_for(params.document.dir_id.as_deref())?
+                .file_system_service_for(params.document.dir_id.as_deref())
+                .await?
                 .as_ref(),
             action,
         )?)

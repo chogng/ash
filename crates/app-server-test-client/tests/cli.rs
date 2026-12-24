@@ -334,7 +334,8 @@ async fn stdio_terminates_unresponsive_child() -> Result<()> {
 
 async fn websocket_request_and_authentication() -> Result<()> {
     let digest = format!("{:x}", Sha256::digest(TOKEN.as_bytes()));
-    let listener = start_websocket_acceptor("127.0.0.1:0".parse()?, CapabilityTokenSha256::from_hex(&digest)?, |reader, writer| {
+    let listener = start_websocket_acceptor("127.0.0.1:0".parse()?, CapabilityTokenSha256::from_hex(&digest)?, |reader, writer| async move {
+        tokio::task::spawn_blocking(move || {
         let mut wire = JsonlTransport::new(BufReader::new(reader), writer, DEFAULT_MAX_MESSAGE_BYTES);
         let initialize: Value = serde_json::from_str(&wire.read_message().unwrap().unwrap()).unwrap();
         assert_eq!(initialize["method"], "initialize");
@@ -343,6 +344,7 @@ async fn websocket_request_and_authentication() -> Result<()> {
         wire.write_message(&json!({"jsonrpc":"2.0","id":request["id"],"result":{"method":request["method"],"params":request["params"]}}).to_string()).unwrap();
         // Keep the authenticated connection alive until the client closes it.
         let _ = wire.read_message();
+        }).await.unwrap();
     }).await?;
     let url = format!("ws://{}", listener.address());
     let successful = output(client().env("ASH_APP_SERVER_TOKEN", TOKEN).args([

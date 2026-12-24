@@ -68,7 +68,7 @@ pub(crate) fn prepared_shell_parts(
 
 #[cfg(unix)]
 impl ToolExecutorRuntime {
-    pub(crate) fn execute_test_call(
+    pub(crate) async fn execute_test_call(
         &self,
         call: &ToolCall,
         authorization: &ToolAuthorization,
@@ -81,7 +81,10 @@ impl ToolExecutorRuntime {
             definition.digest(),
             ToolRuntimeKey::new("local-test").unwrap(),
         );
-        let prepared = self.reviewer.prepare(call)?;
+        let prepared = self
+            .reviewer
+            .prepare_with_facts(call, &ash_core::ToolExecutionFacts::test_turn())
+            .await?;
         let review = prepared.review.clone();
         let scope = ash_action_policy::ToolCallScope {
             thread_id: ash_protocol::ThreadId::new("local-thread").unwrap(),
@@ -89,7 +92,7 @@ impl ToolExecutorRuntime {
             call_id: call.id.clone(),
         };
         self.store_prepared(scope.clone(), prepared);
-        ash_async_utils::block_on(self.execute_for_turn(
+        self.execute_for_turn(
             &binding,
             call,
             authorization,
@@ -100,7 +103,8 @@ impl ToolExecutorRuntime {
             Some((review.action().digest(), review.file_write())),
             None,
             &mut RecordingSink::default(),
-        ))
+        )
+        .await
     }
 }
 
@@ -111,7 +115,7 @@ struct RecordingExecutor {
 }
 
 /// Exercises the production reviewer and executor adapter without launching a host process.
-pub(crate) fn assert_managed_sandbox_execution(
+pub(crate) async fn assert_managed_sandbox_execution(
     definition: ToolDefinition,
     reviewer: Arc<dyn ToolExecutorReviewer>,
 ) {
@@ -184,20 +188,22 @@ pub(crate) fn assert_managed_sandbox_execution(
             name: definition.name().clone(),
             arguments: serde_json::json!({"program":std::env::current_exe().unwrap(), "arguments":[], "working_directory":"."}),
         };
-        let scope = prepare_test_call(&runtime, &call, "managed-thread", "managed-turn");
-        let output = ash_async_utils::block_on(runtime.execute_for_turn(
-            &binding,
-            &call,
-            &authorization,
-            &CancellationSource::new().token(),
-            &ash_protocol::SessionId::new("managed-session").unwrap(),
-            &ash_protocol::ThreadId::new("managed-thread").unwrap(),
-            &TurnId::new("managed-turn").unwrap(),
-            None,
-            None,
-            &mut RecordingSink::default(),
-        ))
-        .unwrap();
+        let scope = prepare_test_call(&runtime, &call, "managed-thread", "managed-turn").await;
+        let output = runtime
+            .execute_for_turn(
+                &binding,
+                &call,
+                &authorization,
+                &CancellationSource::new().token(),
+                &ash_protocol::SessionId::new("managed-session").unwrap(),
+                &ash_protocol::ThreadId::new("managed-thread").unwrap(),
+                &TurnId::new("managed-turn").unwrap(),
+                None,
+                None,
+                &mut RecordingSink::default(),
+            )
+            .await
+            .unwrap();
         assert!(observed.load(Ordering::SeqCst));
         if matches!(authorization, ToolAuthorization::Sandboxed(_)) {
             assert!(matches!(output, ToolExecutionOutput::SandboxDenied(_)));
@@ -233,7 +239,7 @@ impl ToolExecutor for RecordingExecutor {
 
 struct UnusedReviewer;
 
-fn prepare_test_call(
+async fn prepare_test_call(
     runtime: &ToolExecutorRuntime,
     call: &ToolCall,
     thread_id: &str,
@@ -244,38 +250,58 @@ fn prepare_test_call(
         turn_id: TurnId::new(turn_id).unwrap(),
         call_id: call.id.clone(),
     };
-    runtime.store_prepared(scope.clone(), runtime.reviewer.prepare(call).unwrap());
+    runtime.store_prepared(
+        scope.clone(),
+        runtime
+            .reviewer
+            .prepare_with_facts(call, &ash_core::ToolExecutionFacts::test_turn())
+            .await
+            .unwrap(),
+    );
     scope
 }
 
 impl ToolExecutorReviewer for UnusedReviewer {
-    fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError> {
-        Ok(PreparedToolExecution::new(
-            ActionReviewRequest::new(
-                ResolvedAction::new(
-                    ActionDigest::from_canonical_bytes(b"executor-test"),
-                    ActionKind::SystemOperation,
-                    "executor test",
-                    CapabilitySet::new([]),
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, PreparedToolExecution> {
+        Box::pin(async move {
+            Ok(PreparedToolExecution::new(
+                ActionReviewRequest::new(
+                    ResolvedAction::new(
+                        ActionDigest::from_canonical_bytes(b"executor-test"),
+                        ActionKind::SystemOperation,
+                        "executor test",
+                        CapabilitySet::new([]),
+                    ),
+                    ActionProvenance::new(ActionSource::BuiltInTool, "executor-test"),
+                    SandboxCompatibility::NotApplicable {
+                        reason: "test".into(),
+                    },
+                    ActionPolicyRevision::new("test"),
                 ),
-                ActionProvenance::new(ActionSource::BuiltInTool, "executor-test"),
-                SandboxCompatibility::NotApplicable {
-                    reason: "test".into(),
-                },
-                ActionPolicyRevision::new("test"),
-            ),
-            ToolPayload::FunctionArguments(call.arguments.clone()),
-        ))
+                ToolPayload::FunctionArguments(call.arguments.clone()),
+            ))
+        })
     }
 }
 
 struct DirPermitReviewer(ash_file_access::Authorization);
 
 impl ToolExecutorReviewer for DirPermitReviewer {
-    fn prepare(&self, call: &ToolCall) -> Result<PreparedToolExecution, CoreError> {
-        UnusedReviewer
-            .prepare(call)
-            .map(|prepared| prepared.with_dir_authorization(self.0.clone()))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, PreparedToolExecution> {
+        Box::pin(async move {
+            UnusedReviewer
+                .prepare_with_facts(call, &ash_core::ToolExecutionFacts::test_turn())
+                .await
+                .map(|prepared| prepared.with_dir_authorization(self.0.clone()))
+        })
     }
 }
 
@@ -310,7 +336,7 @@ impl ToolOutputSink for RecordingSink {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
     use ash_core::StartToolTurnRequest;
     use ash_core::ThreadController;
@@ -347,13 +373,16 @@ async fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
             "test".into()
         }
 
-        fn decide(
-            &self,
-            _: &ActionReviewRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ash_action_policy::ExecutionDecision, CoreError> {
-            Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
-                grant_id: GrantId::new("test"),
+        fn decide_async<'a>(
+            &'a self,
+            _: Option<&'a core_api::ActionPolicyContext<'_>>,
+            _: &'a ActionReviewRequest,
+            _: &'a ash_async_utils::CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
+            Box::pin(async move {
+                Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
+                    grant_id: GrantId::new("test"),
+                })
             })
         }
     }
@@ -361,13 +390,14 @@ async fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
     struct UnusedModel;
 
     impl core_api::ModelService for UnusedModel {
-        fn invoke(
-            &self,
-            _: core_api::ModelSelection<'_>,
-            _: &ash_protocol::ModelRequest,
-            _: &ash_async_utils::CancellationToken,
-        ) -> Result<ash_protocol::ModelResponse, CoreError> {
-            panic!("a host-resolved tool turn does not invoke a model")
+        fn execute_async<'a>(
+            &'a self,
+            _: core_api::ModelSelection<'a>,
+            _: &'a ash_protocol::ModelRequest,
+            _: &'a ash_async_utils::CancellationToken,
+            _: Option<&'a mut dyn core_api::ModelStreamSink>,
+        ) -> core_api::ModelFuture<'a> {
+            Box::pin(async move { panic!("a host-resolved tool turn does not invoke a model") })
         }
     }
 
@@ -467,8 +497,8 @@ async fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
     )));
 }
 
-#[test]
-fn executor_runtime_preserves_registry_binding_environment_and_output() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executor_runtime_preserves_registry_binding_environment_and_output() {
     let definition = ToolDefinition::function(
         ToolName::new("executor-tool").unwrap(),
         "executor tool",
@@ -506,23 +536,25 @@ fn executor_runtime_preserves_registry_binding_environment_and_output() {
         arguments: serde_json::json!({}),
     };
     let mut sink = RecordingSink::default();
-    prepare_test_call(&runtime, &call, "thread-7", "turn-7");
+    prepare_test_call(&runtime, &call, "thread-7", "turn-7").await;
 
-    let output = ash_async_utils::block_on(runtime.execute_for_turn(
-        &binding,
-        &call,
-        &ToolAuthorization::UnsandboxedGrant {
-            grant_id: GrantId::new("test"),
-        },
-        &CancellationSource::new().token(),
-        &ash_protocol::SessionId::new("session-7").unwrap(),
-        &ash_protocol::ThreadId::new("thread-7").unwrap(),
-        &TurnId::new("turn-7").unwrap(),
-        None,
-        None,
-        &mut sink,
-    ))
-    .unwrap();
+    let output = runtime
+        .execute_for_turn(
+            &binding,
+            &call,
+            &ToolAuthorization::UnsandboxedGrant {
+                grant_id: GrantId::new("test"),
+            },
+            &CancellationSource::new().token(),
+            &ash_protocol::SessionId::new("session-7").unwrap(),
+            &ash_protocol::ThreadId::new("thread-7").unwrap(),
+            &TurnId::new("turn-7").unwrap(),
+            None,
+            None,
+            &mut sink,
+        )
+        .await
+        .unwrap();
 
     assert!(observed.load(Ordering::SeqCst));
     assert!(matches!(
@@ -536,8 +568,8 @@ fn executor_runtime_preserves_registry_binding_environment_and_output() {
     );
 }
 
-#[test]
-fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
     let definition = ToolDefinition::function(
         ToolName::new("guarded-executor").unwrap(),
         "guarded executor",
@@ -578,23 +610,25 @@ fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
         name: ToolName::new("guarded-executor").unwrap(),
         arguments: serde_json::json!({}),
     };
-    prepare_test_call(&runtime, &call, "thread-9", "turn-9");
+    prepare_test_call(&runtime, &call, "thread-9", "turn-9").await;
     authorization.revoke();
 
-    let result = ash_async_utils::block_on(runtime.execute_for_turn(
-        &binding,
-        &call,
-        &ToolAuthorization::UnsandboxedGrant {
-            grant_id: GrantId::new("test"),
-        },
-        &CancellationSource::new().token(),
-        &ash_protocol::SessionId::new("session-9").unwrap(),
-        &ash_protocol::ThreadId::new("thread-9").unwrap(),
-        &TurnId::new("turn-9").unwrap(),
-        None,
-        None,
-        &mut RecordingSink::default(),
-    ));
+    let result = runtime
+        .execute_for_turn(
+            &binding,
+            &call,
+            &ToolAuthorization::UnsandboxedGrant {
+                grant_id: GrantId::new("test"),
+            },
+            &CancellationSource::new().token(),
+            &ash_protocol::SessionId::new("session-9").unwrap(),
+            &ash_protocol::ThreadId::new("thread-9").unwrap(),
+            &TurnId::new("turn-9").unwrap(),
+            None,
+            None,
+            &mut RecordingSink::default(),
+        )
+        .await;
 
     assert!(matches!(result, Err(CoreError::Execution(_))));
     assert!(!executed.load(Ordering::SeqCst));
@@ -607,8 +641,8 @@ fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
     );
 }
 
-#[test]
-fn executor_runtime_preserves_original_image_detail_until_model_capability_gate() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn executor_runtime_preserves_original_image_detail_until_model_capability_gate() {
     let definition = ToolDefinition::function(
         ToolName::new("image-tool").unwrap(),
         "image tool",
@@ -642,23 +676,25 @@ fn executor_runtime_preserves_original_image_detail_until_model_capability_gate(
         name: ToolName::new("image-tool").unwrap(),
         arguments: serde_json::json!({}),
     };
-    prepare_test_call(&runtime, &call, "thread-8", "turn-8");
+    prepare_test_call(&runtime, &call, "thread-8", "turn-8").await;
 
-    let output = ash_async_utils::block_on(runtime.execute_for_turn(
-        &binding,
-        &call,
-        &ToolAuthorization::UnsandboxedGrant {
-            grant_id: GrantId::new("test"),
-        },
-        &CancellationSource::new().token(),
-        &ash_protocol::SessionId::new("session-8").unwrap(),
-        &ash_protocol::ThreadId::new("thread-8").unwrap(),
-        &TurnId::new("turn-8").unwrap(),
-        None,
-        None,
-        &mut RecordingSink::default(),
-    ))
-    .unwrap();
+    let output = runtime
+        .execute_for_turn(
+            &binding,
+            &call,
+            &ToolAuthorization::UnsandboxedGrant {
+                grant_id: GrantId::new("test"),
+            },
+            &CancellationSource::new().token(),
+            &ash_protocol::SessionId::new("session-8").unwrap(),
+            &ash_protocol::ThreadId::new("thread-8").unwrap(),
+            &TurnId::new("turn-8").unwrap(),
+            None,
+            None,
+            &mut RecordingSink::default(),
+        )
+        .await
+        .unwrap();
 
     assert!(matches!(
         output,

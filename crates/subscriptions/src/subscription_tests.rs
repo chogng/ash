@@ -1,4 +1,5 @@
 use super::*;
+use ash_async_utils::CancellationSource;
 use ash_login::AccountMetadataRefresher;
 use ash_login::AccountRef;
 use ash_login::AccountSnapshot;
@@ -14,6 +15,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 
 const PROVIDER: &str = "chatgpt-subscription";
 
@@ -21,24 +23,25 @@ struct AccountDriver {
     account: Mutex<Option<AccountSnapshot>>,
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for AccountDriver {
     fn provider_id(&self) -> &'static str {
         PROVIDER
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         Ok(self.account.lock().unwrap().clone())
     }
 
-    fn begin(&self, _: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, _: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         unreachable!("the observer only reads account state")
     }
 
-    fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, _: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         unreachable!("the observer does not own login requests")
     }
 
-    fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, _: &AccountRef) -> Result<(), LoginError> {
         unreachable!("the observer does not own logout requests")
     }
 }
@@ -49,12 +52,13 @@ struct MetadataDriver {
     calls: AtomicUsize,
 }
 
+#[async_trait::async_trait]
 impl AccountMetadataRefresher for MetadataDriver {
     fn provider_id(&self) -> &'static str {
         PROVIDER
     }
 
-    fn refresh_account(&self, _: &str, _: &CancellationToken) -> Result<(), LoginError> {
+    async fn refresh_account(&self, _: &str, _: &CancellationToken) -> Result<(), LoginError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         if let Some(plan) = self.next_plan.lock().unwrap().take() {
             *self.account.account.lock().unwrap() = Some(account(plan));
@@ -73,11 +77,12 @@ struct SwitchingCatalog {
     login: Arc<LoginService>,
 }
 
+#[async_trait::async_trait]
 impl SubscriptionCatalog<String, &'static str> for SwitchingCatalog {
-    fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
+    async fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
         Ok(None)
     }
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ModelConnectionId,
         _: &CancellationToken,
@@ -87,14 +92,15 @@ impl SubscriptionCatalog<String, &'static str> for SwitchingCatalog {
     }
 }
 
+#[async_trait::async_trait]
 impl SubscriptionCatalog<String, &'static str> for Catalog {
     fn retry_initial_discovery(&self, error: &&'static str) -> bool {
         *error == "unreachable"
     }
-    fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
+    async fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
         Ok(None)
     }
-    fn refresh(
+    async fn refresh(
         &self,
         connection: &ModelConnectionId,
         _: &CancellationToken,
@@ -169,8 +175,8 @@ fn catalog() -> Arc<Catalog> {
     })
 }
 
-#[test]
-fn account_and_model_changes_publish_in_order_once() {
+#[tokio::test]
+async fn account_and_model_changes_publish_in_order_once() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(Some(account("Plus"))),
     });
@@ -188,7 +194,7 @@ fn account_and_model_changes_publish_in_order_once() {
     let mut observed = Observed::default();
     let cancellation = CancellationSource::new();
 
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(
         events.order.lock().unwrap().as_slice(),
         &["account", "models"]
@@ -197,13 +203,13 @@ fn account_and_model_changes_publish_in_order_once() {
         events.models.lock().unwrap()[0].result,
         Ok(vec!["first".into()])
     );
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(events.order.lock().unwrap().len(), 2);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
 
     *driver.account.lock().unwrap() = Some(account("Pro"));
     *catalog.models.lock().unwrap() = vec!["second".into()];
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(
         events.order.lock().unwrap().as_slice(),
         &["account", "models", "account", "models"]
@@ -218,7 +224,7 @@ fn account_and_model_changes_publish_in_order_once() {
     );
 
     *catalog.models.lock().unwrap() = vec!["third".into()];
-    observed.check(&sources, true, &cancellation.token());
+    observed.check(&sources, true, &cancellation.token()).await;
     assert_eq!(
         events.models.lock().unwrap()[2].result,
         Ok(vec!["third".into()])
@@ -226,8 +232,8 @@ fn account_and_model_changes_publish_in_order_once() {
     assert_eq!(events.order.lock().unwrap().last(), Some(&"models"));
 }
 
-#[test]
-fn transient_startup_failures_retry_with_backoff_and_recover_before_remote_poll() {
+#[tokio::test]
+async fn transient_startup_failures_retry_with_backoff_and_recover_before_remote_poll() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(Some(account("Plus"))),
     });
@@ -244,20 +250,24 @@ fn transient_startup_failures_retry_with_backoff_and_recover_before_remote_poll(
     let mut observed = Observed::default();
     let cancellation = CancellationSource::new();
 
-    observed.check(&sources, false, &cancellation.token());
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
     assert_eq!(events.models.lock().unwrap()[0].result, Err("unreachable"));
 
     let attempt = observed.model_attempts.get_mut(PROVIDER).unwrap();
     assert_eq!(attempt.retry.unwrap().1, Duration::from_secs(1));
     attempt.retry.as_mut().unwrap().0 = Instant::now();
-    observed.check_models(&sources, false, &cancellation.token());
+    observed
+        .check_models(&sources, false, &cancellation.token())
+        .await;
     let attempt = observed.model_attempts.get_mut(PROVIDER).unwrap();
     assert_eq!(attempt.retry.unwrap().1, Duration::from_secs(2));
     attempt.retry.as_mut().unwrap().0 = Instant::now();
     catalog.unavailable.store(false, Ordering::Relaxed);
-    observed.check_models(&sources, false, &cancellation.token());
+    observed
+        .check_models(&sources, false, &cancellation.token())
+        .await;
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 3);
     assert!(observed.model_attempts[PROVIDER].retry.is_none());
     assert_eq!(
@@ -266,8 +276,8 @@ fn transient_startup_failures_retry_with_backoff_and_recover_before_remote_poll(
     );
 }
 
-#[test]
-fn remote_metadata_updates_account_before_matching_models() {
+#[tokio::test]
+async fn remote_metadata_updates_account_before_matching_models() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(Some(account("Plus"))),
     });
@@ -295,7 +305,7 @@ fn remote_metadata_updates_account_before_matching_models() {
     let mut observed = Observed::default();
     let cancellation = CancellationSource::new();
 
-    observed.check(&sources, true, &cancellation.token());
+    observed.check(&sources, true, &cancellation.token()).await;
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 1);
     assert_eq!(
         events.order.lock().unwrap().as_slice(),
@@ -313,8 +323,8 @@ fn remote_metadata_updates_account_before_matching_models() {
     );
 }
 
-#[test]
-fn signed_out_accounts_make_no_remote_requests_and_external_login_is_observed() {
+#[tokio::test]
+async fn signed_out_accounts_make_no_remote_requests_and_external_login_is_observed() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(None),
     });
@@ -343,33 +353,35 @@ fn signed_out_accounts_make_no_remote_requests_and_external_login_is_observed() 
     let mut observed = Observed::default();
     let cancellation = CancellationSource::new();
 
-    observed.check(&sources, true, &cancellation.token());
+    observed.check(&sources, true, &cancellation.token()).await;
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 0);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 0);
 
     *driver.account.lock().unwrap() = Some(account("Plus"));
     catalog.unavailable.store(true, Ordering::Relaxed);
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
     assert!(observed.model_attempts[PROVIDER].retry.is_some());
 
     *driver.account.lock().unwrap() = None;
-    observed.check(&sources, false, &cancellation.token());
-    observed.check_models(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
+    observed
+        .check_models(&sources, false, &cancellation.token())
+        .await;
     assert!(observed.model_attempts.is_empty());
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
 
     *driver.account.lock().unwrap() = Some(account("Plus"));
     catalog.unavailable.store(false, Ordering::Relaxed);
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 2);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 2);
 }
 
-#[test]
-fn account_change_during_discovery_discards_the_old_model_result() {
+#[tokio::test]
+async fn account_change_during_discovery_discards_the_old_model_result() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(Some(account("Plus"))),
     });
@@ -387,7 +399,7 @@ fn account_change_during_discovery_discards_the_old_model_result() {
     let mut observed = Observed::default();
     let cancellation = CancellationSource::new();
 
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert!(events.models.lock().unwrap().is_empty());
     assert_eq!(
         events.accounts.lock().unwrap().last().unwrap().accounts[0]
@@ -397,21 +409,23 @@ fn account_change_during_discovery_discards_the_old_model_result() {
     );
 }
 
-#[test]
-fn observer_starts_and_stops_with_its_owner() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn observer_starts_and_stops_with_its_owner() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(Some(account("Plus"))),
     });
     let login = Arc::new(LoginService::deferred(driver));
     let (sender, receiver) = mpsc::channel();
     let observer = SubscriptionObserver::start(
+        &Handle::current(),
         login,
         vec![PROVIDER],
         Vec::new(),
         catalog() as Arc<dyn SubscriptionCatalog<String, &'static str>>,
         Arc::new(ChannelEvents(Mutex::new(sender)))
             as Arc<dyn SubscriptionEvents<String, &'static str>>,
-    );
+    )
+    .unwrap();
 
     let update = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(update.account_id, "account-1");
@@ -419,26 +433,27 @@ fn observer_starts_and_stops_with_its_owner() {
     drop(observer);
 }
 
-#[test]
-fn dropping_observer_cancels_in_flight_catalog_refresh() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_observer_cancels_in_flight_catalog_refresh() {
     struct BlockingCatalog(mpsc::Sender<()>, mpsc::Sender<bool>);
 
+    #[async_trait::async_trait]
     impl SubscriptionCatalog<String, &'static str> for BlockingCatalog {
-        fn refresh(
+        async fn refresh(
             &self,
             _: &ModelConnectionId,
             cancellation: &CancellationToken,
         ) -> Result<Vec<String>, &'static str> {
             self.0.send(()).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !cancellation.is_cancelled() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            let _ = tokio::time::timeout(Duration::from_secs(5), cancellation.cancelled()).await;
             self.1.send(cancellation.is_cancelled()).unwrap();
             Err("catalog interrupted")
         }
 
-        fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
+        async fn external_scope(
+            &self,
+            _: &ModelConnectionId,
+        ) -> Result<Option<String>, &'static str> {
             Ok(Some("test-scope".into()))
         }
     }
@@ -450,12 +465,14 @@ fn dropping_observer_cancels_in_flight_catalog_refresh() {
     let (finished, cancelled) = mpsc::channel();
     let events = Arc::new(EventLog::default());
     let observer = SubscriptionObserver::start(
+        &Handle::current(),
         login,
         Vec::new(),
         vec!["kimi-desktop"],
         Arc::new(BlockingCatalog(started, finished)),
         events.clone(),
-    );
+    )
+    .unwrap();
 
     running.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(observer);
@@ -471,11 +488,12 @@ struct ExternalCatalog {
     unavailable: AtomicBool,
     calls: AtomicUsize,
 }
+#[async_trait::async_trait]
 impl SubscriptionCatalog<String, &'static str> for ExternalCatalog {
-    fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
+    async fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
         Ok(self.scope.lock().unwrap().clone())
     }
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ModelConnectionId,
         _: &CancellationToken,
@@ -492,8 +510,8 @@ impl SubscriptionCatalog<String, &'static str> for ExternalCatalog {
     }
 }
 
-#[test]
-fn external_catalog_retires_before_failure_and_discards_late_credentials_without_login() {
+#[tokio::test]
+async fn external_catalog_retires_before_failure_and_discards_late_credentials_without_login() {
     let catalog = Arc::new(ExternalCatalog {
         scope: Mutex::new(Some("old-scope".into())),
         rotate_during_request: AtomicBool::new(false),
@@ -512,23 +530,23 @@ fn external_catalog_retires_before_failure_and_discards_late_credentials_without
     };
     let mut observed = Observed::default();
     let cancellation = CancellationSource::new();
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(events.external.lock().unwrap().len(), 2);
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
     catalog.rotate_during_request.store(true, Ordering::Relaxed);
-    observed.check(&sources, true, &cancellation.token());
+    observed.check(&sources, true, &cancellation.token()).await;
     assert_eq!(events.external.lock().unwrap().len(), 2);
     catalog.unavailable.store(true, Ordering::Relaxed);
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     let updates = events.external.lock().unwrap().clone();
     assert_eq!(updates[2].scope.as_deref(), Some("new-scope"));
     assert_eq!(updates[2].result, Ok(Vec::new()));
     assert_eq!(updates[3].result, Err("unreachable"));
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 3);
     *catalog.scope.lock().unwrap() = None;
-    observed.check(&sources, false, &cancellation.token());
+    observed.check(&sources, false, &cancellation.token()).await;
     assert_eq!(events.external.lock().unwrap().last().unwrap().scope, None);
     assert!(events.accounts.lock().unwrap().is_empty());
 }

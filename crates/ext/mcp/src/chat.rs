@@ -260,7 +260,7 @@ impl McpChatProviders {
         }
     }
 
-    pub(crate) fn project(
+    pub(crate) async fn project(
         &self,
         server: &str,
         generation: u64,
@@ -272,11 +272,22 @@ impl McpChatProviders {
         if owner.status().catalog_generation != generation || !fence.authorizes() {
             return None;
         }
-        let _lease = fence.acquire()?;
-        let invoke = |input| {
+        let _lease = fence.acquire().await?;
+        let invoke = async |input| {
             let prepared = owner.prepare_call(&route.tool, input).ok()?;
             let cancellation = CancellationSource::new();
-            owner.call(prepared, cancellation.token(), None, None).ok()
+            owner
+                .call_async(
+                    prepared,
+                    cancellation.token(),
+                    None,
+                    None,
+                    crate::runtime::CallLeases::default(),
+                )
+                .await
+                .ok()?
+                .0
+                .ok()
         };
         let output = match &route.kind {
             RouteKind::Standalone => {
@@ -284,7 +295,7 @@ impl McpChatProviders {
                 if Some(bound.package_digest.as_str()) != fence.chat_session_digest() {
                     return None;
                 }
-                invoke(serde_json::to_value(bound.request).ok()?)?
+                invoke(serde_json::to_value(bound.request).ok()?).await?
             }
             RouteKind::Document(bindings) => {
                 let bound: StandaloneRequest<DocumentRequest> =
@@ -328,7 +339,7 @@ impl McpChatProviders {
                             return None;
                         }
                         // The plugin confirms the pending handle, never the Chat identity or catalog.
-                        let output = invoke(serde_json::json!({"action":"bind", "id":id}))?;
+                        let output = invoke(serde_json::json!({"action":"bind", "id":id})).await?;
                         let [ToolContent::Text(text)] = output.content() else {
                             return None;
                         };
@@ -348,7 +359,7 @@ impl McpChatProviders {
                         if let DocumentRequest::Disconnect { id } = &request {
                             bindings.disconnect(id);
                         }
-                        invoke(serde_json::to_value(request).ok()?)?
+                        invoke(serde_json::to_value(request).ok()?).await?
                     }
                 }
             }
@@ -360,7 +371,7 @@ impl McpChatProviders {
                 {
                     return None;
                 }
-                invoke(serde_json::to_value(bound.request).ok()?)?
+                invoke(serde_json::to_value(bound.request).ok()?).await?
             }
             RouteKind::Connected(connection) => {
                 let bound: ConnectedRequest = serde_json::from_value(input).ok()?;
@@ -371,12 +382,12 @@ impl McpChatProviders {
                     return None;
                 }
                 let request = serde_json::to_value(bound.request).ok()?;
-                let output = connection.authority.with_authorized_invocation(
+                let _connector = connection.authority.acquire_runtime_invocation(
                     &connection.connector_id,
                     connection.connection_generation,
                     &connection.definition_digest,
-                    || invoke(request),
-                )??;
+                )?;
+                let output = invoke(request).await?;
                 if !connection.authority.authorizes(
                     &connection.connector_id,
                     connection.connection_generation,

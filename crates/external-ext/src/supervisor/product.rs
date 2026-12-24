@@ -31,7 +31,7 @@ impl ActivationAuthority for ProductAuthority {
 impl ExtensionHostSupervisor {
     /// Starts a product-owned executable after its domain has authorized the operation.
     /// No package is installed here; the selected generation stays leased for the resource.
-    pub fn start_product_resource(
+    pub async fn start_product_resource(
         executable: &Path,
         extension_id: &str,
         maximum_payload_bytes: usize,
@@ -107,8 +107,8 @@ impl ExtensionHostSupervisor {
             },
             RestartPolicy::default(),
         )?;
-        if let Err(error) = supervisor.start() {
-            let _ = supervisor.shutdown();
+        if let Err(error) = supervisor.start().await {
+            let _ = supervisor.shutdown().await;
             return Err(error);
         }
         Ok(supervisor)

@@ -22,19 +22,51 @@ struct RecoveryClient {
 }
 
 impl OperationClient for RecoveryClient {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.calls.lock().unwrap().push(request.url().into());
-        if request.url() == "https://auth.openai.com/oauth/token" {
-            if self.response == ResponseCase::RefreshFailure {
-                return Ok(ClientResponse::new(
-                    500,
-                    vec![],
-                    b"secret refresh body".to_vec(),
-                ));
-            }
-            let body: Value = serde_json::from_slice(request.body()).unwrap();
-            assert_eq!(body["grant_type"], "refresh_token");
-            return Ok(ClientResponse::new(
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    if matches!(
+                        self.response,
+                        ResponseCase::StreamError | ResponseCase::PartialStream
+                    ) {
+                        self.calls.lock().unwrap().push(request.url().into());
+                        assert_luna_low(request);
+                        if self.response == ResponseCase::PartialStream {
+                            sink.emit(b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"already delivered\"}\n\n")?;
+                        }
+                        sink.emit(b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"invalid_api_key\",\"message\":\"Authentication failed\"}}}\n\n")?;
+                        return Ok(ClientResponse::new(200, Vec::new(), Vec::new()));
+                    }
+                    let response = self.execute(request).await?;
+                    if !response.is_success() {
+                        return Ok(response);
+                    }
+                    let streamed = StreamingTransport.execute_streaming(request, sink).await?;
+                    Ok(ClientResponse::new(
+                        streamed.status(),
+                        vec![HttpHeader::new("x-request-id", "followup-success")],
+                        streamed.body().to_vec(),
+                    ))
+                }
+                None => {
+                    self.calls.lock().unwrap().push(request.url().into());
+                    if request.url() == "https://auth.openai.com/oauth/token" {
+                        if self.response == ResponseCase::RefreshFailure {
+                            return Ok(ClientResponse::new(
+                                500,
+                                vec![],
+                                b"secret refresh body".to_vec(),
+                            ));
+                        }
+                        let body: Value = serde_json::from_slice(request.body()).unwrap();
+                        assert_eq!(body["grant_type"], "refresh_token");
+                        return Ok(ClientResponse::new(
                 200,
                 Vec::new(),
                 serde_json::to_vec(
@@ -42,69 +74,45 @@ impl OperationClient for RecoveryClient {
                 )
                 .unwrap(),
             ));
-        }
-        assert_luna_low(request);
-        if let Some(action) = self.during_request.lock().unwrap().take() {
-            action();
-        }
-        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
-        if attempt > 0 {
-            match self.response {
-                ResponseCase::FollowupTransportFailure => {
-                    return Err(ClientError::Transport("secret transport detail".into()));
+                    }
+                    assert_luna_low(request);
+                    if let Some(action) = self.during_request.lock().unwrap().take() {
+                        action();
+                    }
+                    let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+                    if attempt > 0 {
+                        match self.response {
+                            ResponseCase::FollowupTransportFailure => {
+                                return Err(ClientError::Transport(
+                                    "secret transport detail".into(),
+                                ));
+                            }
+                            ResponseCase::FollowupCancelled => {
+                                return Err(ClientError::Cancelled("cancelled".into()));
+                            }
+                            _ => {}
+                        }
+                    }
+                    if attempt == 0 || self.response == ResponseCase::Denied {
+                        Ok(ClientResponse::new(
+                            401,
+                            vec![
+                                HttpHeader::new("x-request-id", format!("rejected-{attempt}")),
+                                HttpHeader::new("cf-ray", "ray-first"),
+                                HttpHeader::new("x-openai-authorization-error", "token_expired"),
+                            ],
+                            br#"{"error":{"code":"invalid_api_key"}}"#.to_vec(),
+                        ))
+                    } else {
+                        Ok(ClientResponse::new(
+                            200,
+                            Vec::new(),
+                            serde_json::to_vec(&responses_response("recovered")).unwrap(),
+                        ))
+                    }
                 }
-                ResponseCase::FollowupCancelled => {
-                    return Err(ClientError::Cancelled("cancelled".into()));
-                }
-                _ => {}
             }
-        }
-        if attempt == 0 || self.response == ResponseCase::Denied {
-            Ok(ClientResponse::new(
-                401,
-                vec![
-                    HttpHeader::new("x-request-id", format!("rejected-{attempt}")),
-                    HttpHeader::new("cf-ray", "ray-first"),
-                    HttpHeader::new("x-openai-authorization-error", "token_expired"),
-                ],
-                br#"{"error":{"code":"invalid_api_key"}}"#.to_vec(),
-            ))
-        } else {
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                serde_json::to_vec(&responses_response("recovered")).unwrap(),
-            ))
-        }
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        if matches!(
-            self.response,
-            ResponseCase::StreamError | ResponseCase::PartialStream
-        ) {
-            self.calls.lock().unwrap().push(request.url().into());
-            assert_luna_low(request);
-            if self.response == ResponseCase::PartialStream {
-                sink.emit(b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"already delivered\"}\n\n")?;
-            }
-            sink.emit(b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"invalid_api_key\",\"message\":\"Authentication failed\"}}}\n\n")?;
-            return Ok(ClientResponse::new(200, Vec::new(), Vec::new()));
-        }
-        let response = self.execute(request)?;
-        if !response.is_success() {
-            return Ok(response);
-        }
-        let streamed = StreamingTransport.execute_streaming(request, sink)?;
-        Ok(ClientResponse::new(
-            streamed.status(),
-            vec![HttpHeader::new("x-request-id", "followup-success")],
-            streamed.body().to_vec(),
-        ))
+        })
     }
 }
 
@@ -131,17 +139,17 @@ fn request() -> ModelRequest {
     request
 }
 
-fn fixture(
+async fn fixture(
     response: ResponseCase,
 ) -> (
     tempfile::TempDir,
     Arc<RecoveryClient>,
     Arc<dyn ModelInvoker>,
 ) {
-    fixture_with_diagnostics(response, None)
+    fixture_with_diagnostics(response, None).await
 }
 
-fn fixture_with_diagnostics(
+async fn fixture_with_diagnostics(
     response: ResponseCase,
     diagnostics: Option<Arc<dyn response_debug_context::ResponseDiagnosticSink>>,
 ) -> (
@@ -189,22 +197,31 @@ fn fixture_with_diagnostics(
             &provider_config("chatgpt-subscription"),
             &model_ref("openai", "gpt-5.6-luna"),
         )
+        .await
         .unwrap();
     (home, client, model)
 }
 
-#[test]
-fn managed_chatgpt_recovers_one_rejected_request_for_both_consumers() {
+#[tokio::test]
+async fn managed_chatgpt_recovers_one_rejected_request_for_both_consumers() {
     for streaming in [false, true] {
-        let (_home, client, model) = fixture(ResponseCase::Recover);
+        let (_home, client, model) = fixture(ResponseCase::Recover).await;
         let response = if streaming {
-            model.stream_with_cancellation(
-                &request(),
-                &CancellationSource::new().token(),
-                &mut RecordedModelEvents::default(),
-            )
+            model
+                .execute_async(
+                    &request(),
+                    &CancellationSource::new().token(),
+                    Some(&mut RecordedModelEvents::default()),
+                )
+                .await
         } else {
-            model.invoke(&request())
+            model
+                .execute_async(
+                    &request(),
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None,
+                )
+                .await
         }
         .unwrap();
         assert_eq!(response.text(), "live");
@@ -219,10 +236,10 @@ fn managed_chatgpt_recovers_one_rejected_request_for_both_consumers() {
     }
 }
 
-#[test]
-fn chatgpt_never_replays_a_request_as_another_user_in_the_same_workspace() {
+#[tokio::test]
+async fn chatgpt_never_replays_a_request_as_another_user_in_the_same_workspace() {
     for streaming in [false, true] {
-        let (home, client, model) = fixture(ResponseCase::Recover);
+        let (home, client, model) = fixture(ResponseCase::Recover).await;
         let path = home.path().join("auth.json");
         let access = client.refreshed_access.clone();
         *client.during_request.lock().unwrap() = Some(Box::new(move || {
@@ -239,13 +256,21 @@ fn chatgpt_never_replays_a_request_as_another_user_in_the_same_workspace() {
         }));
         let mut events = RecordedModelEvents::default();
         let result = if streaming {
-            model.stream_with_cancellation(
-                &request(),
-                &CancellationSource::new().token(),
-                &mut events,
-            )
+            model
+                .execute_async(
+                    &request(),
+                    &CancellationSource::new().token(),
+                    Some(&mut events),
+                )
+                .await
         } else {
-            model.invoke(&request())
+            model
+                .execute_async(
+                    &request(),
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None,
+                )
+                .await
         };
         assert!(matches!(result, Err(ModelProviderError::Credential(_))));
         assert!(events.0.is_empty());
@@ -256,13 +281,18 @@ fn chatgpt_never_replays_a_request_as_another_user_in_the_same_workspace() {
     }
 }
 
-#[test]
-fn chatgpt_stream_with_delivered_output_is_never_replayed() {
-    let (home, client, model) = fixture(ResponseCase::PartialStream);
+#[tokio::test]
+async fn chatgpt_stream_with_delivered_output_is_never_replayed() {
+    let (home, client, model) = fixture(ResponseCase::PartialStream).await;
     let before = std::fs::read(home.path().join("auth.json")).unwrap();
     let mut events = RecordedModelEvents::default();
-    let result =
-        model.stream_with_cancellation(&request(), &CancellationSource::new().token(), &mut events);
+    let result = model
+        .execute_async(
+            &request(),
+            &CancellationSource::new().token(),
+            Some(&mut events),
+        )
+        .await;
     assert!(matches!(result, Err(ModelProviderError::AuthFailed(_))));
     assert_eq!(
         events.0,
@@ -275,26 +305,46 @@ fn chatgpt_stream_with_delivered_output_is_never_replayed() {
     );
 }
 
-#[test]
-fn chatgpt_accepted_stream_error_without_output_is_not_replayed() {
-    let (_home, client, model) = fixture(ResponseCase::StreamError);
+#[tokio::test]
+async fn chatgpt_accepted_stream_error_without_output_is_not_replayed() {
+    let (_home, client, model) = fixture(ResponseCase::StreamError).await;
     let mut events = RecordedModelEvents::default();
-    let result =
-        model.stream_with_cancellation(&request(), &CancellationSource::new().token(), &mut events);
+    let result = model
+        .execute_async(
+            &request(),
+            &CancellationSource::new().token(),
+            Some(&mut events),
+        )
+        .await;
     assert!(matches!(result, Err(ModelProviderError::AuthFailed(_))));
     assert!(events.0.is_empty());
     assert_eq!(client.calls.lock().unwrap().len(), 1);
 }
 
-#[test]
-fn chatgpt_stops_after_one_recovery_attempt() {
-    let (_home, client, model) = fixture(ResponseCase::Denied);
+#[tokio::test]
+async fn chatgpt_stops_after_one_recovery_attempt() {
+    let (_home, client, model) = fixture(ResponseCase::Denied).await;
     assert!(matches!(
-        model.invoke(&request()),
+        model
+            .execute_async(
+                &request(),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::Api(ash_api::ApiError::HttpStatus(401)))
     ));
     assert_eq!(client.calls.lock().unwrap().len(), 3);
-    assert!(model.invoke(&request()).is_err());
+    assert!(
+        model
+            .execute_async(
+                &request(),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .is_err()
+    );
     assert_eq!(
         client
             .calls
@@ -316,8 +366,8 @@ impl response_debug_context::ResponseDiagnosticSink for CapturedDiagnostics {
     }
 }
 
-#[test]
-fn recovery_diagnostics_preserve_the_original_401_and_actual_followup() {
+#[tokio::test]
+async fn recovery_diagnostics_preserve_the_original_401_and_actual_followup() {
     use response_debug_context::AuthHeader;
     use response_debug_context::AuthRecovery;
     use response_debug_context::DiagnosticOutcome;
@@ -361,15 +411,24 @@ fn recovery_diagnostics_preserve_the_original_401_and_actual_followup() {
             ),
         ] {
             let diagnostics = Arc::new(CapturedDiagnostics::default());
-            let (_home, _client, model) = fixture_with_diagnostics(case, Some(diagnostics.clone()));
+            let (_home, _client, model) =
+                fixture_with_diagnostics(case, Some(diagnostics.clone())).await;
             let result = if streaming {
-                model.stream_with_cancellation(
-                    &request(),
-                    &CancellationSource::new().token(),
-                    &mut RecordedModelEvents::default(),
-                )
+                model
+                    .execute_async(
+                        &request(),
+                        &CancellationSource::new().token(),
+                        Some(&mut RecordedModelEvents::default()),
+                    )
+                    .await
             } else {
-                model.invoke(&request())
+                model
+                    .execute_async(
+                        &request(),
+                        &ash_async_utils::CancellationSource::new().token(),
+                        None,
+                    )
+                    .await
             };
             assert_eq!(result.is_ok(), outcome == DiagnosticOutcome::Succeeded);
             let reports = diagnostics.0.lock().unwrap();
@@ -412,12 +471,22 @@ fn recovery_diagnostics_preserve_the_original_401_and_actual_followup() {
     }
 }
 
-#[test]
-fn accepted_stream_failure_does_not_claim_http_401_or_auth_recovery() {
+#[tokio::test]
+async fn accepted_stream_failure_does_not_claim_http_401_or_auth_recovery() {
     for case in [ResponseCase::StreamError, ResponseCase::PartialStream] {
         let diagnostics = Arc::new(CapturedDiagnostics::default());
-        let (_home, client, model) = fixture_with_diagnostics(case, Some(diagnostics.clone()));
-        assert!(model.invoke(&request()).is_err());
+        let (_home, client, model) =
+            fixture_with_diagnostics(case, Some(diagnostics.clone())).await;
+        assert!(
+            model
+                .execute_async(
+                    &request(),
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None
+                )
+                .await
+                .is_err()
+        );
         let reports = diagnostics.0.lock().unwrap();
         assert_eq!(reports.len(), 1);
         assert_eq!(
@@ -433,14 +502,29 @@ fn accepted_stream_failure_does_not_claim_http_401_or_auth_recovery() {
     }
 }
 
-#[test]
-fn rejected_chatgpt_credentials_block_later_invocations() {
+#[tokio::test]
+async fn rejected_chatgpt_credentials_block_later_invocations() {
     let diagnostics = Arc::new(CapturedDiagnostics::default());
     let (_home, client, model) =
-        fixture_with_diagnostics(ResponseCase::Denied, Some(diagnostics.clone()));
-    assert!(model.invoke(&request()).is_err());
+        fixture_with_diagnostics(ResponseCase::Denied, Some(diagnostics.clone())).await;
+    assert!(
+        model
+            .execute_async(
+                &request(),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .is_err()
+    );
     assert!(matches!(
-        model.invoke(&request()),
+        model
+            .execute_async(
+                &request(),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::Credential(_))
     ));
     let reports = diagnostics.0.lock().unwrap();

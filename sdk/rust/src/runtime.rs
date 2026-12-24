@@ -3,8 +3,7 @@ use std::io::BufRead;
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::thread;
-use std::thread::JoinHandle;
+use tokio::task::JoinHandle;
 
 use external_ext_protocol::ExtensionHostRequest;
 use external_ext_protocol::ExtensionHostResponse;
@@ -58,8 +57,8 @@ impl Default for RuntimeOptions {
 pub enum RuntimeError {
     #[error(transparent)]
     Protocol(#[from] ProtocolError),
-    #[error("extension callback thread failed")]
-    CallbackThread,
+    #[error("extension callback task failed")]
+    CallbackTask,
     #[error("extension runtime configuration is invalid")]
     InvalidOptions,
     #[error(transparent)]
@@ -83,7 +82,7 @@ impl Writer {
 
 struct Invocation {
     token: CancellationToken,
-    thread: JoinHandle<Result<(), RuntimeError>>,
+    task: JoinHandle<Result<(), RuntimeError>>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -110,13 +109,13 @@ struct Runtime<E> {
 /// Runs a standalone extension over its dedicated stdin/stdout pipes.
 ///
 /// stdout is reserved for protocol traffic. Diagnostics must use stderr or an Output channel.
-/// Invocation callbacks run on separate threads so cancel, ping, and shutdown remain serviceable.
-pub fn run_stdio(extension: impl Extension) -> Result<(), RuntimeError> {
-    run_stdio_with_options(extension, RuntimeOptions::default())
+/// Invocation callbacks run on host tasks so cancel, ping, and shutdown remain serviceable.
+pub async fn run_stdio(extension: impl Extension) -> Result<(), RuntimeError> {
+    run_stdio_with_options(extension, RuntimeOptions::default()).await
 }
 
 /// Runs an extension with explicit transport and concurrency quotas within the host's limits.
-pub fn run_stdio_with_options(
+pub async fn run_stdio_with_options(
     extension: impl Extension,
     options: RuntimeOptions,
 ) -> Result<(), RuntimeError> {
@@ -126,9 +125,10 @@ pub fn run_stdio_with_options(
         std::io::stdout(),
         options,
     )
+    .await
 }
 
-fn run<E: Extension>(
+async fn run<E: Extension>(
     extension: E,
     mut reader: impl BufRead,
     writer: impl Write + Send + 'static,
@@ -162,11 +162,11 @@ fn run<E: Extension>(
         registrations: BTreeMap::new(),
         invocations: BTreeMap::new(),
     };
-    let result = (|| {
+    let result = async {
         while let Some(bytes) = read_frame(&mut reader, options.protocol.maximum_frame_bytes)
             .map_err(ProtocolError::InvalidProtocol)?
         {
-            runtime.reap_finished()?;
+            runtime.reap_finished().await?;
             let frame: external_ext_protocol::ExtensionHostStdinFrame =
                 serde_json::from_slice(&bytes)
                     .map_err(|error| ProtocolError::InvalidProtocol(error.to_string()))?;
@@ -185,23 +185,24 @@ fn run<E: Extension>(
             };
             request.validate(&options.protocol)?;
             let shutdown = matches!(request.request, HostRequestKind::Shutdown);
-            runtime.dispatch(request)?;
+            runtime.dispatch(request).await?;
             if shutdown {
                 break;
             }
         }
         Ok(())
-    })();
+    }
+    .await;
     // EOF and malformed input end the activation just as explicit shutdown does.
     // Join cooperative work before releasing Output handles or extension-owned resources.
     runtime.client.close();
     runtime.services.close();
-    let cleanup = runtime.deactivate();
+    let cleanup = runtime.deactivate().await;
     result.and(cleanup)
 }
 
 impl<E: Extension> Runtime<E> {
-    fn dispatch(&mut self, request: ExtensionHostRequest) -> Result<(), RuntimeError> {
+    async fn dispatch(&mut self, request: ExtensionHostRequest) -> Result<(), RuntimeError> {
         let fence = HostEventContext::new(
             request.context.incarnation,
             request.context.activation_generation,
@@ -350,11 +351,11 @@ impl<E: Extension> Runtime<E> {
                 }
             }
             HostRequestKind::Deactivate => {
-                self.deactivate()?;
+                self.deactivate().await?;
                 Ok(HostSuccess::Deactivated)
             }
             HostRequestKind::Shutdown => {
-                self.deactivate()?;
+                self.deactivate().await?;
                 Ok(HostSuccess::Shutdown)
             }
         };
@@ -430,60 +431,60 @@ impl<E: Extension> Runtime<E> {
         let callback_token = token.clone();
         let writer = self.writer.clone();
         let limits = self.options.protocol;
-        let thread = thread::Builder::new()
-            .name(format!("ash-extension-invoke-{}", context.request_id))
-            .spawn(move || {
-                let result = callback_token
-                    .check_cancelled()
-                    .and_then(|()| handler(params.payload, callback_token.clone()))
-                    .map(|payload| HostSuccess::Invoked(InvokeResult { payload }));
-                callback_token.cancel(CancelReason::Shutdown);
-                let mut response = ExtensionHostResponse {
-                    context,
-                    response: response_kind(result),
-                };
-                // Provider output is an invocation failure, not a broken transport.
-                // Keep the process and its other registrations alive after a large result.
-                if let Err(error) = response.validate_for(&request, &limits) {
-                    response.response = response_kind(Err(ExtensionError::new(
-                        match error {
-                            ProtocolError::QuotaExceeded(_) => HostErrorCode::QuotaExceeded,
-                            ProtocolError::InvalidProtocol(_) | ProtocolError::Transport(_) => {
-                                HostErrorCode::Internal
-                            }
-                        },
-                        "extension result exceeds its response contract",
-                    )));
-                    response.validate_for(&request, &limits)?;
-                }
-                writer.write(&response)?;
-                Ok(())
-            })
-            .map_err(ProtocolError::Transport)?;
+        let task = tokio::spawn(async move {
+            let result = match callback_token.check_cancelled() {
+                Ok(()) => handler(params.payload, callback_token.clone()).await,
+                Err(error) => Err(error),
+            }
+            .map(|payload| HostSuccess::Invoked(InvokeResult { payload }));
+            callback_token.cancel(CancelReason::Shutdown);
+            let mut response = ExtensionHostResponse {
+                context,
+                response: response_kind(result),
+            };
+            // Provider output is an invocation failure, not a broken transport.
+            // Keep the process and its other registrations alive after a large result.
+            if let Err(error) = response.validate_for(&request, &limits) {
+                response.response = response_kind(Err(ExtensionError::new(
+                    match error {
+                        ProtocolError::QuotaExceeded(_) => HostErrorCode::QuotaExceeded,
+                        ProtocolError::InvalidProtocol(_) | ProtocolError::Transport(_) => {
+                            HostErrorCode::Internal
+                        }
+                    },
+                    "extension result exceeds its response contract",
+                )));
+                response.validate_for(&request, &limits)?;
+            }
+            tokio::task::spawn_blocking(move || writer.write(&response))
+                .await
+                .map_err(|_| RuntimeError::CallbackTask)??;
+            Ok(())
+        });
         self.invocations
-            .insert(context.request_id, Invocation { token, thread });
+            .insert(context.request_id, Invocation { token, task });
         Ok(())
     }
 
-    fn reap_finished(&mut self) -> Result<(), RuntimeError> {
+    async fn reap_finished(&mut self) -> Result<(), RuntimeError> {
         let finished: Vec<_> = self
             .invocations
             .iter()
-            .filter(|(_, invocation)| invocation.thread.is_finished())
+            .filter(|(_, invocation)| invocation.task.is_finished())
             .map(|(id, _)| *id)
             .collect();
         for id in finished {
             self.invocations
                 .remove(&id)
                 .expect("finished invocation is present")
-                .thread
-                .join()
-                .map_err(|_| RuntimeError::CallbackThread)??;
+                .task
+                .await
+                .map_err(|_| RuntimeError::CallbackTask)??;
         }
         Ok(())
     }
 
-    fn deactivate(&mut self) -> Result<(), RuntimeError> {
+    async fn deactivate(&mut self) -> Result<(), RuntimeError> {
         // The input loop is about to join extension work. Unblock reverse calls
         // first: their replies cannot be consumed while this loop is joining.
         self.services.close();
@@ -497,9 +498,9 @@ impl<E: Extension> Runtime<E> {
         self.services.close();
         for (_, invocation) in std::mem::take(&mut self.invocations) {
             let joined = invocation
-                .thread
-                .join()
-                .map_err(|_| RuntimeError::CallbackThread)
+                .task
+                .await
+                .map_err(|_| RuntimeError::CallbackTask)
                 .and_then(|result| result);
             outcome = outcome.and(joined);
         }

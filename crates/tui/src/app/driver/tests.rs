@@ -104,9 +104,9 @@ use std::collections::VecDeque;
 #[cfg(feature = "in-process-tests")]
 use std::sync::Arc;
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(feature = "in-process-tests")]
-fn first_turn_approval_survives_arriving_before_conversation_binding() {
+async fn first_turn_approval_survives_arriving_before_conversation_binding() {
     let _guard = crate::test_support::in_process_test_guard();
     let root = tempfile::tempdir().unwrap();
     let session = AppServerSession::start_embedded(crate::test_support::in_process_options(
@@ -157,11 +157,13 @@ fn first_turn_approval_survives_arriving_before_conversation_binding() {
     driver.requests.spawn(
         Some(RequestKey::Thread),
         "early-approval",
-        move || {
-            wait.recv().unwrap();
-            Completion::Presentation(Ok(
-                crate::thread::Event::ProductNotice("ready".into()).into()
-            ))
+        async move {
+            {
+                wait.recv().unwrap();
+                Completion::Presentation(Ok(
+                    crate::thread::Event::ProductNotice("ready".into()).into()
+                ))
+            }
         },
         &mut driver.app,
         origin,
@@ -466,9 +468,9 @@ fn effort_command_opens_the_supported_selector_without_loading() {
     assert!(driver.requests.is_idle(Some(RequestKey::Config)));
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(feature = "in-process-tests")]
-fn subscription_notification_discards_an_inflight_catalog_before_refreshing() {
+async fn subscription_notification_discards_an_inflight_catalog_before_refreshing() {
     let _guard = crate::test_support::in_process_test_guard();
     let root = tempfile::tempdir().unwrap();
     let codex_home = root.path().join("codex");
@@ -522,10 +524,12 @@ fn subscription_notification_discards_an_inflight_catalog_before_refreshing() {
     driver.requests.spawn(
         Some(RequestKey::Config),
         "ash-tui-delayed-catalog-test",
-        move || {
-            started.send(()).unwrap();
-            wait.recv().unwrap();
-            Completion::ConfigRefreshed(Ok((config, retired)))
+        async move {
+            {
+                started.send(()).unwrap();
+                wait.recv().unwrap();
+                Completion::ConfigRefreshed(Ok((config, retired)))
+            }
         },
         &mut driver.app,
         origin(),
@@ -564,17 +568,19 @@ fn subscription_notification_discards_an_inflight_catalog_before_refreshing() {
     session.shutdown().unwrap();
 }
 
-#[test]
-fn unrelated_actions_bypass_a_busy_request_without_losing_same_domain_order() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unrelated_actions_bypass_a_busy_request_without_losing_same_domain_order() {
     let mut app = App::new();
     let mut requests = RequestTasks::default();
     let (release, wait) = std::sync::mpsc::sync_channel(0);
     requests.spawn(
         Some(RequestKey::Config),
         "ash-tui-test-write",
-        move || {
-            wait.recv().expect("the test releases the write request");
-            Completion::Presentation(Err("finished".into()))
+        async move {
+            {
+                wait.recv().expect("the test releases the write request");
+                Completion::Presentation(Err("finished".into()))
+            }
         },
         &mut app,
         origin(),
@@ -624,18 +630,20 @@ fn unrelated_actions_bypass_a_busy_request_without_losing_same_domain_order() {
     ));
 }
 
-#[test]
-fn interrupt_bypasses_an_active_interaction_response() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interrupt_bypasses_an_active_interaction_response() {
     let mut app = App::new();
     let mut requests = RequestTasks::default();
     let (release, wait) = std::sync::mpsc::sync_channel(0);
     requests.spawn(
         Some(RequestKey::Interaction),
         "ash-tui-test-interaction",
-        move || {
-            wait.recv()
-                .expect("the test releases the interaction request");
-            Completion::Presentation(Err("finished".into()))
+        async move {
+            {
+                wait.recv()
+                    .expect("the test releases the interaction request");
+                Completion::Presentation(Err("finished".into()))
+            }
         },
         &mut app,
         origin(),
@@ -667,14 +675,14 @@ fn interrupt_bypasses_an_active_interaction_response() {
     assert_eq!(completed.len(), 1);
 }
 
-#[test]
-fn quit_bypasses_a_pending_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quit_bypasses_a_pending_request() {
     let mut app = App::new();
     let mut requests = RequestTasks::default();
     requests.spawn(
         Some(RequestKey::Config),
         "ash-tui-test-write",
-        || Completion::Presentation(Err("finished".into())),
+        async move { Completion::Presentation(Err("finished".into())) },
         &mut app,
         origin(),
     );
@@ -687,17 +695,19 @@ fn quit_bypasses_a_pending_request() {
     assert!(queued.is_empty());
 }
 
-#[test]
-fn suspend_waits_for_dictation_requests_and_precedes_queued_capture() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn suspend_waits_for_dictation_requests_and_precedes_queued_capture() {
     let mut app = App::new();
     let mut requests = RequestTasks::default();
     let (release, wait) = std::sync::mpsc::sync_channel(0);
     requests.spawn(
         Some(RequestKey::Dictation),
         "ash-tui-test-dictation-suspend",
-        move || {
-            wait.recv().unwrap();
-            Completion::Presentation(Err("finished".into()))
+        async move {
+            {
+                wait.recv().unwrap();
+                Completion::Presentation(Err("finished".into()))
+            }
         },
         &mut app,
         origin(),
@@ -775,8 +785,8 @@ fn repeated_older_history_requests_are_coalesced() {
     assert!(queued.is_empty());
 }
 
-#[test]
-fn queued_work_and_completion_keep_the_origin_recorded_before_a_mode_switch() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_work_and_completion_keep_the_origin_recorded_before_a_mode_switch() {
     let mut app = App::new();
     let expected = RequestOrigin::current(&app);
     let mut queued = VecDeque::from([ScheduledCommand::new(
@@ -794,11 +804,13 @@ fn queued_work_and_completion_keep_the_origin_recorded_before_a_mode_switch() {
     requests.spawn(
         Some(RequestKey::Thread),
         "ash-tui-origin-test",
-        move || {
-            wait.recv().unwrap();
-            Completion::Presentation(Ok(
-                crate::thread::Event::ProductNotice("finished".into()).into()
-            ))
+        async move {
+            {
+                wait.recv().unwrap();
+                Completion::Presentation(Ok(
+                    crate::thread::Event::ProductNotice("finished".into()).into()
+                ))
+            }
         },
         &mut app,
         scheduled.origin,
@@ -1080,9 +1092,9 @@ fn english_punctuation_driver_uses_local_profile_and_applies_external_changes() 
     assert_eq!(restarted.app().input(), "草稿，");
 }
 
-#[test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg(feature = "in-process-tests")]
-fn ide_desktop_handoff_keeps_the_terminal_subscribed_and_preserves_its_draft() {
+async fn ide_desktop_handoff_keeps_the_terminal_subscribed_and_preserves_its_draft() {
     let _guard = crate::test_support::in_process_test_guard();
     let root = tempfile::tempdir().unwrap();
     let session = AppServerSession::start_embedded(crate::test_support::in_process_options(
@@ -1155,9 +1167,11 @@ fn ide_desktop_handoff_keeps_the_terminal_subscribed_and_preserves_its_draft() {
         driver.requests.spawn(
             Some(RequestKey::Thread),
             "ash-desktop-handoff-ack",
-            move || Completion::ProductCommand {
-                command: "/desktop".into(),
-                result: Ok(result),
+            async move {
+                Completion::ProductCommand {
+                    command: "/desktop".into(),
+                    result: Ok(result),
+                }
             },
             &mut driver.app,
             origin(),
@@ -1178,17 +1192,19 @@ fn ide_desktop_handoff_keeps_the_terminal_subscribed_and_preserves_its_draft() {
     }
 }
 
-#[test]
-fn quit_precedes_runnable_and_waiting_navigation_commands() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quit_precedes_runnable_and_waiting_navigation_commands() {
     let mut app = App::new();
     let mut requests = RequestTasks::default();
     let (release, wait) = std::sync::mpsc::sync_channel(0);
     requests.spawn(
         Some(RequestKey::Sessions),
         "ash-tui-quit-navigation",
-        move || {
-            wait.recv().unwrap();
-            Completion::Presentation(Err("abandoned".into()))
+        async move {
+            {
+                wait.recv().unwrap();
+                Completion::Presentation(Err("abandoned".into()))
+            }
         },
         &mut app,
         origin(),

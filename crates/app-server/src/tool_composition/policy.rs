@@ -84,16 +84,18 @@ impl ActionPolicyService for ToolPolicyRouter {
         Ok(())
     }
 
-    fn permission_context(
-        &self,
-        session: &ash_protocol::SessionId,
-        thread: &ash_protocol::ThreadId,
-    ) -> Result<Vec<ash_protocol::ReviewEvidence>, CoreError> {
-        let mut evidence = Vec::new();
-        for policy in self.policies() {
-            evidence.extend(policy.permission_context(session, thread)?);
-        }
-        Ok(evidence)
+    fn permission_context<'a>(
+        &'a self,
+        session: &'a ash_protocol::SessionId,
+        thread: &'a ash_protocol::ThreadId,
+    ) -> core_api::PolicyFuture<'a, Vec<ash_protocol::ReviewEvidence>> {
+        Box::pin(async move {
+            let mut evidence = Vec::new();
+            for policy in self.policies() {
+                evidence.extend(policy.permission_context(session, thread).await?);
+            }
+            Ok(evidence)
+        })
     }
 
     fn revision_for(&self, provenance: &ActionProvenance) -> String {
@@ -146,14 +148,6 @@ impl ActionPolicyService for ToolPolicyRouter {
                 "disabled"
             }
         )
-    }
-
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        ash_async_utils::block_on(self.decide_async(None, request, cancellation))
     }
 
     fn validate_execution_async<'a>(

@@ -8,19 +8,22 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) struct Credentials;
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for Credentials {
-    fn authorization(&self) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
+    async fn authorization(
+        &self,
+    ) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
         Ok(GitHubAuthorization {
             host: "github.com".into(),
             account_id: "42".into(),
             grant_id: "test-grant".into(),
         })
     }
-    fn token(
+    async fn token(
         &self,
         grant: &GitHubAuthorization,
     ) -> std::result::Result<ash_secrets::SecretValue, ash_login::LoginError> {
-        assert_eq!(grant, &self.authorization()?);
+        assert_eq!(grant, &self.authorization().await?);
         Ok(ash_secrets::SecretValue::new(b"ash-test-token".to_vec()))
     }
 }
@@ -43,21 +46,34 @@ impl FakeHttp {
     }
 }
 impl HttpClient for FakeHttp {
-    fn execute(&self, request: &HttpRequest) -> std::result::Result<HttpResponse, HttpClientError> {
-        self.requests.lock().unwrap().push(request.clone());
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("unexpected GitHub request")
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.requests.lock().unwrap().push(request.clone());
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected GitHub request")
+        })
     }
 }
-pub(super) fn github(http: Arc<dyn HttpClient>) -> GitHub {
+pub(super) async fn github(http: Arc<dyn HttpClient>) -> GitHub {
     GitHub::for_account(
         Arc::new(Credentials),
         http,
         CancellationSource::new().token(),
     )
+    .await
     .unwrap()
 }
 pub(super) fn repository() -> Repository {
@@ -68,7 +84,7 @@ pub(super) fn repository() -> Repository {
 async fn branch_pull_request_discovery_sends_an_encoded_head_filter() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!([]));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let result = client
         .pull_requests(
             &repository(),
@@ -102,7 +118,7 @@ async fn commit_reads_validate_identity_and_do_not_accept_branch_names() {
         "commit": { "message": "Fix links\n\nDetails", "author": { "name": "Ada", "date": "2026-01-01T00:00:00Z" }, "committer": { "name": "Ada", "date": "2026-01-02T00:00:00Z" } },
         "stats": { "additions": 4, "deletions": 2 }
     }));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let commit = client.commit(&repository(), "abcdef0").await.unwrap();
     assert_eq!(
         (
@@ -134,7 +150,7 @@ async fn commit_reads_validate_identity_and_do_not_accept_branch_names() {
 async fn pr_files_report_the_remote_limit_instead_of_claiming_a_complete_diff() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!((0..100).map(|i| json!({"filename":format!("file-{i}.rs"),"status":"modified","additions":1,"deletions":0,"changes":1})).collect::<Vec<_>>()));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let page = client
         .pull_request_files(&repository(), 7, 30)
         .await
@@ -206,7 +222,7 @@ async fn lists_all_repository_labels_before_pulling_issues_with_the_selected_nam
     );
     http.push(200, json!([label("docs & help")]));
     http.push(200, json!([]));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let labels = client.issue_labels(&repository()).await.unwrap();
     assert_eq!(labels.len(), 101);
     assert_eq!(labels[100].name, "docs & help");
@@ -226,6 +242,7 @@ async fn requests_bind_the_ash_grant_and_reject_redirects() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, json!([]));
     let page = github(http.clone())
+        .await
         .issues(&repository(), &[], IssueState::Open, 1)
         .await
         .unwrap();
@@ -273,6 +290,7 @@ async fn http_refusals_remain_structured_and_redacted() {
             )));
         assert_eq!(
             github(http)
+                .await
                 .issues(&repository(), &[], IssueState::Open, 1)
                 .await,
             Err(expected)
@@ -283,7 +301,7 @@ async fn http_refusals_remain_structured_and_redacted() {
 #[tokio::test(flavor = "current_thread")]
 async fn invalid_input_and_cancelled_operations_do_not_send_requests() {
     let http = Arc::new(FakeHttp::default());
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     assert!(matches!(
         client.issues(&repository(), &[], IssueState::Open, 0).await,
         Err(Error::InvalidInput(_))
@@ -303,7 +321,9 @@ async fn invalid_input_and_cancelled_operations_do_not_send_requests() {
     );
     let source = CancellationSource::new();
     source.cancel();
-    let client = GitHub::for_account(Arc::new(Credentials), http.clone(), source.token()).unwrap();
+    let client = GitHub::for_account(Arc::new(Credentials), http.clone(), source.token())
+        .await
+        .unwrap();
     assert_eq!(
         client.issues(&repository(), &[], IssueState::Open, 1).await,
         Err(Error::Cancelled)
@@ -326,7 +346,7 @@ async fn issue_reader_excludes_prs_and_reads_every_comment_page() {
         ]),
     );
     http.push(200, json!([]));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let page = client
         .issues(&repository(), &[], IssueState::Open, 1)
         .await
@@ -351,6 +371,7 @@ async fn issue_pagination_continues_after_a_full_page_of_pull_requests() {
     pr["pull_request"] = json!({});
     http.push(200, json!(vec![pr; 100]));
     let page = github(http)
+        .await
         .issues(&repository(), &[], IssueState::Open, 25)
         .await
         .unwrap();
@@ -366,7 +387,7 @@ async fn issue_search_encodes_keywords_handles_numbers_and_reports_limits() {
         json!({"items":[issue(5001)],"total_count":1250,"incomplete_results":false}),
     );
     http.push(200, issue(5001));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let page = client
         .search_issues(&repository(), IssueState::Open, "memory leak &", 1)
         .await
@@ -413,7 +434,7 @@ async fn issue_search_encodes_keywords_handles_numbers_and_reports_limits() {
 #[tokio::test(flavor = "current_thread")]
 async fn pull_request_lifecycle_checks_preconditions_and_mutation_results() {
     let http = Arc::new(FakeHttp::default());
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let mut pr = pull_request();
     pr.auto_merge = None;
     assert!(client.mark_ready(&repository(), &pr).await.is_err());
@@ -465,6 +486,7 @@ async fn auto_merge_is_an_explicit_mutation_bound_to_the_reviewed_head() {
     ] {
         http.push(200,json!({"data":{"enablePullRequestAutoMerge":{"pullRequest":{"id":pr.node_id,"headRefOid":pr.head.sha,"autoMergeRequest":{"mergeMethod":name}}}}}));
         github(http.clone())
+            .await
             .enable_auto_merge(&repository(), &pr, method)
             .await
             .unwrap();
@@ -478,6 +500,7 @@ async fn auto_merge_is_an_explicit_mutation_bound_to_the_reviewed_head() {
     draft.draft = true;
     assert!(matches!(
         github(http.clone())
+            .await
             .enable_auto_merge(&repository(), &draft, MergeMethod::Merge)
             .await,
         Err(Error::InvalidInput(_))
@@ -493,6 +516,7 @@ async fn write_transport_failure_is_uncertain_and_never_retried() {
         .unwrap()
         .push_back(Err(HttpClientError::Transport("private-token".into())));
     let error = github(http.clone())
+        .await
         .create_pull_request(
             &repository(),
             CreatePullRequest {
@@ -510,11 +534,14 @@ async fn write_transport_failure_is_uncertain_and_never_retried() {
 }
 
 struct RevokedCredentials;
+#[async_trait::async_trait]
 impl GitHubCredentialProvider for RevokedCredentials {
-    fn authorization(&self) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
-        Credentials.authorization()
+    async fn authorization(
+        &self,
+    ) -> std::result::Result<GitHubAuthorization, ash_login::LoginError> {
+        Credentials.authorization().await
     }
-    fn token(
+    async fn token(
         &self,
         _: &GitHubAuthorization,
     ) -> std::result::Result<ash_secrets::SecretValue, ash_login::LoginError> {
@@ -532,6 +559,7 @@ async fn authorization_revoked_after_client_creation_remains_an_authentication_e
         http.clone(),
         CancellationSource::new().token(),
     )
+    .await
     .unwrap();
     assert_eq!(
         client.issues(&repository(), &[], IssueState::Open, 1).await,

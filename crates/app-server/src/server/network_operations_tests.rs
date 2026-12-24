@@ -19,26 +19,38 @@ use std::sync::Mutex;
 
 struct ScriptedHttp(Mutex<Vec<HttpRequest>>);
 impl HttpClient for ScriptedHttp {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.0.lock().unwrap().push(request.clone());
-        if request.url().contains("tls.example.test") {
-            return Err(HttpClientError::Connection(HttpConnectionFailure::Tls));
-        }
-        if request.url().contains("large.example.test") {
-            return Err(HttpClientError::ResponseTooLarge);
-        }
-        if request.url().contains("redirect.example.test") {
-            return Err(HttpClientError::RedirectLimitExceeded);
-        }
-        Ok(HttpResponse::new(
-            401,
-            Vec::new(),
-            b"secret response body".to_vec(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            self.0.lock().unwrap().push(request.clone());
+            if request.url().contains("tls.example.test") {
+                return Err(HttpClientError::Connection(HttpConnectionFailure::Tls));
+            }
+            if request.url().contains("large.example.test") {
+                return Err(HttpClientError::ResponseTooLarge);
+            }
+            if request.url().contains("redirect.example.test") {
+                return Err(HttpClientError::RedirectLimitExceeded);
+            }
+            Ok(HttpResponse::new(
+                401,
+                Vec::new(),
+                b"secret response body".to_vec(),
+            ))
+        })
     }
 }
 
-fn fixture(
+async fn fixture(
     http: Arc<dyn HttpClient>,
     network: OutboundNetworkSnapshot,
     services: Vec<(String, String)>,
@@ -51,6 +63,7 @@ fn fixture(
     let registry = model_provider_info::ProviderConfigRegistry::builtin();
     let config = Arc::new(ash_config::ConfigStore::open(root.path().join("state.sqlite")).unwrap());
     let server = server()
+        .await
         .with_config_store(config.clone())
         .with_provider_credentials(Arc::new(
             ash_model_provider::ProviderCredentialService::new(
@@ -62,14 +75,16 @@ fn fixture(
             registry,
         )))
         .with_login_service(Arc::new(
-            ash_login::LoginService::new(Arc::new(TestLoginDriver::default())).unwrap(),
+            ash_login::LoginService::new(Arc::new(TestLoginDriver::default()))
+                .await
+                .unwrap(),
         ))
         .with_network_diagnostics(network, http, services);
     (root, server, config)
 }
 
-#[test]
-fn network_diagnostics_preserves_routes_status_and_separates_each_failure_without_secrets() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_diagnostics_preserves_routes_status_and_separates_each_failure_without_secrets() {
     let network = OutboundNetworkSnapshot::new(HttpClientConfig::new().with_proxy_policy(
         ProxyPolicy::Explicit("http://proxy-user:proxy-secret@proxy.example.test:8080".into()),
     ))
@@ -87,14 +102,16 @@ fn network_diagnostics_preserves_routes_status_and_separates_each_failure_withou
             ("third".into(), "https://large.example.test/".into()),
             ("fourth".into(), "https://redirect.example.test/".into()),
         ],
-    );
+    )
+    .await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let read = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":2,"method":"network/read","params":{}}),
-    );
+    )
+    .await;
     let targets: NetworkReadResult = serde_json::from_value(read["result"].clone()).unwrap();
     assert_eq!(targets.targets.len(), 4);
     assert_eq!(
@@ -112,7 +129,8 @@ fn network_diagnostics_preserves_routes_status_and_separates_each_failure_withou
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":3,"method":"network/diagnostics/run","params":{}}),
-    );
+    )
+    .await;
     let report: NetworkDiagnosticsRunResult =
         serde_json::from_value(run["result"].clone()).unwrap();
     assert_eq!(report.checks.len(), 4);
@@ -150,8 +168,8 @@ fn network_diagnostics_preserves_routes_status_and_separates_each_failure_withou
     }
 }
 
-#[test]
-fn network_diagnostics_runs_the_production_transport_against_a_local_service() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_diagnostics_runs_the_production_transport_against_a_local_service() {
     use std::io::Read;
     use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -177,9 +195,9 @@ fn network_diagnostics_runs_the_production_transport_against_a_local_service() {
     )
     .unwrap();
     let http = Arc::new(ReqwestHttpClient::with_network(network.clone()).unwrap());
-    let (_root, server, _) = fixture(http, network, Vec::new());
+    let (_root, server, _) = fixture(http, network, Vec::new()).await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let configured = call(
         &server,
         &mut connection,
@@ -189,13 +207,14 @@ fn network_diagnostics_runs_the_production_transport_against_a_local_service() {
                 "custom":{"name":"Local service","protocol":"responses"}
             }
         }}),
-    );
+    ).await;
     assert!(configured.get("error").is_none(), "{configured}");
     let run = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":3,"method":"network/diagnostics/run","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         run["result"]["network"]["targets"][0]["displayName"],
         "Local service"
@@ -208,8 +227,8 @@ fn network_diagnostics_runs_the_production_transport_against_a_local_service() {
     worker.join().unwrap();
 }
 
-#[test]
-fn network_diagnostics_keeps_http_evidence_when_a_ready_accounts_usage_cannot_be_read() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn network_diagnostics_keeps_http_evidence_when_a_ready_accounts_usage_cannot_be_read() {
     use ash_login::AccountRef;
     use ash_login::AccountSnapshot;
     use ash_login::AccountStatus;
@@ -219,7 +238,7 @@ fn network_diagnostics_keeps_http_evidence_when_a_ready_accounts_usage_cannot_be
     )
     .unwrap();
     let http = Arc::new(ScriptedHttp(Mutex::new(Vec::new())));
-    let (_root, server, config) = fixture(http.clone(), network, Vec::new());
+    let (_root, server, config) = fixture(http.clone(), network, Vec::new()).await;
     // The simulated account supplies login status only. Configure the connection
     // explicitly so the diagnostics target list includes its HTTP endpoints.
     let connection = ash_protocol::ModelConnectionId::new("chatgpt-subscription").unwrap();
@@ -248,15 +267,17 @@ fn network_diagnostics_keeps_http_evidence_when_a_ready_accounts_usage_cannot_be
                 credential_revision: 1,
             })),
         }))
+        .await
         .unwrap(),
     ));
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let run = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":2,"method":"network/diagnostics/run","params":{}}),
-    );
+    )
+    .await;
     let report: NetworkDiagnosticsRunResult =
         serde_json::from_value(run["result"].clone()).unwrap();
     let hosts: std::collections::BTreeSet<_> = report
@@ -291,9 +312,9 @@ fn network_diagnostics_keeps_http_evidence_when_a_ready_accounts_usage_cannot_be
     assert!(!run.to_string().contains("private-email"));
 }
 
-#[test]
-fn http_compatibility_configuration_updates_the_live_transport_and_preserves_newer_mode_on_replay()
-{
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http_compatibility_configuration_updates_the_live_transport_and_preserves_newer_mode_on_replay()
+ {
     let network = OutboundNetworkSnapshot::new(
         HttpClientConfig::new().with_proxy_policy(ProxyPolicy::Direct),
     )
@@ -302,19 +323,21 @@ fn http_compatibility_configuration_updates_the_live_transport_and_preserves_new
         Arc::new(ScriptedHttp(Mutex::new(Vec::new()))),
         network.clone(),
         Vec::new(),
-    );
+    )
+    .await;
     let mut connection = server.connection();
-    initialize(&server, &mut connection);
+    initialize(&server, &mut connection).await;
     let read = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":2,"method":"network/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(read["result"]["httpMode"], "http2");
     let first = json!({"jsonrpc":"2.0","id":3,"method":"network/http/configure","params":{
         "commandId":"http1","expectedRevision":read["result"]["revision"],"httpMode":"http1"
     }});
-    let saved = call(&server, &mut connection, first.clone());
+    let saved = call(&server, &mut connection, first.clone()).await;
     assert!(saved.get("error").is_none(), "{saved}");
     assert_eq!(
         network.http_compatibility_mode(),
@@ -326,7 +349,8 @@ fn http_compatibility_configuration_updates_the_live_transport_and_preserves_new
         json!({"jsonrpc":"2.0","id":4,"method":"network/http/configure","params":{
             "commandId":"stale","expectedRevision":read["result"]["revision"],"httpMode":"http2"
         }}),
-    );
+    )
+    .await;
     assert_eq!(stale["error"]["message"], "ConfigRevisionConflict");
     let next = call(
         &server,
@@ -334,11 +358,12 @@ fn http_compatibility_configuration_updates_the_live_transport_and_preserves_new
         json!({"jsonrpc":"2.0","id":5,"method":"network/http/configure","params":{
             "commandId":"http2","expectedRevision":saved["result"]["revision"],"httpMode":"http2"
         }}),
-    );
+    )
+    .await;
     assert!(next.get("error").is_none(), "{next}");
     let mut replay_request = first;
     replay_request["id"] = json!(6);
-    let replay = call(&server, &mut connection, replay_request);
+    let replay = call(&server, &mut connection, replay_request).await;
     assert!(replay.get("error").is_none(), "{replay}");
     assert_eq!(replay["result"]["disposition"], "replayed");
     assert_eq!(
@@ -351,13 +376,15 @@ fn http_compatibility_configuration_updates_the_live_transport_and_preserves_new
         json!({"jsonrpc":"2.0","id":7,"method":"network/http/configure","params":{
             "commandId":"invalid","expectedRevision":next["result"]["revision"],"httpMode":"http3"
         }}),
-    );
+    )
+    .await;
     assert!(invalid.get("error").is_some());
     let final_read = call(
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":8,"method":"network/read","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(final_read["result"]["httpMode"], "http2");
     assert_eq!(final_read["result"]["revision"], next["result"]["revision"]);
 }

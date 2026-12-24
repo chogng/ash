@@ -250,43 +250,35 @@ impl ModelCatalogSource for XaiCatalogSource {
             let cancel_on_drop = cancellation.cancel_on_drop();
             let auth = Arc::clone(&self.auth);
             let account_id = self.account_id.clone();
-            let models = tokio::task::spawn_blocking(move || auth.models(&account_id, &token))
-                .await
-                .map_err(|_| {
-                    CatalogSourceError::new(
-                        CatalogSourceErrorKind::Transient,
-                        "xAI catalog worker stopped",
-                    )
-                })?
-                .map_err(|error| {
-                    CatalogSourceError::new(
-                        match error.kind() {
-                            ::supergrok::SuperGrokErrorKind::Authentication
-                            | ::supergrok::SuperGrokErrorKind::AccountChanged => {
-                                CatalogSourceErrorKind::Authentication
-                            }
-                            ::supergrok::SuperGrokErrorKind::Permission => {
-                                CatalogSourceErrorKind::Permission
-                            }
-                            ::supergrok::SuperGrokErrorKind::UpgradeRequired => {
-                                CatalogSourceErrorKind::Unsupported
-                            }
-                            ::supergrok::SuperGrokErrorKind::RateLimited => {
-                                CatalogSourceErrorKind::RateLimited
-                            }
-                            ::supergrok::SuperGrokErrorKind::InvalidResponse => {
-                                CatalogSourceErrorKind::InvalidPayload
-                            }
-                            ::supergrok::SuperGrokErrorKind::Cancelled => {
-                                CatalogSourceErrorKind::Cancelled
-                            }
-                            ::supergrok::SuperGrokErrorKind::Unavailable => {
-                                CatalogSourceErrorKind::Unreachable
-                            }
-                        },
-                        error.to_string(),
-                    )
-                })?;
+            let models = auth.models(&account_id, &token).await.map_err(|error| {
+                CatalogSourceError::new(
+                    match error.kind() {
+                        ::supergrok::SuperGrokErrorKind::Authentication
+                        | ::supergrok::SuperGrokErrorKind::AccountChanged => {
+                            CatalogSourceErrorKind::Authentication
+                        }
+                        ::supergrok::SuperGrokErrorKind::Permission => {
+                            CatalogSourceErrorKind::Permission
+                        }
+                        ::supergrok::SuperGrokErrorKind::UpgradeRequired => {
+                            CatalogSourceErrorKind::Unsupported
+                        }
+                        ::supergrok::SuperGrokErrorKind::RateLimited => {
+                            CatalogSourceErrorKind::RateLimited
+                        }
+                        ::supergrok::SuperGrokErrorKind::InvalidResponse => {
+                            CatalogSourceErrorKind::InvalidPayload
+                        }
+                        ::supergrok::SuperGrokErrorKind::Cancelled => {
+                            CatalogSourceErrorKind::Cancelled
+                        }
+                        ::supergrok::SuperGrokErrorKind::Unavailable => {
+                            CatalogSourceErrorKind::Unreachable
+                        }
+                    },
+                    error.to_string(),
+                )
+            })?;
             cancel_on_drop.disarm();
             let models = models
                 .into_iter()

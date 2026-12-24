@@ -18,14 +18,14 @@ use serde_json::Value;
 use serde_json::json;
 use std::io::Cursor;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_connection_ownership()
 {
-    let server = crate::tests::server();
+    let server = crate::tests::server().await;
     let mut owner = server.connection();
     let mut other = server.connection();
-    crate::tests::initialize(&server, &mut owner);
-    crate::tests::initialize(&server, &mut other);
+    crate::tests::initialize(&server, &mut owner).await;
+    crate::tests::initialize(&server, &mut other).await;
     let session = call(
         &server,
         &mut owner,
@@ -33,7 +33,7 @@ async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_con
             "jsonrpc":"2.0","id":2,"method":"session/create",
             "params":{"commandId":"media-session","title":"Media","access":"workspace", "executionTarget":null}
         }),
-    );
+    ).await;
     let session_id =
         SessionId::new(session["result"]["session"]["sessionId"].as_str().unwrap()).unwrap();
     let thread_id = ThreadId::new(
@@ -131,14 +131,15 @@ async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_con
             &server,
             &mut owner,
             json!({"jsonrpc":"2.0","id":3,"method":"attachment/resource/open","params":params}),
-        );
+        )
+        .await;
         assert_eq!(opened["result"]["mimeType"], mime, "{opened}");
         let resource = opened["result"]["resourceId"].as_str().unwrap();
         let read = call(
             &server,
             &mut owner,
             json!({"jsonrpc":"2.0","id":4,"method":"resource/read","params":{"resourceId":resource,"offset":0,"maxBytes":262144}}),
-        );
+        ).await;
         assert_eq!(
             STANDARD
                 .decode(read["result"]["dataBase64"].as_str().unwrap())
@@ -149,25 +150,26 @@ async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_con
             &server,
             &mut other,
             json!({"jsonrpc":"2.0","id":5,"method":"resource/read","params":{"resourceId":resource,"offset":0,"maxBytes":262144}}),
-        );
+        ).await;
         assert_eq!(denied["error"]["message"], "ResourceNotOwner");
         let mut wrong_session = params.clone();
         wrong_session["sessionId"] = json!("another-session");
         assert!(
             open(&server, &mut owner, wrong_session)
+                .await
                 .get("error")
                 .is_some()
         );
         let mut wrong_item = params.clone();
         wrong_item["itemId"] = json!("missing-item");
         assert_eq!(
-            open(&server, &mut owner, wrong_item)["error"]["message"],
+            open(&server, &mut owner, wrong_item).await["error"]["message"],
             "ResourceNotFound"
         );
         let mut wrong_index = params;
         wrong_index["contentIndex"] = json!(0);
         assert_eq!(
-            open(&server, &mut owner, wrong_index)["error"]["message"],
+            open(&server, &mut owner, wrong_index).await["error"]["message"],
             "InvalidParams"
         );
     }
@@ -207,14 +209,14 @@ async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_con
     let params =
         json!({"sessionId":session_id,"threadId":thread_id,"itemId":result.item.item_id()});
     assert_eq!(
-        open(&server, &mut owner, params.clone())["error"]["message"],
+        open(&server, &mut owner, params.clone()).await["error"]["message"],
         "InvalidParams"
     );
     for (index, mime) in [(0, "image/png"), (1, "audio/wav")] {
         let mut selected = params.clone();
         selected["contentIndex"] = json!(index);
         assert_eq!(
-            open(&server, &mut owner, selected)["result"]["mimeType"],
+            open(&server, &mut owner, selected).await["result"]["mimeType"],
             mime
         );
     }
@@ -222,33 +224,38 @@ async fn attachment_resource_open_reads_only_selected_thread_media_and_keeps_con
         let mut selected = params.clone();
         selected["contentIndex"] = json!(index);
         assert_eq!(
-            open(&server, &mut owner, selected)["error"]["message"],
+            open(&server, &mut owner, selected).await["error"]["message"],
             "InvalidParams"
         );
     }
 }
 
-fn open(server: &AppServer, connection: &mut super::ConnectionState, params: Value) -> Value {
+async fn open(server: &AppServer, connection: &mut super::ConnectionState, params: Value) -> Value {
     call(
         server,
         connection,
         json!({"jsonrpc":"2.0","id":20,"method":"attachment/resource/open","params":params}),
     )
+    .await
 }
 
-fn call(server: &AppServer, connection: &mut super::ConnectionState, mut request: Value) -> Value {
+async fn call(
+    server: &AppServer,
+    connection: &mut super::ConnectionState,
+    mut request: Value,
+) -> Value {
     static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1000);
     request["id"] = json!(NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    crate::tests::call(server, connection, request)
+    crate::tests::call(server, connection, request).await
 }
 
-#[test]
-fn local_attachments_require_the_desktop_host_even_on_queue_and_steering_routes() {
-    let server = crate::tests::server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_attachments_require_the_desktop_host_even_on_queue_and_steering_routes() {
+    let server = crate::tests::server().await;
     let attachment =
         json!({"type":"localAttachment","uri":"file:///external/note.txt","kind":"file"});
     let mut client = server.connection();
-    crate::tests::initialize(&server, &mut client);
+    crate::tests::initialize(&server, &mut client).await;
     for (method, params) in [
         (
             "session/request",
@@ -275,7 +282,8 @@ fn local_attachments_require_the_desktop_host_even_on_queue_and_steering_routes(
             &server,
             &mut client,
             json!({"jsonrpc":"2.0","method":method,"params":params}),
-        );
+        )
+        .await;
         assert_eq!(
             reply["error"]["message"], "PermissionRequired",
             "{method}: {reply}"

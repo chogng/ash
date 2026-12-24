@@ -24,7 +24,7 @@ use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
 use std::time::Instant;
 
-pub(crate) fn run_connected<C, S, K>(
+pub(crate) async fn run_connected<C, S, K>(
     options: ExecRunnerOptions,
     connection: &mut C,
     request: ExecRunRequest,
@@ -39,17 +39,20 @@ where
     // An existing Thread can have an agent-selected model, so its implicit
     // selection must be resolved by the Turn owner.
     if (request.model.is_some() || matches!(&request.entry, ExecEntry::New { .. }))
-        && let Some(model) = connection.unavailable_model_connection(request.model.clone())
+        && let Some(model) = connection
+            .unavailable_model_connection(request.model.clone())
+            .await
     {
         return Err(ExecError::ModelConnectionUnavailable(model));
     }
-    let prepared = prepare_run(connection, &request)?;
+    let prepared = prepare_run(connection, &request).await?;
     let subscription = connection
         .subscribe_thread(
             prepared.session_id.clone(),
             prepared.thread_id.clone(),
             prepared.thread.sequence,
         )
+        .await
         .map_err(|error| app_server_error("subscribe Thread", error))?;
     let result = run_subscribed(
         options,
@@ -59,8 +62,11 @@ where
         subscription.updates,
         sink,
         cancellation,
-    );
-    let unsubscribe = connection.unsubscribe_thread(prepared.session_id, prepared.thread_id);
+    )
+    .await;
+    let unsubscribe = connection
+        .unsubscribe_thread(prepared.session_id, prepared.thread_id)
+        .await;
     match (result, unsubscribe) {
         (Err(error), _) => Err(error),
         (Ok(_), Err(error)) => Err(app_server_error("unsubscribe Thread", error)),
@@ -68,7 +74,7 @@ where
     }
 }
 
-fn run_subscribed<C, S, K>(
+async fn run_subscribed<C, S, K>(
     options: ExecRunnerOptions,
     connection: &mut C,
     request: &ExecRunRequest,
@@ -115,6 +121,7 @@ where
             request.model.clone(),
             request.entry.input().to_vec(),
         )
+        .await
         .map_err(|error| app_server_error("start Turn", error))?;
     if let Err(error) = emit(
         sink,
@@ -132,7 +139,8 @@ where
             &thread_id,
             &started.turn_id,
             started.sequence,
-        );
+        )
+        .await;
         return Err(error);
     }
     let outcome = drive_turn(
@@ -146,7 +154,8 @@ where
         },
         sink,
         cancellation,
-    )?;
+    )
+    .await?;
     emit(
         sink,
         &request.run_id,
@@ -157,7 +166,7 @@ where
     Ok(outcome)
 }
 
-fn drive_turn<C, S, K>(
+async fn drive_turn<C, S, K>(
     options: ExecRunnerOptions,
     connection: &mut C,
     request: &ExecRunRequest,
@@ -181,7 +190,10 @@ where
     let mut interrupt = None;
     let mut interrupt_deadline = None;
     loop {
-        let snapshot = match connection.read_thread(session_id.clone(), thread_id.clone()) {
+        let snapshot = match connection
+            .read_thread(session_id.clone(), thread_id.clone())
+            .await
+        {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 return Ok(unknown_outcome(
@@ -224,13 +236,16 @@ where
                 None
             };
             if let Some(requested) = requested {
-                if let Err(error) = connection.interrupt_turn(
-                    command_id(&request.run_id, "interrupt-turn"),
-                    session_id.clone(),
-                    thread_id.clone(),
-                    turn_id.clone(),
-                    last_sequence,
-                ) {
+                if let Err(error) = connection
+                    .interrupt_turn(
+                        command_id(&request.run_id, "interrupt-turn"),
+                        session_id.clone(),
+                        thread_id.clone(),
+                        turn_id.clone(),
+                        last_sequence,
+                    )
+                    .await
+                {
                     return Ok(unknown_outcome(
                         &session_id,
                         &thread_id,
@@ -260,6 +275,7 @@ where
 
         match connection
             .poll_event(options.event_poll_interval)
+            .await
             .map_err(|error| app_server_error("receive App Server event", error))?
         {
             ConnectionEvent::ThreadUpdated(update)
@@ -278,7 +294,8 @@ where
                             &thread_id,
                             &turn_id,
                             last_sequence,
-                        );
+                        )
+                        .await;
                     }
                     return Err(error);
                 }
@@ -286,6 +303,7 @@ where
             ConnectionEvent::Closed(reason) => {
                 let final_snapshot = connection
                     .read_thread(session_id.clone(), thread_id.clone())
+                    .await
                     .ok();
                 if let Some(outcome) = final_snapshot
                     .as_ref()
@@ -322,7 +340,10 @@ struct ActiveTurn {
     turn_id: TurnId,
 }
 
-fn prepare_run<C>(connection: &mut C, request: &ExecRunRequest) -> Result<PreparedRun, ExecError>
+async fn prepare_run<C>(
+    connection: &mut C,
+    request: &ExecRunRequest,
+) -> Result<PreparedRun, ExecError>
 where
     C: ExecConnection,
 {
@@ -330,6 +351,7 @@ where
         ExecEntry::New { title, .. } => {
             let session = connection
                 .create_session(command_id(&request.run_id, "create-session"), title.clone())
+                .await
                 .map_err(|error| app_server_error("create Session", error))?;
             let thread_id = ThreadId::new(session.session_id.as_str().to_owned())
                 .map_err(|error| ExecError::InvalidRequest(error.to_string()))?;
@@ -342,6 +364,7 @@ where
         } => {
             connection
                 .read_session(session_id.clone())
+                .await
                 .map_err(|error| app_server_error("read Session", error))?;
             (session_id.clone(), thread_id.clone())
         }
@@ -353,6 +376,7 @@ where
         } => {
             connection
                 .read_session(session_id.clone())
+                .await
                 .map_err(|error| app_server_error("read Session", error))?;
             let thread_id = connection
                 .fork_thread(
@@ -361,12 +385,14 @@ where
                     parent_thread_id.clone(),
                     title.clone(),
                 )
+                .await
                 .map_err(|error| app_server_error("fork Thread", error))?;
             (session_id.clone(), thread_id)
         }
     };
     let thread = connection
         .read_thread(session_id.clone(), thread_id.clone())
+        .await
         .map_err(|error| app_server_error("read Thread", error))?;
     Ok(PreparedRun {
         session_id,
@@ -388,7 +414,7 @@ where
         .map_err(ExecError::Output)
 }
 
-fn best_effort_interrupt<C>(
+async fn best_effort_interrupt<C>(
     connection: &mut C,
     run_id: &ExecRunId,
     session_id: &SessionId,
@@ -398,13 +424,15 @@ fn best_effort_interrupt<C>(
 ) where
     C: ExecConnection,
 {
-    let _ = connection.interrupt_turn(
-        command_id(run_id, "interrupt-turn"),
-        session_id.clone(),
-        thread_id.clone(),
-        turn_id.clone(),
-        expected_sequence,
-    );
+    let _ = connection
+        .interrupt_turn(
+            command_id(run_id, "interrupt-turn"),
+            session_id.clone(),
+            thread_id.clone(),
+            turn_id.clone(),
+            expected_sequence,
+        )
+        .await;
 }
 
 fn app_server_error(operation: &'static str, error: ConnectionError) -> ExecError {

@@ -33,7 +33,7 @@ pub(super) struct StartedSession {
     pub(super) terminal: TerminalSession,
 }
 
-pub(super) fn start(
+pub(super) async fn start(
     session: &mut AppServerSession,
     options: TuiOptions,
 ) -> Result<StartedSession, TuiError> {
@@ -70,7 +70,7 @@ pub(super) fn start(
     let server_slash_commands = initialization.slash_commands.clone();
     let plugins_enabled = initialization.capabilities.plugins;
     let plugins = if plugins_enabled {
-        client.list_plugins()?.packages
+        client.list_plugins().await?.packages
     } else {
         Vec::new()
     };
@@ -79,6 +79,7 @@ pub(super) fn start(
             reload: SkillCatalogReloadDto::Cached,
             session_id: None,
         })
+        .await
         .ok();
     let input_catalog = initial_skill_catalog
         .as_ref()
@@ -91,7 +92,7 @@ pub(super) fn start(
     let initial_skill_diagnostics = initial_skill_catalog
         .map(|catalog| catalog.diagnostics)
         .unwrap_or_default();
-    let initial_config = client.read_config()?;
+    let initial_config = client.read_config().await?;
     let terminal_settings = crate::config::TuiSettings::from_tui(&initial_config.tui)
         .map_err(std::io::Error::other)?
         .terminal;
@@ -100,22 +101,21 @@ pub(super) fn start(
             || thread_title.is_empty()
             || terminal_settings.screen_mode() == crate::terminal::ScreenMode::Fullscreen);
     let initial = match recovery {
-        Some(recovery) => Some(ActiveConversation::recover(&mut client, recovery)?),
-        None if !show_home => Some(ActiveConversation::start_at(
-            &mut client,
-            thread_title,
-            &display_dir_root,
-        )?),
+        Some(recovery) => Some(ActiveConversation::recover(&mut client, recovery).await?),
+        None if !show_home => {
+            Some(ActiveConversation::start_at(&mut client, thread_title, &display_dir_root).await?)
+        }
         None => None,
-    }
-    .map(|mut conversation| {
+    };
+    let initial = if let Some(mut conversation) = initial {
         let (subscription, thread, transcript) = ThreadSubscription::start(
             &mut client,
             conversation.session_id(),
             conversation.thread_id(),
-        )?;
+        )
+        .await?;
         conversation.set_thread_sequence(thread.sequence);
-        Ok::<_, TuiError>((
+        Some((
             crate::sessions::Conversation {
                 conversation,
                 subscription,
@@ -123,8 +123,9 @@ pub(super) fn start(
             thread,
             transcript,
         ))
-    })
-    .transpose()?;
+    } else {
+        None
+    };
     let terminal = TerminalSession::open(terminal_settings.screen_mode())?;
     let theme_resource = match theme_root {
         Some(theme_root) => ThemeResource::in_product_root(theme_root, terminal.background_color()),
@@ -140,28 +141,30 @@ pub(super) fn start(
         startup_context,
     );
     if let Some(key) = ide_window_key {
-        if let Ok(event) = crate::ide::attach(&mut client, key) {
+        if let Ok(event) = crate::ide::attach(&mut client, key).await {
             app.update(event);
         }
     }
     app.set_dictation_shortcut_settings(dictation_preference);
-    let history = (|| {
+    let history = (async || {
         let runtime =
             state::StateRuntime::open(&profile_root).map_err(|error| error.to_string())?;
-        let store = ash_async_utils::block_on(state::SqliteMessageHistory::open(
+        let store = state::SqliteMessageHistory::open(
             runtime.database_path(),
             message_history::MessageHistoryRetention::default(),
-        ))?;
+        )
+        .await?;
         message_history::MessageHistory::new(std::sync::Arc::new(store))
             .map_err(|error| error.to_string())
-    })();
+    })()
+    .await;
     match history {
         Ok(history) => app.connect_input_history(history),
         Err(error) => {
             app.input_history_unavailable(format!("Could not open input history: {error}"))
         }
     }
-    let initial_model_catalog = client.list_models()?;
+    let initial_model_catalog = client.list_models().await?;
     let model_picker =
         crate::models::ModelPickerData::new(initial_model_catalog, initial_config.clone());
     let theme_preference =
@@ -176,7 +179,7 @@ pub(super) fn start(
         Err(error) => app.update(ThreadEvent::FailureReported(error)),
     }
     apply_tui_config(initial_config, Some(model_picker.catalog()), &mut app);
-    match sessions::load_catalog(&mut client) {
+    match sessions::load_catalog(&mut client).await {
         Ok(catalog) => app.update(SessionEvent::CatalogReceived(catalog)),
         Err(error) => app.update(ThreadEvent::FailureReported(format!(
             "could not load Sessions: {error}"
@@ -193,11 +196,11 @@ pub(super) fn start(
         app.restore_recovery_drafts(drafts);
     }
     app.update(SkillEvent::DiagnosticsReceived(initial_skill_diagnostics));
-    if let Ok(status) = client.git_status() {
+    if let Ok(status) = client.git_status().await {
         app.update(StatusEvent::GitStatusReceived(status));
     }
     if app.request_status_line_git_text_diff()
-        && let Ok(result) = client.git_text_diff()
+        && let Ok(result) = client.git_text_diff().await
     {
         app.update(StatusEvent::GitTextDiffReceived {
             status: result.status,

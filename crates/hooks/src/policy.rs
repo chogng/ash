@@ -26,7 +26,7 @@ use ash_tool_executor::CommandExecutionAuthority;
 use core_api::ActionPolicyService;
 use core_api::CoreError;
 
-pub(crate) fn execution_authority(
+pub(crate) async fn execution_authority(
     hook: &HookConfig,
     dir: &Dir,
     scope: Option<&SandboxScope>,
@@ -35,7 +35,7 @@ pub(crate) fn execution_authority(
 ) -> Result<CommandExecutionAuthority, CoreError> {
     let provenance = hook_provenance(hook);
     let review = review_request(hook, dir, scope, policy.revision_for(&provenance))?;
-    let decision = policy.decide(&review, cancellation)?;
+    let decision = policy.decide_async(None, &review, cancellation).await?;
     match decision {
         ExecutionDecision::RunSandboxed(policy) => Ok(CommandExecutionAuthority::Sandboxed(policy)),
         ExecutionDecision::RunExecPolicyGranted(grant) => {

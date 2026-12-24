@@ -25,8 +25,8 @@ fn selector_input_remains_within_its_byte_ceiling_across_text_items() {
     assert!(normalized.len() <= super::MAX_SELECTOR_INPUT_BYTES);
 }
 
-#[test]
-fn unique_high_confidence_builtin_metadata_freezes_an_automatic_activation() {
+#[tokio::test]
+async fn unique_high_confidence_builtin_metadata_freezes_an_automatic_activation() {
     let root = test_directory("selector-builtin");
     write_skill(
         &root,
@@ -47,6 +47,7 @@ fn unique_high_confidence_builtin_metadata_freezes_an_automatic_activation() {
         .contribute_skill_activations(SkillActivationContext::new(&[UserInput::Text {
             text: "Please design and scaffold a reusable Skill workflow".into(),
         }]))
+        .await
         .unwrap();
 
     assert_eq!(activations.len(), 1);
@@ -56,8 +57,8 @@ fn unique_high_confidence_builtin_metadata_freezes_an_automatic_activation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn tied_builtin_candidates_are_not_activated() {
+#[tokio::test]
+async fn tied_builtin_candidates_are_not_activated() {
     let root = test_directory("selector-ambiguous");
     write_skill(
         &root,
@@ -83,14 +84,15 @@ fn tied_builtin_candidates_are_not_activated() {
         .contribute_skill_activations(SkillActivationContext::new(&[UserInput::Text {
             text: "Review and validate these source code changes".into(),
         }]))
+        .await
         .unwrap();
 
     assert!(activations.is_empty());
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn dir_skill_metadata_is_never_automatically_activated() {
+#[tokio::test]
+async fn dir_skill_metadata_is_never_automatically_activated() {
     let dir = test_directory("selector-dir");
     write_skill(
         &dir.join(".ash/skills"),
@@ -112,6 +114,7 @@ fn dir_skill_metadata_is_never_automatically_activated() {
         .contribute_skill_activations(SkillActivationContext::new(&[UserInput::Text {
             text: "Deploy and publish the service to production".into(),
         }]))
+        .await
         .unwrap();
 
     assert!(activations.is_empty());

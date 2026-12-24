@@ -1,4 +1,4 @@
-use ash_http_client::HttpClient;
+use ash_http_client::BlockingHttpClient;
 use ash_http_client::HttpClientConfig;
 use ash_http_client::HttpHeader;
 use ash_http_client::HttpRequest;

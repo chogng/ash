@@ -183,15 +183,16 @@ fn every_registered_github_network_method_has_execution() {
 }
 
 struct CiCredentials;
+#[async_trait::async_trait]
 impl github::GitHubCredentialProvider for CiCredentials {
-    fn authorization(&self) -> Result<github::GitHubAuthorization, ash_login::LoginError> {
+    async fn authorization(&self) -> Result<github::GitHubAuthorization, ash_login::LoginError> {
         Ok(github::GitHubAuthorization {
             host: "github.com".into(),
             account_id: "42".into(),
             grant_id: "captured-grant".into(),
         })
     }
-    fn token(
+    async fn token(
         &self,
         grant: &github::GitHubAuthorization,
     ) -> Result<ash_secrets::SecretValue, ash_login::LoginError> {

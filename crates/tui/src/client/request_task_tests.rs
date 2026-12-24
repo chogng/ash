@@ -3,9 +3,9 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-#[test]
-fn request_task_returns_completion_without_blocking_its_polling_owner() {
-    let mut task = RequestTask::spawn("request-task-test", || {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn request_task_returns_completion_without_blocking_its_polling_owner() {
+    let mut task = RequestTask::spawn("request-task-test", async move {
         thread::sleep(Duration::from_millis(20));
         7
     })

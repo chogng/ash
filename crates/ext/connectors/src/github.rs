@@ -60,11 +60,11 @@ impl GitHubOAuthProvider {
         Ok(Self { config, http })
     }
 
-    fn exchange_tokens(
+    async fn exchange_tokens(
         &self,
         fields: &[(&str, &str)],
     ) -> Result<GitHubTokenBundle, ConnectorOAuthError> {
-        let response = self.post_form(TOKEN_URL, fields)?;
+        let response = self.post_form(TOKEN_URL, fields).await?;
         if !response.is_success() {
             return Err(provider_failure());
         }
@@ -84,7 +84,7 @@ impl GitHubOAuthProvider {
         })
     }
 
-    fn post_form(
+    async fn post_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -103,10 +103,13 @@ impl GitHubOAuthProvider {
             body,
         )
         .map_err(|_| provider_failure())?;
-        self.http.execute(&request).map_err(|_| provider_failure())
+        self.http
+            .execute(&request)
+            .await
+            .map_err(|_| provider_failure())
     }
 
-    fn account(&self, token: &str) -> Result<GitHubUser, ConnectorOAuthError> {
+    async fn account(&self, token: &str) -> Result<GitHubUser, ConnectorOAuthError> {
         let request = HttpRequest::new(
             HttpMethod::Get,
             USER_URL,
@@ -122,6 +125,7 @@ impl GitHubOAuthProvider {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| provider_failure())?;
         if !response.is_success() {
             return Err(provider_failure());
@@ -146,8 +150,9 @@ impl GitHubOAuthProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl ConnectorOAuthProvider for GitHubOAuthProvider {
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         _: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
@@ -164,7 +169,7 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         Ok(url.into())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthExchangeRequest<'_>,
@@ -175,17 +180,19 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         let mut client_secret = std::str::from_utf8(self.config.client_secret.expose())
             .map_err(|_| invalid_config())?
             .to_owned();
-        let bundle = self.exchange_tokens(&[
-            ("client_id", &self.config.client_id),
-            ("client_secret", &client_secret),
-            ("code", &code),
-            ("redirect_uri", request.redirect_uri),
-            ("code_verifier", request.pkce_verifier),
-        ]);
+        let bundle = self
+            .exchange_tokens(&[
+                ("client_id", &self.config.client_id),
+                ("client_secret", &client_secret),
+                ("code", &code),
+                ("redirect_uri", request.redirect_uri),
+                ("code_verifier", request.pkce_verifier),
+            ])
+            .await;
         code.zeroize();
         client_secret.zeroize();
         let bundle = bundle?;
-        let user = self.account(&bundle.access_token)?;
+        let user = self.account(&bundle.access_token).await?;
         let account_id =
             ConnectorAccountId::new(user.id.to_string()).map_err(|_| provider_failure())?;
         let display_name = user
@@ -200,7 +207,7 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         })
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
@@ -215,12 +222,14 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         let mut client_secret = std::str::from_utf8(self.config.client_secret.expose())
             .map_err(|_| invalid_config())?
             .to_owned();
-        let replacement = self.exchange_tokens(&[
-            ("client_id", &self.config.client_id),
-            ("client_secret", &client_secret),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", &refresh_token),
-        ]);
+        let replacement = self
+            .exchange_tokens(&[
+                ("client_id", &self.config.client_id),
+                ("client_secret", &client_secret),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &refresh_token),
+            ])
+            .await;
         refresh_token.zeroize();
         client_secret.zeroize();
         let replacement = replacement?;
@@ -230,7 +239,7 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         _: &ConnectorDefinition,
         request: ConnectorOAuthRevokeRequest,
@@ -267,6 +276,7 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         let response = self
             .http
             .execute(&request)
+            .await
             .map_err(|_| provider_failure())?;
         bundle.zeroize();
         if response.status() == 204 || response.status() == 404 {

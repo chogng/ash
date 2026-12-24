@@ -67,7 +67,7 @@ impl<'a> LightweightModelService<'a> {
             summary: false,
         });
         let selection = ModelSelection::Session(&self.model);
-        let runtime = self.service.snapshot(selection)?;
+        let runtime = self.service.snapshot(selection).await?;
         let service = runtime.as_deref().unwrap_or(self.service);
         let (session_id, access) = session;
         let label = threads
@@ -75,9 +75,11 @@ impl<'a> LightweightModelService<'a> {
             .session_label(session_id)
             .await
             .map_err(|err| CoreError::Journal(err.to_string()))?;
-        let scope = service.billing_scope(selection)?;
+        let scope = service.billing_scope(selection).await?;
         let started = crate::model_usage::now_ms()?;
-        let response = service.invoke(selection, &request, cancellation)?;
+        let response = service
+            .execute_async(selection, &request, cancellation, None)
+            .await?;
         // Charge incomplete or unusable responses too, even after session deletion.
         let priced = crate::model_usage::rate_card().and_then(|card| {
             card.price_invocation(

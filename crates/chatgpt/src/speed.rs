@@ -94,12 +94,13 @@ impl Plan {
 }
 
 impl ChatGptOAuth {
-    fn speed_identity(&self) -> Result<Option<SpeedIdentity>, ChatGptError> {
-        let Some(execution) = self.model_execution_identity()? else {
+    async fn speed_identity(&self) -> Result<Option<SpeedIdentity>, ChatGptError> {
+        let Some(execution) = self.model_execution_identity().await? else {
             return Ok(None);
         };
         let credential = self
-            .load_credential()?
+            .load_credential()
+            .await?
             .ok_or_else(|| ChatGptError::new("ChatGPT account disappeared"))?;
         let account = credential.identity()?;
         if execution != format!("{}\0{}", account.user_id, account.account_id) {
@@ -113,8 +114,8 @@ impl ChatGptOAuth {
     }
 
     /// Catalog observations are isolated across both account changes and subscription changes.
-    pub fn model_catalog_identity(&self) -> Result<Option<String>, ChatGptError> {
-        Ok(self.speed_identity()?.map(|identity| {
+    pub async fn model_catalog_identity(&self) -> Result<Option<String>, ChatGptError> {
+        Ok(self.speed_identity().await?.map(|identity| {
             format!(
                 "{}\0{}\0{}\0{}",
                 identity.account.user_id,
@@ -126,8 +127,8 @@ impl ChatGptOAuth {
     }
 
     /// Reads current permissions without network I/O; expired workspace grants remain unknown.
-    pub fn speed_access(&self) -> Result<ChatGptSpeedAccess, ChatGptError> {
-        let Some(identity) = self.speed_identity()? else {
+    pub async fn speed_access(&self) -> Result<ChatGptSpeedAccess, ChatGptError> {
+        let Some(identity) = self.speed_identity().await? else {
             return Ok(ChatGptSpeedAccess {
                 fast: None,
                 ultrafast: None,
@@ -149,17 +150,19 @@ impl ChatGptOAuth {
 
     /// Refreshes cloud-managed speed requirements alongside model discovery. The account API
     /// owns authentication recovery; the observer's next refresh observes permission revocation.
-    pub fn refresh_speed_access(
+    pub async fn refresh_speed_access(
         self: &Arc<Self>,
         cancellation: &CancellationToken,
     ) -> Result<(), ChatGptError> {
         let identity = self
-            .speed_identity()?
+            .speed_identity()
+            .await?
             .ok_or_else(|| ChatGptError::new("ChatGPT account is unavailable"))?;
         let plan = Plan::from_raw(identity.plan.as_deref());
         let access = if plan.needs_policy() {
             let bundle = ChatGptAccount::new(Arc::clone(self))
                 .read_config_bundle(&identity.account.account_id, cancellation)
+                .await
                 .map_err(|error| ChatGptError::new(error.to_string()))?;
             let requirements = speed_requirements(&bundle)?;
             ChatGptSpeedAccess {
@@ -175,7 +178,7 @@ impl ChatGptOAuth {
         } else {
             plan.unobserved()
         };
-        if self.speed_identity()?.as_ref() != Some(&identity) {
+        if self.speed_identity().await?.as_ref() != Some(&identity) {
             return Err(ChatGptError::new(
                 "ChatGPT plan or account changed during speed discovery",
             ));

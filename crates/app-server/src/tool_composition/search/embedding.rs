@@ -43,10 +43,7 @@ impl ToolSearchEmbeddingRuntime {
         cancellation: &CancellationToken,
     ) -> Result<ToolSearchResult, SemanticModelError> {
         let query_request = EmbeddingRequest::new(vec![query.text().to_owned()])?;
-        let query_response = self
-            .invoker
-            .embed_async(&query_request, cancellation)
-            .await?;
+        let query_response = self.invoker.embed(&query_request, cancellation).await?;
         let [query_vector] = query_response.vectors() else {
             return Err(SemanticModelError::InvalidResponse(
                 "embedding model must return one query vector".into(),
@@ -112,7 +109,7 @@ impl ToolSearchEmbeddingRuntime {
                     .map(|document| document.text().to_owned())
                     .collect(),
             )?;
-            let response = self.invoker.embed_async(&request, cancellation).await?;
+            let response = self.invoker.embed(&request, cancellation).await?;
             check_cancellation(cancellation)?;
             if response.vectors().len() != chunk.len() {
                 return Err(SemanticModelError::InvalidResponse(format!(

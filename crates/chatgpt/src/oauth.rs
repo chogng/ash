@@ -37,7 +37,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::Weak;
-use std::thread;
 
 pub const CHATGPT_SUBSCRIPTION_PROVIDER_ID: &str = "chatgpt-subscription";
 pub const CHATGPT_RESPONSES_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
@@ -117,7 +116,7 @@ pub struct ChatGptOAuth {
     secrets: Arc<dyn SecretStore>,
     self_weak: Weak<Self>,
     login_service: Mutex<Weak<LoginService>>,
-    active: Mutex<BTreeMap<LoginId, ActiveLogin>>,
+    active: tokio::sync::Mutex<BTreeMap<LoginId, ActiveLogin>>,
     pub(crate) auth: CodexAuthStore,
     maintenance: AuthMaintenance,
     pub(crate) speed_access: Mutex<Option<crate::speed::SpeedObservation>>,
@@ -173,7 +172,7 @@ impl ChatGptOAuth {
             secrets,
             self_weak: self_weak.clone(),
             login_service: Mutex::new(Weak::new()),
-            active: Mutex::new(BTreeMap::new()),
+            active: tokio::sync::Mutex::new(BTreeMap::new()),
             auth: CodexAuthStore::new(codex_home),
             maintenance: AuthMaintenance::new(management),
             speed_access: Mutex::new(None),
@@ -187,16 +186,17 @@ impl ChatGptOAuth {
     }
 
     /// Resolves current credentials, refreshing only when Ash is the credential manager.
-    pub fn api_target(&self) -> Result<ChatGptApiTarget, ChatGptError> {
+    pub async fn api_target(&self) -> Result<ChatGptApiTarget, ChatGptError> {
         self.resolve_target(
             CHATGPT_RESPONSES_BASE_URL,
             ash_client::RequestPurpose::Model,
         )
+        .await
     }
 
     /// Returns the ready account identity used to scope its model catalog.
-    pub fn account_id(&self) -> Result<Option<String>, ChatGptError> {
-        let Some(credential) = self.load_credential()? else {
+    pub async fn account_id(&self) -> Result<Option<String>, ChatGptError> {
+        let Some(credential) = self.load_credential().await? else {
             return Ok(None);
         };
         if self.account_snapshot(&credential).status != AccountStatus::Ready {
@@ -208,8 +208,8 @@ impl ChatGptOAuth {
     }
 
     /// Pins an execution to both the user and workspace while permitting token rotation.
-    pub fn model_execution_identity(&self) -> Result<Option<String>, ChatGptError> {
-        let Some(credential) = self.load_credential()? else {
+    pub async fn model_execution_identity(&self) -> Result<Option<String>, ChatGptError> {
+        let Some(credential) = self.load_credential().await? else {
             return Ok(None);
         };
         if self.account_snapshot(&credential).status != AccountStatus::Ready {
@@ -227,18 +227,15 @@ impl ChatGptOAuth {
         self.auth.codex_model_cache_path()
     }
 
-    pub(crate) fn api_target_for(&self, base_url: &str) -> Result<ChatGptApiTarget, ChatGptError> {
-        self.resolve_target(base_url, ash_client::RequestPurpose::Account)
-    }
-
-    fn resolve_target(
+    pub(crate) async fn api_target_for(
         &self,
         base_url: &str,
-        purpose: ash_client::RequestPurpose,
     ) -> Result<ChatGptApiTarget, ChatGptError> {
-        ash_async_utils::block_on(self.resolve_target_async(base_url, purpose))
+        self.resolve_target(base_url, ash_client::RequestPurpose::Account)
+            .await
     }
-    async fn resolve_target_async(
+
+    async fn resolve_target(
         &self,
         base_url: &str,
         purpose: ash_client::RequestPurpose,
@@ -248,7 +245,7 @@ impl ChatGptOAuth {
         }
         let credential = self
             .maintenance
-            .resolve_async(&self.auth, self.client.as_ref(), RefreshReason::Proactive)
+            .resolve(&self.auth, self.client.as_ref(), RefreshReason::Proactive)
             .await?
             .ok_or_else(|| ChatGptError::new("ChatGPT is not connected in Ash"))?;
         if !credential.is_usable() {
@@ -289,20 +286,7 @@ impl ChatGptOAuth {
             .map_err(failed)?;
         Ok(true)
     }
-    pub async fn api_target_async(&self) -> Result<ChatGptApiTarget, ChatGptError> {
-        self.resolve_target_async(
-            CHATGPT_RESPONSES_BASE_URL,
-            ash_client::RequestPurpose::Model,
-        )
-        .await
-    }
-    pub async fn recover_unauthorized_async(
-        &self,
-        rejected: &ChatGptApiTarget,
-    ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
-        self.recover_unauthorized_for_async(rejected, CHATGPT_RESPONSES_BASE_URL)
-            .await
-    }
+
     fn disconnected_key(&self) -> SecretKey {
         SecretKey::new(DISCONNECTED_KEY).expect("static connection key is valid")
     }
@@ -311,39 +295,29 @@ impl ChatGptOAuth {
         SecretKey::new(LEGACY_DISCONNECTED_KEY).expect("static legacy connection key is valid")
     }
 
-    pub(crate) fn load_credential(&self) -> Result<Option<TokenCredential>, ChatGptError> {
-        ash_async_utils::block_on(self.load_credential_async())
-    }
-
-    async fn load_credential_async(&self) -> Result<Option<TokenCredential>, ChatGptError> {
+    pub(crate) async fn load_credential(&self) -> Result<Option<TokenCredential>, ChatGptError> {
         if self.disconnected_async().await? {
             return Ok(None);
         }
-        self.auth.load_async().await
+        self.auth.load().await
     }
 
     /// Handles a definite authentication rejection without reusing another account.
     /// The model layer may retry once only when no streamed output was delivered.
-    pub fn recover_unauthorized(
+    pub async fn recover_unauthorized(
         &self,
         rejected: &ChatGptApiTarget,
     ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
         self.recover_unauthorized_for(rejected, CHATGPT_RESPONSES_BASE_URL)
+            .await
     }
 
-    pub(crate) fn recover_unauthorized_for(
+    pub(crate) async fn recover_unauthorized_for(
         &self,
         rejected: &ChatGptApiTarget,
         base_url: &str,
     ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
-        ash_async_utils::block_on(self.recover_unauthorized_for_async(rejected, base_url))
-    }
-    async fn recover_unauthorized_for_async(
-        &self,
-        rejected: &ChatGptApiTarget,
-        base_url: &str,
-    ) -> Result<Option<ChatGptApiTarget>, ChatGptError> {
-        let Some(current) = self.load_credential_async().await? else {
+        let Some(current) = self.load_credential().await? else {
             return Ok(None);
         };
         if current.identity()? != rejected.identity {
@@ -364,7 +338,7 @@ impl ChatGptOAuth {
                 return Ok(None);
             }
             self.maintenance
-                .resolve_async(
+                .resolve(
                     &self.auth,
                     self.client.as_ref(),
                     RefreshReason::Unauthorized {
@@ -395,8 +369,8 @@ impl ChatGptOAuth {
     }
 
     /// Remembers a rejected credential version without deleting shared authentication.
-    pub fn note_rejected(&self, rejected: &ChatGptApiTarget) {
-        if let Ok(Some(current)) = self.load_credential() {
+    pub async fn note_rejected(&self, rejected: &ChatGptApiTarget) {
+        if let Ok(Some(current)) = self.load_credential().await {
             if current.storage_revision == rejected.revision {
                 self.maintenance.reject(&current);
             }
@@ -439,7 +413,7 @@ impl ChatGptOAuth {
         }
     }
 
-    fn finish_login(
+    async fn finish_login(
         &self,
         login_id: LoginId,
         tokens: Result<TokenResponse, ChatGptError>,
@@ -447,9 +421,7 @@ impl ChatGptOAuth {
     ) {
         // Serialize cancellation with the file commit and completion notification.
         // A cancelled flow must never create auth.json after its UI has reported cancellation.
-        let Ok(mut active) = self.active.lock() else {
-            return;
-        };
+        let mut active = self.active.lock().await;
         let Some(login) = active.remove(&login_id) else {
             return;
         };
@@ -459,38 +431,46 @@ impl ChatGptOAuth {
         let Some(service) = login.completion.upgrade() else {
             return;
         };
-        let _ = service.complete_with(login.completion_id, || {
-            match tokens.and_then(|tokens| {
-                if matches!(write, LoginWrite::Replace { .. })
-                    && !self.maintenance.management.is_ash()
-                {
-                    return Err(ChatGptError::new(
-                        "Codex now manages authentication; complete sign-in there",
-                    ));
+        let _ = service
+            .complete_with(login.completion_id, async {
+                let credential = async {
+                    let tokens = tokens?;
+                    if matches!(write, LoginWrite::Replace { .. })
+                        && !self.maintenance.management.is_ash()
+                    {
+                        return Err(ChatGptError::new(
+                            "Codex now manages authentication; complete sign-in there",
+                        ));
+                    }
+                    self.auth.write_login(&tokens, write).await
                 }
-                self.auth.write_login(&tokens, write)
-            }) {
-                Ok(credential) => match self.connect() {
-                    Ok(()) => LoginCompletionOutcome::Succeeded {
-                        account: self.account_snapshot(&credential),
+                .await;
+                match credential {
+                    Ok(credential) => match self.connect() {
+                        Ok(()) => LoginCompletionOutcome::Succeeded {
+                            account: self.account_snapshot(&credential),
+                        },
+                        Err(error) => login_failure(error),
                     },
                     Err(error) => login_failure(error),
-                },
-                Err(error) => login_failure(error),
-            }
-        });
+                }
+            })
+            .await;
     }
 }
 
 impl ChatGptOAuth {
-    fn login_write(&self, write: LoginWrite) -> Result<LoginWrite, LoginError> {
+    async fn login_write(&self, write: LoginWrite) -> Result<LoginWrite, LoginError> {
         if matches!(write, LoginWrite::Create) {
-            self.auth.ensure_creatable().map_err(login_driver_error)?;
+            self.auth
+                .ensure_creatable()
+                .await
+                .map_err(login_driver_error)?;
         }
         Ok(write)
     }
 
-    fn begin_for_service(
+    async fn begin_for_service(
         &self,
         request: BeginLoginRequest,
         completion: Weak<LoginService>,
@@ -506,73 +486,76 @@ impl ChatGptOAuth {
                 "login method is not owned by ChatGPT",
             ));
         }
-        let mut active = self.active.lock().map_err(login_lock_error)?;
+        let mut active = self.active.lock().await;
         if !active.is_empty() {
             return Err(LoginError::new(
                 LoginErrorKind::Conflict,
                 "a ChatGPT login is already active",
             ));
         }
-        let write = if let Some(mut credential) = self.auth.load().map_err(login_driver_error)? {
-            let managed = self.maintenance.management.is_ash();
-            if managed
-                && !self.maintenance.requires_login(&credential)
-                && credential.needs_refresh()
-            {
-                match self.maintenance.resolve(
-                    &self.auth,
-                    self.client.as_ref(),
-                    RefreshReason::Proactive,
-                ) {
-                    Ok(Some(current)) => credential = current,
-                    Ok(None) => {
-                        return Err(login_driver_error(ChatGptError::new(
-                            "ChatGPT credentials disappeared; retry sign-in",
-                        )));
+        let write =
+            if let Some(mut credential) = self.auth.load().await.map_err(login_driver_error)? {
+                let managed = self.maintenance.management.is_ash();
+                if managed
+                    && !self.maintenance.requires_login(&credential)
+                    && credential.needs_refresh()
+                {
+                    match self
+                        .maintenance
+                        .resolve(&self.auth, self.client.as_ref(), RefreshReason::Proactive)
+                        .await
+                    {
+                        Ok(Some(current)) => credential = current,
+                        Ok(None) => {
+                            return Err(login_driver_error(ChatGptError::new(
+                                "ChatGPT credentials disappeared; retry sign-in",
+                            )));
+                        }
+                        Err(error) if !self.maintenance.requires_login(&credential) => {
+                            return Err(login_driver_error(error));
+                        }
+                        Err(_) => {}
                     }
-                    Err(error) if !self.maintenance.requires_login(&credential) => {
-                        return Err(login_driver_error(error));
-                    }
-                    Err(_) => {}
                 }
-            }
-            if credential.is_usable()
-                && credential.identity().is_ok()
-                && !self.maintenance.requires_login(&credential)
-            {
-                self.connect().map_err(login_driver_error)?;
-                return Ok(BeginLogin::Connected {
-                    login_id: request.login_id,
-                    account: self.account_snapshot(&credential),
-                });
-            }
-            if !managed {
-                return Err(LoginError::new(
-                    LoginErrorKind::ExternalLoginRequired,
-                    "Codex sign-in has expired; update it in Codex before reconnecting",
-                ));
-            }
-            self.login_write(LoginWrite::Replace {
-                revision: credential.storage_revision,
-            })?
-        } else {
-            // Read-only Codex reuse must never create a shared credential.
-            if !self.maintenance.management.is_ash() {
-                return Err(LoginError::new(
-                    LoginErrorKind::ExternalLoginRequired,
-                    "Codex now manages authentication; complete sign-in there",
-                ));
-            }
-            self.login_write(LoginWrite::Create)?
-        };
+                if credential.is_usable()
+                    && credential.identity().is_ok()
+                    && !self.maintenance.requires_login(&credential)
+                {
+                    self.connect().map_err(login_driver_error)?;
+                    return Ok(BeginLogin::Connected {
+                        login_id: request.login_id,
+                        account: self.account_snapshot(&credential),
+                    });
+                }
+                if !managed {
+                    return Err(LoginError::new(
+                        LoginErrorKind::ExternalLoginRequired,
+                        "Codex sign-in has expired; update it in Codex before reconnecting",
+                    ));
+                }
+                self.login_write(LoginWrite::Replace {
+                    revision: credential.storage_revision,
+                })
+                .await?
+            } else {
+                // Read-only Codex reuse must never create a shared credential.
+                if !self.maintenance.management.is_ash() {
+                    return Err(LoginError::new(
+                        LoginErrorKind::ExternalLoginRequired,
+                        "Codex now manages authentication; complete sign-in there",
+                    ));
+                }
+                self.login_write(LoginWrite::Create).await?
+            };
         if matches!(write, LoginWrite::Replace { .. }) && !self.maintenance.management.is_ash() {
             return Err(LoginError::new(
                 LoginErrorKind::ExternalLoginRequired,
                 "Codex now manages authentication; complete sign-in there",
             ));
         }
-        let device =
-            device_flow::request_device_code(self.client.as_ref()).map_err(login_driver_error)?;
+        let device = device_flow::request_device_code(self.client.as_ref())
+            .await
+            .map_err(login_driver_error)?;
         let cancellation = CancellationSource::new();
         active.insert(
             request.login_id.clone(),
@@ -586,14 +569,15 @@ impl ChatGptOAuth {
         let client = Arc::clone(&self.client);
         let login_id = request.login_id.clone();
         let worker_device = device.clone();
-        thread::spawn(move || {
+        tokio::spawn(async move {
             let result = device_flow::complete_device_login(
                 client.as_ref(),
                 &worker_device,
                 &cancellation.token(),
-            );
+            )
+            .await;
             if let Some(runtime) = weak.upgrade() {
-                runtime.finish_login(login_id, result, write);
+                runtime.finish_login(login_id, result, write).await;
             }
         });
         Ok(BeginLogin::DeviceCode {
@@ -604,29 +588,28 @@ impl ChatGptOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for ChatGptOAuth {
     fn provider_id(&self) -> &'static str {
         CHATGPT_SUBSCRIPTION_PROVIDER_ID
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         self.load_credential()
+            .await
             .map(|credential| credential.map(|value| self.account_snapshot(&value)))
             .map_err(login_driver_error)
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         let completion = self.login_service.lock().map_err(login_lock_error)?.clone();
         let completion_id = request.login_id.clone();
         self.begin_for_service(request, completion, completion_id)
+            .await
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
-        let source = self
-            .active
-            .lock()
-            .map_err(login_lock_error)?
-            .remove(login_id);
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+        let source = self.active.lock().await.remove(login_id);
         let Some(source) = source else {
             return Ok(CancelLoginOutcome::NotFound);
         };
@@ -634,24 +617,30 @@ impl InteractiveLoginDriver for ChatGptOAuth {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         if account.provider != self.provider_id() {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
                 "account is not owned by the ChatGPT login driver",
             ));
         }
-        let mut active = self.active.lock().map_err(login_lock_error)?;
+        let mut active = self.active.lock().await;
         for (_, login) in std::mem::take(&mut *active) {
             login.retire();
         }
         if self.maintenance.management.is_ash()
-            && self.auth.load().map_err(login_driver_error)?.is_some()
+            && self
+                .auth
+                .load()
+                .await
+                .map_err(login_driver_error)?
+                .is_some()
         {
-            let guard = self.auth.lock_updates().map_err(login_driver_error)?;
+            let guard = self.auth.lock_updates().await.map_err(login_driver_error)?;
             if self.maintenance.management.is_ash() {
                 self.auth
                     .logout(&guard, &account.account_id)
+                    .await
                     .map_err(login_driver_error)?;
             }
         }
@@ -701,7 +690,8 @@ fn login_lock_error<T>(_: std::sync::PoisonError<T>) -> LoginError {
 
 impl Drop for ChatGptOAuth {
     fn drop(&mut self) {
-        if let Ok(active) = self.active.get_mut() {
+        {
+            let active = self.active.get_mut();
             for source in active.values() {
                 source.cancellation.cancel();
             }

@@ -41,8 +41,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-#[test]
-fn completed_turn_emits_terminal_event_and_last_agent_message() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn completed_turn_emits_terminal_event_and_last_agent_message() {
     let ids = TestIds::new();
     let mut connection = FakeConnection::new(
         &ids,
@@ -66,6 +66,7 @@ fn completed_turn_emits_terminal_event_and_last_agent_message() {
     };
     let outcome = test_runner()
         .run_connected(&mut connection, new_request(), &mut sink, &NeverCancelled)
+        .await
         .unwrap();
     assert_eq!(outcome.final_message(), Some("final"));
     assert!(matches!(
@@ -82,8 +83,8 @@ fn completed_turn_emits_terminal_event_and_last_agent_message() {
     assert!(connection.unsubscribed);
 }
 
-#[test]
-fn completed_turn_preserves_final_answer_phase_ahead_of_trailing_commentary() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn completed_turn_preserves_final_answer_phase_ahead_of_trailing_commentary() {
     let ids = TestIds::new();
     let mut final_answer = agent_message(&ids, "final");
     let mut commentary = agent_message(&ids, "trailing");
@@ -119,6 +120,7 @@ fn completed_turn_preserves_final_answer_phase_ahead_of_trailing_commentary() {
             &mut crate::JsonLinesExecEventSink::new(&mut jsonl),
             &NeverCancelled,
         )
+        .await
         .unwrap();
     assert_eq!(outcome.final_message(), Some("final"));
     let terminal = std::str::from_utf8(&jsonl).unwrap().lines().last().unwrap();
@@ -129,8 +131,8 @@ fn completed_turn_preserves_final_answer_phase_ahead_of_trailing_commentary() {
     );
 }
 
-#[test]
-fn unavailable_model_connection_fails_before_creating_a_session() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unavailable_model_connection_fails_before_creating_a_session() {
     let ids = TestIds::new();
     let model = ash_protocol::ModelRef::new(
         ash_protocol::ProviderId::new("fixture-provider").unwrap(),
@@ -139,12 +141,14 @@ fn unavailable_model_connection_fails_before_creating_a_session() {
     for request in [new_request(), new_request().with_model(model.clone())] {
         let mut connection = FakeConnection::new(&ids, vec![]);
         connection.unavailable_model = Some(model.clone());
-        let result = test_runner().run_connected(
-            &mut connection,
-            request,
-            &mut DiscardExecEventSink,
-            &NeverCancelled,
-        );
+        let result = test_runner()
+            .run_connected(
+                &mut connection,
+                request,
+                &mut DiscardExecEventSink,
+                &NeverCancelled,
+            )
+            .await;
         assert!(
             matches!(result, Err(ExecError::ModelConnectionUnavailable(ref failed)) if *failed == model)
         );
@@ -152,8 +156,8 @@ fn unavailable_model_connection_fails_before_creating_a_session() {
     }
 }
 
-#[test]
-fn explicit_model_is_forwarded_to_the_turn_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_model_is_forwarded_to_the_turn_request() {
     let ids = TestIds::new();
     let mut connection = FakeConnection::new(
         &ids,
@@ -173,12 +177,13 @@ fn explicit_model_is_forwarded_to_the_turn_request() {
             &mut DiscardExecEventSink,
             &NeverCancelled,
         )
+        .await
         .unwrap();
     assert_eq!(connection.start_models, vec![Some(model)]);
 }
 
-#[test]
-fn cancellation_sends_typed_interrupt_and_waits_for_interrupted_state() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_sends_typed_interrupt_and_waits_for_interrupted_state() {
     let ids = TestIds::new();
     let mut connection = FakeConnection::new(
         &ids,
@@ -192,6 +197,7 @@ fn cancellation_sends_typed_interrupt_and_waits_for_interrupted_state() {
     let mut sink = DiscardExecEventSink;
     let outcome = test_runner()
         .run_connected(&mut connection, new_request(), &mut sink, &cancellation)
+        .await
         .unwrap();
     assert!(matches!(
         outcome,
@@ -203,8 +209,8 @@ fn cancellation_sends_typed_interrupt_and_waits_for_interrupted_state() {
     assert_eq!(connection.interrupts, 1);
 }
 
-#[test]
-fn denied_interaction_is_interrupted_and_reported_without_waiting_for_ui() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn denied_interaction_is_interrupted_and_reported_without_waiting_for_ui() {
     for approval in [
         HeadlessApprovalMode::DenyInteractiveRequests,
         HeadlessApprovalMode::AutomaticReview,
@@ -231,6 +237,7 @@ fn denied_interaction_is_interrupted_and_reported_without_waiting_for_ui() {
                 &mut sink,
                 &NeverCancelled,
             )
+            .await
             .unwrap();
         assert!(matches!(
             outcome,
@@ -257,8 +264,8 @@ fn tool_result_review_is_reported_as_an_approval() {
     assert_eq!(interaction.request_id, Some(request_id));
 }
 
-#[test]
-fn connection_close_never_fabricates_a_failed_turn() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connection_close_never_fabricates_a_failed_turn() {
     let ids = TestIds::new();
     let mut connection = FakeConnection::new(
         &ids,
@@ -273,12 +280,13 @@ fn connection_close_never_fabricates_a_failed_turn() {
     let mut sink = DiscardExecEventSink;
     let outcome = test_runner()
         .run_connected(&mut connection, new_request(), &mut sink, &NeverCancelled)
+        .await
         .unwrap();
     assert!(matches!(outcome, ExecOutcome::OutcomeUnknown { .. }));
 }
 
-#[test]
-fn resume_and_fork_preserve_their_distinct_preparation_semantics() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_and_fork_preserve_their_distinct_preparation_semantics() {
     let ids = TestIds::new();
     let completed = vec![
         thread(&ids, 7, vec![]),
@@ -299,6 +307,7 @@ fn resume_and_fork_preserve_their_distinct_preparation_semantics() {
             &mut sink,
             &NeverCancelled,
         )
+        .await
         .unwrap();
     assert_eq!(resume.preparation_calls, ["read-session"]);
     assert_eq!(resume.start_sequences, [7]);
@@ -319,6 +328,7 @@ fn resume_and_fork_preserve_their_distinct_preparation_semantics() {
             &mut sink,
             &NeverCancelled,
         )
+        .await
         .unwrap();
     assert_eq!(fork.preparation_calls, ["read-session", "fork-thread"]);
     assert_eq!(fork.fork_parent, Some(parent_thread_id));
@@ -506,14 +516,14 @@ impl FakeConnection {
 }
 
 impl ExecConnection for FakeConnection {
-    fn unavailable_model_connection(
+    async fn unavailable_model_connection(
         &mut self,
         _model: Option<ash_protocol::ModelRef>,
     ) -> Option<ash_protocol::ModelRef> {
         self.unavailable_model.clone()
     }
 
-    fn create_session(
+    async fn create_session(
         &mut self,
         _command_id: CommandId,
         _title: String,
@@ -522,12 +532,12 @@ impl ExecConnection for FakeConnection {
         Ok(self.session.clone())
     }
 
-    fn read_session(&mut self, _session_id: SessionId) -> Result<Session, ConnectionError> {
+    async fn read_session(&mut self, _session_id: SessionId) -> Result<Session, ConnectionError> {
         self.preparation_calls.push("read-session");
         Ok(self.session.clone())
     }
 
-    fn fork_thread(
+    async fn fork_thread(
         &mut self,
         _command_id: CommandId,
         _session_id: SessionId,
@@ -539,7 +549,7 @@ impl ExecConnection for FakeConnection {
         Ok(self.thread_id.clone())
     }
 
-    fn read_thread(
+    async fn read_thread(
         &mut self,
         _session_id: SessionId,
         _thread_id: ThreadId,
@@ -550,7 +560,7 @@ impl ExecConnection for FakeConnection {
         Ok(self.current_thread.clone())
     }
 
-    fn subscribe_thread(
+    async fn subscribe_thread(
         &mut self,
         _session_id: SessionId,
         _thread_id: ThreadId,
@@ -562,7 +572,7 @@ impl ExecConnection for FakeConnection {
         })
     }
 
-    fn unsubscribe_thread(
+    async fn unsubscribe_thread(
         &mut self,
         _session_id: SessionId,
         _thread_id: ThreadId,
@@ -571,7 +581,7 @@ impl ExecConnection for FakeConnection {
         Ok(())
     }
 
-    fn start_turn(
+    async fn start_turn(
         &mut self,
         _command_id: CommandId,
         _session_id: SessionId,
@@ -589,7 +599,7 @@ impl ExecConnection for FakeConnection {
         })
     }
 
-    fn interrupt_turn(
+    async fn interrupt_turn(
         &mut self,
         _command_id: CommandId,
         _session_id: SessionId,
@@ -601,11 +611,11 @@ impl ExecConnection for FakeConnection {
         Ok(())
     }
 
-    fn poll_event(&mut self, _timeout: Duration) -> Result<ConnectionEvent, ConnectionError> {
+    async fn poll_event(&mut self, _timeout: Duration) -> Result<ConnectionEvent, ConnectionError> {
         Ok(self.events.pop_front().unwrap_or(ConnectionEvent::TimedOut))
     }
 
-    fn close(&mut self) -> Result<(), ConnectionError> {
+    async fn close(&mut self) -> Result<(), ConnectionError> {
         Ok(())
     }
 }

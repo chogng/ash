@@ -9,7 +9,7 @@ use ash_collab::channel_client::ChannelAccount;
 use ash_collab::channels::ChannelError;
 use serde_json::Value;
 
-pub(super) fn execute(
+pub(super) async fn execute(
     account: &ChannelAccount,
     connection: &ConnectionState,
     method: ClientMethod,
@@ -27,7 +27,7 @@ pub(super) fn execute(
     }
     match method {
         ClientMethod::ChannelMessages => {
-            result(&account.messages(decode(params)?).map_err(failure)?)
+            result(&account.messages(decode(params)?).await.map_err(failure)?)
         }
         ClientMethod::ChannelNotes => result(
             &account
@@ -35,6 +35,7 @@ pub(super) fn execute(
                     decode(params)?,
                     ash_collab::channels::ChannelResourceKind::Notes,
                 )
+                .await
                 .map_err(failure)?,
         ),
         ClientMethod::ChannelCall => result(
@@ -43,22 +44,27 @@ pub(super) fn execute(
                     decode(params)?,
                     ash_collab::channels::ChannelResourceKind::Call,
                 )
+                .await
                 .map_err(failure)?,
         ),
-        ClientMethod::ChannelConnect => result(&account.connect(decode(params)?).map_err(failure)?),
-        ClientMethod::ChannelEdit => result(&account.edit(decode(params)?).map_err(failure)?),
-        ClientMethod::ChannelInvite => result(&account.invite(decode(params)?).map_err(failure)?),
+        ClientMethod::ChannelConnect => {
+            result(&account.connect(decode(params)?).await.map_err(failure)?)
+        }
+        ClientMethod::ChannelEdit => result(&account.edit(decode(params)?).await.map_err(failure)?),
+        ClientMethod::ChannelInvite => {
+            result(&account.invite(decode(params)?).await.map_err(failure)?)
+        }
         ClientMethod::ChannelRead => {
             let _: EmptyParams = decode(params)?;
-            result(&account.read().map_err(failure)?)
+            result(&account.read().await.map_err(failure)?)
         }
         ClientMethod::ChannelSignInKey => {
             let _: EmptyParams = decode(params)?;
-            result(&account.sign_in_key().map_err(failure)?)
+            result(&account.sign_in_key().await.map_err(failure)?)
         }
         ClientMethod::ChannelDisconnect => {
             let _: EmptyParams = decode(params)?;
-            result(&account.disconnect().map_err(failure)?)
+            result(&account.disconnect().await.map_err(failure)?)
         }
         _ => Err(RpcError::new(-32601, AppServerErrorName::MethodNotFound)),
     }

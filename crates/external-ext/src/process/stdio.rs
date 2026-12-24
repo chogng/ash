@@ -37,6 +37,7 @@ struct OutputEventQueue {
 
 #[derive(Default)]
 struct BackgroundClientQueue {
+    ready: Arc<tokio::sync::Notify>,
     context: Option<external_ext_protocol::HostEventContext>,
     last_call_id: u64,
     queued: VecDeque<external_ext_protocol::ExtensionBackgroundClientRequest>,
@@ -277,6 +278,13 @@ impl ExtensionHostProcess for StdioExtensionHostProcess {
             pending.remove(&response.context.request_id);
         }
         Ok(())
+    }
+    fn background_ready(&self) -> Arc<tokio::sync::Notify> {
+        self.background
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .ready
+            .clone()
     }
     fn drain_background_client_requests(
         &self,
@@ -553,6 +561,7 @@ fn spawn_stdout_reader(
                         queue.last_call_id = request.call_id;
                         queue.outstanding.insert(request.call_id, request.context);
                         queue.queued.push_back(request);
+                        queue.ready.notify_one();
                         Ok(())
                     })();
                     if let Err(error) = forwarded {
@@ -664,6 +673,9 @@ fn spawn_stdout_reader(
                 }
             }
             exited.store(true, Ordering::Release);
+            if let Ok(queue) = background.lock() {
+                queue.ready.notify_one();
+            }
         })
         .expect("extension host stdout reader thread must start")
 }

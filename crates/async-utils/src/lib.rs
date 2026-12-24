@@ -7,6 +7,8 @@
 //! instead await [`CancellationToken::cancelled`] or call [`CancellationToken::check`].
 
 mod future;
+#[cfg(feature = "runtime")]
+pub mod runtime;
 mod source;
 mod subscribers;
 pub use subscribers::ChangeSubscribers;

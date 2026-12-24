@@ -49,6 +49,7 @@ fn registration_is_unique_and_bound_to_the_host_route() {
 }
 
 struct Account(&'static str, Arc<AtomicU64>);
+#[async_trait::async_trait]
 impl AccountServer for Account {
     type Server = u64;
     fn app_id(&self) -> &'static str {
@@ -57,14 +58,14 @@ impl AccountServer for Account {
     fn revision(&self) -> u64 {
         self.1.load(Ordering::Acquire)
     }
-    fn materialize(&self, revision: u64) -> Option<Self::Server> {
+    async fn materialize(&self, revision: u64) -> Option<Self::Server> {
         assert_eq!(self.0, "ash.notes");
         Some(revision)
     }
 }
 
-#[test]
-fn only_the_selected_product_account_can_materialize_a_current_server() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_selected_product_account_can_materialize_a_current_server() {
     let registry = APPS
         .register([
             ("ash.notes", SignIn::ProductAccount),
@@ -78,11 +79,11 @@ fn only_the_selected_product_account_can_materialize_a_current_server() {
         }));
     let initial = accounts.revisions();
     assert_eq!(initial, [1]);
-    assert_eq!(accounts.servers(&initial), [1]);
+    assert_eq!(accounts.servers(&initial).await, [1]);
     revision.store(2, Ordering::Release);
     assert!(!accounts.is_current(&initial));
-    assert!(accounts.servers(&initial).is_empty());
-    assert_eq!(accounts.servers(&accounts.revisions()), [2]);
+    assert!(accounts.servers(&initial).await.is_empty());
+    assert_eq!(accounts.servers(&accounts.revisions()).await, [2]);
 }
 
 #[test]

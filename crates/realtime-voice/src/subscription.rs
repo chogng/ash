@@ -16,7 +16,7 @@ pub(super) async fn run(
     request: SubscriptionDictationRequest,
     stopped: &mut oneshot::Receiver<()>,
     cancellation: CancellationToken,
-    on_event: &dyn Fn(DictationEvent),
+    on_event: &(dyn Fn(DictationEvent) + Sync),
     input: Option<AudioReceiver>,
 ) -> Result<(), String> {
     tokio::select! {
@@ -29,7 +29,7 @@ pub(super) async fn run(
 async fn capture(
     request: SubscriptionDictationRequest,
     stopped: &mut oneshot::Receiver<()>,
-    on_event: &dyn Fn(DictationEvent),
+    on_event: &(dyn Fn(DictationEvent) + Sync),
     input: Option<AudioReceiver>,
 ) -> Result<(), String> {
     let mut stream = tokio::select! {
@@ -54,10 +54,10 @@ async fn capture(
                 if result.is_err() { return Ok(()); }
                 break;
             }
-            _ = account_check.tick() => request.dictation.check_account().map_err(|error| error.to_string())?,
+            _ = account_check.tick() => request.dictation.check_account().await.map_err(|error| error.to_string())?,
             event = stream.receive() => match event.map_err(|error| error.to_string())? {
                 ChatGptDictationEvent::Transcript(text) => {
-                    request.dictation.check_account().map_err(|error| error.to_string())?;
+                    request.dictation.check_account().await.map_err(|error| error.to_string())?;
                     on_event(DictationEvent::Transcript { text, is_final: false });
                 }
                 ChatGptDictationEvent::Finished(_) => return Err("CodexDictationInvalidResponse".into()),
@@ -83,6 +83,7 @@ async fn capture(
         request
             .dictation
             .check_account()
+            .await
             .map_err(|error| error.to_string())?;
         stream
             .finish_input()
@@ -94,6 +95,7 @@ async fn capture(
                     request
                         .dictation
                         .check_account()
+                        .await
                         .map_err(|error| error.to_string())?;
                     return Ok::<_, String>(text);
                 }
@@ -101,6 +103,7 @@ async fn capture(
                     request
                         .dictation
                         .check_account()
+                        .await
                         .map_err(|error| error.to_string())?;
                     on_event(DictationEvent::Transcript {
                         text,

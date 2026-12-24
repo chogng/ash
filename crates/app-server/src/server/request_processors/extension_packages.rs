@@ -131,75 +131,82 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         result(&self.built_in_providers_snapshot(connection)?)
     }
 
-    pub(super) fn extension_packages_set_built_in_provider_enablement(
+    pub(super) async fn extension_packages_set_built_in_provider_enablement(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::extension_packages::ExtensionsBuiltInProviderEnablementParams;
         let params: ExtensionsBuiltInProviderEnablementParams = decode(params)?;
-        let _change = self.updates.lock_extension_packages_change();
-        let runtime = self
-            .built_in_extension_runtimes
-            .iter()
-            .find(|runtime| runtime.id() == params.id);
-        let editor_runtime = self.extension_hosts.as_ref().filter(|runtime| {
-            runtime
-                .product_extension_states()
+        let (runtime, editor_runtime) = {
+            let _change = self.updates.lock_extension_packages_change();
+            let runtime = self
+                .built_in_extension_runtimes
                 .iter()
-                .any(|(id, _)| id == &params.id)
-        });
-        let snapshot = self
-            .extensions
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?
-            .list(ExtensionPackagesReload::Cached);
-        let language_extensions =
-            super::extension_packages_language_runtime::language_server_contributions(&snapshot)
+                .find(|runtime| runtime.id() == params.id);
+            let editor_runtime = self.extension_hosts.as_ref().filter(|runtime| {
+                runtime
+                    .product_extension_states()
+                    .iter()
+                    .any(|(id, _)| id == &params.id)
+            });
+            let snapshot = self
+                .extensions
+                .lock()
+                .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?
+                .list(ExtensionPackagesReload::Cached);
+            let language_extensions =
+                super::extension_packages_language_runtime::language_server_contributions(
+                    &snapshot,
+                )
                 .map_err(|_| RpcError::new(-32042, AppServerErrorName::PluginOperationFailed))?;
-        if runtime.is_none()
-            && editor_runtime.is_none()
-            && !language_extensions.contains_key(&params.id)
-        {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        let policy = self
-            .editor_extension_policy
-            .as_ref()
-            .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
-        let action = if params.enabled {
-            ash_core_plugins::EditorExtensionPolicyAction::Enable
-        } else {
-            ash_core_plugins::EditorExtensionPolicyAction::Disable
+            if runtime.is_none()
+                && editor_runtime.is_none()
+                && !language_extensions.contains_key(&params.id)
+            {
+                return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+            }
+            let policy = self
+                .editor_extension_policy
+                .as_ref()
+                .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
+            let action = if params.enabled {
+                ash_core_plugins::EditorExtensionPolicyAction::Enable
+            } else {
+                ash_core_plugins::EditorExtensionPolicyAction::Disable
+            };
+            policy
+                .set_built_in_enablement(&params.id, action, params.expected_revision)
+                .map_err(|error| match error {
+                    ash_core_plugins::EditorExtensionPolicyError::RevisionConflict => {
+                        RpcError::new(-32041, AppServerErrorName::PluginRevisionConflict)
+                    }
+                    ash_core_plugins::EditorExtensionPolicyError::InvalidBinding => {
+                        RpcError::new(-32602, AppServerErrorName::InvalidParams)
+                    }
+                    ash_core_plugins::EditorExtensionPolicyError::Storage => {
+                        RpcError::new(-32042, AppServerErrorName::PluginOperationFailed)
+                    }
+                })?;
+            self.language
+                .lock()
+                .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?
+                .reconcile_extensions(&snapshot, Some(policy))
+                .map_err(|_| RpcError::new(-32042, AppServerErrorName::PluginOperationFailed))?;
+            (runtime, editor_runtime)
         };
-        policy
-            .set_built_in_enablement(&params.id, action, params.expected_revision)
-            .map_err(|error| match error {
-                ash_core_plugins::EditorExtensionPolicyError::RevisionConflict => {
-                    RpcError::new(-32041, AppServerErrorName::PluginRevisionConflict)
-                }
-                ash_core_plugins::EditorExtensionPolicyError::InvalidBinding => {
-                    RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                }
-                ash_core_plugins::EditorExtensionPolicyError::Storage => {
-                    RpcError::new(-32042, AppServerErrorName::PluginOperationFailed)
-                }
-            })?;
         if let Some(runtime) = runtime {
             runtime
                 .reconcile_enablement()
+                .await
                 .map_err(|_| RpcError::new(-32042, AppServerErrorName::PluginOperationFailed))?;
         }
         if let Some(runtime) = editor_runtime {
             runtime
                 .reconcile(super::extension_host_runtime::ExtensionHostReconcileMode::Refresh)
+                .await
                 .map_err(|_| RpcError::new(-32042, AppServerErrorName::PluginOperationFailed))?;
         }
-        self.language
-            .lock()
-            .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?
-            .reconcile_extensions(&snapshot, Some(policy))
-            .map_err(|_| RpcError::new(-32042, AppServerErrorName::PluginOperationFailed))?;
         self.updates.publish_extension_packages_changed();
         result(&self.built_in_providers_snapshot(connection)?)
     }
@@ -436,7 +443,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         result(&self.editor_extension_policy_snapshot()?)
     }
 
-    pub(super) fn extension_packages_set_editor_extension_policy(
+    pub(super) async fn extension_packages_set_editor_extension_policy(
         &self,
         params: &Value,
     ) -> Result<Value, RpcError> {
@@ -445,71 +452,77 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         use ash_core_plugins::EditorExtensionPolicyAction as PolicyAction;
         use ash_core_plugins::EditorExtensionPolicyError;
         let params: ExtensionsEditorExtensionPolicyParams = decode(params)?;
-        let _change = self.updates.lock_extension_packages_change();
-        let policy = self
-            .editor_extension_policy
-            .as_ref()
-            .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
-        let manager = self
-            .plugins_manager
-            .as_ref()
-            .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
-        let installed = manager
-            .list_installed(ListInstalledRequest {})
-            .map_err(extension_packages_error)?
-            .into_iter()
-            .find(|package| {
-                package.installation_id == params.installation_id
-                    && package.package.digest == params.package_digest
-            })
-            .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let source = self
-            .editor_extension_policy_sources()?
-            .into_iter()
-            .find(|source| *source.package() == installed.package)
-            .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let executable_admitted =
-            crate::extension_packages_editor_extensions::product_runtime_extension_id(&source)
-                .is_ok_and(|id| id.is_some());
-        let javascript_admitted = source.kind()
-            == ash_core_plugins::CapabilityKind::EditorExtension
-            && ash_external_ext::ProductNodeLauncher::supports_platform()
-            && crate::extension_packages_editor_extensions::javascript_entrypoint(&source)
-                .is_ok_and(|entry| entry.is_some());
-        if matches!(params.action, Action::Grant) && !executable_admitted && !javascript_admitted {
-            return Err(extension_packages_error(ExtensionsClientError::business(
-                ExtensionsErrorCode::PackageIncompatible,
-                "This extension has no admitted JavaScript entry on this platform",
-                false,
-            )));
+        {
+            let _change = self.updates.lock_extension_packages_change();
+            let policy = self
+                .editor_extension_policy
+                .as_ref()
+                .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
+            let manager = self
+                .plugins_manager
+                .as_ref()
+                .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?;
+            let installed = manager
+                .list_installed(ListInstalledRequest {})
+                .map_err(extension_packages_error)?
+                .into_iter()
+                .find(|package| {
+                    package.installation_id == params.installation_id
+                        && package.package.digest == params.package_digest
+                })
+                .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+            let source = self
+                .editor_extension_policy_sources()?
+                .into_iter()
+                .find(|source| *source.package() == installed.package)
+                .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+            let executable_admitted =
+                crate::extension_packages_editor_extensions::product_runtime_extension_id(&source)
+                    .is_ok_and(|id| id.is_some());
+            let javascript_admitted = source.kind()
+                == ash_core_plugins::CapabilityKind::EditorExtension
+                && ash_external_ext::ProductNodeLauncher::supports_platform()
+                && crate::extension_packages_editor_extensions::javascript_entrypoint(&source)
+                    .is_ok_and(|entry| entry.is_some());
+            if matches!(params.action, Action::Grant)
+                && !executable_admitted
+                && !javascript_admitted
+            {
+                return Err(extension_packages_error(ExtensionsClientError::business(
+                    ExtensionsErrorCode::PackageIncompatible,
+                    "This extension has no admitted JavaScript entry on this platform",
+                    false,
+                )));
+            }
+            let action = match params.action {
+                Action::Enable => PolicyAction::Enable,
+                Action::Disable => PolicyAction::Disable,
+                Action::Grant => PolicyAction::Grant,
+                Action::Revoke => PolicyAction::Revoke,
+            };
+            policy
+                .set(
+                    source.package(),
+                    source.capability(),
+                    action,
+                    params.expected_revision,
+                )
+                .map_err(|error| match error {
+                    EditorExtensionPolicyError::RevisionConflict => {
+                        RpcError::new(-32041, AppServerErrorName::PluginRevisionConflict)
+                    }
+                    EditorExtensionPolicyError::InvalidBinding => {
+                        RpcError::new(-32602, AppServerErrorName::InvalidParams)
+                    }
+                    EditorExtensionPolicyError::Storage => {
+                        RpcError::new(-32042, AppServerErrorName::PluginOperationFailed)
+                    }
+                })?;
         }
-        let action = match params.action {
-            Action::Enable => PolicyAction::Enable,
-            Action::Disable => PolicyAction::Disable,
-            Action::Grant => PolicyAction::Grant,
-            Action::Revoke => PolicyAction::Revoke,
-        };
-        policy
-            .set(
-                source.package(),
-                source.capability(),
-                action,
-                params.expected_revision,
-            )
-            .map_err(|error| match error {
-                EditorExtensionPolicyError::RevisionConflict => {
-                    RpcError::new(-32041, AppServerErrorName::PluginRevisionConflict)
-                }
-                EditorExtensionPolicyError::InvalidBinding => {
-                    RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                }
-                EditorExtensionPolicyError::Storage => {
-                    RpcError::new(-32042, AppServerErrorName::PluginOperationFailed)
-                }
-            })?;
         if let Some(runtime) = &self.extension_hosts {
             runtime
                 .reconcile(super::extension_host_runtime::ExtensionHostReconcileMode::Refresh)
+                .await
                 .map_err(|_| RpcError::new(-32042, AppServerErrorName::PluginOperationFailed))?;
         }
         // Executable consent also controls trusted renderer contributions. Retire the

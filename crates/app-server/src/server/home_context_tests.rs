@@ -5,8 +5,8 @@ use ash_protocol::TurnId;
 use ash_utils_absolute_path::AbsolutePathBuf;
 use std::fs;
 
-#[test]
-fn home_context_refreshes_global_instructions_without_a_directory() {
+#[tokio::test]
+async fn home_context_refreshes_global_instructions_without_a_directory() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("instructions")).unwrap();
     let path = dir.path().join("instructions/user.md");
@@ -27,7 +27,7 @@ fn home_context_refreshes_global_instructions_without_a_directory() {
         read_paths: &[],
     };
 
-    let first = provider.snapshot(&request).unwrap();
+    let first = provider.snapshot(&request).await.unwrap();
     assert!(
         first
             .instructions()
@@ -38,7 +38,7 @@ fn home_context_refreshes_global_instructions_without_a_directory() {
     assert!(first.instructions().directory_instructions().is_none());
 
     fs::write(&path, "---\nname: user\nload: global\n---\n\nSecond.\n").unwrap();
-    let second = provider.snapshot(&request).unwrap();
+    let second = provider.snapshot(&request).await.unwrap();
     assert!(
         second
             .instructions()
@@ -49,8 +49,8 @@ fn home_context_refreshes_global_instructions_without_a_directory() {
     assert_ne!(first.instructions(), second.instructions());
 }
 
-#[test]
-fn home_on_demand_body_is_selected_by_an_exact_read_and_expires_with_the_turn() {
+#[tokio::test]
+async fn home_on_demand_body_is_selected_by_an_exact_read_and_expires_with_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("instructions")).unwrap();
     let file = dir.path().join("instructions/review.md");
@@ -73,7 +73,7 @@ fn home_on_demand_body_is_selected_by_an_exact_read_and_expires_with_the_turn() 
         },
         read_paths: &[],
     };
-    let initial = provider.snapshot(&request).unwrap();
+    let initial = provider.snapshot(&request).await.unwrap();
     assert!(
         initial
             .instructions()
@@ -93,6 +93,7 @@ fn home_on_demand_body_is_selected_by_an_exact_read_and_expires_with_the_turn() 
     assert!(
         provider
             .snapshot(&request)
+            .await
             .unwrap()
             .instructions()
             .user_instructions()
@@ -103,6 +104,7 @@ fn home_on_demand_body_is_selected_by_an_exact_read_and_expires_with_the_turn() 
     assert!(
         !provider
             .snapshot(&request)
+            .await
             .unwrap()
             .instructions()
             .user_instructions()

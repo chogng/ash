@@ -291,9 +291,9 @@ impl RmcpClient {
         if let Some(credentials) = credentials.clone() {
             // Token rotation has its own bounded provider deadline; initialization gets its full
             // MCP deadline only after authentication is ready. Dropping this wait never drops storage.
-            tokio::task::spawn_blocking(move || credentials.bearer(None))
+            credentials
+                .bearer(None)
                 .await
-                .map_err(|error| RmcpClientError::TransportStart(std::io::Error::other(error)))?
                 .map_err(RmcpClientError::TransportStart)?;
         }
         let transport = StreamableHttpClientTransport::with_client(

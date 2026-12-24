@@ -127,7 +127,7 @@ impl ApiEndpoint {
     ///
     /// The transport only owns HTTP execution. This method owns request and
     /// response codec selection for the endpoint family.
-    pub fn complete_with_client(
+    pub async fn complete_with_client(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -141,10 +141,11 @@ impl ApiEndpoint {
             client,
             &CancellationSource::new().token(),
         )
+        .await
     }
 
     /// Completes a normalized request while observing one caller-owned cancellation scope.
-    pub fn complete_with_client_and_cancellation(
+    pub async fn complete_with_client_and_cancellation(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -160,29 +161,12 @@ impl ApiEndpoint {
             client,
             cancellation,
         )
+        .await
     }
 
     /// Completes a canonical request with explicit provider encoding additions.
-    pub fn complete_with_options(
-        self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        options: ApiRequestOptions<'_>,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, ApiError> {
-        ash_async_utils::block_on(self.complete_with_options_async(
-            target,
-            model,
-            request,
-            options,
-            client,
-            cancellation,
-        ))
-    }
 
-    pub async fn complete_with_options_async(
+    pub async fn complete_with_options(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -218,7 +202,7 @@ impl ApiEndpoint {
     /// Every supported endpoint family uses its native wire-stream contract.
     /// The returned response remains authoritative for Tool Calls, usage, and
     /// terminal status.
-    pub fn stream_with_client_and_cancellation(
+    pub async fn stream_with_client_and_cancellation(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -236,32 +220,13 @@ impl ApiEndpoint {
             cancellation,
             sink,
         )
+        .await
     }
 
     /// Streams one invocation with explicit provider encoding additions and the same cancellation
     /// and terminal-response contract as the canonical entry point.
-    pub fn stream_with_options(
-        self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        options: ApiRequestOptions<'_>,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-        sink: &mut dyn ApiStreamSink,
-    ) -> Result<ModelResponse, ApiError> {
-        ash_async_utils::block_on(self.stream_with_options_async(
-            target,
-            model,
-            request,
-            options,
-            client,
-            cancellation,
-            sink,
-        ))
-    }
 
-    pub async fn stream_with_options_async(
+    pub async fn stream_with_options(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -314,7 +279,7 @@ impl ApiEndpoint {
 
     /// Counts the input tokens for one normalized request through a supported provider preflight
     /// endpoint.
-    pub fn count_input_tokens_with_client(
+    pub async fn count_input_tokens_with_client(
         self,
         target: &ResolvedApiTarget,
         model: &str,
@@ -328,26 +293,12 @@ impl ApiEndpoint {
             client,
             &CancellationSource::new().token(),
         )
+        .await
     }
 
     /// Counts input tokens while observing one caller-owned cancellation scope.
-    pub fn count_input_tokens_with_client_and_cancellation(
-        self,
-        target: &ResolvedApiTarget,
-        model: &str,
-        request: &ModelRequest,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<InputTokenCount, ApiError> {
-        ash_async_utils::block_on(self.count_input_tokens_with_client_and_cancellation_async(
-            target,
-            model,
-            request,
-            client,
-            cancellation,
-        ))
-    }
-    pub async fn count_input_tokens_with_client_and_cancellation_async(
+
+    pub async fn count_input_tokens_with_client_and_cancellation(
         self,
         target: &ResolvedApiTarget,
         model: &str,

@@ -28,23 +28,24 @@ fn chunk(
     }
 }
 
-#[test]
-fn context_materialization_verifies_every_chunk_before_returning_utf8() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_materialization_verifies_every_chunk_before_returning_utf8() {
     let content = "中文😀 snapshot\n".repeat(20_000);
     let bytes = content.as_bytes();
     let resource = reference(bytes);
     let mut offsets = Vec::new();
     let materialized = materialize(&resource, |offset, maximum| {
         offsets.push(offset);
-        Ok(chunk(&resource, bytes, offset, maximum))
+        std::future::ready(Ok(chunk(&resource, bytes, offset, maximum)))
     })
+    .await
     .unwrap();
     assert_eq!(materialized, content);
     assert_eq!(offsets, vec![0, MAX_CHUNK_BYTES]);
 }
 
-#[test]
-fn corrupt_or_inconsistent_snapshots_never_become_context() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_or_inconsistent_snapshots_never_become_context() {
     let bytes = "中文😀".as_bytes();
     for fault in [
         "handle", "offset", "length", "eof", "digest", "base64", "empty",
@@ -68,22 +69,24 @@ fn corrupt_or_inconsistent_snapshots_never_become_context() {
                 "digest" => {}
                 _ => unreachable!(),
             }
-            Ok(reply)
-        });
+            std::future::ready(Ok(reply))
+        })
+        .await;
         assert!(result.is_err(), "{fault}");
     }
     let bytes = [0xff, 0xfe];
     let resource = reference(&bytes);
     assert!(
-        materialize(&resource, |offset, maximum| Ok(chunk(
+        materialize(&resource, |offset, maximum| std::future::ready(Ok(chunk(
             &resource, &bytes, offset, maximum
-        )))
+        ))))
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn host_callbacks_are_connection_bound_and_release_after_a_digest_failure() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn host_callbacks_are_connection_bound_and_release_after_a_digest_failure() {
     let host = Arc::new(ClientHost::default());
     let owner = NotificationQueue::default();
     let other = NotificationQueue::default();
@@ -95,26 +98,26 @@ fn host_callbacks_are_connection_bound_and_release_after_a_digest_failure() {
     let worker = {
         let host = Arc::clone(&host);
         let resource = resource.clone();
-        std::thread::spawn(move || read_context(&host, 7, &resource))
+        tokio::spawn(async move { read_context(&host, 7, &resource).await })
     };
     let listener = owner.listener();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     let request = listener.drain().pop().unwrap();
     assert_eq!(request["method"], "hostResource/read");
     let reply = json!({"jsonrpc":"2.0","id":request["id"],"result":chunk(&resource, bytes, 0, MAX_CHUNK_BYTES)});
     assert!(host.handle_response(8, reply.clone()).is_err());
     host.handle_response(7, reply).unwrap();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     let release = listener.drain().pop().unwrap();
     assert_eq!(release["method"], "hostResource/release");
     host.handle_response(7, json!({"jsonrpc":"2.0","id":release["id"],"result":null}))
         .unwrap();
-    assert!(worker.join().unwrap().is_err());
+    assert!(worker.await.unwrap().is_err());
     assert!(other.listener().drain().is_empty());
 }
 
-#[test]
-fn closing_the_originating_connection_cancels_materialization_without_rerouting() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_the_originating_connection_cancels_materialization_without_rerouting() {
     let host = Arc::new(ClientHost::default());
     let owner = NotificationQueue::default();
     let other = NotificationQueue::default();
@@ -122,16 +125,16 @@ fn closing_the_originating_connection_cancels_materialization_without_rerouting(
     host.register(8, false, other.clone());
     let worker = {
         let host = Arc::clone(&host);
-        std::thread::spawn(move || read_context(&host, 7, &reference(b"snapshot")))
+        tokio::spawn(async move { read_context(&host, 7, &reference(b"snapshot")).await })
     };
-    assert!(owner.listener().wait());
+    assert!(owner.listener().wait().await);
     host.unregister(7);
-    assert!(worker.join().unwrap().is_err());
+    assert!(worker.await.unwrap().is_err());
     assert!(other.listener().drain().is_empty());
 }
 
-#[test]
-fn successful_context_still_requires_release_before_admission() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn successful_context_still_requires_release_before_admission() {
     let host = Arc::new(ClientHost::default());
     let outbound = NotificationQueue::default();
     host.register(7, false, outbound.clone());
@@ -140,24 +143,24 @@ fn successful_context_still_requires_release_before_admission() {
     let worker = {
         let host = Arc::clone(&host);
         let resource = resource.clone();
-        std::thread::spawn(move || read_context(&host, 7, &resource))
+        tokio::spawn(async move { read_context(&host, 7, &resource).await })
     };
     let listener = outbound.listener();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     let request = listener.drain().pop().unwrap();
     host.handle_response(7, json!({"jsonrpc":"2.0","id":request["id"],"result":chunk(&resource, bytes, 0, MAX_CHUNK_BYTES)})).unwrap();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     let release = listener.drain().pop().unwrap();
     assert_eq!(release["method"], "hostResource/release");
     host.handle_response(7, json!({"jsonrpc":"2.0","id":release["id"],"error":{"code":-32603,"message":"release failed","data":null}})).unwrap();
     assert!(matches!(
-        worker.join().unwrap(),
+        worker.await.unwrap(),
         Err(ClientHostError::Failed(_))
     ));
 }
 
-#[test]
-fn whole_snapshot_deadline_cancels_a_stalled_read_without_a_second_release_timeout() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whole_snapshot_deadline_cancels_a_stalled_read_without_a_second_release_timeout() {
     let host = Arc::new(ClientHost::default());
     let outbound = NotificationQueue::default();
     host.register(7, false, outbound.clone());
@@ -165,16 +168,16 @@ fn whole_snapshot_deadline_cancels_a_stalled_read_without_a_second_release_timeo
     let started = Instant::now();
     let worker = {
         let host = Arc::clone(&host);
-        std::thread::spawn(move || {
-            read_context_with_timeout(&host, 7, &resource, Duration::from_millis(40))
+        tokio::spawn(async move {
+            read_context_with_timeout(&host, 7, &resource, Duration::from_millis(40)).await
         })
     };
     let listener = outbound.listener();
-    assert!(listener.wait());
+    assert!(listener.wait().await);
     let request = listener.drain().pop().unwrap();
     assert_eq!(request["method"], "hostResource/read");
     assert!(matches!(
-        worker.join().unwrap(),
+        worker.await.unwrap(),
         Err(ClientHostError::TimedOut)
     ));
     assert!(started.elapsed() < Duration::from_secs(1));
@@ -189,7 +192,7 @@ fn whole_snapshot_deadline_cancels_a_stalled_read_without_a_second_release_timeo
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_admission_materializes_context_once_and_rejects_corruption() {
     use crate::tests::call;
     use crate::tests::initialize;
@@ -200,20 +203,20 @@ async fn session_admission_materializes_context_once_and_rejects_corruption() {
         ("rewriteThread", false),
         ("rewriteThread", true),
     ] {
-        let server = Arc::new(server());
+        let server = Arc::new(server().await);
         let mut connection = server.connection();
-        initialize(&server, &mut connection);
+        initialize(&server, &mut connection).await;
         let session = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"session","title":"snapshots","access":"workspace", "executionTarget":null}}),
-        );
+        ).await;
         let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
         let created = call(
             &server,
             &mut connection,
             json!({"jsonrpc":"2.0","id":3,"method":"session/request","params":{"commandId":"thread","sessionId":session_id,"request":{"type":"createThread","title":"snapshots"}}}),
-        );
+        ).await;
         let thread_id = created["result"]["value"]["threadId"]
             .as_str()
             .unwrap()
@@ -224,7 +227,7 @@ async fn session_admission_materializes_context_once_and_rejects_corruption() {
                 &server,
                 &mut connection,
                 json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"original","sessionId":session_id,"request":{"type":"startTurn","threadId":thread_id,"expectedSequence":1,"input":[{"type":"text","text":"original request"}]}}}),
-            );
+            ).await;
             let deadline = Instant::now() + Duration::from_secs(2);
             while server
                 .threads()
@@ -261,9 +264,9 @@ async fn session_admission_materializes_context_once_and_rejects_corruption() {
         let worker = {
             let server = Arc::clone(&server);
             let mut connection = connection.clone();
-            std::thread::spawn(move || {
+            tokio::spawn(async move {
                 sender
-                    .send(call(&server, &mut connection, request))
+                    .send(call(&server, &mut connection, request).await)
                     .unwrap()
             })
         };
@@ -306,7 +309,7 @@ async fn session_admission_materializes_context_once_and_rejects_corruption() {
             );
             std::thread::yield_now();
         };
-        worker.join().unwrap();
+        worker.await.unwrap();
         assert_eq!(reads, 1, "{operation}");
         assert_eq!(releases, 1, "{operation}");
         if corrupt {
@@ -355,6 +358,6 @@ async fn session_admission_materializes_context_once_and_rejects_corruption() {
                 "connection handles must not enter durable thread state"
             );
         }
-        server.close_connection(connection);
+        server.close_connection(connection).await;
     }
 }

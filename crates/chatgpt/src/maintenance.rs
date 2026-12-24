@@ -68,21 +68,13 @@ impl AuthMaintenance {
         }
     }
 
-    pub(crate) fn resolve(
+    pub(crate) async fn resolve(
         &self,
         store: &CodexAuthStore,
         client: &dyn OperationClient,
         reason: RefreshReason,
     ) -> Result<Option<TokenCredential>, ChatGptError> {
-        ash_async_utils::block_on(self.resolve_async(store, client, reason))
-    }
-    pub(crate) async fn resolve_async(
-        &self,
-        store: &CodexAuthStore,
-        client: &dyn OperationClient,
-        reason: RefreshReason,
-    ) -> Result<Option<TokenCredential>, ChatGptError> {
-        let Some(observed) = store.load_async().await? else {
+        let Some(observed) = store.load().await? else {
             return Ok(None);
         };
         let owner = observed.identity()?;
@@ -106,8 +98,8 @@ impl AuthMaintenance {
         {
             return Ok(Some(observed));
         }
-        let guard = store.lock_updates_async().await?;
-        let snapshot = store.snapshot_async().await?;
+        let guard = store.lock_updates().await?;
+        let snapshot = store.snapshot().await?;
         let mut snapshot = snapshot
             .ok_or_else(|| ChatGptError::new("ChatGPT credentials were removed before refresh"))?;
         if snapshot.credential.identity()? != owner {
@@ -145,7 +137,7 @@ impl AuthMaintenance {
             Err(failure) => {
                 // Another credential owner may have completed rotation while our request
                 // was in flight. Adopt only a changed record for the same account.
-                if let Some(latest) = store.load_async().await? {
+                if let Some(latest) = store.load().await? {
                     if latest.identity()? != snapshot.credential.identity()? {
                         return Err(ChatGptError::new("ChatGPT account changed during refresh"));
                     }

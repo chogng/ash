@@ -108,7 +108,7 @@ fn omitted_freshness_preserves_current_disk_search() {
     assert_eq!(search_query(params).mode, search::TextSearchMode::Current);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -140,7 +140,8 @@ async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
         serde_json::json!({
             "clientInfo":{"name":"glob-test","version":"1"}, "capabilities":{}
         }),
-    );
+    )
+    .await;
     let params = serde_json::json!({"operationId":"enumerate", "target":{"type":"workspace","dirId":"folder"}, "includePatterns":[], "excludePatterns":[], "maxResults":100});
     let response = glob_call(
         &server,
@@ -148,7 +149,8 @@ async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
         2,
         "file/search/glob",
         params.clone(),
-    );
+    )
+    .await;
     let mut paths: Vec<String> =
         serde_json::from_value(response["result"]["paths"].clone()).unwrap();
     paths.sort();
@@ -162,7 +164,7 @@ async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
         serde_json::json!({
             "operationId":"included", "target":{"type":"workspace","dirId":"folder"}, "includePatterns":["**/*.txt"], "excludePatterns":["src/**"], "maxResults":1
         }),
-    );
+    ).await;
     assert_eq!(
         response["result"]["totalMatches"], 2,
         "positive globs use rg override semantics: {response}"
@@ -181,7 +183,8 @@ async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
         let mut invalid = params.clone();
         invalid["operationId"] = serde_json::json!(format!("invalid-{index}"));
         invalid[field] = value;
-        let response = glob_call(&server, &mut connection, index, "file/search/glob", invalid);
+        let response =
+            glob_call(&server, &mut connection, index, "file/search/glob", invalid).await;
         assert_eq!(response["error"]["code"], -32602, "{response}");
     }
     server
@@ -201,7 +204,7 @@ async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
     let mut denied = params.clone();
     denied["operationId"] = serde_json::json!("no-search-permission");
     denied["target"] = serde_json::json!({"type":"workspace", "dirId":"inspect-only"});
-    let response = glob_call(&server, &mut connection, 8, "file/search/glob", denied);
+    let response = glob_call(&server, &mut connection, 8, "file/search/glob", denied).await;
     assert_eq!(
         response["error"]["message"], "PermissionRequired",
         "{response}"
@@ -209,15 +212,15 @@ async fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
     grant.revoke();
     let mut params = params;
     params["operationId"] = serde_json::json!("revoked");
-    let response = glob_call(&server, &mut connection, 9, "file/search/glob", params);
+    let response = glob_call(&server, &mut connection, 9, "file/search/glob", params).await;
     assert_eq!(
         response["error"]["message"], "PermissionRequired",
         "{response}"
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -260,16 +263,16 @@ async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
     let service = server.grep_index_context().unwrap().0;
     let mut connection = server.connection();
     let mut id = 0;
-    let mut call = |method: &str, params: Value| {
+    let mut call = async |method: &str, params: Value| {
         id += 1;
-        let response = glob_call(&server, &mut connection, id, method, params);
+        let response = glob_call(&server, &mut connection, id, method, params).await;
         assert!(response.get("error").is_none(), "{method}: {response}");
         response["result"].clone()
     };
     call(
         "initialize",
         serde_json::json!({"clientInfo":{"name":"multi-root-search","version":"1"},"capabilities":{}}),
-    );
+    ).await;
     for (revision, backend, expected) in [
         (0, "tgrep", "indexed"),
         (1, "ripgrep", "current"),
@@ -295,12 +298,13 @@ async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
                 serde_json::json!({
                     "commandId": format!("change-{revision}"), "expectedRevision": revision - 1, "grepBackend": backend,
                 }),
-            );
+            ).await;
             assert_eq!(config["revision"], revision);
             // This standalone fixture has no local profile watcher. Apply the committed
             // configuration through the same entry point used by the running host.
             runtime
                 .reconcile_environment_config(&store.committed_snapshot().values)
+                .await
                 .unwrap();
         }
         for (dir, _) in dirs {
@@ -310,7 +314,7 @@ async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
                     "operationId":format!("{revision}-{dir}"), "target":{"type":"workspace","dirId":dir},
                     "query":"marker", "maxResults":1
                 }),
-            );
+            ).await;
             assert_eq!(files["freshness"], expected, "{dir} {backend}: {files}");
             assert_eq!(files["matches"][0]["path"], "marker.rs");
             let job = call(
@@ -319,7 +323,7 @@ async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
                     "dirId":dir, "query":dir, "patternKind":"literal", "caseSensitivity":"sensitive",
                     "includePatterns":[], "excludePatterns":[], "maxResults":1, "freshness":"indexed"
                 }),
-            );
+            ).await;
             let deadline = Instant::now() + Duration::from_secs(30);
             let page = loop {
                 let page = call(
@@ -327,7 +331,8 @@ async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
                     serde_json::json!({
                         "dirId":dir, "searchId":job["searchId"], "afterMatch":0, "maxMatches":1
                     }),
-                );
+                )
+                .await;
                 assert!(page["error"].is_null(), "{page}");
                 if page["completed"] == true {
                     break page;
@@ -338,15 +343,16 @@ async fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
             call(
                 "grep/search/cancel",
                 serde_json::json!({"dirId":dir,"searchId":job["searchId"]}),
-            );
+            )
+            .await;
             assert_eq!(page["matches"][0]["preview"], dir.as_str());
             assert_eq!(page["freshness"], expected, "{dir} {backend}: {page}");
         }
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_grants() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -395,7 +401,8 @@ async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_an
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"fuzzy-test","version":"1"}, "capabilities":{}}),
-    );
+    )
+    .await;
     let params = serde_json::json!({"operationId":"rank", "target":{"type":"workspace","dirId":"folder"}, "query":"alpha", "maxResults":1});
     let response = glob_call(
         &server,
@@ -403,7 +410,8 @@ async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_an
         2,
         "file/search/fuzzy",
         params.clone(),
-    );
+    )
+    .await;
     assert_eq!(
         response["result"]["matches"][0]["path"], "zz/ALPHA.png",
         "{response}"
@@ -420,7 +428,8 @@ async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_an
         3,
         "file/search/fuzzy",
         unicode.clone(),
-    );
+    )
+    .await;
     assert_eq!(
         response["result"]["matches"][0]["path"],
         serde_json::json!("中文.png"),
@@ -437,7 +446,7 @@ async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_an
         .configure(search::Backend::Ripgrep)
         .unwrap();
     unicode["operationId"] = serde_json::json!("disk");
-    let response = glob_call(&server, &mut connection, 4, "file/search/fuzzy", unicode);
+    let response = glob_call(&server, &mut connection, 4, "file/search/fuzzy", unicode).await;
     assert_eq!(
         response["result"]["matches"][0]["path"], "中文.png",
         "{response}"
@@ -464,20 +473,20 @@ async fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_an
         let mut invalid = params.clone();
         invalid["operationId"] = serde_json::json!(format!("invalid-{id}"));
         invalid[field] = value;
-        let response = glob_call(&server, &mut connection, id, "file/search/fuzzy", invalid);
+        let response = glob_call(&server, &mut connection, id, "file/search/fuzzy", invalid).await;
         assert_eq!(response["error"]["code"], code, "{response}");
     }
     grant.revoke();
     let mut revoked = params;
     revoked["operationId"] = serde_json::json!("revoked");
     assert_eq!(
-        glob_call(&server, &mut connection, 9, "file/search/fuzzy", revoked)["error"]["message"],
+        glob_call(&server, &mut connection, 9, "file/search/fuzzy", revoked).await["error"]["message"],
         "PermissionRequired"
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -508,7 +517,8 @@ async fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply()
             serde_json::json!({
                 "clientInfo":{"name":"glob-test","version":"1"}, "capabilities":{}
             }),
-        );
+        )
+        .await;
     }
     for (index, (method, cancel_method, query)) in [
         (
@@ -529,16 +539,16 @@ async fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply()
             request_id,
             cancel_method,
             serde_json::json!({"operationId":query["operationId"]}),
-        );
+        ).await;
         assert_eq!(cancelled["result"], serde_json::Value::Null);
-        let other = glob_call(&server, &mut second, request_id, method, query.clone());
+        let other = glob_call(&server, &mut second, request_id, method, query.clone()).await;
         let paths = if method == "file/search/glob" {
             other["result"]["paths"].clone()
         } else {
             serde_json::json!([other["result"]["matches"][0]["path"]])
         };
         assert_eq!(paths, serde_json::json!(["file.txt"]), "{other}");
-        let terminal = glob_call(&server, &mut first, request_id + 1, method, query);
+        let terminal = glob_call(&server, &mut first, request_id + 1, method, query).await;
         assert_eq!(
             terminal["error"]["message"], "RequestCancelled",
             "{terminal}"
@@ -549,11 +559,11 @@ async fn file_glob_cancellation_is_connection_owned_and_keeps_a_terminal_reply()
             request_id + 2,
             cancel_method,
             serde_json::json!({"operationId":""}),
-        );
+        ).await;
         assert_eq!(invalid["error"]["code"], -32602);
     }
-    server.close_connection(first);
-    server.close_connection(second);
+    server.close_connection(first).await;
+    server.close_connection(second).await;
 }
 
 async fn glob_server() -> AppServer {
@@ -571,15 +581,18 @@ async fn glob_server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_local_environment_host(
         None,
         DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
     )
+    .await
     .unwrap()
 }
 
-fn glob_call(
+async fn glob_call(
     server: &AppServer,
     connection: &mut ConnectionState,
     id: u64,
@@ -587,18 +600,20 @@ fn glob_call(
     params: Value,
 ) -> Value {
     serde_json::from_str(
-        &server.handle_json(
-            connection,
-            &serde_json::json!({
-                "jsonrpc":"2.0", "id":id, "method":method, "params":params
-            })
-            .to_string(),
-        ),
+        &server
+            .handle_json(
+                connection,
+                &serde_json::json!({
+                    "jsonrpc":"2.0", "id":id, "method":method, "params":params
+                })
+                .to_string(),
+            )
+            .await,
     )
     .unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn file_glob_session_target_requires_that_sessions_directory_authorization() {
     use ash_file_access::GrantSource;
     use ash_file_access::Permissions;
@@ -636,7 +651,7 @@ async fn file_glob_session_target_requires_that_sessions_directory_authorization
         )
         .await
         .unwrap();
-    assert!(server.content_search_service_for(None).is_err());
+    assert!(server.content_search_service_for(None).await.is_err());
     assert!(server.grep_index_context().is_err());
     let mut connection = server.connection();
     glob_call(
@@ -647,7 +662,8 @@ async fn file_glob_session_target_requires_that_sessions_directory_authorization
         serde_json::json!({
             "clientInfo":{"name":"glob-test","version":"1"}, "capabilities":{}
         }),
-    );
+    )
+    .await;
     let query = serde_json::json!({
         "operationId":"session-root", "target":{"type":"session", "sessionId":session.session_id, "path":path},
         "includePatterns":[], "excludePatterns":[], "maxResults":100
@@ -658,7 +674,8 @@ async fn file_glob_session_target_requires_that_sessions_directory_authorization
         2,
         "file/search/glob",
         query.clone(),
-    );
+    )
+    .await;
     assert_eq!(
         response["result"]["paths"],
         serde_json::json!(["session.txt"]),
@@ -675,7 +692,8 @@ async fn file_glob_session_target_requires_that_sessions_directory_authorization
         5,
         "file/search/fuzzy",
         fuzzy.clone(),
-    );
+    )
+    .await;
     assert_eq!(
         response["result"]["matches"][0]["path"], "session.txt",
         "{response}"
@@ -683,7 +701,7 @@ async fn file_glob_session_target_requires_that_sessions_directory_authorization
     let mut denied = query.clone();
     denied["operationId"] = serde_json::json!("ungranted-session-root");
     denied["target"]["path"] = serde_json::json!(ungranted.path());
-    let response = glob_call(&server, &mut connection, 3, "file/search/glob", denied);
+    let response = glob_call(&server, &mut connection, 3, "file/search/glob", denied).await;
     assert_eq!(
         response["error"]["message"], "PermissionRequired",
         "{response}"
@@ -694,20 +712,20 @@ async fn file_glob_session_target_requires_that_sessions_directory_authorization
         .unwrap();
     fuzzy["operationId"] = serde_json::json!("session-fuzzy-revoked");
     assert_eq!(
-        glob_call(&server, &mut connection, 6, "file/search/fuzzy", fuzzy)["error"]["message"],
+        glob_call(&server, &mut connection, 6, "file/search/fuzzy", fuzzy).await["error"]["message"],
         "PermissionRequired"
     );
     let mut revoked = query;
     revoked["operationId"] = serde_json::json!("revoked-session-root");
-    let response = glob_call(&server, &mut connection, 4, "file/search/glob", revoked);
+    let response = glob_call(&server, &mut connection, 4, "file/search/glob", revoked).await;
     assert_eq!(
         response["error"]["message"], "PermissionRequired",
         "{response}"
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn file_search_filters_are_applied_on_the_authorized_backend_before_limits() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -741,7 +759,7 @@ async fn file_search_filters_are_applied_on_the_authorized_backend_before_limits
         1,
         "initialize",
         serde_json::json!({"clientInfo":{"name":"filtered-search","version":"1"},"capabilities":{}}),
-    );
+    ).await;
     let response = glob_call(
         &server,
         &mut connection,
@@ -750,7 +768,7 @@ async fn file_search_filters_are_applied_on_the_authorized_backend_before_limits
         serde_json::json!({
             "operationId":"filtered-fuzzy", "target":{"type":"workspace","dirId":"folder"}, "query":"needle", "includePatterns":["src/**"], "excludePatterns":["**/*skip*","**/*.md"], "maxResults":1
         }),
-    );
+    ).await;
     assert_eq!(
         response["result"]["matches"][0]["path"], "src/long_needle.rs",
         "{response}"
@@ -765,7 +783,7 @@ async fn file_search_filters_are_applied_on_the_authorized_backend_before_limits
         serde_json::json!({
             "operationId":"filtered-glob", "target":{"type":"workspace","dirId":"folder"}, "includePatterns":["**/*.rs","**/*.md"], "excludePatterns":["**/*skip*","**/*.md"], "requiredPattern":"src/**", "maxResults":1
         }),
-    );
+    ).await;
     assert_eq!(
         response["result"]["paths"],
         serde_json::json!(["src/long_needle.rs"]),

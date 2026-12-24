@@ -126,8 +126,8 @@ impl ExtensionSource for WebRegistry {
     }
 }
 
-#[test]
-fn extension_packages_web_execution_requires_exact_persistent_consent_and_pins_the_package() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_web_execution_requires_exact_persistent_consent_and_pins_the_package() {
     let profile = tempfile::tempdir().unwrap();
     let manager = Arc::new(
         ExtensionPackageManager::open(
@@ -162,10 +162,12 @@ fn extension_packages_web_execution_requires_exact_persistent_consent_and_pins_t
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_plugins_manager(Arc::clone(&manager))
     .with_editor_extension_policy(Arc::clone(&policy));
     let mut untrusted = server.connection();
-    server.handle_json(&mut untrusted, &json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}, "capabilities":{}}}).to_string());
+    server.handle_json(&mut untrusted, &json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}, "capabilities":{}}}).to_string()).await;
     for (id, method, params) in [
         (2, "extensions/editorExtensions", json!({})),
         (
@@ -179,56 +181,71 @@ fn extension_packages_web_execution_requires_exact_persistent_consent_and_pins_t
             json!({"installationId":installed.installation_id,"packageDigest":installed.package.digest,"expectedRevision":1,"action":"grant"}),
         ),
     ] {
-        let denied: serde_json::Value = serde_json::from_str(&server.handle_json(
-            &mut untrusted,
-            &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}).to_string(),
-        ))
+        let denied: serde_json::Value = serde_json::from_str(
+            &server
+                .handle_json(
+                    &mut untrusted,
+                    &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params})
+                        .to_string(),
+                )
+                .await,
+        )
         .unwrap();
         assert_eq!(denied["error"]["message"], "ResourceNotOwner");
     }
     assert_eq!(policy.generation(), 1);
     let mut connection = server.product_host_connection();
     let mut sequence = 0;
-    let mut call = |method: &str, params: serde_json::Value| {
+    let mut call = async |method: &str, params: serde_json::Value| {
         sequence += 1;
-        serde_json::from_str::<serde_json::Value>(&server.handle_json(
-            &mut connection,
-            &json!({"jsonrpc":"2.0", "id":sequence, "method":method, "params":params}).to_string(),
-        ))
+        serde_json::from_str::<serde_json::Value>(
+            &server
+                .handle_json(
+                    &mut connection,
+                    &json!({"jsonrpc":"2.0", "id":sequence, "method":method, "params":params})
+                        .to_string(),
+                )
+                .await,
+        )
         .unwrap()
     };
     call(
         "initialize",
         json!({"clientInfo":{"name":"test","version":"1"}, "capabilities":{}}),
-    );
+    )
+    .await;
     let invalid_activation = call(
         "extensionHost/activate",
         json!({"extensionId":"lazy","activationGeneration":1,"event":{"type":"language","languageId":""}}),
-    );
+    ).await;
     assert_eq!(invalid_activation["error"]["code"], -32602);
-    let listing = call("extensions/editorExtensions", json!({}));
+    let listing = call("extensions/editorExtensions", json!({})).await;
     assert_eq!(listing["result"]["extensions"][0]["entrypoint"], "main.js");
     let params = |action: &str, revision: u64, digest: &str| json!({"installationId":installed.installation_id,"packageDigest":digest,"expectedRevision":revision,"action":action});
     let enabled = call(
         "extensions/setEditorExtensionPolicy",
         params("enable", 1, &installed.package.digest),
-    );
+    )
+    .await;
     assert_eq!(enabled["result"]["extensions"][0]["granted"], false);
     assert!(!deployment.authority.authorizes());
     let conflict = call(
         "extensions/setEditorExtensionPolicy",
         params("grant", 1, &installed.package.digest),
-    );
+    )
+    .await;
     assert_eq!(conflict["error"]["code"], -32041);
     let mismatch = call(
         "extensions/setEditorExtensionPolicy",
         params("grant", 2, "wrong-digest"),
-    );
+    )
+    .await;
     assert_eq!(mismatch["error"]["code"], -32602);
     let granted = call(
         "extensions/setEditorExtensionPolicy",
         params("grant", 2, &installed.package.digest),
-    );
+    )
+    .await;
     assert_eq!(granted["result"]["revision"], 3);
     assert!(deployment.authority.authorizes());
     let source = manager
@@ -253,7 +270,8 @@ fn extension_packages_web_execution_requires_exact_persistent_consent_and_pins_t
     call(
         "extensions/setEditorExtensionPolicy",
         params("revoke", 3, &installed.package.digest),
-    );
+    )
+    .await;
     assert!(!deployment.authority.authorizes());
     assert!(deployment.authority.acquire().is_none());
     drop(lease);

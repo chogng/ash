@@ -76,11 +76,11 @@ impl AdvisorToolService {
         }
     }
 
-    fn config(&self, facts: &ToolExecutionFacts) -> Result<AdvisorConfig, CoreError> {
+    async fn config(&self, facts: &ToolExecutionFacts) -> Result<AdvisorConfig, CoreError> {
         let identity = facts.execution_identity().ok_or_else(|| {
             CoreError::Execution("advisor requires durable caller identity".into())
         })?;
-        let snapshot = async_utils::block_on(self.threads.read_thread(identity.thread_id()))?;
+        let snapshot = self.threads.read_thread(identity.thread_id()).await?;
         Self::turn_config(&snapshot, identity)
     }
     fn turn_config(
@@ -190,65 +190,40 @@ impl ToolService for AdvisorToolService {
         }]
     }
 
-    fn prepare(&self, _: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        Err(CoreError::Execution(
-            "advisor requires durable execution facts".into(),
-        ))
-    }
-
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        arguments(call)?;
-        let config = self.config(facts)?;
-        let model = config
-            .model
-            .as_ref()
-            .expect("Turn freezes the Advisor model");
-        let scope = format!("model:{}/{}", model.provider, model.model);
-        let canonical = serde_json::to_vec(
-            &json!({"tool": TOOL_NAME, "arguments": call.arguments, "config": config}),
-        )
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                format!("consult {scope} using this conversation"),
-                CapabilitySet::new([
-                    Capability::new(CapabilityKind::Network, scope.clone()),
-                    Capability::new(CapabilityKind::CredentialUse, scope),
-                ]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, TOOL_NAME),
-            SandboxCompatibility::NotApplicable {
-                reason: "model access is handled by the configured provider runtime".into(),
-            },
-            self.revision.clone(),
-        ))
-    }
-
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "advisor requires durable execution facts".into(),
-        ))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        async_utils::block_on(self.execute_consultation(call, cancellation, facts))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            arguments(call)?;
+            let config = self.config(facts).await?;
+            let model = config
+                .model
+                .as_ref()
+                .expect("Turn freezes the Advisor model");
+            let scope = format!("model:{}/{}", model.provider, model.model);
+            let canonical = serde_json::to_vec(
+                &json!({"tool": TOOL_NAME, "arguments": call.arguments, "config": config}),
+            )
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::SystemOperation,
+                    format!("consult {scope} using this conversation"),
+                    CapabilitySet::new([
+                        Capability::new(CapabilityKind::Network, scope.clone()),
+                        Capability::new(CapabilityKind::CredentialUse, scope),
+                    ]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, TOOL_NAME),
+                SandboxCompatibility::NotApplicable {
+                    reason: "model access is handled by the configured provider runtime".into(),
+                },
+                self.revision.clone(),
+            ))
+        })
     }
 
     fn execute_async<'a>(
@@ -261,17 +236,6 @@ impl ToolService for AdvisorToolService {
         _sink: &'a mut dyn ToolOutputSink,
     ) -> ash_core::ToolServiceFuture<'a> {
         Box::pin(self.execute_consultation(call, cancellation, facts))
-    }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
     }
 }
 

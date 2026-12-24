@@ -50,14 +50,6 @@ impl AdvisorModelInvoker {
         Self { threads }
     }
 
-    pub fn invoke(
-        &self,
-        request: AdvisorModelRequest<'_>,
-        cancellation: &CancellationToken,
-    ) -> Result<AdvisorModelResponse, CoreError> {
-        ash_async_utils::block_on(self.invoke_async(request, cancellation))
-    }
-
     pub async fn invoke_async(
         &self,
         request: AdvisorModelRequest<'_>,
@@ -99,7 +91,7 @@ impl AdvisorModelInvoker {
             })?;
         // The Turn owner freezes the attachment-aware service. Reuse that pipeline so a
         // consultation materializes each attachment once and records the final request once.
-        let budget = match model.context_budget(selection)? {
+        let budget = match model.context_budget(selection).await? {
             ContextBudget::ProviderManaged => ContextBudget::ProviderManaged,
             ContextBudget::CoreManaged {
                 context_window,
@@ -163,7 +155,7 @@ impl AdvisorModelInvoker {
         model_request.parallel_tool_calls = false;
         model_request.max_output_tokens = Some(request.max_output_tokens);
         model_request.reasoning = request.reasoning;
-        let billing_scope = model.billing_scope(selection)?;
+        let billing_scope = model.billing_scope(selection).await?;
         let started = timestamp()?;
         let mut attempt = crate::diagnostic_model::start_attempt(
             self.threads.diagnostics.as_deref(),

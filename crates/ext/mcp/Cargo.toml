@@ -11,6 +11,7 @@ name = "ash_mcp_extension"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait.workspace = true
 diagnostics = { workspace = true }
 ash-utils-plugins = { workspace = true }
 core-api = { workspace = true }
@@ -25,7 +26,7 @@ log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "io-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "time"] }
 tokio-util = { workspace = true, features = ["io-util"] }
 ash-install-context.workspace = true
 ash-sandboxing.workspace = true
@@ -36,7 +37,7 @@ network-proxy = { workspace = true, features = ["server"] }
 tempfile.workspace = true
 url = { workspace = true }
 zeroize = { workspace = true }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils.workspace = true
 ash-config = { workspace = true }
 ash-connectors = { workspace = true }
 connectors = { workspace = true }
@@ -52,6 +53,10 @@ ash-tools = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 ash-windows-desktop.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+ash-core = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 ash-windows-desktop = { workspace = true, features = ["test-support"] }

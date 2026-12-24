@@ -63,8 +63,9 @@ struct Fixture {
 
 struct FixedSkillActivation(FrozenSkillActivation);
 
+#[async_trait::async_trait]
 impl ash_extension_api::SkillActivationContributor for FixedSkillActivation {
-    fn contribute(
+    async fn contribute(
         &self,
         _: ash_extension_api::SkillActivationContext<'_>,
     ) -> Result<Vec<FrozenSkillActivation>, ash_extension_api::ExtensionError> {

@@ -45,7 +45,7 @@ impl ModelContextCatalog {
         &self.registry
     }
 
-    pub(super) fn capture(
+    pub(super) async fn capture(
         config: &ResolvedConfig,
         registry: &ProviderConfigRegistry,
         manager: &ModelsManager,
@@ -68,7 +68,7 @@ impl ModelContextCatalog {
                     .iter()
                     .map(|entry| (entry.model().clone(), entry.clone())),
             );
-            let binding = match runtime.catalog_binding(provider) {
+            let binding = match runtime.catalog_binding(provider).await {
                 Ok(binding) => binding,
                 // Credentials are checked by invocation. Missing credentials do not erase
                 // the product catalog or supply fabricated capacity for an unknown model.

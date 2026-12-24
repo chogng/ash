@@ -23,13 +23,11 @@ use rustls_platform_verifier::BuilderVerifierExt;
 use std::io;
 use std::sync::Arc;
 use std::sync::OnceLock;
-use tokio::sync::mpsc;
 use url::Url;
 
 /// Executes application HTTP requests on cancellable asynchronous I/O.
 ///
-/// The synchronous trait remains the boundary used by model and product clients;
-/// its caller waits for the async task, while policy revocation drops the network future.
+/// Dropping a request drops its network future. The caller owns the deadline and executor.
 #[derive(Clone)]
 pub struct ReqwestHttpClient {
     inner: Arc<ClientState>,
@@ -48,18 +46,11 @@ struct ClientPool {
     https_proxy: OnceLock<Result<reqwest::Client, HttpClientError>>,
 }
 
-#[derive(Clone, Copy)]
-enum BodyMode {
-    Buffered,
-    Streaming,
-}
-
-enum Message {
-    Chunk(Vec<u8>),
-    Complete(Result<HttpResponse, HttpClientError>),
-}
-
 impl ReqwestHttpClient {
+    pub fn with_config(config: crate::HttpClientConfig) -> Result<Self, HttpClientError> {
+        Self::with_network(OutboundNetworkSnapshot::new(config)?)
+    }
+
     /// Keeps reqwest's OS certificate verification for SDKs that own their HTTP framing.
     /// The provider is explicit so feature unification cannot pick another crypto backend.
     pub fn sdk_client_builder() -> Result<reqwest::ClientBuilder, HttpClientError> {
@@ -168,64 +159,15 @@ impl ReqwestHttpClient {
         })
     }
 
-    fn dispatch(
-        &self,
-        request: &HttpRequest,
-        mode: BodyMode,
-        cancellation: Option<&CancellationToken>,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        futures::executor::block_on(self.dispatch_async(request, mode, cancellation, sink))
-    }
-
-    async fn dispatch_async(
-        &self,
-        request: &HttpRequest,
-        mode: BodyMode,
-        cancellation: Option<&CancellationToken>,
-        sink: &mut (impl HttpBodySink + ?Sized),
-    ) -> Result<HttpResponse, HttpClientError> {
-        check_cancellation(cancellation)?;
-        let permit = self.inner.network.policy().acquire(request.url())?;
-        let caller_permit = permit.clone();
-        let (sender, mut receiver) = mpsc::channel(1);
-        let request = request.clone();
-        let client = self.clone();
-        let task_cancellation = cancellation.cloned();
-        runtime()?.spawn(async move {
-            let result = client
-                .run(request, mode, permit, task_cancellation, &sender)
-                .await;
-            let _ = sender.send(Message::Complete(result)).await;
-        });
-        while let Some(message) = receiver.recv().await {
-            match message {
-                Message::Chunk(chunk) => {
-                    check_cancellation(cancellation)?;
-                    caller_permit.check()?;
-                    sink.emit(&chunk)?;
-                }
-                Message::Complete(result) => {
-                    check_cancellation(cancellation)?;
-                    caller_permit.check()?;
-                    return result;
-                }
-            }
-        }
-        Err(HttpClientError::Transport(
-            "HTTP request ended without a result".into(),
-        ))
-    }
-
     async fn run(
         &self,
-        request: HttpRequest,
-        mode: BodyMode,
-        initial: crate::NetworkPermit,
-        cancellation: Option<CancellationToken>,
-        sender: &mpsc::Sender<Message>,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        mut sink: Option<&mut (dyn HttpBodySink + Send)>,
     ) -> Result<HttpResponse, HttpClientError> {
-        let work = self.run_with_deadline(request, mode, &initial, sender);
+        cancellation.check().map_err(|_| cancelled())?;
+        let initial = self.inner.network.policy().acquire(request.url())?;
+        let work = self.run_with_deadline(request, &initial, cancellation, &mut sink);
         let timed = async {
             match self.inner.network.timeouts().overall() {
                 Timeout::Disabled => work.await,
@@ -234,22 +176,22 @@ impl ReqwestHttpClient {
                     .map_err(|_| HttpClientError::Connection(HttpConnectionFailure::Timeout))?,
             }
         };
-        match cancellation {
-            Some(token) => tokio::select! {
-                biased;
-                _ = token.cancelled() => Err(cancelled()),
-                result = timed => result,
-            },
-            None => timed.await,
-        }
+        let result = tokio::select! {
+            biased;
+            _=cancellation.cancelled()=>return Err(cancelled()),
+            result=timed=>result,
+        };
+        cancellation.check().map_err(|_| cancelled())?;
+        initial.check()?;
+        result
     }
 
     async fn run_with_deadline(
         &self,
-        request: HttpRequest,
-        mode: BodyMode,
+        request: &HttpRequest,
         initial: &crate::NetworkPermit,
-        sender: &mpsc::Sender<Message>,
+        cancellation: &CancellationToken,
+        sink: &mut Option<&mut (dyn HttpBodySink + Send)>,
     ) -> Result<HttpResponse, HttpClientError> {
         let mut url = Url::parse(request.url())
             .map_err(|_| HttpClientError::InvalidRequest("request URL is invalid".into()))?;
@@ -286,7 +228,7 @@ impl ReqwestHttpClient {
                 biased;
                 () = initial.revoked() => return Err(revoked()),
                 () = permit.revoked() => return Err(revoked()),
-                () = sender.closed() => return Err(HttpClientError::Transport("HTTP consumer disconnected".into())),
+
                 response = builder.send() => response.map_err(|error| connection_error(&error, &route))?,
             };
             initial.check()?;
@@ -340,7 +282,7 @@ impl ReqwestHttpClient {
                         .map(|value| HttpHeader::new(name.as_str(), value))
                 })
                 .collect();
-            let streaming = matches!(mode, BodyMode::Streaming) && (200..300).contains(&status);
+            let streaming = sink.is_some() && (200..300).contains(&status);
             let limit = if streaming {
                 self.inner
                     .network
@@ -364,7 +306,7 @@ impl ReqwestHttpClient {
                     biased;
                     () = initial.revoked() => return Err(revoked()),
                     () = permit.revoked() => return Err(revoked()),
-                    () = sender.closed() => return Err(HttpClientError::Transport("HTTP consumer disconnected".into())),
+
                     chunk = response.chunk() => chunk.map_err(|error| connection_error(&error, &route))?,
                 };
                 let Some(chunk) = chunk else { break };
@@ -374,15 +316,9 @@ impl ReqwestHttpClient {
                 }
                 initial.check()?;
                 permit.check()?;
-                if streaming {
-                    tokio::select! {
-                        biased;
-                        () = initial.revoked() => return Err(revoked()),
-                        () = permit.revoked() => return Err(revoked()),
-                        result = sender.send(Message::Chunk(chunk.to_vec())) => {
-                            result.map_err(|_| HttpClientError::Transport("HTTP consumer disconnected".into()))?;
-                        }
-                    }
+                if streaming && let Some(sink) = sink.as_deref_mut() {
+                    cancellation.check().map_err(|_| cancelled())?;
+                    sink.emit(&chunk)?;
                 } else {
                     buffered.extend_from_slice(&chunk);
                 }
@@ -405,78 +341,14 @@ enum TlsRoots {
     ConfiguredOnly,
 }
 
-impl crate::AsyncHttpClient for ReqwestHttpClient {
+impl HttpClient for ReqwestHttpClient {
     fn send_async<'a>(
         &'a self,
         request: &'a HttpRequest,
         cancellation: &'a CancellationToken,
         sink: Option<&'a mut (dyn HttpBodySink + Send)>,
     ) -> crate::HttpFuture<'a> {
-        Box::pin(async move {
-            match sink {
-                Some(sink) => {
-                    self.dispatch_async(request, BodyMode::Streaming, Some(cancellation), sink)
-                        .await
-                }
-                None => {
-                    self.dispatch_async(
-                        request,
-                        BodyMode::Buffered,
-                        Some(cancellation),
-                        &mut NoBodySink,
-                    )
-                    .await
-                }
-            }
-        })
-    }
-}
-
-impl HttpClient for ReqwestHttpClient {
-    fn async_client(&self) -> Option<&dyn crate::AsyncHttpClient> {
-        Some(self)
-    }
-
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        self.dispatch(request, BodyMode::Buffered, None, &mut NoBodySink)
-    }
-
-    fn execute_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.dispatch(
-            request,
-            BodyMode::Buffered,
-            Some(cancellation),
-            &mut NoBodySink,
-        )
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &HttpRequest,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.dispatch(request, BodyMode::Streaming, None, sink)
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        self.dispatch(request, BodyMode::Streaming, Some(cancellation), sink)
-    }
-}
-
-struct NoBodySink;
-
-impl HttpBodySink for NoBodySink {
-    fn emit(&mut self, _: &[u8]) -> Result<(), HttpClientError> {
-        unreachable!("buffered HTTP request does not emit chunks")
+        Box::pin(self.run(request, cancellation, sink))
     }
 }
 
@@ -552,21 +424,6 @@ fn connection_error(error: &reqwest::Error, route: &OutboundProxyRoute) -> HttpC
     HttpClientError::Transport("request failed".into())
 }
 
-fn runtime() -> Result<&'static tokio::runtime::Runtime, HttpClientError> {
-    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .thread_name("ash-http-io")
-                .build()
-                .map_err(|_| "failed to start HTTP I/O runtime".to_owned())
-        })
-        .as_ref()
-        .map_err(|message| HttpClientError::Transport(message.clone()))
-}
-
 fn method_name(method: HttpMethod) -> reqwest::Method {
     match method {
         HttpMethod::Get => reqwest::Method::GET,
@@ -600,14 +457,6 @@ fn revoked() -> HttpClientError {
 
 fn cancelled() -> HttpClientError {
     HttpClientError::Transport("HTTP request cancelled".into())
-}
-
-fn check_cancellation(cancellation: Option<&CancellationToken>) -> Result<(), HttpClientError> {
-    if cancellation.is_some_and(CancellationToken::is_cancelled) {
-        Err(cancelled())
-    } else {
-        Ok(())
-    }
 }
 
 #[cfg(test)]

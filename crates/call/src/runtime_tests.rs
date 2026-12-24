@@ -1,20 +1,30 @@
 use super::*;
 use ash_http_client::HttpClient;
-use ash_http_client::HttpClientError;
-use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
 use std::sync::Mutex;
 
 type Log = Arc<Mutex<Vec<&'static str>>>;
 struct Authority(crate::CallSnapshot);
 impl HttpClient for Authority {
-    fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        std::thread::sleep(Duration::from_millis(10));
-        Ok(HttpResponse::new(
-            200,
-            vec![],
-            serde_json::to_vec(&self.0).unwrap(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        _: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            Ok(HttpResponse::new(
+                200,
+                vec![],
+                serde_json::to_vec(&self.0).unwrap(),
+            ))
+        })
     }
 }
 struct Room {
@@ -40,13 +50,17 @@ impl Media for Room {
     fn render(&mut self, samples: usize, _: Instant) -> Result<Vec<i16>, Failure> {
         Ok(vec![0; samples])
     }
-    fn mute(&mut self) -> Result<(), Failure> {
-        self.log.lock().unwrap().push("media-muted");
-        Ok(())
+    fn mute(&mut self) -> Operation<'_, ()> {
+        Box::pin(async move {
+            self.log.lock().unwrap().push("media-muted");
+            Ok(())
+        })
     }
-    fn unmute(&mut self) -> Result<(), Failure> {
-        self.log.lock().unwrap().push("media-unmuted");
-        Ok(())
+    fn unmute(&mut self) -> Operation<'_, ()> {
+        Box::pin(async move {
+            self.log.lock().unwrap().push("media-unmuted");
+            Ok(())
+        })
     }
     fn clear_track(&mut self, _: &str) {}
     fn remove_track(&mut self, _: &str) {}
@@ -198,30 +212,42 @@ struct RecoveringAuthority {
     joins: std::sync::atomic::AtomicUsize,
 }
 impl HttpClient for RecoveringAuthority {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        use std::sync::atomic::Ordering;
-        std::thread::sleep(Duration::from_millis(10));
-        let status = self.status.load(Ordering::SeqCst);
-        if status != 200 {
-            return Ok(HttpResponse::new(status, vec![], vec![]));
-        }
-        let body = if request.url().ends_with("/join") {
-            self.joins.fetch_add(1, Ordering::SeqCst);
-            serde_json::json!({
-                "call": self.snapshot,
-                "member": {"id":"owner", "role":"owner"},
-                "microphone": true,
-                "participantId":"owner-device", "serverUrl":"ws://localhost:7880",
-                "participantToken":"test", "expiresAt":u64::MAX
-            })
-        } else {
-            serde_json::to_value(&self.snapshot).unwrap()
-        };
-        Ok(HttpResponse::new(
-            200,
-            vec![],
-            serde_json::to_vec(&body).unwrap(),
-        ))
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_http_client::HttpClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            use std::sync::atomic::Ordering;
+            std::thread::sleep(Duration::from_millis(10));
+            let status = self.status.load(Ordering::SeqCst);
+            if status != 200 {
+                return Ok(HttpResponse::new(status, vec![], vec![]));
+            }
+            let body = if request.url().ends_with("/join") {
+                self.joins.fetch_add(1, Ordering::SeqCst);
+                serde_json::json!({
+                    "call": self.snapshot,
+                    "member": {"id":"owner", "role":"owner"},
+                    "microphone": true,
+                    "participantId":"owner-device", "serverUrl":"ws://localhost:7880",
+                    "participantToken":"test", "expiresAt":u64::MAX
+                })
+            } else {
+                serde_json::to_value(&self.snapshot).unwrap()
+            };
+            Ok(HttpResponse::new(
+                200,
+                vec![],
+                serde_json::to_vec(&body).unwrap(),
+            ))
+        })
     }
 }
 
@@ -246,11 +272,11 @@ impl Media for RejoiningRoom {
     fn render(&mut self, samples: usize, now: Instant) -> Result<Vec<i16>, Failure> {
         self.inner.render(samples, now)
     }
-    fn mute(&mut self) -> Result<(), Failure> {
-        self.inner.mute()
+    fn mute(&mut self) -> Operation<'_, ()> {
+        Box::pin(async move { self.inner.mute().await })
     }
-    fn unmute(&mut self) -> Result<(), Failure> {
-        self.inner.unmute()
+    fn unmute(&mut self) -> Operation<'_, ()> {
+        Box::pin(async move { self.inner.unmute().await })
     }
     fn clear_track(&mut self, _: &str) {
         self.inner.log.lock().unwrap().push("track-cleared");

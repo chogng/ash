@@ -16,32 +16,36 @@ use std::collections::BTreeMap;
 
 impl<T: JsonRpcTransport> AppServerClient<T> {
     /// Exports authorized history and optional evidence through the shared Trace domain contract.
-    pub fn export_session_trace(
+    pub async fn export_session_trace(
         &mut self,
         session_id: &SessionId,
     ) -> Result<RolloutTrace, ClientError> {
-        ash_rollout_trace::export_session_trace(self, session_id).map_err(|error| match error {
-            TraceExportError::Source(error) => error,
-            TraceExportError::CaptureChanged => {
-                ClientError::Protocol("diagnostic capture identity changed".into())
-            }
-        })
+        ash_rollout_trace::export_session_trace(self, session_id)
+            .await
+            .map_err(|error| match error {
+                TraceExportError::Source(error) => error,
+                TraceExportError::CaptureChanged => {
+                    ClientError::Protocol("diagnostic capture identity changed".into())
+                }
+            })
     }
 }
 
 impl<T: JsonRpcTransport> TraceExportSource for AppServerClient<T> {
     type Error = ClientError;
 
-    fn trace_page(
+    async fn trace_page(
         &mut self,
         session_id: &SessionId,
         after: BTreeMap<ThreadId, u64>,
     ) -> Result<TracePage, ClientError> {
-        let page = self.read_session_trace(SessionTraceReadParams {
-            session_id: session_id.clone(),
-            after: after.clone(),
-            limit: 500,
-        })?;
+        let page = self
+            .read_session_trace(SessionTraceReadParams {
+                session_id: session_id.clone(),
+                after: after.clone(),
+                limit: 500,
+            })
+            .await?;
         let trace: RolloutTrace = serde_json::from_value(page.trace)
             .map_err(|error| ClientError::Protocol(error.to_string()))?;
         if trace.session_id != *session_id
@@ -66,16 +70,18 @@ impl<T: JsonRpcTransport> TraceExportSource for AppServerClient<T> {
         })
     }
 
-    fn diagnostic_page(
+    async fn diagnostic_page(
         &mut self,
         session_id: &SessionId,
         after: u64,
     ) -> Result<DiagnosticPage, ClientError> {
-        let page = self.read_trace_diagnostics(SessionTraceDiagnosticsReadParams {
-            session_id: session_id.clone(),
-            after,
-            limit: 500,
-        })?;
+        let page = self
+            .read_trace_diagnostics(SessionTraceDiagnosticsReadParams {
+                session_id: session_id.clone(),
+                after,
+                limit: 500,
+            })
+            .await?;
         if page.cursor < after || (page.has_more && page.cursor == after) {
             return Err(ClientError::Protocol(
                 "invalid diagnostic page cursor".into(),
@@ -89,7 +95,7 @@ impl<T: JsonRpcTransport> TraceExportSource for AppServerClient<T> {
         })
     }
 
-    fn payload(
+    async fn payload(
         &mut self,
         session_id: &SessionId,
         capture_id: &str,
@@ -100,6 +106,7 @@ impl<T: JsonRpcTransport> TraceExportSource for AppServerClient<T> {
             capture_id: capture_id.into(),
             payload_id: payload_id.into(),
         })
+        .await
         .map(|result| result.payload)
     }
 }

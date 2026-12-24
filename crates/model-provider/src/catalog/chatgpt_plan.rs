@@ -77,10 +77,7 @@ impl ModelCatalogSource for PlanCatalogSource {
             let token = cancellation.token();
             let cancel_on_drop = cancellation.cancel_on_drop();
             let result = async move {
-                let resolver = auth.clone();
-                let target = tokio::task::spawn_blocking(move || resolver.api_target())
-                    .await
-                    .map_err(|_| catalog_error(CatalogSourceErrorKind::Transient))?
+                let target = auth.api_target().await
                     .map_err(|_| catalog_error(CatalogSourceErrorKind::Authentication))?;
                 if !matches!(target.binding().identity(), RequestIdentity::Account { account_id: current, .. } if current == &account_id) {
                     return Err(catalog_error(CatalogSourceErrorKind::Authentication));

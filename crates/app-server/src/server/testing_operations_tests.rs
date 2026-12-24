@@ -19,8 +19,8 @@ use super::ConnectionState;
 #[path = "../../../../test/fixtures/rust_toolchain.rs"]
 mod rust_toolchain;
 
-#[test]
-fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
     let temp = tempfile::tempdir().unwrap();
     #[cfg(all(windows, target_arch = "x86_64"))]
     rust_toolchain::configure(
@@ -44,6 +44,8 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
         ))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state();
     server.environment_runtime.write().unwrap().selected_grant = Some(Grant::for_environment(
         Dir::open_local(temp.path()).unwrap(),
@@ -59,7 +61,8 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
                 connection,
                 "initialize",
                 json!({"clientInfo":{"name":"testing","version":"1"},"capabilities":{}})
-            )["result"]
+            )
+            .await["result"]
                 .is_object()
         );
     }
@@ -69,10 +72,11 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
             &mut owner,
             "testing/discover",
             json!({"operationId":"catalog"})
-        )["result"]
+        )
+        .await["result"]
             .is_null()
     );
-    let catalog = await_complete(&server, &mut owner, "catalog");
+    let catalog = await_complete(&server, &mut owner, "catalog").await;
     assert_eq!(catalog["status"], "completed", "{catalog}");
     assert_eq!(catalog["tests"][0]["name"], "passes");
     let id = catalog["tests"][0]["id"].clone();
@@ -81,7 +85,8 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
         &mut observer,
         "testing/run",
         json!({"operationId":"run","catalogId":"catalog","testIds":[id]}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["data"]["kind"], "TestingNotFound");
     assert!(
         call(
@@ -89,10 +94,11 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
             &mut owner,
             "testing/run",
             json!({"operationId":"run","catalogId":"catalog","testIds":[id]})
-        )["result"]
+        )
+        .await["result"]
             .is_null()
     );
-    let run = await_complete(&server, &mut owner, "run");
+    let run = await_complete(&server, &mut owner, "run").await;
     assert_eq!(run["results"][0]["state"], "passed", "{run}");
     assert_eq!(catalog["tests"][0]["source"]["path"], "src/lib.rs");
     assert_eq!(catalog["tests"][0]["debuggable"], true);
@@ -101,7 +107,8 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
         &mut observer,
         "testing/prepareDebug",
         json!({"operationId":"debug","catalogId":"catalog","testId":id}),
-    );
+    )
+    .await;
     assert_eq!(denied_debug["error"]["data"]["kind"], "TestingNotFound");
     assert!(
         call(
@@ -109,10 +116,11 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
             &mut owner,
             "testing/prepareDebug",
             json!({"operationId":"debug","catalogId":"catalog","testId":id})
-        )["result"]
+        )
+        .await["result"]
             .is_null()
     );
-    let prepared = await_complete(&server, &mut owner, "debug");
+    let prepared = await_complete(&server, &mut owner, "debug").await;
     assert_eq!(prepared["status"], "completed", "{prepared}");
     assert_eq!(prepared["kind"], "debug");
     assert_eq!(prepared["launch"]["testId"], id);
@@ -147,7 +155,8 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
             &mut owner,
             "testing/release",
             json!({"operationId":"run"})
-        )["result"]
+        )
+        .await["result"]
             .is_null()
     );
     assert_eq!(
@@ -156,19 +165,20 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
             &mut owner,
             "testing/read",
             json!({"operationId":"run"})
-        )["error"]["data"]["kind"],
+        )
+        .await["error"]["data"]["kind"],
         "TestingNotFound"
     );
     let owner_id = owner.connection_id;
-    server.close_connection(owner);
+    server.close_connection(owner).await;
     assert!(matches!(
         server.testing.read(owner_id, "catalog"),
         Err(testing::TestingError::NotFound)
     ));
-    server.close_connection(observer);
+    server.close_connection(observer).await;
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut ConnectionState,
     method: &str,
@@ -176,14 +186,19 @@ fn call(
 ) -> Value {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let request_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    serde_json::from_str(&server.handle_json(
-        connection,
-        &json!({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}).to_string(),
-    ))
+    serde_json::from_str(
+        &server
+            .handle_json(
+                connection,
+                &json!({"jsonrpc":"2.0","id":request_id,"method":method,"params":params})
+                    .to_string(),
+            )
+            .await,
+    )
     .unwrap()
 }
 
-fn await_complete(server: &AppServer, connection: &mut ConnectionState, id: &str) -> Value {
+async fn await_complete(server: &AppServer, connection: &mut ConnectionState, id: &str) -> Value {
     let started = Instant::now();
     loop {
         let response = call(
@@ -191,7 +206,8 @@ fn await_complete(server: &AppServer, connection: &mut ConnectionState, id: &str
             connection,
             "testing/read",
             json!({"operationId":id}),
-        );
+        )
+        .await;
         assert!(response["error"].is_null(), "{response}");
         if response["result"]["status"] != "running" {
             return response["result"].clone();

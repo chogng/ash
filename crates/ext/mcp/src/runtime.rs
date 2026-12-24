@@ -1,9 +1,5 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::mpsc;
-use std::thread;
-use std::thread::JoinHandle;
 
 use ash_async_utils::CancellationToken;
 use ash_core::ToolInteractionService;
@@ -47,18 +43,9 @@ enum RuntimeCommand {
         binding: McpToolBinding,
         uri: String,
         cancellation: CancellationToken,
-        response: mpsc::Sender<Result<ash_protocol::ToolOutputArtifact, McpCallError>>,
+        response:
+            tokio::sync::oneshot::Sender<Result<ash_protocol::ToolOutputArtifact, McpCallError>>,
     },
-    Shutdown,
-}
-
-struct RuntimeStartup {
-    definitions: Vec<ToolDefinition>,
-    app_definitions: Vec<ToolDefinition>,
-    app_tools: BTreeMap<ToolName, serde_json::Value>,
-    bindings: BTreeMap<ToolName, McpToolBinding>,
-    activities: BTreeMap<ToolName, serde_json::Value>,
-    status: McpRuntimeStatusSnapshot,
 }
 
 /// Exact MCP route and arguments admitted for one runtime dispatch.
@@ -119,62 +106,115 @@ impl McpPreparedCall {
     }
 }
 
-/// Extension handle for one continuously driven MCP runtime.
-///
-/// The worker owns all live sessions. Tool tasks await their own response
-/// channels while synchronous callers use the same queue through a bridge.
+/// The catalog and the only command sender for one generation of MCP sessions.
+/// Dropping the last owner closes the queue and lets the host task shut down the sessions.
 pub(crate) struct McpRuntimeOwner {
-    commands: Option<tokio::sync::mpsc::Sender<RuntimeCommand>>,
+    commands: tokio::sync::mpsc::Sender<RuntimeCommand>,
     app_definitions: Vec<ToolDefinition>,
     app_tools: BTreeMap<ToolName, serde_json::Value>,
     definitions: Vec<ToolDefinition>,
     bindings: BTreeMap<ToolName, McpToolBinding>,
     activities: BTreeMap<ToolName, serde_json::Value>,
     status: McpRuntimeStatusSnapshot,
-    worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl McpRuntimeOwner {
-    pub(crate) fn start(
+    pub(crate) async fn start(
         definitions: Vec<McpServerDefinition>,
         options: McpRuntimeOptions,
     ) -> Result<Self, McpRuntimeOwnerError> {
-        Self::start_with_factory(definitions, options, Arc::new(RmcpSessionFactory))
+        Self::start_with_factory(definitions, options, Arc::new(RmcpSessionFactory)).await
     }
 
-    pub(crate) fn start_with_factory(
+    pub(crate) async fn start_with_factory(
         definitions: Vec<McpServerDefinition>,
         options: McpRuntimeOptions,
         factory: Arc<dyn McpSessionFactory>,
     ) -> Result<Self, McpRuntimeOwnerError> {
-        let (commands, receiver) = tokio::sync::mpsc::channel(MCP_COMMAND_QUEUE_CAPACITY);
-        let (startup_sender, startup_receiver) = mpsc::channel();
-        let worker = thread::Builder::new()
-            .name("ash-mcp-runtime".into())
-            .spawn(move || run_worker(definitions, options, factory, receiver, startup_sender))
+        let server_metadata = definitions
+            .iter()
+            .map(|definition| {
+                let http_origin = match definition.transport() {
+                    McpServerTransport::Stdio(_) => None,
+                    McpServerTransport::StreamableHttp(server) => {
+                        crate::status::http_origin(server.uri())
+                    }
+                };
+                (
+                    definition.id().clone(),
+                    definition.display_name().to_owned(),
+                    http_origin,
+                )
+            })
+            .collect::<Vec<_>>();
+
+        let mcp = McpRuntime::start_with_factory(definitions, factory, options)
+            .await
             .map_err(|error| McpRuntimeOwnerError(error.to_string()))?;
-        let startup = match startup_receiver.recv() {
-            Ok(Ok(startup)) => startup,
-            Ok(Err(error)) => {
-                let _ = worker.join();
-                return Err(McpRuntimeOwnerError(error));
-            }
-            Err(_) => {
-                let _ = worker.join();
-                return Err(McpRuntimeOwnerError(
-                    "MCP runtime worker stopped during startup".into(),
-                ));
+        let definitions = match mcp.catalog().model_definitions() {
+            Ok(definitions) => definitions,
+            Err(error) => {
+                let _ = mcp.shutdown().await;
+                return Err(McpRuntimeOwnerError(error.to_string()));
             }
         };
+        let app_definitions = match mcp.catalog().app_definitions() {
+            Ok(definitions) => definitions,
+            Err(error) => {
+                let _ = mcp.shutdown().await;
+                return Err(McpRuntimeOwnerError(error.to_string()));
+            }
+        };
+        let app_tools = mcp
+            .catalog()
+            .tools()
+            .iter()
+            .filter(|tool| {
+                app_definitions
+                    .iter()
+                    .any(|definition| &definition.name == tool.binding().exposed_name())
+            })
+            .map(|tool| {
+                (
+                    tool.binding().exposed_name().clone(),
+                    tool.app_definition().clone(),
+                )
+            })
+            .collect();
+        let bindings = mcp
+            .catalog()
+            .tools()
+            .iter()
+            .map(|tool| {
+                (
+                    tool.binding().exposed_name().clone(),
+                    tool.binding().clone(),
+                )
+            })
+            .collect();
+        let activities = mcp
+            .catalog()
+            .tools()
+            .iter()
+            .filter_map(|tool| {
+                tool.app_definition()
+                    .get("_meta")
+                    .and_then(|meta| meta.get("ash/activity"))
+                    .map(|value| (tool.binding().exposed_name().clone(), value.clone()))
+            })
+            .collect();
+        let status = runtime_status(&mcp, &server_metadata);
+
+        let (commands, receiver) = tokio::sync::mpsc::channel(MCP_COMMAND_QUEUE_CAPACITY);
+        tokio::spawn(run_worker(mcp, receiver));
         Ok(Self {
-            commands: Some(commands),
-            definitions: startup.definitions,
-            app_definitions: startup.app_definitions,
-            app_tools: startup.app_tools,
-            bindings: startup.bindings,
-            activities: startup.activities,
-            status: startup.status,
-            worker: Mutex::new(Some(worker)),
+            commands,
+            definitions,
+            app_definitions,
+            app_tools,
+            bindings,
+            activities,
+            status,
         })
     }
 
@@ -324,16 +364,14 @@ impl McpRuntimeOwner {
         })
     }
 
-    pub(crate) fn read_resource(
+    pub(crate) async fn read_resource(
         &self,
         binding: McpToolBinding,
         uri: String,
         cancellation: CancellationToken,
     ) -> Result<ash_protocol::ToolOutputArtifact, McpCallError> {
-        let (response, receiver) = mpsc::channel();
+        let (response, receiver) = tokio::sync::oneshot::channel();
         self.commands
-            .as_ref()
-            .ok_or_else(|| McpCallError::NotStarted("MCP runtime is shutting down".into()))?
             .try_send(RuntimeCommand::ReadResource {
                 binding,
                 uri,
@@ -341,26 +379,9 @@ impl McpRuntimeOwner {
                 response,
             })
             .map_err(|error| McpCallError::NotStarted(error.to_string()))?;
-        receiver.recv().map_err(|_| {
+        receiver.await.map_err(|_| {
             McpCallError::InvalidResult("MCP runtime stopped before resource delivery".into())
         })?
-    }
-
-    pub(crate) fn call(
-        &self,
-        prepared: McpPreparedCall,
-        cancellation: CancellationToken,
-        interactions: Option<Arc<dyn ToolInteractionService>>,
-        hook_scope: Option<HookEventScope>,
-    ) -> Result<ToolOutput, McpCallError> {
-        ash_async_utils::block_on(self.call_async(
-            prepared,
-            cancellation,
-            interactions,
-            hook_scope,
-            CallLeases::default(),
-        ))?
-        .0
     }
 
     pub(crate) async fn call_async(
@@ -373,8 +394,6 @@ impl McpRuntimeOwner {
     ) -> Result<(Result<ToolOutput, McpCallError>, CallLeases), McpCallError> {
         let (response, receiver) = tokio::sync::oneshot::channel();
         self.commands
-            .as_ref()
-            .ok_or_else(|| McpCallError::NotStarted("MCP runtime is shutting down".into()))?
             .try_send(RuntimeCommand::Call {
                 prepared: Box::new(prepared),
                 cancellation,
@@ -399,160 +418,58 @@ impl McpRuntimeOwner {
     }
 }
 
-impl Drop for McpRuntimeOwner {
-    fn drop(&mut self) {
-        if let Some(commands) = self.commands.take() {
-            let _ = commands.try_send(RuntimeCommand::Shutdown);
-            drop(commands);
-        }
-        if let Ok(worker) = self.worker.get_mut()
-            && let Some(worker) = worker.take()
-        {
-            let _ = worker.join();
+async fn run_worker(mcp: McpRuntime, mut commands: tokio::sync::mpsc::Receiver<RuntimeCommand>) {
+    let mcp = Arc::new(mcp);
+    let mut calls = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            command = commands.recv() => {
+                match command {
+                    Some(RuntimeCommand::Call {
+                        prepared,
+                        cancellation,
+                        interactions,
+                        hook_scope,
+                        leases,
+                        response,
+                    }) => {
+                        let mcp = Arc::clone(&mcp);
+                        calls.spawn(async move {
+                            let call = mcp.call_tool_with_meta(
+                                prepared.binding(),
+                                prepared.arguments.clone(),
+                                prepared.meta.clone(),
+                                &cancellation,
+                            );
+                            let result = match interactions {
+                                Some(interactions) => {
+                                    crate::updates::with_active_tool_interactions(
+                                        interactions,
+                                        hook_scope,
+                                        call,
+                                    )
+                                    .await
+                                }
+                                None => call.await,
+                            };
+                            let _ = response.send((result, leases));
+                        });
+                    }
+                    Some(RuntimeCommand::ReadResource { binding, uri, cancellation, response }) => {
+                        let mcp = Arc::clone(&mcp);
+                        calls.spawn(async move { let _ = response.send(mcp.read_resource(&binding, uri, &cancellation).await); });
+                    }
+                    None => break,
+                }
+            }
+            Some(_) = calls.join_next(), if !calls.is_empty() => {}
         }
     }
-}
-
-fn run_worker(
-    definitions: Vec<McpServerDefinition>,
-    options: McpRuntimeOptions,
-    factory: Arc<dyn McpSessionFactory>,
-    mut commands: tokio::sync::mpsc::Receiver<RuntimeCommand>,
-    startup: mpsc::Sender<Result<RuntimeStartup, String>>,
-) {
-    let server_metadata = definitions
-        .iter()
-        .map(|definition| {
-            let http_origin = match definition.transport() {
-                McpServerTransport::Stdio(_) => None,
-                McpServerTransport::StreamableHttp(server) => {
-                    crate::status::http_origin(server.uri())
-                }
-            };
-            (
-                definition.id().clone(),
-                definition.display_name().to_owned(),
-                http_origin,
-            )
-        })
-        .collect::<Vec<_>>();
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            let _ = startup.send(Err(error.to_string()));
-            return;
-        }
-    };
-    runtime.block_on(async move {
-        let mcp = match McpRuntime::start_with_factory(definitions, factory, options).await {
-            Ok(runtime) => runtime,
-            Err(error) => {
-                let _ = startup.send(Err(error.to_string()));
-                return;
-            }
-        };
-        let definitions = match mcp.catalog().model_definitions() {
-            Ok(definitions) => definitions,
-            Err(error) => {
-                let _ = mcp.shutdown().await;
-                let _ = startup.send(Err(error.to_string()));
-                return;
-            }
-        };
-        let app_definitions = match mcp.catalog().app_definitions() {
-            Ok(definitions) => definitions,
-            Err(error) => { let _ = mcp.shutdown().await; let _ = startup.send(Err(error.to_string())); return; }
-        };
-        let app_tools = mcp.catalog().tools().iter()
-            .filter(|tool| app_definitions.iter().any(|definition| &definition.name == tool.binding().exposed_name()))
-            .map(|tool| (tool.binding().exposed_name().clone(), tool.app_definition().clone()))
-            .collect();
-        let bindings = mcp
-            .catalog()
-            .tools()
-            .iter()
-            .map(|tool| {
-                (
-                    tool.binding().exposed_name().clone(),
-                    tool.binding().clone(),
-                )
-            })
-            .collect();
-        let activities = mcp.catalog().tools().iter().filter_map(|tool| {
-            tool.app_definition().get("_meta").and_then(|meta| meta.get("ash/activity"))
-                .map(|value| (tool.binding().exposed_name().clone(), value.clone()))
-        }).collect();
-        let status = runtime_status(&mcp, &server_metadata);
-        if startup
-            .send(Ok(RuntimeStartup {
-                definitions,
-                app_definitions,
-                app_tools,
-                bindings,
-                activities,
-                status,
-            }))
-            .is_err()
-        {
-            let _ = mcp.shutdown().await;
-            return;
-        }
-
-        let mcp = Arc::new(mcp);
-        let mut calls = tokio::task::JoinSet::new();
-        loop {
-            tokio::select! {
-                command = commands.recv() => {
-                    match command {
-                        Some(RuntimeCommand::Call {
-                            prepared,
-                            cancellation,
-                            interactions,
-                            hook_scope,
-                            leases,
-                            response,
-                        }) => {
-                            let mcp = Arc::clone(&mcp);
-                            calls.spawn(async move {
-                                let call = mcp.call_tool_with_meta(
-                                    prepared.binding(),
-                                    prepared.arguments.clone(),
-                                    prepared.meta.clone(),
-                                    &cancellation,
-                                );
-                                let result = match interactions {
-                                    Some(interactions) => {
-                                        crate::updates::with_active_tool_interactions(
-                                            interactions,
-                                            hook_scope,
-                                            call,
-                                        )
-                                        .await
-                                    }
-                                    None => call.await,
-                                };
-                                let _ = response.send((result, leases));
-                            });
-                        }
-                        Some(RuntimeCommand::ReadResource { binding, uri, cancellation, response }) => {
-                            let mcp = Arc::clone(&mcp);
-                            calls.spawn(async move { let _ = response.send(mcp.read_resource(&binding, uri, &cancellation).await); });
-                        }
-                        Some(RuntimeCommand::Shutdown) | None => break,
-                    }
-                }
-                Some(_) = calls.join_next(), if !calls.is_empty() => {}
-            }
-        }
-        calls.abort_all();
-        while calls.join_next().await.is_some() {}
-        if let Ok(mcp) = Arc::try_unwrap(mcp) {
-            let _ = mcp.shutdown().await;
-        }
-    });
+    calls.abort_all();
+    while calls.join_next().await.is_some() {}
+    if let Ok(mcp) = Arc::try_unwrap(mcp) {
+        let _ = mcp.shutdown().await;
+    }
 }
 
 fn runtime_status(

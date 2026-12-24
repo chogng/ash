@@ -231,7 +231,7 @@ impl ApplyPatchTool {
         let authorizations = invocation.context().directory_authorizations();
         // Standalone product hosts retain their own directory boundary; Agent hosts supply proofs.
         if authorizations.is_empty() {
-            return Ok(PatchEditor::Standalone(editor));
+            return Ok(PatchEditor(editor));
         }
         let authorization = authorizations
             .iter()
@@ -239,7 +239,7 @@ impl ApplyPatchTool {
                 proof.dir() == dir && proof.permission() == ash_file_access::Permission::WriteFiles
             })
             .ok_or_else(|| "patch directory has no exact WriteFiles authorization".to_owned())?;
-        Ok(PatchEditor::Authorized(Arc::new(
+        Ok(PatchEditor(Arc::new(
             ash_file_system::AuthorizedTextDocuments::new(authorization.clone(), editor, []),
         )))
     }
@@ -359,10 +359,7 @@ impl ApplyPatchTool {
     }
 }
 
-enum PatchEditor {
-    Authorized(Arc<ash_file_system::AuthorizedTextDocuments>),
-    Standalone(Arc<dyn TextDocumentEditor>),
-}
+struct PatchEditor(Arc<dyn TextDocumentEditor>);
 impl PatchEditor {
     async fn read(
         &self,
@@ -377,16 +374,11 @@ impl PatchEditor {
             blocking::unblock(move || dir.resolve_existing(&path)).await
         }
         .map_err(|e| e.to_string())?;
-        match self {
-            PatchEditor::Authorized(owner) => owner.read_async(&absolute, cancellation).await,
-            PatchEditor::Standalone(owner) => {
-                let owner = owner.clone();
-                let token = cancellation.clone();
-                blocking::unblock(move || owner.read(&absolute, &token)).await
-            }
-        }
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("file not found: {}", path.display()))
+        self.0
+            .read(&absolute, cancellation)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("file not found: {}", path.display()))
     }
     async fn apply(
         &self,
@@ -394,16 +386,7 @@ impl PatchEditor {
         invocation: &ToolInvocation,
     ) -> Result<(), TextDocumentError> {
         let cancellation = invocation.context().cancellation();
-        match self {
-            PatchEditor::Authorized(owner) => {
-                owner.clone().apply_async(changes, cancellation).await
-            }
-            PatchEditor::Standalone(owner) => {
-                let owner = owner.clone();
-                let token = cancellation.clone();
-                blocking::unblock(move || owner.apply(changes, &token)).await
-            }
-        }
+        self.0.apply(changes, cancellation).await
     }
 }
 struct PatchSnapshots<'a> {
@@ -413,10 +396,7 @@ struct PatchSnapshots<'a> {
 impl Drop for PatchSnapshots<'_> {
     fn drop(&mut self) {
         let ids = std::mem::take(&mut self.ids);
-        match self.editor {
-            PatchEditor::Authorized(owner) => owner.release(ids),
-            PatchEditor::Standalone(owner) => owner.release(ids),
-        }
+        self.editor.0.release(ids);
     }
 }
 

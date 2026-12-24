@@ -51,7 +51,9 @@ struct ThreadDirHookBinding {
     process: Option<Arc<dyn HookProcessExecutor>>,
 }
 
-type WorkspaceGrantResolver = dyn Fn(&SessionId, Option<&ThreadId>) -> Option<Grant> + Send + Sync;
+type WorkspaceGrantFuture<'a> = std::pin::Pin<Box<dyn Future<Output = Option<Grant>> + Send + 'a>>;
+type WorkspaceGrantResolver =
+    dyn for<'a> Fn(&'a SessionId, Option<&'a ThreadId>) -> WorkspaceGrantFuture<'a> + Send + Sync;
 
 /// Shared host runtime for declarative Hooks.
 ///
@@ -74,7 +76,7 @@ pub struct DeclarativeHookRuntime {
 impl DeclarativeHookRuntime {
     /// Runs a host-configured process Hook under the same action policy and directory sandbox.
     /// Output stays bounded; cancellation and timeout terminate the owned process tree.
-    pub fn execute_process(
+    pub async fn execute_process(
         &self,
         hook: &ash_config::HookConfig,
         dir: Dir,
@@ -86,8 +88,11 @@ impl DeclarativeHookRuntime {
                 "Workflow Hook timeout must be positive".into(),
             ));
         }
-        let authority = execution_authority(hook, &dir, None, self.policy.as_ref(), cancellation)?;
-        LocalHookProcessExecutor::execute_process(dir, hook, authority, timeout, cancellation)
+        let authority =
+            execution_authority(hook, &dir, None, self.policy.as_ref(), cancellation).await?;
+        core_api::run_sync_callback(|| {
+            LocalHookProcessExecutor::execute_process(dir, hook, authority, timeout, cancellation)
+        })
     }
 
     /// Creates an unbound runtime from an initial declaration snapshot and host policy.
@@ -160,7 +165,10 @@ impl DeclarativeHookRuntime {
     /// Resolves the host workspace only when a built-in has no attached or managed directory.
     pub fn with_workspace_grant_resolver(
         mut self,
-        resolve: impl Fn(&SessionId, Option<&ThreadId>) -> Option<Grant> + Send + Sync + 'static,
+        resolve: impl for<'a> Fn(&'a SessionId, Option<&'a ThreadId>) -> WorkspaceGrantFuture<'a>
+        + Send
+        + Sync
+        + 'static,
     ) -> Self {
         self.workspace_grant = Some(Arc::new(resolve));
         self
@@ -381,7 +389,7 @@ impl DeclarativeHookRuntime {
             );
     }
 
-    fn run_event(
+    async fn run_event(
         &self,
         invocation: &HookInvocation<'_>,
         cancellation: &CancellationToken,
@@ -406,13 +414,15 @@ impl DeclarativeHookRuntime {
                 .clone()
         });
         if let Some(process) = process {
-            let decision = self.run_hooks(
-                &config,
-                config.hooks.values(),
-                process.as_ref(),
-                invocation,
-                cancellation,
-            )?;
+            let decision = self
+                .run_hooks(
+                    &config,
+                    config.hooks.values(),
+                    process.as_ref(),
+                    invocation,
+                    cancellation,
+                )
+                .await?;
             if matches!(decision, HookDecision::Deny { .. }) {
                 return Ok(decision);
             }
@@ -442,7 +452,8 @@ impl DeclarativeHookRuntime {
                 process.as_ref(),
                 invocation,
                 cancellation,
-            )?;
+            )
+            .await?;
         }
         if let Some(session_id) = invocation.session_id() {
             // The process checks its lease at launch. Keep the cache unlocked while running Hooks
@@ -458,10 +469,11 @@ impl DeclarativeHookRuntime {
                 && builtin_thread_process.is_none()
                 && bindings.is_empty()
                 && let Some(resolve) = &self.workspace_grant
-                && let Some(grant) = resolve(session_id, invocation.thread_id())
+                && let Some(grant) = resolve(session_id, invocation.thread_id()).await
                 && let Ok(process) = LocalHookProcessExecutor::for_grant(&grant)
             {
-                self.run_hooks(&config, builtins.iter(), &process, invocation, cancellation)?;
+                self.run_hooks(&config, builtins.iter(), &process, invocation, cancellation)
+                    .await?;
             }
             for binding in bindings {
                 if !binding.process.is_authorized() {
@@ -474,15 +486,18 @@ impl DeclarativeHookRuntime {
                         &binding.process,
                         invocation,
                         cancellation,
-                    )?;
+                    )
+                    .await?;
                 }
-                let decision = self.run_hooks(
-                    &binding.config,
-                    binding.config.hooks.values(),
-                    &binding.process,
-                    invocation,
-                    cancellation,
-                )?;
+                let decision = self
+                    .run_hooks(
+                        &binding.config,
+                        binding.config.hooks.values(),
+                        &binding.process,
+                        invocation,
+                        cancellation,
+                    )
+                    .await?;
                 if matches!(decision, HookDecision::Deny { .. }) {
                     return Ok(decision);
                 }
@@ -491,7 +506,7 @@ impl DeclarativeHookRuntime {
         Ok(HookDecision::Continue)
     }
 
-    fn run_hooks<'a>(
+    async fn run_hooks<'a>(
         &self,
         config: &HooksConfig,
         hooks: impl Iterator<Item = &'a HookConfig>,
@@ -525,12 +540,13 @@ impl DeclarativeHookRuntime {
                 stdout_truncated: false,
                 stderr_truncated: false,
             };
-            let result = (|| {
-                if let Some(observer) = &run_observer {
-                    observer.updated(&scope, &started.record, None)?;
+            let mut completion = None;
+            let result = async {
+                if let Some(observer) = run_observer {
+                    completion = observer.start(scope, started.record.clone()).await?;
                 }
                 let environment = crate::process::recipe_environment(hook);
-                let (resolved, _lease) = self.resolve_action(hook)?;
+                let (resolved, _lease) = core_api::run_sync_callback(|| self.resolve_action(hook))?;
                 let hook = resolved.as_ref();
                 let HookAction::Process { program, args } = &hook.action else {
                     return Err(CoreError::InvalidInput("unresolved Hook action".into()));
@@ -543,7 +559,8 @@ impl DeclarativeHookRuntime {
                     process.sandbox_scope(),
                     self.policy.as_ref(),
                     cancellation,
-                )?;
+                )
+                .await?;
                 let input = if builtin {
                     Vec::new()
                 } else {
@@ -571,19 +588,23 @@ impl DeclarativeHookRuntime {
                     }
                     _ => None,
                 };
+                let _execution = if let Some(event) = &event {
+                    observer.will_execute(event).await?
+                } else {
+                    None
+                };
+                let result = core_api::run_sync_callback(|| {
+                    process.execute(
+                        hook,
+                        input,
+                        environment,
+                        authority,
+                        cancellation,
+                        &mut evidence,
+                    )
+                });
                 if let Some(event) = &event {
-                    observer.will_execute(event)?;
-                }
-                let result = process.execute(
-                    hook,
-                    input,
-                    environment,
-                    authority,
-                    cancellation,
-                    &mut evidence,
-                );
-                if let Some(event) = &event {
-                    observer.did_finish(event);
+                    observer.did_finish(event).await;
                 }
                 let decision = result?;
                 if matches!(
@@ -593,10 +614,11 @@ impl DeclarativeHookRuntime {
                     require_observational_result(decision.clone(), "observational")?;
                 }
                 Ok(decision)
-            })();
+            }
+            .await;
             let completed = self.runs.finish(started, &result);
-            if let Some(observer) = &run_observer {
-                observer.updated(&scope, &completed, Some(&evidence))?;
+            if let Some(completion) = completion {
+                completion.finish(completed, evidence).await?;
             }
             let decision = match result {
                 // Built-ins report their own failure without suppressing other observations.
@@ -641,6 +663,7 @@ fn is_enabled(config: &HooksConfig, hook: &ash_config::HookConfig) -> bool {
     hook.enablement == HookEnablement::Enabled && !config.paused_events.contains(&hook.event)
 }
 
+#[async_trait::async_trait]
 impl HookService for DeclarativeHookRuntime {
     fn has_enabled_event(&self, event: ash_protocol::HookEvent) -> bool {
         let config = self
@@ -677,46 +700,54 @@ impl HookService for DeclarativeHookRuntime {
             })
     }
 
-    fn event(
+    async fn event(
         &self,
         request: &HookEventRequest,
         cancellation: &CancellationToken,
     ) -> Result<HookEventDecision, CoreError> {
-        match self.run_event(&HookInvocation::Event(request), cancellation)? {
+        match self
+            .run_event(&HookInvocation::Event(request), cancellation)
+            .await?
+        {
             HookDecision::Continue => Ok(HookEventDecision::Continue),
             HookDecision::Deny { reason } => Ok(HookEventDecision::Deny { reason }),
         }
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         request: &BeforeToolHookRequest,
         cancellation: &CancellationToken,
     ) -> Result<BeforeToolHookDecision, CoreError> {
-        match self.run_event(&HookInvocation::BeforeTool(request), cancellation)? {
+        match self
+            .run_event(&HookInvocation::BeforeTool(request), cancellation)
+            .await?
+        {
             HookDecision::Continue => Ok(BeforeToolHookDecision::Continue),
             HookDecision::Deny { reason } => Ok(BeforeToolHookDecision::Deny { reason }),
         }
     }
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         request: &AfterToolHookRequest,
         cancellation: &CancellationToken,
     ) -> Result<(), CoreError> {
         require_observational_result(
-            self.run_event(&HookInvocation::AfterTool(request), cancellation)?,
+            self.run_event(&HookInvocation::AfterTool(request), cancellation)
+                .await?,
             "afterTool",
         )
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         request: &TurnCompletedHookRequest,
         cancellation: &CancellationToken,
     ) -> Result<(), CoreError> {
         require_observational_result(
-            self.run_event(&HookInvocation::TurnCompleted(request), cancellation)?,
+            self.run_event(&HookInvocation::TurnCompleted(request), cancellation)
+                .await?,
             "turnCompleted",
         )
     }

@@ -14,9 +14,10 @@ default = []
 cloud = ["dep:model-provider", "dep:model-provider-info", "dep:protocol", "dep:websocket-client"]
 
 [dependencies]
+async-trait.workspace = true
 model-provider = { package = "ash-model-provider", path = "../model-provider", optional = true }
 model-provider-info = { workspace = true, optional = true }
-async-utils = { package = "ash-async-utils", path = "../async-utils" }
+async-utils = { package = "ash-async-utils", path = "../async-utils", features = ["runtime"] }
 protocol = { package = "ash-protocol", path = "../protocol", optional = true }
 websocket-client = { package = "ash-websocket-client", path = "../websocket-client", optional = true }
 voice-host = { package = "ash-voice-host", path = "../voice-host" }
@@ -29,6 +30,7 @@ serde.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 sherpa-onnx.workspace = true
 tempfile = { workspace = true }
 

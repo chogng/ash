@@ -154,11 +154,16 @@ impl CodeModeBrokerInner {
             .await?;
         let item_id = recorded.item.item_id().clone();
         let path = cell_call.path.as_ref().map(CriticalPath::fork_tool);
-        let scheduler = ToolScheduler::new(Arc::clone(&self.threads), tools, policy)
-            .with_nested_path(path.clone())
-            .with_thread_updates(Arc::clone(&updates))
-            .with_hooks(hooks)
-            .with_execution_observer(observer);
+        let scheduler = ToolScheduler::new(
+            self.executor.clone(),
+            Arc::clone(&self.threads),
+            tools,
+            policy,
+        )
+        .with_nested_path(path.clone())
+        .with_thread_updates(Arc::clone(&updates))
+        .with_hooks(hooks)
+        .with_execution_observer(observer);
 
         let result = async {
             loop {
@@ -176,7 +181,7 @@ impl CodeModeBrokerInner {
                     .await?
                 {
                     published_sequence = update.durable_sequence;
-                    updates.publish(update);
+                    updates.publish_committed(update).await;
                 }
                 let progress = progress?;
                 let snapshot = self.threads.read_thread(&thread_id).await?;

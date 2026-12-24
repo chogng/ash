@@ -42,7 +42,7 @@ struct Transport {
     requests: Arc<Mutex<Vec<Value>>>,
 }
 impl JsonRpcTransport for Transport {
-    fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
+    async fn round_trip(&mut self, request: &str) -> Result<String, ClientError> {
         let request: Value = serde_json::from_str(request).unwrap();
         let id = request["id"].clone();
         self.requests.lock().unwrap().push(request);
@@ -148,7 +148,7 @@ fn initialized(supports_filters: bool) -> Value {
     })
     .unwrap()
 }
-fn initialize(client: &mut AppServerClient<Transport>) {
+async fn initialize(client: &mut AppServerClient<Transport>) {
     client
         .initialize(InitializeParams {
             client_info: ClientInfo {
@@ -157,11 +157,12 @@ fn initialize(client: &mut AppServerClient<Transport>) {
             },
             capabilities: Default::default(),
         })
+        .await
         .unwrap();
 }
 
-#[test]
-fn extension_packages_slash_commands_open_panels_without_creating_a_conversation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_slash_commands_open_panels_without_creating_a_conversation() {
     let (mut client, requests) = client([
         initialized(true),
         json!({"instanceId":"test","generation":1,"packages":[]}),
@@ -170,7 +171,7 @@ fn extension_packages_slash_commands_open_panels_without_creating_a_conversation
         serde_json::to_value(crate::test_support::empty_config_snapshot()).unwrap(),
         json!({"servers":[]}),
     ]);
-    initialize(&mut client);
+    initialize(&mut client).await;
     let mut app = App::new();
     for (command, argument, loading_title, title) in [
         (
@@ -206,6 +207,7 @@ fn extension_packages_slash_commands_open_panels_without_creating_a_conversation
             std::path::Path::new("/workspace"),
             invocation,
         )
+        .await
         .unwrap();
         assert!(output.conversation.is_none());
         for event in output.events {
@@ -232,15 +234,16 @@ fn extension_packages_slash_commands_open_panels_without_creating_a_conversation
     assert_eq!(requests[2]["params"]["capabilityKind"], Value::Null);
 }
 
-#[test]
-fn extension_packages_search_uses_exact_capability_and_language_filters_and_gates_old_servers() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_search_uses_exact_capability_and_language_filters_and_gates_old_servers()
+ {
     for supported in [true, false] {
         let (mut client, requests) = client([
             initialized(supported),
             json!({"instanceId":"test","generation":1,"packages":[]}),
             json!({"packages":[]}),
         ]);
-        initialize(&mut client);
+        initialize(&mut client).await;
         let mut app = App::new();
         app.update(lsp::Event(lsp_page()));
         focus(&mut app, "find");
@@ -249,7 +252,9 @@ fn extension_packages_search_uses_exact_capability_and_language_filters_and_gate
         let Some(AppCommand::Extensions(command)) = app.handle_key(key(KeyCode::Enter)) else {
             panic!("expected Extensions search");
         };
-        let event = extension_packages::execute(&mut client, command).unwrap();
+        let event = extension_packages::execute(&mut client, command)
+            .await
+            .unwrap();
         app.update(event);
         let requests = requests.lock().unwrap();
         assert_eq!(requests.len(), if supported { 3 } else { 2 });
@@ -303,8 +308,8 @@ fn extension_packages_review_requires_confirmation_and_installs_the_reviewed_ver
     );
 }
 
-#[test]
-fn extension_packages_category_groups_packages_and_keeps_shortcuts_out_of_search_input() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_category_groups_packages_and_keeps_shortcuts_out_of_search_input() {
     let (mut client, requests) = client([
         initialized(true),
         json!({"instanceId":"test","generation":1,"packages":[package("v1", "1.0.0")]}),
@@ -313,13 +318,14 @@ fn extension_packages_category_groups_packages_and_keeps_shortcuts_out_of_search
             {"id":"guide@ash","version":"2.0.0","packageType":"plugin","displayName":"Guide","description":"Search guide"}
         ]}),
     ]);
-    initialize(&mut client);
+    initialize(&mut client).await;
     let mut app = chinese_app();
     app.update(
         extension_packages::execute(
             &mut client,
             extension_packages::Command::browse(Some(Kind::Skill)),
         )
+        .await
         .unwrap(),
     );
     let requests = requests.lock().unwrap();
@@ -384,8 +390,8 @@ fn extension_packages_category_groups_packages_and_keeps_shortcuts_out_of_search
     assert_eq!(app.list_selection().unwrap().title(), "确认卸载");
 }
 
-#[test]
-fn extension_packages_installed_versions_have_distinct_actions_and_offline_uninstall() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_installed_versions_have_distinct_actions_and_offline_uninstall() {
     let mut app = App::new();
     app.update(extension_packages::Event(
         extension_packages::Page::Installed {
@@ -431,7 +437,11 @@ fn extension_packages_installed_versions_have_distinct_actions_and_offline_unins
         Value::Null,
         json!({"instanceId":"test","generation":2,"packages":[package("v2","2.0.0")]}),
     ]);
-    app.update(extension_packages::execute(&mut client, command).unwrap());
+    app.update(
+        extension_packages::execute(&mut client, command)
+            .await
+            .unwrap(),
+    );
     let requests = requests.lock().unwrap();
     assert_eq!(requests[0]["method"], "extensions/uninstall");
     assert_eq!(
@@ -441,8 +451,8 @@ fn extension_packages_installed_versions_have_distinct_actions_and_offline_unins
     assert_eq!(requests[1]["method"], "extensions/listInstalled");
 }
 
-#[test]
-fn extension_packages_only_refreshes_for_update_review() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_only_refreshes_for_update_review() {
     let (mut client, requests) = client([json!(details()), json!(details())]);
     for installation_id in [None, Some("v1".to_owned())] {
         extension_packages::execute(
@@ -453,6 +463,7 @@ fn extension_packages_only_refreshes_for_update_review() {
                 installation_id,
             },
         )
+        .await
         .unwrap();
     }
     let requests = requests.lock().unwrap();
@@ -460,9 +471,9 @@ fn extension_packages_only_refreshes_for_update_review() {
     assert_eq!(requests[1]["params"]["forceRefresh"], true);
 }
 
-#[test]
-fn extension_packages_update_tracks_the_new_installation_identity_and_pending_removal_is_read_only()
-{
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_update_tracks_the_new_installation_identity_and_pending_removal_is_read_only()
+ {
     let (mut client, requests) = client([
         serde_json::to_value(package("new-v2", "2.0.0")).unwrap(),
         json!({"instanceId":"test","generation":2,"packages":[package("other","1.0.0"),package("new-v2","2.0.0")]}),
@@ -476,6 +487,7 @@ fn extension_packages_update_tracks_the_new_installation_identity_and_pending_re
                 version: "2.0.0".into(),
             },
         )
+        .await
         .unwrap(),
     );
     assert_eq!(
@@ -506,18 +518,19 @@ fn extension_packages_update_tracks_the_new_installation_identity_and_pending_re
     );
 }
 
-#[test]
-fn extension_packages_failed_search_keeps_offline_management_accessible_and_dismissal_rejects_late_reply()
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_failed_search_keeps_offline_management_accessible_and_dismissal_rejects_late_reply()
  {
     let (mut client, _) = client([
         initialized(true),
         json!({"instanceId":"test","generation":1,"packages":[package("v1","1.0.0")]}),
         json!({"error":{"code":-32000,"message":"Catalog offline"}}),
     ]);
-    initialize(&mut client);
+    initialize(&mut client).await;
     let mut app = App::new();
     app.update(
         extension_packages::execute(&mut client, extension_packages::Command::browse(None))
+            .await
             .unwrap(),
     );
     crate::tui_assert_snapshot!(app = &app; "extensions_catalog_offline", screen(&app));
@@ -545,8 +558,8 @@ fn extension_packages_failed_search_keeps_offline_management_accessible_and_dism
     assert!(app.command_panel().is_none());
 }
 
-#[test]
-fn lsp_panel_preserves_revision_and_program_and_keeps_draft_after_conflict() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lsp_panel_preserves_revision_and_program_and_keeps_draft_after_conflict() {
     let mut app = App::new();
     let mut page = lsp_page();
     let configured = page.configured.get_mut("web-lsp").unwrap();
@@ -595,7 +608,10 @@ fn lsp_panel_preserves_revision_and_program_and_keeps_draft_after_conflict() {
     let (mut client, requests) =
         client([json!({"error":{"code":-32000,"message":"Config revision conflict"}})]);
     let generation = app.panels().generation();
-    let error = lsp::execute(&mut client, None, command).err().unwrap();
+    let error = lsp::execute(&mut client, None, command)
+        .await
+        .err()
+        .unwrap();
     app.update_for_panel(generation, crate::thread::Event::FailureReported(error));
     assert_eq!(app.list_selection().unwrap().query(), "/tools/new web-lsp");
     assert_eq!(requests.lock().unwrap()[0]["params"]["expectedRevision"], 7);
@@ -639,8 +655,8 @@ fn extension_packages_and_lsp_panels_render_in_inline_mode() {
     crate::tui_assert_snapshot!(app = &app; "lsp_inline_servers", screen(&app));
 }
 
-#[test]
-fn lsp_writes_backend_configuration_and_restores_defaults_in_the_selected_directory() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lsp_writes_backend_configuration_and_restores_defaults_in_the_selected_directory() {
     let directory = ash_app_server_protocol::protocol::environment::SessionDirSelector {
         session_id: ash_protocol::SessionId::new("session").unwrap(),
         path: std::path::PathBuf::from("/workspace/project"),
@@ -666,6 +682,7 @@ fn lsp_writes_backend_configuration_and_restores_defaults_in_the_selected_direct
             server_id: "web-lsp".into(),
         },
     )
+    .await
     .unwrap();
     let requests = requests.lock().unwrap();
     assert_eq!(
@@ -1055,8 +1072,8 @@ fn plugin_result(enabled: bool) -> PluginListResult {
     }
 }
 
-#[test]
-fn extension_packages_plugins_toggle_exact_package_revision_and_render_disabled_suffix_red() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_plugins_toggle_exact_package_revision_and_render_disabled_suffix_red() {
     for enabled in [false, true] {
         let mut app = chinese_app();
         app.update(extension_packages::Event(
@@ -1094,7 +1111,11 @@ fn extension_packages_plugins_toggle_exact_package_revision_and_render_disabled_
             json!({"revision":8,"activationGeneration":4,"disposition":"updated"}),
             serde_json::to_value(plugin_result(!enabled)).unwrap(),
         ]);
-        app.update(extension_packages::execute(&mut client, command).unwrap());
+        app.update(
+            extension_packages::execute(&mut client, command)
+                .await
+                .unwrap(),
+        );
         let requests = requests.lock().unwrap();
         assert_eq!(
             requests[0]["method"],

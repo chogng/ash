@@ -85,6 +85,22 @@ pub(crate) fn successful_read_paths<'a>(
 }
 
 impl ToolExecutionFacts {
+    #[cfg(feature = "test-support")]
+    pub fn test_turn() -> Self {
+        Self {
+            execution: Some(ToolExecutionIdentity {
+                session_id: ash_protocol::SessionId::new("session").unwrap(),
+                thread_id: ash_protocol::ThreadId::new("thread").unwrap(),
+                turn_id: ash_protocol::TurnId::new("turn").unwrap(),
+                model: None,
+                reasoning_effort: None,
+                policy_revision: "test".into(),
+                tool_profile: None,
+            }),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn for_turn(
         snapshot: &crate::ThreadSnapshot,
         turn_id: &ash_protocol::TurnId,

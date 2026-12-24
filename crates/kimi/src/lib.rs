@@ -8,7 +8,7 @@ use ash_client::OperationClient;
 use ash_client::ResolvedApiTarget;
 use ash_client::RetryPolicy;
 use ash_http_client::HttpHeader;
-use ash_http_client::UreqHttpClient;
+use ash_http_client::ReqwestHttpClient;
 use ash_login::AccountMetadataRefresher;
 use ash_login::AccountRef;
 use ash_login::AccountSnapshot;
@@ -37,7 +37,6 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::Weak;
-use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -139,14 +138,14 @@ pub struct KimiOAuth {
     self_weak: Weak<Self>,
     login_service: Mutex<Weak<LoginService>>,
     active: Mutex<BTreeMap<LoginId, CancellationSource>>,
-    refresh: Mutex<()>,
+    refresh: tokio::sync::Mutex<()>,
     profile: Mutex<Option<(String, u64, Account)>>,
     minimum_poll_interval: Duration,
 }
 
 impl KimiOAuth {
     pub fn production(secrets: Arc<dyn SecretStore>) -> Result<Arc<Self>, KimiError> {
-        let transport = UreqHttpClient::new()
+        let transport = ReqwestHttpClient::with_config(Default::default())
             .map_err(|_| KimiError::new("Kimi HTTPS transport is unavailable"))?;
         Ok(Self::with_client(
             secrets,
@@ -172,7 +171,7 @@ impl KimiOAuth {
             self_weak: self_weak.clone(),
             login_service: Mutex::new(Weak::new()),
             active: Mutex::new(BTreeMap::new()),
-            refresh: Mutex::new(()),
+            refresh: tokio::sync::Mutex::new(()),
             profile: Mutex::new(None),
             minimum_poll_interval,
         })
@@ -196,19 +195,17 @@ impl KimiOAuth {
     }
 
     /// Resolves a fresh bearer target for one Kimi Coding API invocation.
-    pub fn api_target(&self) -> Result<ResolvedApiTarget, KimiError> {
+    pub async fn api_target(&self) -> Result<ResolvedApiTarget, KimiError> {
         self.api_target_with_identity(ash_client::RequestPurpose::Model)
+            .await
             .map(|(target, _, _)| target)
     }
 
-    fn api_target_with_identity(
+    async fn api_target_with_identity(
         &self,
         purpose: ash_client::RequestPurpose,
     ) -> Result<(ResolvedApiTarget, String, u64), KimiError> {
-        let _refresh = self
-            .refresh
-            .lock()
-            .map_err(|_| KimiError::new("Kimi credential refresh state is unavailable"))?;
+        let _refresh = self.refresh.lock().await;
         let mut credential = self.load_credential()?.ok_or_else(|| {
             KimiError::with_kind(KimiErrorKind::Authentication, "Kimi Code is not signed in")
         })?;
@@ -219,7 +216,7 @@ impl KimiOAuth {
                     "Kimi Code sign-in has expired",
                 ));
             }
-            let mut refreshed = self.refresh_token(&credential)?;
+            let mut refreshed = self.refresh_token(&credential).await?;
             if refreshed.refresh_token.is_empty() {
                 refreshed.refresh_token = std::mem::take(&mut credential.refresh_token);
             }
@@ -247,15 +244,16 @@ impl KimiOAuth {
         ))
     }
 
-    pub fn refresh_account(
+    pub async fn refresh_account(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<(), KimiError> {
-        let (target, device_id, revision) = self.api_target_for_account(account_id)?;
+        let (target, device_id, revision) = self.api_target_for_account(account_id).await?;
         let account = backend_client::kimi::Client::new(self.client.as_ref(), &target)
             .map_err(kimi_request_error)?
             .read_account(cancellation)
+            .await
             .map_err(kimi_request_error)?;
         self.credential_at_identity(&device_id, revision)?;
         *self
@@ -266,25 +264,27 @@ impl KimiOAuth {
         Ok(())
     }
 
-    pub fn read_subscription(
+    pub async fn read_subscription(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
     ) -> Result<(backend_client::kimi::Account, backend_client::kimi::Usage), KimiError> {
-        let (target, device_id, revision) = self.api_target_for_account(account_id)?;
+        let (target, device_id, revision) = self.api_target_for_account(account_id).await?;
         let client = backend_client::kimi::Client::new(self.client.as_ref(), &target)
             .map_err(kimi_request_error)?;
         let account = client
             .read_account(cancellation)
+            .await
             .map_err(kimi_request_error)?;
         let usage = client
             .read_usage(cancellation)
+            .await
             .map_err(kimi_request_error)?;
         self.credential_at_identity(&device_id, revision)?;
         Ok((account, usage))
     }
 
-    fn api_target_for_account(
+    async fn api_target_for_account(
         &self,
         account_id: &str,
     ) -> Result<(ResolvedApiTarget, String, u64), KimiError> {
@@ -297,7 +297,9 @@ impl KimiOAuth {
                 "Kimi account changed",
             ));
         }
-        let target = self.api_target_with_identity(ash_client::RequestPurpose::Account)?;
+        let target = self
+            .api_target_with_identity(ash_client::RequestPurpose::Account)
+            .await?;
         // Refresh may race a new sign-in. Validate the identity of the actual request target
         // as well as rejecting stale callers before any token refresh or account request.
         if account_id != Self::account_id(&target.1) {
@@ -341,17 +343,19 @@ impl KimiOAuth {
             .map(|credential| credential.device_id.clone()))
     }
 
-    fn request_device_code(
+    async fn request_device_code(
         &self,
         device_id: &str,
     ) -> Result<DeviceAuthorizationResponse, KimiError> {
         let cancellation = CancellationSource::new();
-        let response = self.post_form(
-            DEVICE_AUTHORIZATION_URL,
-            &[("client_id", CLIENT_ID)],
-            device_id,
-            &cancellation.token(),
-        )?;
+        let response = self
+            .post_form(
+                DEVICE_AUTHORIZATION_URL,
+                &[("client_id", CLIENT_ID)],
+                device_id,
+                &cancellation.token(),
+            )
+            .await?;
         if !response.is_success() {
             return Err(KimiError::new(format!(
                 "Kimi device authorization failed with HTTP {}",
@@ -373,7 +377,7 @@ impl KimiOAuth {
         Ok(response)
     }
 
-    fn poll_for_token(
+    async fn poll_for_token(
         &self,
         device: &DeviceAuthorizationResponse,
         device_id: &str,
@@ -386,20 +390,22 @@ impl KimiOAuth {
                 .min(MAX_POLL_DURATION);
         let deadline = SystemTime::now() + lifetime;
         loop {
-            wait_with_cancellation(interval, cancellation)?;
+            wait_with_cancellation(interval, cancellation).await?;
             if SystemTime::now() >= deadline {
                 return Err(KimiError::new("Kimi device authorization expired"));
             }
-            let response = self.post_form(
-                TOKEN_URL,
-                &[
-                    ("client_id", CLIENT_ID),
-                    ("device_code", device.device_code.as_str()),
-                    ("grant_type", DEVICE_GRANT_TYPE),
-                ],
-                device_id,
-                cancellation,
-            )?;
+            let response = self
+                .post_form(
+                    TOKEN_URL,
+                    &[
+                        ("client_id", CLIENT_ID),
+                        ("device_code", device.device_code.as_str()),
+                        ("grant_type", DEVICE_GRANT_TYPE),
+                    ],
+                    device_id,
+                    cancellation,
+                )
+                .await?;
             if !response.is_success() {
                 return Err(KimiError::new(format!(
                     "Kimi token exchange failed with HTTP {}",
@@ -426,18 +432,23 @@ impl KimiOAuth {
         }
     }
 
-    fn refresh_token(&self, credential: &TokenCredential) -> Result<TokenCredential, KimiError> {
+    async fn refresh_token(
+        &self,
+        credential: &TokenCredential,
+    ) -> Result<TokenCredential, KimiError> {
         let cancellation = CancellationSource::new();
-        let response = self.post_form(
-            TOKEN_URL,
-            &[
-                ("client_id", CLIENT_ID),
-                ("grant_type", "refresh_token"),
-                ("refresh_token", credential.refresh_token.as_str()),
-            ],
-            &credential.device_id,
-            &cancellation.token(),
-        )?;
+        let response = self
+            .post_form(
+                TOKEN_URL,
+                &[
+                    ("client_id", CLIENT_ID),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", credential.refresh_token.as_str()),
+                ],
+                &credential.device_id,
+                &cancellation.token(),
+            )
+            .await?;
         if !response.is_success() {
             return Err(KimiError::new(format!(
                 "Kimi token refresh failed with HTTP {}",
@@ -452,7 +463,7 @@ impl KimiOAuth {
         response.into_credential(credential.device_id.clone(), credential.credential_revision)
     }
 
-    fn post_form(
+    async fn post_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -480,7 +491,8 @@ impl KimiOAuth {
         .map_err(|_| KimiError::new("Kimi OAuth request could not be constructed"))?
         .without_redirects();
         self.client
-            .execute_with_cancellation(&request, cancellation)
+            .execute_async(&request, cancellation, None)
+            .await
             .map_err(|_| KimiError::new("Kimi OAuth service is unavailable"))
     }
 
@@ -605,18 +617,19 @@ impl KimiOAuth {
     }
 }
 
+#[async_trait::async_trait]
 impl InteractiveLoginDriver for KimiOAuth {
     fn provider_id(&self) -> &'static str {
         KIMI_PROVIDER_ID
     }
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError> {
         self.load_credential()
             .map(|credential| credential.map(|credential| self.account_snapshot(&credential)))
             .map_err(login_driver_error)
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
         if request.method != LoginMethod::KimiDeviceCode {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -632,6 +645,7 @@ impl InteractiveLoginDriver for KimiOAuth {
         let device_id = random_device_id().map_err(login_driver_error)?;
         let device = self
             .request_device_code(&device_id)
+            .await
             .map_err(login_driver_error)?;
         let cancellation = CancellationSource::new();
         self.active
@@ -641,11 +655,13 @@ impl InteractiveLoginDriver for KimiOAuth {
         let weak = self.self_weak.clone();
         let login_id = request.login_id.clone();
         let worker_device = device.clone();
-        thread::spawn(move || {
+        tokio::spawn(async move {
             let Some(runtime) = weak.upgrade() else {
                 return;
             };
-            let outcome = runtime.poll_for_token(&worker_device, &device_id, &cancellation.token());
+            let outcome = runtime
+                .poll_for_token(&worker_device, &device_id, &cancellation.token())
+                .await;
             if cancellation.token().is_cancelled() {
                 return;
             }
@@ -682,7 +698,7 @@ impl InteractiveLoginDriver for KimiOAuth {
         })
     }
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError> {
         let source = self
             .active
             .lock()
@@ -695,7 +711,7 @@ impl InteractiveLoginDriver for KimiOAuth {
         Ok(CancelLoginOutcome::Cancelled)
     }
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError> {
         if account.provider != KIMI_PROVIDER_ID {
             return Err(LoginError::new(
                 LoginErrorKind::InvalidInput,
@@ -730,12 +746,13 @@ struct KimiAccountMetadataRefresher {
     reused: Option<Arc<KimiDesktop>>,
 }
 
+#[async_trait::async_trait]
 impl AccountMetadataRefresher for KimiAccountMetadataRefresher {
     fn provider_id(&self) -> &'static str {
         KIMI_PROVIDER_ID
     }
 
-    fn refresh_account(
+    async fn refresh_account(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,
@@ -745,6 +762,7 @@ impl AccountMetadataRefresher for KimiAccountMetadataRefresher {
         }
         self.oauth
             .refresh_account(account_id, cancellation)
+            .await
             .map_err(login_driver_error)
     }
 }
@@ -855,7 +873,7 @@ impl Drop for TokenCredential {
     }
 }
 
-fn wait_with_cancellation(
+async fn wait_with_cancellation(
     duration: Duration,
     cancellation: &CancellationToken,
 ) -> Result<(), KimiError> {
@@ -865,7 +883,7 @@ fn wait_with_cancellation(
             return Err(KimiError::new("Kimi device authorization was cancelled"));
         }
         let slice = remaining.min(CANCELLATION_POLL_INTERVAL);
-        thread::sleep(slice);
+        tokio::time::sleep(slice).await;
         remaining = remaining.saturating_sub(slice);
     }
     cancellation

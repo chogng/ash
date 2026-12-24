@@ -8,7 +8,6 @@ use ash_protocol::ThreadId;
 use ash_protocol::ThreadItem;
 use ash_protocol::ToolCall;
 use ash_protocol::TurnStatus;
-use core_api::CoreError;
 use core_api::ModelService;
 use serde_json::Value;
 use serde_json::json;
@@ -26,57 +25,60 @@ struct ApplicationModel {
     tools: Vec<(&'static str, Value)>,
 }
 impl ModelService for ApplicationModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        self.output
-            .lock()
-            .unwrap()
-            .push(serde_json::to_value(&request.input).unwrap());
-        let names: Vec<_> = request
-            .tools
-            .iter()
-            .map(|tool| tool.name.as_str())
-            .collect();
-        if let Some(scope) = self.scope {
-            assert_eq!(names.len(), scope.len(), "{names:?}");
-            assert!(scope.iter().all(|name| names.contains(name)), "{names:?}");
-        } else {
-            assert!(names.contains(&"create_thread"));
-        }
-        let index = self.calls.fetch_add(1, Ordering::Relaxed);
-        let output = if let Some((name, arguments)) = self.tools.get(index) {
-            if name.starts_with("automation_") {
-                assert!(names.contains(name), "{name} unavailable in {names:?}");
-            }
-            vec![ResponseItem::ToolCall(ToolCall {
-                id: ash_protocol::ToolCallId::new(format!("app-call-{index}")).unwrap(),
-                name: ash_protocol::ToolName::new(*name).unwrap(),
-                arguments: arguments.clone(),
-            })]
-        } else {
-            vec![ResponseItem::Text("done".into())]
-        };
-        Ok(ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: if index < self.tools.len() {
-                StopReason::ToolUse
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            self.output
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(&request.input).unwrap());
+            let names: Vec<_> = request
+                .tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect();
+            if let Some(scope) = self.scope {
+                assert_eq!(names.len(), scope.len(), "{names:?}");
+                assert!(scope.iter().all(|name| names.contains(name)), "{names:?}");
             } else {
-                StopReason::Completed
-            },
+                assert!(names.contains(&"create_thread"));
+            }
+            let index = self.calls.fetch_add(1, Ordering::Relaxed);
+            let output = if let Some((name, arguments)) = self.tools.get(index) {
+                if name.starts_with("automation_") {
+                    assert!(names.contains(name), "{name} unavailable in {names:?}");
+                }
+                vec![ResponseItem::ToolCall(ToolCall {
+                    id: ash_protocol::ToolCallId::new(format!("app-call-{index}")).unwrap(),
+                    name: ash_protocol::ToolName::new(*name).unwrap(),
+                    arguments: arguments.clone(),
+                })]
+            } else {
+                vec![ResponseItem::Text("done".into())]
+            };
+            Ok(ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: if index < self.tools.len() {
+                    StopReason::ToolUse
+                } else {
+                    StopReason::Completed
+                },
+            })
         })
     }
 }
-fn start(server: &AppServer, owner: &mut ConnectionState) -> (String, String) {
-    start_with_scope(server, owner, None, ash_protocol::SessionAccess::Workspace)
+async fn start(server: &AppServer, owner: &mut ConnectionState) -> (String, String) {
+    start_with_scope(server, owner, None, ash_protocol::SessionAccess::Workspace).await
 }
 
-fn start_with_scope(
+async fn start_with_scope(
     server: &AppServer,
     owner: &mut ConnectionState,
     scope: Option<&[&str]>,
@@ -89,12 +91,12 @@ fn start_with_scope(
             "jsonrpc":"2.0","id":2,"method":"session/create",
             "params":{"commandId":"app-test-session","title":"task","access":access,"executionTarget":null}
         }),
-    );
+    ).await;
     let session_id = session["result"]["session"]["sessionId"]
         .as_str()
         .unwrap()
         .to_string();
-    let thread = super::create_thread(server, owner, 3, "app-test-thread", &session_id, 1);
+    let thread = super::create_thread(server, owner, 3, "app-test-thread", &session_id, 1).await;
     let thread_id = thread["result"]["value"]["threadId"]
         .as_str()
         .unwrap()
@@ -107,7 +109,7 @@ fn start_with_scope(
         server,
         owner,
         json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"app-test-turn","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"input":input}}}),
-    );
+    ).await;
     assert!(result.get("error").is_none(), "{result}");
     (session_id, thread_id)
 }
@@ -127,15 +129,18 @@ fn scoped_model(
     })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chat_and_code_models_can_save_and_manage_chat_schedules() {
     for kind in [
         ash_protocol::SessionAccess::Profile,
         ash_protocol::SessionAccess::Workspace,
     ] {
         let root = tempfile::tempdir().unwrap();
-        let store =
-            Arc::new(ash_automation::AutomationStore::open(&root.path().join("state.db")).unwrap());
+        let store = Arc::new(
+            ash_automation::AutomationStore::open(&root.path().join("state.db"))
+                .await
+                .unwrap(),
+        );
         let save = json!({
             "id":"digest","expected_revision":0,"status":"paused",
             "definition":{"title":"Digest","prompt":"Summarize the week","directory":"",
@@ -152,18 +157,19 @@ async fn chat_and_code_models_can_save_and_manage_chat_schedules() {
             ("automation_runs", json!({"id":"digest"})),
         ]);
         let server = super::server_with_model(model)
+            .await
             .with_automation_store(store.clone())
             .into_shared();
         let mut owner = server.connection();
-        super::initialize(&server, &mut owner);
-        let (_, thread) = start_with_scope(&server, &mut owner, None, kind);
+        super::initialize(&server, &mut owner).await;
+        let (_, thread) = start_with_scope(&server, &mut owner, None, kind).await;
         super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed).await;
         let results = automation_results(&server, thread).await;
         assert_eq!(results.len(), 5);
         assert_eq!(results[1]["automations"][0], results[0]);
         assert_eq!(results[3], results[2]);
         assert_eq!(results[4]["runs"], json!([]));
-        let saved = store.get("digest").unwrap().unwrap();
+        let saved = store.get("digest").await.unwrap().unwrap();
         assert_eq!(saved.revision, 2);
         assert_eq!(saved.definition.title, "Weekly digest");
         assert_eq!(
@@ -174,11 +180,14 @@ async fn chat_and_code_models_can_save_and_manage_chat_schedules() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_only_connection_cannot_save_a_chat_schedule_through_the_model() {
     let root = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(ash_automation::AutomationStore::open(&root.path().join("state.db")).unwrap());
+    let store = Arc::new(
+        ash_automation::AutomationStore::open(&root.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
     let model = model(vec![(
         "automation_save",
         json!({
@@ -188,6 +197,7 @@ async fn code_only_connection_cannot_save_a_chat_schedule_through_the_model() {
         }),
     )]);
     let server = super::server_with_model(model)
+        .await
         .with_automation_store(store.clone())
         .into_shared();
     let mut cli = server.connection();
@@ -198,9 +208,10 @@ async fn code_only_connection_cannot_save_a_chat_schedule_through_the_model() {
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"clientInfo":{"name":"ash-cli","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
-    let (_, thread) = start(&server, &mut cli);
+    let (_, thread) = start(&server, &mut cli).await;
     super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed).await;
     let snapshot = server
         .threads()
@@ -213,14 +224,17 @@ async fn code_only_connection_cannot_save_a_chat_schedule_through_the_model() {
             .iter()
             .any(|item| matches!(item, ThreadItem::ToolResult { is_error: true, .. }))
     );
-    assert!(store.get("digest").unwrap().is_none());
+    assert!(store.get("digest").await.unwrap().is_none());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_only_automation_selection_reads_plans_and_runs_through_the_model() {
     let root = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(ash_automation::AutomationStore::open(&root.path().join("state.db")).unwrap());
+    let store = Arc::new(
+        ash_automation::AutomationStore::open(&root.path().join("state.db"))
+            .await
+            .unwrap(),
+    );
     let now = ash_automation::now().unwrap();
     let plan = store
         .write(
@@ -232,8 +246,9 @@ async fn read_only_automation_selection_reads_plans_and_runs_through_the_model()
             .unwrap(),
             now,
         )
+        .await
         .unwrap();
-    let run = store.run_now("test", "manual", now).unwrap();
+    let run = store.run_now("test", "manual", now).await.unwrap();
     let scope = Some(["automation_list", "automation_view", "automation_runs"].as_slice());
     let model = scoped_model(
         vec![
@@ -244,23 +259,25 @@ async fn read_only_automation_selection_reads_plans_and_runs_through_the_model()
         scope,
     );
     let server = super::server_with_model(model)
+        .await
         .with_automation_store(store.clone())
         .into_shared();
     let mut owner = server.connection();
-    super::initialize(&server, &mut owner);
+    super::initialize(&server, &mut owner).await;
     let (_, thread) = start_with_scope(
         &server,
         &mut owner,
         scope,
         ash_protocol::SessionAccess::Workspace,
-    );
+    )
+    .await;
     super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed).await;
     let results = automation_results(&server, thread).await;
     assert_eq!(results.len(), 3);
     assert_eq!(results[0]["automations"][0], results[1]);
     assert_eq!(results[1]["revision"], plan.revision);
     assert_eq!(results[2]["runs"][0]["id"], run.id);
-    assert_eq!(store.runs("test", 20).unwrap().len(), 1);
+    assert_eq!(store.runs("test", 20).await.unwrap().len(), 1);
 }
 
 async fn automation_results(server: &AppServer, thread: String) -> Vec<Value> {
@@ -286,7 +303,7 @@ async fn app_tool_caller(
     server: &AppServer,
     owner: &mut ConnectionState,
 ) -> app_tools::AppToolContext {
-    let (session, thread) = start(server, owner);
+    let (session, thread) = start(server, owner).await;
     super::wait_for_latest_turn(server, &thread, TurnStatus::Completed).await;
     let thread_id = ThreadId::new(thread).unwrap();
     let caller = server.threads().read_thread(&thread_id).await.unwrap();
@@ -298,31 +315,36 @@ async fn app_tool_caller(
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automation_mutations_preserve_grants_revisions_and_replay_identity() {
     use app_tools::AppToolOperation;
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let store =
-        Arc::new(ash_automation::AutomationStore::open(&profile.path().join("test.db")).unwrap());
+    let store = Arc::new(
+        ash_automation::AutomationStore::open(&profile.path().join("test.db"))
+            .await
+            .unwrap(),
+    );
     let server =
         super::directory_test_server_with_model(profile.path(), root.path(), model(vec![]))
+            .await
             .with_automation_store(store.clone())
             .into_shared();
     let mut owner = server.connection();
-    super::initialize_directory_test_connection(&server, &mut owner);
+    super::initialize_directory_test_connection(&server, &mut owner).await;
     let caller = app_tool_caller(&server, &mut owner).await;
     let execute = async |call_id: &str, operation| {
         let context = app_tools::AppToolContext {
             call_id: ash_protocol::ToolCallId::new(call_id).unwrap(),
             ..caller.clone()
         };
-        app_tools::AppToolHost::execute(
+        app_tools::AppToolHost::execute_async(
             server.as_ref(),
             operation,
             &context,
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
     };
     let save = |id: &str, directory: &std::path::Path| AppToolOperation::AutomationSave {
         id: id.into(),
@@ -339,7 +361,7 @@ async fn automation_mutations_preserve_grants_revisions_and_replay_identity() {
             .await
             .is_err()
     );
-    assert!(store.get("test").unwrap().is_none());
+    assert!(store.get("test").await.unwrap().is_none());
     let plan = execute("save", save("test", root.path())).await.unwrap();
     assert_eq!(
         execute("save", save("test", root.path())).await.unwrap(),
@@ -351,7 +373,7 @@ async fn automation_mutations_preserve_grants_revisions_and_replay_identity() {
     let long_id = "provider/call.".repeat(20);
     let started = execute(&long_id, run()).await.unwrap();
     assert_eq!(execute(&long_id, run()).await.unwrap(), started);
-    assert_eq!(store.runs("test", 20).unwrap().len(), 1);
+    assert_eq!(store.runs("test", 20).await.unwrap().len(), 1);
     let run_id = started["id"].as_str().unwrap();
     let stopped = execute(
         "stop",
@@ -371,21 +393,21 @@ async fn automation_mutations_preserve_grants_revisions_and_replay_identity() {
         expected_revision,
     };
     assert!(execute("bad-revision", delete(2)).await.is_err());
-    assert!(store.get("other").unwrap().is_some());
+    assert!(store.get("other").await.unwrap().is_some());
     execute("delete", delete(1)).await.unwrap();
-    assert!(store.get("other").unwrap().is_none());
-    assert!(store.get("test").unwrap().is_some());
+    assert!(store.get("other").await.unwrap().is_none());
+    assert!(store.get("test").await.unwrap().is_some());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn list_threads_keeps_archive_filter_and_resumes_at_the_catalog_cursor() {
-    let server = super::server_with_model(model(vec![])).into_shared();
+    let server = super::server_with_model(model(vec![])).await.into_shared();
     let mut owner = server.connection();
-    super::initialize(&server, &mut owner);
+    super::initialize(&server, &mut owner).await;
     let context = app_tool_caller(&server, &mut owner).await;
-    super::create_session(&server, &mut owner, 5, "second-session");
+    super::create_session(&server, &mut owner, 5, "second-session").await;
     let list = async |archived, cursor| {
-        app_tools::AppToolHost::execute(
+        app_tools::AppToolHost::execute_async(
             server.as_ref(),
             app_tools::AppToolOperation::ListThreads {
                 archived,
@@ -395,6 +417,7 @@ async fn list_threads_keeps_archive_filter_and_resumes_at_the_catalog_cursor() {
             &context,
             &ash_async_utils::CancellationSource::new().token(),
         )
+        .await
         .unwrap()
     };
     let first = list(false, None).await;
@@ -417,7 +440,7 @@ async fn list_threads_keeps_archive_filter_and_resumes_at_the_catalog_cursor() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn application_tools_execute_from_model_through_core_and_existing_session_owner() {
     let model = model(vec![
         (
@@ -427,16 +450,17 @@ async fn application_tools_execute_from_model_through_core_and_existing_session_
         ("list_threads", json!({"archived":false})),
         ("automation_list", json!({})),
     ]);
-    let server = super::server_with_model(model.clone()).into_shared();
+    let server = super::server_with_model(model.clone()).await.into_shared();
     let mut owner = server.connection();
-    super::initialize(&server, &mut owner);
-    let (_, thread) = start(&server, &mut owner);
+    super::initialize(&server, &mut owner).await;
+    let (_, thread) = start(&server, &mut owner).await;
     super::wait_for_latest_turn(&server, &thread, ash_protocol::TurnStatus::Completed).await;
     let list = super::call(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":5,"method":"session/list","params":{}}),
-    );
+    )
+    .await;
     let sessions: Vec<ash_protocol::Session> =
         serde_json::from_value(list["result"]["sessions"].clone()).unwrap();
     assert_eq!(
@@ -452,20 +476,20 @@ async fn application_tools_execute_from_model_through_core_and_existing_session_
     assert!(input.contains("AutomationUnavailable"), "{input}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn application_ui_requests_stay_on_the_initiating_connection_and_fail_on_disconnect() {
     let model = model(vec![
         ("create_sidebar_section", json!({"name":"Review"})),
         ("list_sidebar_sections", json!({})),
         ("list_sidebar_sections", json!({})),
     ]);
-    let server = super::server_with_model(model.clone()).into_shared();
+    let server = super::server_with_model(model.clone()).await.into_shared();
     let mut owner = server.product_host_connection();
     let mut other = server.product_host_connection();
     let capability = json!({"appTools":{"version":1,"agents":true,"desktop":true}});
-    super::initialize_with_capabilities(&server, &mut owner, capability.clone());
-    super::initialize_with_capabilities(&server, &mut other, capability);
-    let (_, thread) = start(&server, &mut owner);
+    super::initialize_with_capabilities(&server, &mut owner, capability.clone()).await;
+    super::initialize_with_capabilities(&server, &mut other, capability).await;
+    let (_, thread) = start(&server, &mut owner).await;
     let deadline = Instant::now() + Duration::from_secs(3);
     let request = loop {
         let messages = server
@@ -542,12 +566,12 @@ async fn application_ui_requests_stay_on_the_initiating_connection_and_fail_on_d
     );
 }
 
-#[test]
-fn regular_wire_clients_cannot_declare_application_window_authority() {
-    let server = super::server();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn regular_wire_clients_cannot_declare_application_window_authority() {
+    let server = super::server().await;
     let mut connection = server.connection();
     let request = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{"appTools":{"version":1,"agents":true,"desktop":true}}}});
-    let failed = super::call(&server, &mut connection, request);
+    let failed = super::call(&server, &mut connection, request).await;
     assert!(failed.get("error").is_some());
     assert!(
         server
@@ -560,11 +584,11 @@ fn regular_wire_clients_cannot_declare_application_window_authority() {
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"},"capabilities":{}}}),
-    );
+    ).await;
     assert!(initialized.get("error").is_none(), "{initialized}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn development_task_tools_review_and_dispatch_on_the_bound_window() {
     let directory_root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
@@ -597,6 +621,7 @@ async fn development_task_tools_review_and_dispatch_on_the_bound_window() {
             .with_dir_root(&root),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap()
     .into_shared();
     let mut owner = server.product_host_connection();
@@ -607,10 +632,10 @@ async fn development_task_tools_review_and_dispatch_on_the_bound_window() {
             &server,
             connection,
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"task-tools-test","version":"1"},"capabilities":capability}}),
-        );
+        ).await;
         assert!(initialized.get("error").is_none(), "{initialized}");
     }
-    let session = super::create_session(&server, &mut owner, 2, "task-tools-session");
+    let session = super::create_session(&server, &mut owner, 2, "task-tools-session").await;
     let session_id =
         ash_protocol::SessionId::new(session["result"]["session"]["sessionId"].as_str().unwrap())
             .unwrap();
@@ -618,7 +643,7 @@ async fn development_task_tools_review_and_dispatch_on_the_bound_window() {
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":20,"method":"session/dirs/add","params":{"sessionId":session_id,"path":directory,"permissions":["readFiles","executeCommands"]}}),
-    );
+    ).await;
     assert!(granted.get("error").is_none(), "{granted}");
     let thread = super::create_thread(
         &server,
@@ -627,13 +652,14 @@ async fn development_task_tools_review_and_dispatch_on_the_bound_window() {
         "task-tools-thread",
         session_id.as_str(),
         1,
-    );
+    )
+    .await;
     let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
     let started = super::call(
         &server,
         &mut owner,
         json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"task-tools-turn","sessionId":session_id,"request":{"type":"startTurn","expectedSequence":1,"threadId":thread_id,"approvalMode":"bypassPermissions","input":[{"type":"text","text":"Run the existing check task"}]}}}),
-    );
+    ).await;
     assert!(started.get("error").is_none(), "{started}");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut operations = Vec::new();
@@ -715,7 +741,11 @@ struct TaskToolHarness {
 }
 
 impl TaskToolHarness {
-    fn new(root: &std::path::Path, model: Arc<ApplicationModel>, permissions: &[&str]) -> Self {
+    async fn new(
+        root: &std::path::Path,
+        model: Arc<ApplicationModel>,
+        permissions: &[&str],
+    ) -> Self {
         let profile = tempfile::tempdir().unwrap();
         let server = crate::open_app_server(
             crate::AppServerOptions::new(profile.path())
@@ -724,6 +754,7 @@ impl TaskToolHarness {
                 .with_dir_root(root),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
         .into_shared();
         let mut owner = server.product_host_connection();
@@ -737,9 +768,10 @@ impl TaskToolHarness {
                         "directoryGrantsHost":{"version":1},"agentInteractions":{"version":1,"kinds":["approval"]}}
                 }
             }),
-        );
+        ).await;
         assert!(initialized.get("error").is_none(), "{initialized}");
-        let session = super::create_session(&server, &mut owner, 2, "task-regression-session");
+        let session =
+            super::create_session(&server, &mut owner, 2, "task-regression-session").await;
         let session_id = session["result"]["session"]["sessionId"]
             .as_str()
             .unwrap()
@@ -751,7 +783,8 @@ impl TaskToolHarness {
                 "jsonrpc":"2.0","id":20,"method":"session/dirs/add",
                 "params":{"sessionId":session_id,"path":root,"permissions":permissions}
             }),
-        );
+        )
+        .await;
         assert!(granted.get("error").is_none(), "{granted}");
         let thread = super::create_thread(
             &server,
@@ -760,7 +793,8 @@ impl TaskToolHarness {
             "task-regression-thread",
             &session_id,
             1,
-        );
+        )
+        .await;
         let thread_id =
             ThreadId::new(thread["result"]["value"]["threadId"].as_str().unwrap()).unwrap();
         let subscribed = super::call(
@@ -770,7 +804,8 @@ impl TaskToolHarness {
                 "jsonrpc":"2.0","id":21,"method":"session/thread/subscribe",
                 "params":{"sessionId":session_id,"threadId":thread_id,"afterSequence":0}
             }),
-        );
+        )
+        .await;
         assert!(subscribed.get("error").is_none(), "{subscribed}");
         Self {
             _profile: profile,
@@ -781,7 +816,7 @@ impl TaskToolHarness {
         }
     }
 
-    fn start(&mut self, approval_mode: &str) -> String {
+    async fn start(&mut self, approval_mode: &str) -> String {
         let started = super::call(
             &self.server,
             &mut self.owner,
@@ -792,7 +827,7 @@ impl TaskToolHarness {
                         "approvalMode":approval_mode,"input":[{"type":"text","text":"Run the existing task"}]}
                 }
             }),
-        );
+        ).await;
         assert!(started.get("error").is_none(), "{started}");
         started["result"]["value"]["turnId"]
             .as_str()
@@ -858,7 +893,7 @@ fn task_directory(path: &std::path::Path) -> String {
         .into_owned()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn development_task_approval_accepts_or_declines_the_reviewed_recipe_before_execution() {
     for decision in ["approveOnce", "decline", "revokedDependency"] {
         let root = tempfile::tempdir().unwrap();
@@ -872,7 +907,8 @@ async fn development_task_approval_accepts_or_declines_the_reviewed_recipe_befor
             root.path(),
             model.clone(),
             &["readFiles", "executeCommands"],
-        );
+        )
+        .await;
         let dependency = tempfile::tempdir().unwrap();
         let dependency_directory = if decision == "revokedDependency" {
             let added = super::call(
@@ -882,13 +918,13 @@ async fn development_task_approval_accepts_or_declines_the_reviewed_recipe_befor
                     "jsonrpc":"2.0","id":30,"method":"session/dirs/add",
                     "params":{"sessionId":harness.session_id,"path":dependency.path(),"permissions":["readFiles","executeCommands"]}
                 }),
-            );
+            ).await;
             assert!(added.get("error").is_none(), "{added}");
             task_directory(dependency.path())
         } else {
             directory.clone()
         };
-        let turn_id = harness.start("manual");
+        let turn_id = harness.start("manual").await;
         let describe = harness.next_request().await;
         assert_eq!(describe["params"]["operation"]["type"], "tasksDescribe");
         let recipe = json!({"taskId":"check","label":"Check","directory":directory,"revision":revision,
@@ -945,7 +981,7 @@ async fn development_task_approval_accepts_or_declines_the_reviewed_recipe_befor
                     "jsonrpc":"2.0","id":31,"method":"session/directoryGrants/set",
                     "params":{"sessionId":harness.session_id,"path":dependency.path(),"expectedRevision":2,"permissions":["readFiles"]}
                 }),
-            );
+            ).await;
             assert!(revoked.get("error").is_none(), "{revoked}");
         }
         let approval = if decision == "revokedDependency" {
@@ -963,7 +999,7 @@ async fn development_task_approval_accepts_or_declines_the_reviewed_recipe_befor
                         "turnId":turn_id,"requestId":request_id,"response":{"type":"approval","response":{"decision":approval}}}
                 }
             }),
-        );
+        ).await;
         assert!(response.get("error").is_none(), "{response}");
         if decision != "decline" {
             let recheck = harness.next_request().await;
@@ -1026,7 +1062,7 @@ enum TaskPermissionCase {
     SymlinkDependency,
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn development_task_permissions_reject_read_only_ungranted_and_escaping_dependency_directories()
  {
     let cases = [
@@ -1060,8 +1096,8 @@ async fn development_task_permissions_reject_read_only_ungranted_and_escaping_de
             "tasks_run",
             json!({"directory":argument_directory,"task_id":"check","revision":revision}),
         )]);
-        let mut harness = TaskToolHarness::new(root.path(), model.clone(), permissions);
-        harness.start("manual");
+        let mut harness = TaskToolHarness::new(root.path(), model.clone(), permissions).await;
+        harness.start("manual").await;
         match case {
             TaskPermissionCase::ReadOnly | TaskPermissionCase::OutsideDirectory => {}
             TaskPermissionCase::OutsideDependency => {

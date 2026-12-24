@@ -21,32 +21,33 @@ pub enum AccountMultiplicity {
 /// Implementations keep provider credentials, OAuth protocol state, callbacks,
 /// and persistence private. They may return only redacted account metadata and
 /// user-facing browser or device-code instructions.
+#[async_trait::async_trait]
 pub trait InteractiveLoginDriver: Send + Sync {
     /// Returns the stable provider identity owned by this driver.
     fn provider_id(&self) -> &'static str;
 
-    fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError>;
+    async fn read_account(&self) -> Result<Option<AccountSnapshot>, LoginError>;
 
     fn account_multiplicity(&self) -> AccountMultiplicity {
         AccountMultiplicity::Single
     }
 
     /// Returns the complete provider catalog; single-account drivers expose zero or one item.
-    fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
-        Ok(self.read_account()?.into_iter().collect())
+    async fn read_accounts(&self) -> Result<Vec<AccountSnapshot>, LoginError> {
+        Ok(self.read_account().await?.into_iter().collect())
     }
 
-    fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError>;
+    async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError>;
 
-    fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError>;
+    async fn cancel(&self, login_id: &LoginId) -> Result<CancelLoginOutcome, LoginError>;
 
-    fn logout(&self, account: &AccountRef) -> Result<(), LoginError>;
+    async fn logout(&self, account: &AccountRef) -> Result<(), LoginError>;
 
     /// Disconnects the provider, including sources that currently have no account.
     /// Drivers with persistent source selection may override this to retire it.
-    fn logout_provider(&self, accounts: &[AccountRef]) -> Result<(), LoginError> {
+    async fn logout_provider(&self, accounts: &[AccountRef]) -> Result<(), LoginError> {
         for account in accounts {
-            self.logout(account)?;
+            self.logout(account).await?;
         }
         Ok(())
     }
@@ -57,10 +58,11 @@ pub trait InteractiveLoginDriver: Send + Sync {
 /// Implementations verify the exact account before publishing metadata to their
 /// credential owner. LoginService then reads the redacted snapshot and applies
 /// its normal revision checks; this port never returns credential material.
+#[async_trait::async_trait]
 pub trait AccountMetadataRefresher: Send + Sync {
     fn provider_id(&self) -> &'static str;
 
-    fn refresh_account(
+    async fn refresh_account(
         &self,
         account_id: &str,
         cancellation: &CancellationToken,

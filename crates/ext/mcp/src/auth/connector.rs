@@ -43,12 +43,13 @@ fn resource(connector: &ConnectorDefinition) -> Result<&Url, ConnectorOAuthError
     connector.mcp_oauth_resource().ok_or_else(failed)
 }
 
+#[async_trait::async_trait]
 impl ConnectorOAuthProvider for McpConnectorOAuth {
     fn cancel(&self, challenge: &str) {
         self.0.cancel(challenge);
     }
 
-    fn authorization_url(
+    async fn authorization_url(
         &self,
         connector: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
@@ -61,10 +62,11 @@ impl ConnectorOAuthProvider for McpConnectorOAuth {
                 code_challenge: challenge.code_challenge,
                 redirect_uri: challenge.redirect_uri,
             })
+            .await
             .map_err(|_| failed())
     }
 
-    fn exchange(
+    async fn exchange(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthExchangeRequest<'_>,
@@ -78,6 +80,7 @@ impl ConnectorOAuthProvider for McpConnectorOAuth {
                 pkce_verifier: request.pkce_verifier,
                 redirect_uri: request.redirect_uri,
             })
+            .await
             .map_err(|_| failed())?;
         // MCP does not require OpenID identity claims. Each connector has one account slot.
         Ok(ConnectorOAuthCredential {
@@ -88,7 +91,7 @@ impl ConnectorOAuthProvider for McpConnectorOAuth {
         })
     }
 
-    fn refresh(
+    async fn refresh(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthRefreshRequest,
@@ -99,6 +102,7 @@ impl ConnectorOAuthProvider for McpConnectorOAuth {
                 resource: resource(connector)?,
                 credential: request.credential,
             })
+            .await
             .map_err(|_| failed())?;
         Ok(ConnectorOAuthCredentialReplacement {
             runtime_secret: tokens.runtime_secret,
@@ -106,7 +110,7 @@ impl ConnectorOAuthProvider for McpConnectorOAuth {
         })
     }
 
-    fn revoke(
+    async fn revoke(
         &self,
         connector: &ConnectorDefinition,
         request: ConnectorOAuthRevokeRequest,
@@ -116,6 +120,7 @@ impl ConnectorOAuthProvider for McpConnectorOAuth {
                 resource: resource(connector)?,
                 credential: request.credential,
             })
+            .await
             .map_err(|_| failed())
     }
 }

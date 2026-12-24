@@ -3,8 +3,8 @@ use ash_async_utils::CancellationSource;
 
 struct UnserializableParams;
 
-#[test]
-fn document_turn_finished_goes_only_to_its_owner_and_only_once() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_turn_finished_goes_only_to_its_owner_and_only_once() {
     let host = ClientHost::default();
     let owner = NotificationQueue::default();
     let other = NotificationQueue::default();
@@ -18,6 +18,7 @@ fn document_turn_finished_goes_only_to_its_owner_and_only_once() {
             sequence: 1,
         })
     })
+    .await
     .unwrap();
     host.finish_turn(&thread, &turn, TextDocumentTurnOutcome::Completed);
     host.finish_turn(&thread, &turn, TextDocumentTurnOutcome::Completed);
@@ -37,18 +38,20 @@ impl Serialize for UnserializableParams {
     }
 }
 
-#[test]
-fn parameter_serialization_failure_does_not_register_or_publish_a_request() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parameter_serialization_failure_does_not_register_or_publish_a_request() {
     let host = ClientHost::default();
     let outbound = NotificationQueue::default();
     host.register(7, false, outbound.clone());
-    let result = ash_async_utils::block_on(host.request_wire(
-        7,
-        HostMethod::BrowserCreate,
-        &UnserializableParams,
-        &CancellationSource::new().token(),
-        REQUEST_TIMEOUT,
-    ));
+    let result = host
+        .request_wire(
+            7,
+            HostMethod::BrowserCreate,
+            &UnserializableParams,
+            &CancellationSource::new().token(),
+            REQUEST_TIMEOUT,
+        )
+        .await;
     assert!(
         matches!(result, Err(ClientHostError::Failed(message)) if message == "invalid browser params")
     );
@@ -59,7 +62,7 @@ fn parameter_serialization_failure_does_not_register_or_publish_a_request() {
     assert!(outbound.listener().drain().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
     let host = ClientHost::default();
     host.register(7, true, NotificationQueue::default());
@@ -71,6 +74,7 @@ async fn child_binding_survives_parent_completion_and_isolated_children_use_disk
             sequence: 1,
         })
     })
+    .await
     .unwrap();
     for mode in [TextDocumentMode::Client, TextDocumentMode::FileSystem] {
         let child = ash_protocol::ThreadId::new(format!("child-{mode:?}")).unwrap();

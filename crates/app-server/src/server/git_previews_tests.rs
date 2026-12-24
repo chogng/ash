@@ -10,8 +10,9 @@ use ash_file_access::Permissions;
 use std::sync::Arc;
 use std::time::Instant;
 
-#[test]
-fn scopes_are_lazy_bounded_and_release_idle_data() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scopes_are_lazy_bounded_and_release_idle_data() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let grant = Grant::for_environment(
         Dir::open_local(dir.path()).unwrap(),
@@ -22,15 +23,18 @@ fn scopes_are_lazy_bounded_and_release_idle_data() {
     .unwrap();
     let previews = GitPreviews::default();
     assert!(previews.repositories.lock().unwrap().is_empty());
-    let first = previews.acquire(&grant, dir.path());
-    assert!(Arc::ptr_eq(&first, &previews.acquire(&grant, dir.path())));
+    let first = previews.acquire(test_host.handle(), &grant, dir.path());
+    assert!(Arc::ptr_eq(
+        &first,
+        &previews.acquire(test_host.handle(), &grant, dir.path())
+    ));
     let weak = Arc::downgrade(&first);
     drop(first);
     for i in 0..CAPACITY {
-        previews.acquire(&grant, &dir.path().join(i.to_string()));
+        previews.acquire(test_host.handle(), &grant, &dir.path().join(i.to_string()));
     }
     assert!(weak.upgrade().is_none());
-    let last = Arc::downgrade(&previews.acquire(&grant, dir.path()));
+    let last = Arc::downgrade(&previews.acquire(test_host.handle(), &grant, dir.path()));
     let mut entries = previews.repositories.lock().unwrap();
     assert_eq!(entries.len(), CAPACITY);
     assert!(expire(&mut entries, Instant::now()).is_some());
@@ -81,8 +85,9 @@ fn invalidation_coalesces_edits_and_escalates_metadata_overflow_and_event_loss()
     assert!(pending.full && pending.paths.is_empty());
 }
 
-#[test]
-fn preview_watch_observes_external_edits_and_stops_on_revocation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_watch_observes_external_edits_and_stops_on_revocation() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
     use super::Observation;
     let dir = tempfile::tempdir().unwrap();
     let grant = Grant::for_environment(
@@ -91,7 +96,7 @@ fn preview_watch_observes_external_edits_and_stops_on_revocation() {
         Permissions::new([Permission::InspectRepository, Permission::WatchFiles]),
     );
     let watch = grant.authorize(Permission::WatchFiles).unwrap();
-    let observation = Observation::start(watch, None).unwrap();
+    let observation = Observation::start(test_host.handle(), watch, None).unwrap();
     std::fs::write(dir.path().join("new.txt"), "new").unwrap();
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
     loop {

@@ -69,37 +69,39 @@ impl From<ash_models_manager::ModelsManagerError> for ModelCatalogRefreshError {
 /// Catalog membership is presentation metadata, not evidence that a remote invocation will succeed.
 /// Runtime configuration, authentication, entitlement, rate limits, and transport are checked by the
 /// selected Turn backend and become errors on that Turn.
+#[async_trait::async_trait]
 pub(crate) trait ModelCatalog: Send + Sync {
     /// Updates the active connection after validating the model's declared choices.
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         command: ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, ModelPreferencesError>;
-    fn refresh(
+    async fn refresh(
         &self,
         connection: &ash_protocol::ModelConnectionId,
     ) -> Result<Vec<ModelCatalogEntry>, ModelCatalogRefreshError> {
         self.refresh_with_cancellation(connection, &CancellationSource::new().token())
+            .await
     }
 
-    fn refresh_with_cancellation(
+    async fn refresh_with_cancellation(
         &self,
         _connection: &ash_protocol::ModelConnectionId,
         _cancellation: &CancellationToken,
     ) -> Result<Vec<ModelCatalogEntry>, ModelCatalogRefreshError> {
         Err(ModelCatalogRefreshError::Unsupported)
     }
-    fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError>;
+    async fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError>;
 
     /// Returns only the active connection's declared candidates, in preference order.
-    fn lightweight_candidates(
+    async fn lightweight_candidates(
         &self,
         _provider: &ash_protocol::ProviderId,
     ) -> Result<Vec<ModelCatalogEntry>, CoreError> {
         Ok(Vec::new())
     }
 
-    fn execution_availability(
+    async fn execution_availability(
         &self,
         _model: Option<&ModelRef>,
     ) -> Result<ModelAvailabilityResult, CoreError> {
@@ -111,42 +113,42 @@ pub(crate) trait ModelCatalog: Send + Sync {
     }
 
     /// Captures current credential scopes with their cached rows, without network discovery.
-    fn catalog_snapshot(
+    async fn catalog_snapshot(
         &self,
     ) -> Result<ash_app_server_protocol::protocol::model::ModelListResult, CoreError> {
         Ok(ash_app_server_protocol::protocol::model::ModelListResult {
-            models: self.list()?,
+            models: self.list().await?,
             catalog_statuses: Vec::new(),
             catalog_scopes: None,
         })
     }
 
     /// The picker uses active connections. Discovery must never submit a generation request.
-    fn picker_snapshot(
+    async fn picker_snapshot(
         &self,
         _read: ash_app_server_protocol::protocol::model::ModelPickerRead,
     ) -> Result<ash_app_server_protocol::protocol::model::ModelListResult, CoreError> {
-        self.catalog_snapshot()
+        self.catalog_snapshot().await
     }
 
     /// Reads an external connection's opaque cache identity without refreshing it.
-    fn external_scope(
+    async fn external_scope(
         &self,
         _connection: &ash_protocol::ModelConnectionId,
     ) -> Result<Option<String>, ModelCatalogRefreshError> {
         Ok(None)
     }
     /// Reads the current request path for a model; catalog metadata can differ from the active account.
-    fn current_access(&self, model: &ModelRef) -> Result<ModelAccess, CoreError>;
-    fn configured_default(&self) -> Result<Option<ModelRef>, CoreError>;
+    async fn current_access(&self, model: &ModelRef) -> Result<ModelAccess, CoreError>;
+    async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError>;
 
-    fn configured_default_for_turn(
+    async fn configured_default_for_turn(
         &self,
         _: Option<&ash_protocol::SessionExecutionTarget>,
     ) -> Result<Option<ModelRef>, CoreError> {
-        self.configured_default()
+        self.configured_default().await
     }
-    fn select_automatic_model(
+    async fn select_automatic_model(
         &self,
         _input: &[ash_protocol::UserInput],
         _continuation: Option<AutomaticModelContinuation<'_>>,
@@ -163,8 +165,9 @@ pub(crate) struct AutomaticModelContinuation<'a> {
 
 pub(crate) struct UnavailableModelCatalog;
 
+#[async_trait::async_trait]
 impl ModelCatalog for UnavailableModelCatalog {
-    fn set_preferences(
+    async fn set_preferences(
         &self,
         _: ModelPreferencesCommand,
     ) -> Result<ash_config::ConfigCommandResult, ModelPreferencesError> {
@@ -172,15 +175,15 @@ impl ModelCatalog for UnavailableModelCatalog {
             "model catalog unavailable".to_owned(),
         )))
     }
-    fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
+    async fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError> {
         Ok(Vec::new())
     }
 
-    fn current_access(&self, _: &ModelRef) -> Result<ModelAccess, CoreError> {
+    async fn current_access(&self, _: &ModelRef) -> Result<ModelAccess, CoreError> {
         Ok(ModelAccess::Unknown)
     }
 
-    fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
+    async fn configured_default(&self) -> Result<Option<ModelRef>, CoreError> {
         Ok(None)
     }
 }

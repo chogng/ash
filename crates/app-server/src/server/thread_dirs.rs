@@ -9,7 +9,6 @@ use ash_protocol::ThreadId;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use tokio_util::context::RuntimeExt as _;
 use worktree::{ManagedDirBinding, WorktreeManager, WorktreeSettings};
 
 /// App Server composition of Thread directory bindings and their local execution services.
@@ -21,7 +20,7 @@ pub(super) struct ThreadDirs {
     config: Arc<ConfigStore>,
     default_worktree_root: PathBuf,
     profile_root: PathBuf,
-    pub(super) runtime: &'static tokio::runtime::Runtime,
+    pub(super) runtime: tokio::runtime::Handle,
     pub(super) bindings: RwLock<BTreeMap<ThreadId, ManagedDirBinding>>,
     pub(super) cleanup_gate: tokio::sync::Mutex<()>,
     pub(super) file_access: Arc<DirGrants>,
@@ -34,6 +33,7 @@ pub(super) struct ThreadDirs {
 
 impl ThreadDirs {
     pub(super) async fn open(
+        runtime: tokio::runtime::Handle,
         profile_root: &Path,
         dir_root: &Path,
         config: &Arc<ConfigStore>,
@@ -44,7 +44,6 @@ impl ThreadDirs {
         threads: &ash_core::ThreadController,
     ) -> Result<Arc<Self>, String> {
         let dir = Dir::open_local(dir_root).map_err(|error| error.to_string())?;
-        let runtime = super::request_dispatch::runtime().map_err(|error| error.to_string())?;
         let desktop = config
             .read_snapshot()
             .map_err(|error| error.to_string())?
@@ -62,8 +61,8 @@ impl ThreadDirs {
         let mut recovered = Vec::new();
         for manager in [&worktrees, &switched_worktrees] {
             recovered.extend(
-                runtime
-                    .wrap(manager.recover_threads(dir.canonical_path(), dir.id().as_str()))
+                manager
+                    .recover_threads(dir.canonical_path(), dir.id().as_str())
                     .await
                     .map_err(|error| format!("cannot recover Thread worktrees: {error}"))?,
             );

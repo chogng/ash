@@ -175,12 +175,13 @@ struct PlanHooks {
     events: Mutex<Vec<HookEvent>>,
 }
 
+#[async_trait::async_trait]
 impl HookService for PlanHooks {
     fn has_enabled_event(&self, _: HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         request: &HookEventRequest,
         _: &CancellationToken,
@@ -189,7 +190,7 @@ impl HookService for PlanHooks {
         Ok(core_api::HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &core_api::BeforeToolHookRequest,
         _: &CancellationToken,
@@ -197,7 +198,7 @@ impl HookService for PlanHooks {
         Ok(core_api::BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         _: &core_api::AfterToolHookRequest,
         _: &CancellationToken,
@@ -205,7 +206,7 @@ impl HookService for PlanHooks {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &core_api::TurnCompletedHookRequest,
         _: &CancellationToken,
@@ -220,32 +221,35 @@ struct PlanModel {
 }
 
 impl ModelService for PlanModel {
-    fn invoke(
-        &self,
-        _: ModelSelection<'_>,
-        _: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let output = if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
-            vec![ResponseItem::ToolCall(ToolCall {
-                id: ToolCallId::new("update-plan-call").unwrap(),
-                name: ToolName::new(UPDATE_PLAN_TOOL_NAME).unwrap(),
-                arguments: json!({
-                    "explanation": "Implementation complete",
-                    "plan": [
-                        { "step": "Implement", "status": "completed" },
-                        { "step": "Verify", "status": "in_progress" }
-                    ]
-                }),
-            })]
-        } else {
-            vec![ResponseItem::Text("done".into())]
-        };
-        Ok(ModelResponse {
-            output,
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
+    fn execute_async<'a>(
+        &'a self,
+        _: ModelSelection<'a>,
+        _: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let output = if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                vec![ResponseItem::ToolCall(ToolCall {
+                    id: ToolCallId::new("update-plan-call").unwrap(),
+                    name: ToolName::new(UPDATE_PLAN_TOOL_NAME).unwrap(),
+                    arguments: json!({
+                        "explanation": "Implementation complete",
+                        "plan": [
+                            { "step": "Implement", "status": "completed" },
+                            { "step": "Verify", "status": "in_progress" }
+                        ]
+                    }),
+                })]
+            } else {
+                vec![ResponseItem::Text("done".into())]
+            };
+            Ok(ModelResponse {
+                output,
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
+            })
         })
     }
 }
@@ -257,13 +261,16 @@ impl ActionPolicyService for PlanPolicy {
         "plan-policy-v1".into()
     }
 
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: GrantId::new("plan-test"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::RunUnsandboxed {
+                grant_id: GrantId::new("plan-test"),
+            })
         })
     }
 }

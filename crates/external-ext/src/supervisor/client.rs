@@ -1,7 +1,7 @@
 use std::sync::Arc;
-use std::thread;
-use std::thread::JoinHandle;
 use std::time::Duration;
+use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
@@ -22,16 +22,16 @@ use crate::HostFailure;
 pub type ExtensionBackgroundClientHandler = dyn Fn(
         HostEventContext,
         ExtensionClientOperation,
-        &CancellationToken,
+        CancellationToken,
         Duration,
-    ) -> Result<ExtensionClientResult, HostFailure>
+    )
+        -> std::pin::Pin<Box<dyn Future<Output = Result<ExtensionClientResult, HostFailure>> + Send>>
     + Send
     + Sync;
 
-/// One process's independent client service pump. It must run while activation awaits editor IO.
 pub(super) struct BackgroundClientWorker {
     cancellation: CancellationSource,
-    thread: Option<JoinHandle<()>>,
+    task: Option<JoinHandle<()>>,
 }
 
 impl BackgroundClientWorker {
@@ -40,94 +40,75 @@ impl BackgroundClientWorker {
         activation: ExtensionActivationSpec,
         handler: Arc<ExtensionBackgroundClientHandler>,
         timeout: Duration,
-    ) -> Result<Self, ExtensionHostError> {
+    ) -> Self {
         let cancellation = CancellationSource::new();
         let source = cancellation.clone();
         let token = source.token();
-        let thread = thread::Builder::new()
-            .name("ash-extension-client".into())
-            .spawn(move || {
-                let mut calls: Vec<JoinHandle<()>> = Vec::new();
-                let mut failed = false;
-                while !token.is_cancelled() && !process.has_exited() {
-                    let mut index = 0;
-                    while index < calls.len() {
-                        if calls[index].is_finished() {
-                            if calls.swap_remove(index).join().is_err() {
-                                failed = true;
-                                source.cancel();
-                                break;
+        let task = tokio::spawn(async move {
+            let ready = process.background_ready();
+            let mut calls = JoinSet::new();
+            let mut failed = false;
+            while !token.is_cancelled() && !process.has_exited() {
+                // The process already limits queued plus outstanding requests. Run calls
+                // independently so a provider may answer its own nested editor requests.
+                for request in process.drain_background_client_requests() {
+                    let process = process.clone();
+                    let activation = activation.clone();
+                    let handler = handler.clone();
+                    let token = token.clone();
+                    calls.spawn(async move {
+                        let outcome = match activation.acquire() {
+                            Some(_lease) if !token.is_cancelled() => {
+                                handler(request.context, request.operation, token.clone(), timeout)
+                                    .await
                             }
-                        } else {
-                            index += 1;
+                            _ => Err(HostFailure {
+                                code: HostErrorCode::Cancelled,
+                                message: "extension activation is no longer authorized".into(),
+                            }),
+                        };
+                        if !token.is_cancelled() {
+                            let _ = process.respond_background_client(
+                                ExtensionBackgroundClientResponse {
+                                    context: request.context,
+                                    call_id: request.call_id,
+                                    outcome,
+                                },
+                            );
                         }
-                    }
-                    if token.is_cancelled() {
-                        break;
-                    }
-                    // The process bounds queued plus outstanding calls. Separate workers prevent
-                    // a launch request waiting on a provider from blocking that provider's IO.
-                    for request in process.drain_background_client_requests() {
-                        let process = Arc::clone(&process);
-                        let activation = activation.clone();
-                        let handler = Arc::clone(&handler);
-                        let token = token.clone();
-                        let call = thread::Builder::new()
-                            .name("ash-extension-client-call".into())
-                            .spawn(move || {
-                                let outcome = match activation.acquire() {
-                                    Some(_lease) if !token.is_cancelled() => {
-                                        handler(request.context, request.operation, &token, timeout)
-                                    }
-                                    Some(_) | None => Err(HostFailure {
-                                        code: HostErrorCode::Cancelled,
-                                        message: "extension activation is no longer authorized"
-                                            .into(),
-                                    }),
-                                };
-                                if !token.is_cancelled() {
-                                    let _ = process.respond_background_client(
-                                        ExtensionBackgroundClientResponse {
-                                            context: request.context,
-                                            call_id: request.call_id,
-                                            outcome,
-                                        },
-                                    );
-                                }
-                            });
-                        match call {
-                            Ok(call) => calls.push(call),
-                            Err(_) => {
-                                failed = true;
-                                source.cancel();
-                                break;
-                            }
-                        }
-                    }
-                    thread::sleep(Duration::from_millis(10));
+                    });
                 }
-                source.cancel();
-                for call in calls {
-                    failed |= call.join().is_err();
+                tokio::select! {
+                    _=token.cancelled()=>break,
+                    _=ready.notified()=>{},
+                    Some(result)=calls.join_next(),if !calls.is_empty()=>{
+                        if result.is_err(){failed=true;break;}
+                    }
                 }
-                if failed {
-                    let _ = process.terminate();
-                }
-            })
-            .map_err(|_| ExtensionHostError::SpawnFailed)?;
-        Ok(Self {
+            }
+            source.cancel();
+            while let Some(result) = calls.join_next().await {
+                failed |= result.is_err();
+            }
+            if failed {
+                let _ = ash_async_utils::runtime::blocking(|| process.terminate());
+            }
+        });
+        Self {
             cancellation,
-            thread: Some(thread),
-        })
+            task: Some(task),
+        }
+    }
+    pub(super) async fn shutdown(mut self) {
+        self.cancellation.cancel();
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
     }
 }
-
 impl Drop for BackgroundClientWorker {
     fn drop(&mut self) {
         self.cancellation.cancel();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -336,11 +317,13 @@ impl super::SupervisorInner {
     }
 }
 
-pub(super) fn service_background_operation(
+pub(super) async fn service_background_operation<
+    F: Future<Output = Result<ExtensionClientResult, HostFailure>>,
+>(
     supervisor: &std::sync::Weak<super::SupervisorInner>,
     incarnation: u64,
     operation: ExtensionClientOperation,
-    handler: impl FnOnce(ExtensionClientOperation) -> Result<ExtensionClientResult, HostFailure>,
+    handler: impl FnOnce(ExtensionClientOperation) -> F,
 ) -> Result<ExtensionClientResult, HostFailure> {
     let retired = || HostFailure {
         code: HostErrorCode::Cancelled,
@@ -352,7 +335,7 @@ pub(super) fn service_background_operation(
         .map_err(|_| retired())??;
     // A call waiting on editor IO cannot retain the owner that must cancel and join that call.
     drop(inner);
-    let outcome = handler(operation);
+    let outcome = handler(operation).await;
     if let Some(inner) = supervisor.upgrade() {
         inner
             .acknowledge_client_operation(incarnation, update, &outcome)

@@ -645,6 +645,7 @@ struct ExtensionsInvocationFence {
     session_digest: Option<String>,
 }
 
+#[async_trait::async_trait]
 impl RuntimeInvocationFence for ExtensionsInvocationFence {
     fn desktop_application(&self) -> Option<&str> {
         self.desktop_application.as_deref()
@@ -671,7 +672,7 @@ impl RuntimeInvocationFence for ExtensionsInvocationFence {
                 .is_installed_mcp(&self.installation_id, &self.capability)
     }
 
-    fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+    async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
         if !self.authorizes() {
             return None;
         }

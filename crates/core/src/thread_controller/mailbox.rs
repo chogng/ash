@@ -5,25 +5,25 @@ use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
+use opentelemetry::context::FutureExt as _;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::Receiver;
-use std::sync::mpsc::SyncSender;
-use std::sync::mpsc::TryRecvError;
-use std::sync::mpsc::TrySendError;
-use std::sync::mpsc::sync_channel;
-use std::thread;
 use std::time::Duration;
+use tokio::sync::mpsc::Receiver;
+use tokio::sync::mpsc::Sender;
+use tokio::sync::mpsc::channel;
+use tokio::sync::mpsc::error::TrySendError;
 
 const DEFAULT_EXECUTION_MAILBOX_CAPACITY: NonZeroUsize =
     NonZeroUsize::new(8).expect("execution mailbox capacity is non-zero");
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
-type ExecutionTask = Box<dyn FnOnce(ThreadExecutionContext) + Send + 'static>;
+type ExecutionFuture = std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+type ExecutionTask = Box<dyn FnOnce(ThreadExecutionContext) -> ExecutionFuture + Send + 'static>;
 
 struct QueuedExecution {
     trace_context: opentelemetry::Context,
@@ -37,7 +37,7 @@ struct QueuedExecution {
 
 struct ExecutionLane {
     incarnation: ThreadIncarnationId,
-    sender: SyncSender<QueuedExecution>,
+    sender: Sender<QueuedExecution>,
 }
 
 #[derive(Clone)]
@@ -144,11 +144,11 @@ impl ThreadExecutionMailboxes {
         }
     }
 
-    pub(crate) async fn enqueue(
+    pub(crate) async fn enqueue<F: Future<Output = ()> + Send + 'static>(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
-        task: impl FnOnce(ThreadExecutionContext) + Send + 'static,
+        task: impl FnOnce(ThreadExecutionContext) -> F + Send + 'static,
     ) -> Result<(), CoreError> {
         let slot = self.loaded_threads.slot(thread_id)?;
         let _permit = slot.enter_mutation().await;
@@ -156,7 +156,7 @@ impl ThreadExecutionMailboxes {
             .loaded_threads
             .ensure_loaded_incarnation(thread_id)
             .await?;
-        self.enqueue_loaded(thread_id, turn_id, incarnation, Box::new(task))
+        self.enqueue_loaded(thread_id, turn_id, incarnation, task)
     }
 
     pub(crate) fn cancel(&self, thread_id: &ThreadId, turn_id: &TurnId) {
@@ -219,12 +219,12 @@ impl ThreadExecutionMailboxes {
         Ok(())
     }
 
-    pub(super) fn enqueue_loaded(
+    pub(super) fn enqueue_loaded<F: Future<Output = ()> + Send + 'static>(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         incarnation: ThreadIncarnationId,
-        task: ExecutionTask,
+        task: impl FnOnce(ThreadExecutionContext) -> F + Send + 'static,
     ) -> Result<(), CoreError> {
         let operation_id = self.next_operation.fetch_add(1, Ordering::Relaxed);
         let mut lanes = self
@@ -236,11 +236,12 @@ impl ThreadExecutionMailboxes {
         }
         let sender = match lanes.get(thread_id) {
             Some(lane) if lane.incarnation == incarnation => lane.sender.clone(),
-            _ => self.start_lane(thread_id, incarnation).map(|lane| {
+            _ => {
+                let lane = self.start_lane(thread_id, incarnation);
                 let sender = lane.sender.clone();
                 lanes.insert(thread_id.clone(), lane);
                 sender
-            })?,
+            }
         };
         let mut active = self
             .active
@@ -280,7 +281,7 @@ impl ThreadExecutionMailboxes {
             incarnation,
             operation_id,
             cancellation,
-            task,
+            task: Box::new(move |context| Box::pin(task(context))),
         };
         match sender.try_send(queued) {
             Ok(()) => Ok(()),
@@ -298,7 +299,7 @@ impl ThreadExecutionMailboxes {
                     TrySendError::Full(_) => CoreError::Execution(format!(
                         "Thread execution mailbox is full: {thread_id}"
                     )),
-                    TrySendError::Disconnected(_) => CoreError::Execution(format!(
+                    TrySendError::Closed(_) => CoreError::Execution(format!(
                         "Thread execution mailbox stopped: {thread_id}"
                     )),
                 })
@@ -306,68 +307,47 @@ impl ThreadExecutionMailboxes {
         }
     }
 
-    fn start_lane(
-        &self,
-        thread_id: &ThreadId,
-        incarnation: ThreadIncarnationId,
-    ) -> Result<ExecutionLane, CoreError> {
-        let (sender, receiver) = sync_channel(self.capacity.get());
-        let lanes = self.lanes.clone();
-        let active = self.active.clone();
-        let loaded_threads = self.loaded_threads.clone();
-        let idle_timeout = self.idle_timeout;
-        let lane_thread_id = thread_id.clone();
-        let name = format!("ash-thread-{}", thread_id.as_str());
-        thread::Builder::new()
-            .name(name)
-            .spawn(move || {
-                run_lane(
-                    lane_thread_id,
-                    incarnation,
-                    receiver,
-                    lanes,
-                    active,
-                    loaded_threads,
-                    idle_timeout,
-                );
-            })
-            .map_err(|error| {
-                CoreError::Execution(format!("failed to start Thread mailbox: {error}"))
-            })?;
-        Ok(ExecutionLane {
+    fn start_lane(&self, thread_id: &ThreadId, incarnation: ThreadIncarnationId) -> ExecutionLane {
+        let (sender, receiver) = channel(self.capacity.get());
+        tokio::spawn(run_lane(
+            thread_id.clone(),
+            incarnation,
+            receiver,
+            Arc::downgrade(&self.lanes),
+            self.active.clone(),
+            self.loaded_threads.clone(),
+            self.idle_timeout,
+        ));
+        ExecutionLane {
             incarnation,
             sender,
-        })
+        }
     }
 }
 
-fn run_lane(
+async fn run_lane(
     lane_thread_id: ThreadId,
     lane_incarnation: ThreadIncarnationId,
-    receiver: Receiver<QueuedExecution>,
-    lanes: Arc<Mutex<BTreeMap<ThreadId, ExecutionLane>>>,
+    mut receiver: Receiver<QueuedExecution>,
+    lanes: std::sync::Weak<Mutex<BTreeMap<ThreadId, ExecutionLane>>>,
     active: Arc<Mutex<BTreeMap<(ThreadId, TurnId), ActiveExecution>>>,
     loaded_threads: Arc<LoadedThreads>,
     idle_timeout: Duration,
 ) {
     loop {
-        match receiver.recv_timeout(idle_timeout) {
-            Ok(queued) => run_queued(queued, &active, &loaded_threads),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                let Ok(mut lanes) = lanes.lock() else {
-                    return;
-                };
+        let queued = match tokio::time::timeout(idle_timeout, receiver.recv()).await {
+            Ok(Some(queued)) => queued,
+            Ok(None) => return,
+            Err(_) => {
+                // Admission and eviction must agree on which lane owns this incarnation.
+                let Some(lanes) = lanes.upgrade() else { return };
+                let Ok(mut lanes) = lanes.lock() else { return };
                 match receiver.try_recv() {
-                    Ok(queued) => {
-                        drop(lanes);
-                        run_queued(queued, &active, &loaded_threads);
-                    }
-                    Err(TryRecvError::Disconnected | TryRecvError::Empty) => {
-                        let is_current_lane = lanes
-                            .get(&lane_thread_id)
-                            .is_some_and(|lane| lane.incarnation == lane_incarnation);
-                        if is_current_lane {
+                    Ok(queued) => queued,
+                    Err(_) => {
+                        if lanes.get(&lane_thread_id).is_some_and(|lane| {
+                            lane.incarnation == lane_incarnation && !receiver.is_closed()
+                        }) {
                             lanes.remove(&lane_thread_id);
                             let _ =
                                 loaded_threads.evict_if_current(&lane_thread_id, lane_incarnation);
@@ -376,11 +356,12 @@ fn run_lane(
                     }
                 }
             }
-        }
+        };
+        run_queued(queued, &active, &loaded_threads).await;
     }
 }
 
-fn run_queued(
+async fn run_queued(
     queued: QueuedExecution,
     active: &Arc<Mutex<BTreeMap<(ThreadId, TurnId), ActiveExecution>>>,
     loaded_threads: &Arc<LoadedThreads>,
@@ -411,8 +392,10 @@ fn run_queued(
             loaded_threads: loaded_threads.clone(),
             active: active.clone(),
         };
-        let _context = trace_context.attach();
-        task(execution);
+        // Attach the trace only while polling. A lane can move between runtime workers.
+        async move { task(execution).await }
+            .with_context(trace_context)
+            .await;
     } else {
         cancellation.cancel();
     }

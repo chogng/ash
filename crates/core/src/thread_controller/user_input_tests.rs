@@ -3,20 +3,22 @@ use std::sync::Arc;
 use super::*;
 use ash_attachments::Attachments;
 
-#[test]
-fn normalizes_supported_image_data_to_a_durable_reference() {
+#[tokio::test]
+async fn normalizes_supported_image_data_to_a_durable_reference() {
     let png = crate::test_image::one_pixel_png_data_url();
     let attachments = Arc::new(Attachments::in_memory());
 
-    let normalized = normalize_attachments(&[UserInput::Image { url: png }], &attachments).unwrap();
+    let normalized = normalize_attachments(&[UserInput::Image { url: png }], &attachments)
+        .await
+        .unwrap();
     assert!(matches!(
         &normalized[0],
         UserInput::ImageAttachment { attachment } if attachments.verify(attachment).is_ok()
     ));
 }
 
-#[test]
-fn rejects_mismatched_image_mime_type() {
+#[tokio::test]
+async fn rejects_mismatched_image_mime_type() {
     let attachments = Arc::new(Attachments::in_memory());
     let jpeg_with_png_data =
         crate::test_image::one_pixel_png_data_url().replacen("image/png", "image/jpeg", 1);
@@ -27,13 +29,14 @@ fn rejects_mismatched_image_mime_type() {
                 url: jpeg_with_png_data,
             }],
             &attachments,
-        ),
+        )
+        .await,
         Err(CoreError::InvalidInput(_))
     ));
 }
 
-#[test]
-fn rejects_bytes_that_only_imitate_a_supported_signature() {
+#[tokio::test]
+async fn rejects_bytes_that_only_imitate_a_supported_signature() {
     let attachments = Arc::new(Attachments::in_memory());
     let fake_png = ash_utils_image::data_url_from_bytes(
         "image/png",
@@ -41,7 +44,7 @@ fn rejects_bytes_that_only_imitate_a_supported_signature() {
     );
 
     assert!(matches!(
-        normalize_attachments(&[UserInput::Image { url: fake_png }], &attachments),
+        normalize_attachments(&[UserInput::Image { url: fake_png }], &attachments).await,
         Err(CoreError::InvalidInput(_))
     ));
 }

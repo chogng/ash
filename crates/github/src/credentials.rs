@@ -16,13 +16,14 @@ pub struct GitHubAuthorization {
 }
 
 /// Supplies credentials only while the captured authorization remains current.
+#[async_trait::async_trait]
 pub trait GitHubCredentialProvider: Send + Sync {
-    fn authorization(&self) -> Result<GitHubAuthorization, LoginError>;
-    fn token(&self, authorization: &GitHubAuthorization) -> Result<SecretValue, LoginError>;
+    async fn authorization(&self) -> Result<GitHubAuthorization, LoginError>;
+    async fn token(&self, authorization: &GitHubAuthorization) -> Result<SecretValue, LoginError>;
 
     /// Selects an exact account, without changing another window's default account.
-    fn authorization_for(&self, account_id: &str) -> Result<GitHubAuthorization, LoginError> {
-        let grant = self.authorization()?;
+    async fn authorization_for(&self, account_id: &str) -> Result<GitHubAuthorization, LoginError> {
+        let grant = self.authorization().await?;
         if grant.account_id != account_id {
             return Err(LoginError::new(
                 LoginErrorKind::ExternalLoginRequired,
@@ -44,10 +45,11 @@ pub struct GitHubAccount {
 }
 
 /// Manages the provider-owned catalog and connects host-bound user tokens.
+#[async_trait::async_trait]
 pub trait GitHubAccountManager: Send + Sync {
     /// The primary grant is first; remaining accounts have stable identity order.
-    fn accounts(&self) -> Result<Vec<GitHubAccount>, LoginError>;
-    fn connect_token(
+    async fn accounts(&self) -> Result<Vec<GitHubAccount>, LoginError>;
+    async fn connect_token(
         &self,
         host: &str,
         token: SecretValue,

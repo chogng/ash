@@ -387,85 +387,94 @@ impl ActionPolicyService for SharedExecutionPolicy {
         self.owner.revision_for(provenance)
     }
 
-    fn permission_context(
-        &self,
-        session: &ash_protocol::SessionId,
-        thread: &ash_protocol::ThreadId,
-    ) -> Result<Vec<ash_protocol::ReviewEvidence>, CoreError> {
-        let environment = self
-            .environment
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let requirements = environment
-            .tools
-            .requirements
-            .as_ref()
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let values = self
-            .config
-            .as_ref()
-            .map(|config| config.committed_snapshot().values);
-        let profile = environment
-            .tools
-            .profile()
-            .and_then(|profile| requirements.values.constrain(profile))
-            .map_err(|error| CoreError::Policy(error.to_string()))?;
-        let mut roots = Vec::new();
-        let mut requested = Vec::new();
-        if let Some((context, runtime)) = self
-            .runtime
-            .as_ref()
-            .and_then(|context| Some((context, context.runtime.upgrade()?)))
-        {
-            let allows_workspace =
-                ash_async_utils::block_on(context.router.allows_workspace(session))?;
-            let runtime = runtime
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            requested = runtime.dir_grants.requested_context(session, thread);
-            if allows_workspace {
-                for grant in runtime
-                    .selected_grant
-                    .iter()
-                    .chain(runtime.dirs.values().map(|dir| &dir.grant))
-                    .filter(|grant| grant.is_active())
-                {
-                    roots.push(serde_json::json!({
+    fn permission_context<'a>(
+        &'a self,
+        session: &'a ash_protocol::SessionId,
+        thread: &'a ash_protocol::ThreadId,
+    ) -> core_api::PolicyFuture<'a, Vec<ash_protocol::ReviewEvidence>> {
+        Box::pin(async move {
+            // Session routing can touch storage. Never hold either environment lock across it.
+            let runtime = match self.runtime.as_ref() {
+                Some(context) => match context.runtime.upgrade() {
+                    Some(runtime) => {
+                        Some((runtime, context.router.allows_workspace(session).await?))
+                    }
+                    None => None,
+                },
+                None => None,
+            };
+            let fact = {
+                let environment = self
+                    .environment
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let requirements = environment
+                    .tools
+                    .requirements
+                    .as_ref()
+                    .map_err(|error| CoreError::Policy(error.to_string()))?;
+                let values = self
+                    .config
+                    .as_ref()
+                    .map(|config| config.committed_snapshot().values);
+                let profile = environment
+                    .tools
+                    .profile()
+                    .and_then(|profile| requirements.values.constrain(profile))
+                    .map_err(|error| CoreError::Policy(error.to_string()))?;
+                let mut roots = Vec::new();
+                let mut requested = Vec::new();
+                if let Some((runtime, allows_workspace)) = runtime {
+                    let runtime = runtime
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    requested = runtime.dir_grants.requested_context(session, thread);
+                    if allows_workspace {
+                        for grant in runtime
+                            .selected_grant
+                            .iter()
+                            .chain(runtime.dirs.values().map(|dir| &dir.grant))
+                            .filter(|grant| grant.is_active())
+                        {
+                            roots.push(serde_json::json!({
                         "environment": grant.dir().env().as_str(), "path": grant.dir().canonical_path(),
                         "permissions": grant.permissions(), "source": format!("{:?}", grant.source()) }));
+                        }
+                    }
+                    for entry in runtime.dir_grants.list(session).into_iter().take(32) {
+                        roots.push(serde_json::json!({"environment": entry.dir().env().as_str(), "path": entry.dir().canonical_path(), "permissions": entry.permissions(), "source": "session"}));
+                    }
+                    if let Some(root) = runtime
+                        .dir_grants
+                        .thread_scope(thread, ash_file_access::Permission::ReadFiles)
+                        .map_err(|error| CoreError::Policy(error.to_string()))?
+                    {
+                        roots.push(serde_json::json!({"environment": root.primary().dir().env().as_str(), "path": root.primary().dir().canonical_path(), "permissions": root.permissions(), "source": "thread"}));
+                    }
                 }
-            }
-            for entry in runtime.dir_grants.list(session).into_iter().take(32) {
-                roots.push(serde_json::json!({"environment": entry.dir().env().as_str(), "path": entry.dir().canonical_path(), "permissions": entry.permissions(), "source": "session"}));
-            }
-            if let Some(root) = runtime
-                .dir_grants
-                .thread_scope(thread, ash_file_access::Permission::ReadFiles)
-                .map_err(|error| CoreError::Policy(error.to_string()))?
-            {
-                roots.push(serde_json::json!({"environment": root.primary().dir().env().as_str(), "path": root.primary().dir().canonical_path(), "permissions": root.permissions(), "source": "thread"}));
-            }
-        }
-        let rules_revision = environment
-            .tools
-            .common_policy_snapshot(values.as_ref().map(|values| &values.exec_policy))
-            .map_err(|error| CoreError::Policy(error.to_string()))?
-            .revision()
-            .as_str()
-            .to_owned();
-        let fact = serde_json::json!({"profile": profile.name, "fileSystem": profile.file_system,
+                let rules_revision = environment
+                    .tools
+                    .common_policy_snapshot(values.as_ref().map(|values| &values.exec_policy))
+                    .map_err(|error| CoreError::Policy(error.to_string()))?
+                    .revision()
+                    .as_str()
+                    .to_owned();
+                let fact = serde_json::json!({"profile": profile.name, "fileSystem": profile.file_system,
             "hostRead": profile.host_read, "network": profile.network, "fileOperations": profile.file_operations, "scope": format!("{:?}", profile.scope),
             "pathRules": profile.paths.iter().take(64).collect::<Vec<_>>(), "omittedPathRules": profile.paths.len().saturating_sub(64),
             "directoryGrants": roots, "temporaryGrants": requested, "approvalPrompts": environment.tools.approval_controls(), "managedSource": requirements.source, "allowedApprovalModes": requirements.values.allowed_approval_modes,
             "executionRulesRevision": rules_revision});
-        let mut evidence = self.owner.permission_context(session, thread)?;
-        evidence.push(ash_protocol::ReviewEvidence::new(
-            ash_protocol::ReviewEvidenceKind::EnvironmentFact,
-            ash_protocol::ReviewEvidenceTrust::TrustedHost,
-            "effective-permissions",
-            fact.to_string(),
-        ));
-        Ok(evidence)
+                fact
+            };
+            let mut evidence = self.owner.permission_context(session, thread).await?;
+            evidence.push(ash_protocol::ReviewEvidence::new(
+                ash_protocol::ReviewEvidenceKind::EnvironmentFact,
+                ash_protocol::ReviewEvidenceTrust::TrustedHost,
+                "effective-permissions",
+                fact.to_string(),
+            ));
+            Ok(evidence)
+        })
     }
 
     fn check_approval_mode(&self, mode: ash_protocol::ApprovalMode) -> Result<(), CoreError> {
@@ -480,6 +489,14 @@ impl ActionPolicyService for SharedExecutionPolicy {
             .check_approval_mode(mode)
             .map_err(|error| CoreError::Policy(error.to_string()))?;
         self.owner.check_approval_mode(mode)
+    }
+    fn check_control_grant(
+        &self,
+        request: &ActionReviewRequest,
+        authority: ash_protocol::ToolExecutionAuthority,
+    ) -> Result<(), CoreError> {
+        self.validate_limits(request, authority.clone())?;
+        self.owner.check_control_grant(request, authority)
     }
 
     fn approval_decisions(
@@ -516,127 +533,107 @@ impl ActionPolicyService for SharedExecutionPolicy {
         decisions
     }
 
-    fn record_approval(
-        &self,
-        context: &core_api::ActionPolicyContext<'_>,
-        request: &ActionReviewRequest,
+    fn record_approval_async<'a>(
+        &'a self,
+        context: &'a core_api::ActionPolicyContext<'a>,
+        request: &'a ActionReviewRequest,
         decision: ash_protocol::ActionApprovalDecision,
-    ) -> Result<core_api::ApprovalRecordEffect, CoreError> {
-        use ash_protocol::ActionApprovalDecision as Decision;
-        if !self.approval_decisions(request).contains(&decision) {
-            return Err(CoreError::Policy(
-                "approval decision is no longer available".into(),
-            ));
-        }
-        match decision {
-            Decision::ApproveForSession
-            | Decision::ApproveFileWriteForSession
-            | Decision::ApproveCommandPrefixForSession => {
-                let approval = match decision {
-                    Decision::ApproveForSession => self.exact_session_approval(request),
-                    Decision::ApproveFileWriteForSession => {
-                        self.file_session_approval(request).ok_or_else(|| {
-                            CoreError::Policy("a file approval requires one reviewed target".into())
+    ) -> core_api::PolicyFuture<'a, core_api::ApprovalRecordEffect> {
+        Box::pin(async move {
+            use ash_protocol::ActionApprovalDecision as Decision;
+            if !self.approval_decisions(request).contains(&decision) {
+                return Err(CoreError::Policy(
+                    "approval decision is no longer available".into(),
+                ));
+            }
+            match decision {
+                Decision::ApproveForSession
+                | Decision::ApproveFileWriteForSession
+                | Decision::ApproveCommandPrefixForSession => {
+                    let approval = match decision {
+                        Decision::ApproveForSession => self.exact_session_approval(request),
+                        Decision::ApproveFileWriteForSession => {
+                            self.file_session_approval(request).ok_or_else(|| {
+                                CoreError::Policy(
+                                    "a file approval requires one reviewed target".into(),
+                                )
+                            })?
+                        }
+                        Decision::ApproveCommandPrefixForSession => {
+                            let Some(shell) = request.shell() else {
+                                return Err(CoreError::Policy(
+                                    "command prefix requires shell review".into(),
+                                ));
+                            };
+                            let [prefix] = shell.session_prefixes.as_slice() else {
+                                return Err(CoreError::Policy(
+                                    "command prefix requires one reviewed command".into(),
+                                ));
+                            };
+                            self.command_prefix_approval(shell, prefix, &self.revision())
+                        }
+                        _ => unreachable!("matched a reusable approval decision"),
+                    };
+                    self.runtime
+                        .as_ref()
+                        .and_then(|context| context.runtime.upgrade())
+                        .ok_or_else(|| {
+                            CoreError::Policy("session permissions are unavailable".into())
                         })?
-                    }
-                    Decision::ApproveCommandPrefixForSession => {
-                        let Some(shell) = request.shell() else {
-                            return Err(CoreError::Policy(
-                                "command prefix requires shell review".into(),
-                            ));
-                        };
-                        let [prefix] = shell.session_prefixes.as_slice() else {
-                            return Err(CoreError::Policy(
-                                "command prefix requires one reviewed command".into(),
-                            ));
-                        };
-                        self.command_prefix_approval(shell, prefix, &self.revision())
-                    }
-                    _ => unreachable!("matched a reusable approval decision"),
-                };
-                self.runtime
-                    .as_ref()
-                    .and_then(|context| context.runtime.upgrade())
-                    .ok_or_else(|| CoreError::Policy("session permissions are unavailable".into()))?
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .dir_grants
-                    .remember_approval(context.session.clone(), approval)
-                    .map_err(CoreError::Policy)?;
-                Ok(core_api::ApprovalRecordEffect::Recorded)
-            }
-            Decision::ApproveAndSaveRule => {
-                let store = self.config.as_ref().ok_or_else(|| {
-                    CoreError::Policy("permission rule persistence is unavailable".into())
-                })?;
-                let digest = request.action().digest().as_str();
-                let source = serde_json::to_value(request.provenance().source())
-                    .map_err(|error| CoreError::Policy(error.to_string()))?;
-                let snapshot = store
-                    .read_snapshot()
-                    .map_err(|error| CoreError::Policy(error.to_string()))?;
-                store
-                    .apply(ash_config::ConfigCommandRequest {
-                        command_id: ash_protocol::CommandId::new(format!(
-                            "approve-rule:{}:{digest}:{}",
-                            context.turn,
-                            snapshot.revision.get()
-                        ))
-                        .map_err(|error| CoreError::Policy(error.to_string()))?,
-                        expected_revision: snapshot.revision,
-                        command: ash_config::UserConfigCommand::UpsertExecPolicyRule {
-                            rule: ash_execpolicy::ExecPolicyRule::new(
-                                ash_execpolicy::ExecPolicyRuleId::new(format!(
-                                    "approved-action:{digest}"
-                                )),
-                                ash_execpolicy::ExecPolicySelector::all([
-                                    ash_execpolicy::ExecPolicySelector::ActionDigest {
-                                        digest: digest.into(),
-                                    },
-                                    ash_execpolicy::ExecPolicySelector::source(
-                                        source.as_str().map(str::to_owned),
-                                        Some(request.provenance().source_id().into()),
-                                    ),
-                                ]),
-                                ash_execpolicy::ExecPolicyEffect::AllowUnsandboxed,
-                            ),
-                        },
-                    })
-                    .map_err(|error| {
-                        CoreError::Policy(format!("cannot save approved action: {error:?}"))
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .dir_grants
+                        .remember_approval(context.session.clone(), approval)
+                        .map_err(CoreError::Policy)?;
+                    Ok(core_api::ApprovalRecordEffect::Recorded)
+                }
+                Decision::ApproveAndSaveRule => {
+                    let store = self.config.as_ref().ok_or_else(|| {
+                        CoreError::Policy("permission rule persistence is unavailable".into())
                     })?;
-                Ok(core_api::ApprovalRecordEffect::PolicyChanged)
+                    let digest = request.action().digest().as_str();
+                    let source = serde_json::to_value(request.provenance().source())
+                        .map_err(|error| CoreError::Policy(error.to_string()))?;
+                    let snapshot = store
+                        .read_snapshot()
+                        .map_err(|error| CoreError::Policy(error.to_string()))?;
+                    store
+                        .apply(ash_config::ConfigCommandRequest {
+                            command_id: ash_protocol::CommandId::new(format!(
+                                "approve-rule:{}:{digest}:{}",
+                                context.turn,
+                                snapshot.revision.get()
+                            ))
+                            .map_err(|error| CoreError::Policy(error.to_string()))?,
+                            expected_revision: snapshot.revision,
+                            command: ash_config::UserConfigCommand::UpsertExecPolicyRule {
+                                rule: ash_execpolicy::ExecPolicyRule::new(
+                                    ash_execpolicy::ExecPolicyRuleId::new(format!(
+                                        "approved-action:{digest}"
+                                    )),
+                                    ash_execpolicy::ExecPolicySelector::all([
+                                        ash_execpolicy::ExecPolicySelector::ActionDigest {
+                                            digest: digest.into(),
+                                        },
+                                        ash_execpolicy::ExecPolicySelector::source(
+                                            source.as_str().map(str::to_owned),
+                                            Some(request.provenance().source_id().into()),
+                                        ),
+                                    ]),
+                                    ash_execpolicy::ExecPolicyEffect::AllowUnsandboxed,
+                                ),
+                            },
+                        })
+                        .map_err(|error| {
+                            CoreError::Policy(format!("cannot save approved action: {error:?}"))
+                        })?;
+                    Ok(core_api::ApprovalRecordEffect::PolicyChanged)
+                }
+                Decision::ApproveOnce | Decision::Decline => {
+                    Ok(core_api::ApprovalRecordEffect::Recorded)
+                }
             }
-            Decision::ApproveOnce | Decision::Decline => {
-                Ok(core_api::ApprovalRecordEffect::Recorded)
-            }
-        }
-    }
-
-    fn validate_execution(
-        &self,
-        request: &ActionReviewRequest,
-        authority: ash_protocol::ToolExecutionAuthority,
-        cancellation: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        self.validate_limits(request, authority.clone())?;
-        self.owner
-            .validate_execution(request, authority, cancellation)
-    }
-
-    fn validate_execution_in_context(
-        &self,
-        context: &core_api::ActionPolicyContext<'_>,
-        request: &ActionReviewRequest,
-        authority: ash_protocol::ToolExecutionAuthority,
-        cancellation: &CancellationToken,
-    ) -> Result<(), CoreError> {
-        ash_async_utils::block_on(self.validate_execution_async(
-            context,
-            request,
-            authority,
-            cancellation,
-        ))
+        })
     }
 
     fn validate_execution_async<'a>(
@@ -655,23 +652,6 @@ impl ActionPolicyService for SharedExecutionPolicy {
                 .validate_execution_async(context, request, authority, cancellation)
                 .await
         })
-    }
-
-    fn decide_in_context(
-        &self,
-        context: &core_api::ActionPolicyContext<'_>,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        ash_async_utils::block_on(self.decide_async(Some(context), request, cancellation))
-    }
-
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        ash_async_utils::block_on(self.decide_owned(request, cancellation))
     }
 
     fn decide_async<'a>(
@@ -832,15 +812,6 @@ impl ActionPolicyService for SharedExecutionPolicy {
     ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
         self.owner
             .review_approval_async(request, cancellation, execution)
-    }
-
-    fn review_approval(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-        execution: Option<ash_utils_critical_path::ReviewExecution>,
-    ) -> Result<Option<ExecutionDecision>, CoreError> {
-        self.owner.review_approval(request, cancellation, execution)
     }
 }
 

@@ -20,78 +20,14 @@ use std::sync::OnceLock;
 use std::time::Instant;
 use url::Url;
 
-pub type HttpFuture<'a> =
-    std::pin::Pin<Box<dyn Future<Output = Result<HttpResponse, HttpClientError>> + Send + 'a>>;
-
-/// One network attempt. A body sink requests incremental delivery.
-pub trait AsyncHttpClient: Send + Sync {
-    fn send_async<'a>(
-        &'a self,
-        request: &'a HttpRequest,
-        cancellation: &'a ash_async_utils::CancellationToken,
-        sink: Option<&'a mut (dyn HttpBodySink + Send)>,
-    ) -> HttpFuture<'a>;
-}
-
-/// Executes a fully constructed HTTP request once.
-///
-/// Implementations own proxy selection, TLS server validation, redirect
-/// handling, transport timeouts, and connection reuse. They must not retry:
-/// the operation client above this trait decides whether a request body is safe
-/// to replay. They must honor [`HttpRequest::rejects_redirects`] independently
-/// of the network-wide redirect policy.
-pub trait HttpClient: Send + Sync {
-    fn async_client(&self) -> Option<&dyn AsyncHttpClient> {
-        None
-    }
-
+/// Native HTTP used by blocking artifact installers outside the async request path.
+pub trait BlockingHttpClient: Send + Sync {
     fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError>;
-
-    fn execute_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<HttpResponse, HttpClientError> {
-        cancellation
-            .check()
-            .map_err(|_| HttpClientError::Transport("HTTP request cancelled".into()))?;
-        let response = self.execute(request)?;
-        cancellation
-            .check()
-            .map_err(|_| HttpClientError::Transport("HTTP request cancelled".into()))?;
-        Ok(response)
-    }
-
-    /// Executes one request and incrementally emits a successful response body.
-    ///
-    /// Non-success response bodies remain buffered in the returned response so
-    /// operation-level retry and status handling can inspect them. Transports
-    /// without incremental execution reject the operation before sending a request.
     fn execute_streaming(
         &self,
-        _: &HttpRequest,
-        _: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        Err(HttpClientError::InvalidRequest(
-            "HTTP client does not support streaming".into(),
-        ))
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
         request: &HttpRequest,
-        cancellation: &ash_async_utils::CancellationToken,
         sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        cancellation
-            .check()
-            .map_err(|_| HttpClientError::Transport("HTTP request cancelled".into()))?;
-        let response = self.execute_streaming(request, sink)?;
-        cancellation
-            .check()
-            .map_err(|_| HttpClientError::Transport("HTTP request cancelled".into()))?;
-        Ok(response)
-    }
+    ) -> Result<HttpResponse, HttpClientError>;
 }
 
 /// Receives ordered byte chunks from one successful HTTP response body.
@@ -284,7 +220,7 @@ impl Write for UreqTlsStream {
     }
 }
 
-impl HttpClient for UreqHttpClient {
+impl BlockingHttpClient for UreqHttpClient {
     fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
         let response = self.send(request)?;
         let received_at = ResponseReceivedAt::now();

@@ -119,7 +119,7 @@ impl RemoteConnectRuntimeSelection {
     }
 }
 
-pub(super) fn connect(
+pub(super) async fn connect(
     target: SshTarget,
     selection: RemoteConnectRuntimeSelection,
     ssh_executable: Option<&Path>,
@@ -129,7 +129,7 @@ pub(super) fn connect(
     let (requested_profile, catalog) = match selection {
         RemoteConnectRuntimeSelection::Explicit(runtime) => {
             let profile = RemoteProfile::new(target, runtime);
-            return establish_session(&profile, ssh_executable).map_err(|error| {
+            return establish_session(&profile, ssh_executable).await.map_err(|error| {
                 if recoverable(error.kind()) {
                     format!(
                         "{error}\nThe explicitly selected --runtime was not replaced automatically."
@@ -151,7 +151,7 @@ pub(super) fn connect(
             (profile, catalog)
         }
     };
-    match establish_session(&requested_profile, ssh_executable) {
+    match establish_session(&requested_profile, ssh_executable).await {
         Ok(ready) => Ok(ready),
         Err(error) if recoverable(error.kind()) => {
             let recovery_reason = error.to_string();
@@ -163,7 +163,7 @@ pub(super) fn connect(
                 requested_profile.target().host().as_str()
             );
             let installed = install_runtime(&requested_profile, ssh_executable, source)?;
-            establish_session(&installed, ssh_executable).map_err(|error| {
+            establish_session(&installed, ssh_executable).await.map_err(|error| {
                 format!(
                     "installed Remote runtime failed its readiness or compatibility check: {error}"
                 )
@@ -173,11 +173,11 @@ pub(super) fn connect(
     }
 }
 
-pub(super) fn reconnect_exact(
+pub(super) async fn reconnect_exact(
     profile: &RemoteProfile,
     ssh_executable: Option<&Path>,
 ) -> Result<ReadyRemoteRuntime, RemoteConnectionError> {
-    establish_session(profile, ssh_executable)
+    establish_session(profile, ssh_executable).await
 }
 
 impl RemoteRuntimeCatalogSelection {
@@ -223,17 +223,19 @@ enum RemoteRuntimeCatalogSource {
     },
 }
 
-fn establish_session(
+async fn establish_session(
     requested_profile: &RemoteProfile,
     ssh_executable: Option<&Path>,
 ) -> Result<ReadyRemoteRuntime, RemoteConnectionError> {
-    let (profile, session) = connection(requested_profile, ssh_executable).connect_verified(
-        ClientInfo {
-            name: "ash-cli-remote".into(),
-            version: env!("CARGO_PKG_VERSION").into(),
-        },
-        ash_tui::client_capabilities(),
-    )?;
+    let (profile, session) = connection(requested_profile, ssh_executable)
+        .connect_verified(
+            ClientInfo {
+                name: "ash-cli-remote".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+            },
+            ash_tui::client_capabilities(),
+        )
+        .await?;
     Ok(ReadyRemoteRuntime { profile, session })
 }
 

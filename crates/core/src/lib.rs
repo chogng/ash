@@ -22,6 +22,8 @@ mod services;
 mod state;
 #[cfg(test)]
 mod test_image;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod thread_controller;
 mod thread_recap;
 mod thread_reducer;
@@ -42,6 +44,7 @@ pub use advisor_model_invoker::AdvisorModelResponse;
 pub use approval_request::durable_approval_request;
 pub use ash_prompts::PromptArtifact;
 pub use code_mode_controls::control_definitions as code_mode_control_definitions;
+pub use context::CompactionUsageRecorder;
 pub(crate) use context::ContextAssembler;
 pub use context::ContextBudget;
 pub use context::ContextCompactionLimit;

@@ -12,24 +12,30 @@ struct DownloadFixture {
 }
 
 impl HttpClient for DownloadFixture {
-    fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-        panic!("artifacts must stream")
-    }
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &HttpRequest,
-        _: &CancellationToken,
-        sink: &mut dyn HttpBodySink,
-    ) -> Result<HttpResponse, HttpClientError> {
-        assert!(request.url().starts_with("https://github.com/"));
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        for chunk in self.bytes.chunks(64) {
-            if let Some(source) = &self.cancellation {
-                source.cancel();
+    fn send_async<'a>(
+        &'a self,
+        request: &'a ash_http_client::HttpRequest,
+        _: &'a ash_http_client::CancellationToken,
+        sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+    ) -> ash_http_client::HttpFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    assert!(request.url().starts_with("https://github.com/"));
+                    self.calls.fetch_add(1, Ordering::SeqCst);
+                    for chunk in self.bytes.chunks(64) {
+                        if let Some(source) = &self.cancellation {
+                            source.cancel();
+                        }
+                        sink.emit(chunk)?;
+                    }
+                    Ok(HttpResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("artifacts must stream")
+                }
             }
-            sink.emit(chunk)?;
-        }
-        Ok(HttpResponse::new(200, Vec::new(), Vec::new()))
+        })
     }
 }
 
@@ -66,23 +72,28 @@ fn fixture(extra: Option<&str>) -> (Artifact, DownloadFixture) {
     )
 }
 
-#[test]
-fn verified_complete_runtime_is_cached_and_repaired_without_network() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn verified_complete_runtime_is_cached_and_repaired_without_network() {
     let root = tempfile::tempdir().unwrap();
     let source = CancellationSource::new();
     let (artifact, http) = fixture(None);
-    let executable =
-        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}).unwrap();
+    let executable = prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {})
+        .await
+        .unwrap();
     assert!(executable.is_file());
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}).unwrap(),
+        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {})
+            .await
+            .unwrap(),
         executable
     );
     let directory = root.path().join(&artifact.version).join(&artifact.platform);
     // Same-length damage to the LLDB library must not pass its installed identity check.
     fs::write(directory.join(artifact.library()), b"damaged").unwrap();
-    prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}).unwrap();
+    prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {})
+        .await
+        .unwrap();
     assert_eq!(
         fs::read(directory.join(artifact.library())).unwrap(),
         b"library"
@@ -90,15 +101,15 @@ fn verified_complete_runtime_is_cached_and_repaired_without_network() {
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn checksum_failure_and_cancel_never_publish_a_partial_installation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checksum_failure_and_cancel_never_publish_a_partial_installation() {
     let root = tempfile::tempdir().unwrap();
     let source = CancellationSource::new();
     let (mut artifact, mut http) = fixture(None);
     let digest = artifact.sha256.clone();
     artifact.sha256 = "0".repeat(64);
     assert!(matches!(
-        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}),
+        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}).await,
         Err(InstallError::Integrity)
     ));
     let directory = root.path().join(&artifact.version).join(&artifact.platform);
@@ -106,7 +117,7 @@ fn checksum_failure_and_cancel_never_publish_a_partial_installation() {
     artifact.sha256 = digest;
     http.cancellation = Some(source.clone());
     assert!(matches!(
-        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}),
+        prepare_runtime(root.path(), &artifact, &http, &source.token(), &|_| {}).await,
         Err(InstallError::Cancelled)
     ));
     assert!(!directory.exists());
@@ -119,12 +130,13 @@ fn checksum_failure_and_cancel_never_publish_a_partial_installation() {
             &CancellationSource::new().token(),
             &|_| {}
         )
+        .await
         .is_ok()
     );
 }
 
-#[test]
-fn traversal_entries_are_rejected_before_publication() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn traversal_entries_are_rejected_before_publication() {
     let root = tempfile::tempdir().unwrap();
     let (artifact, http) = fixture(Some("../escape"));
     assert!(
@@ -135,6 +147,7 @@ fn traversal_entries_are_rejected_before_publication() {
             &CancellationSource::new().token(),
             &|_| {}
         )
+        .await
         .is_err()
     );
     assert!(
@@ -147,34 +160,23 @@ fn traversal_entries_are_rejected_before_publication() {
     assert!(!root.path().join("escape").exists());
 }
 
-#[test]
-fn two_windows_share_one_installed_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_windows_share_one_installed_runtime() {
     let root = tempfile::tempdir().unwrap();
     let (artifact, http) = fixture(None);
-    std::thread::scope(|scope| {
-        let first = scope.spawn(|| {
-            prepare_runtime(
-                root.path(),
-                &artifact,
-                &http,
-                &CancellationSource::new().token(),
-                &|_| {},
-            )
-        });
-        let second = scope.spawn(|| {
-            prepare_runtime(
-                root.path(),
-                &artifact,
-                &http,
-                &CancellationSource::new().token(),
-                &|_| {},
-            )
-        });
-        assert_eq!(
-            first.join().unwrap().unwrap(),
-            second.join().unwrap().unwrap()
-        );
-    });
+    let install = async || {
+        prepare_runtime(
+            root.path(),
+            &artifact,
+            &http,
+            &CancellationSource::new().token(),
+            &|_| {},
+        )
+        .await
+        .unwrap()
+    };
+    let (first, second) = tokio::join!(install(), install());
+    assert_eq!(first, second);
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
 }
 
@@ -189,62 +191,61 @@ fn manifest_pins_exactly_the_supported_platform_archives() {
     }
 }
 
-#[test]
-fn cancelling_one_window_does_not_cancel_another_windows_installation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_one_window_does_not_cancel_another_windows_installation() {
     let root = tempfile::tempdir().unwrap();
     let (artifact, http) = fixture(None);
     let version = root.path().join(&artifact.version);
     fs::create_dir(&version).unwrap();
     let lock = File::create(version.join(format!("{}.lock", artifact.platform))).unwrap();
     fs2::FileExt::lock_exclusive(&lock).unwrap();
-    let barrier = std::sync::Barrier::new(3);
     let first = CancellationSource::new();
     let second = CancellationSource::new();
-    std::thread::scope(|scope| {
-        let first_result = scope.spawn(|| {
-            prepare_runtime(root.path(), &artifact, &http, &first.token(), &|phase| {
-                if matches!(phase, Progress::Waiting) {
-                    barrier.wait();
-                }
-            })
-        });
-        let second_result = scope.spawn(|| {
-            prepare_runtime(root.path(), &artifact, &http, &second.token(), &|phase| {
-                if matches!(phase, Progress::Waiting) {
-                    barrier.wait();
-                }
-            })
-        });
-        barrier.wait();
-        first.cancel();
-        drop(lock);
-        assert!(matches!(
-            first_result.join().unwrap(),
-            Err(InstallError::Cancelled)
-        ));
-        assert!(second_result.join().unwrap().unwrap().is_file());
-    });
+    let (entered, mut ready) = tokio::sync::mpsc::unbounded_channel();
+    let progress = |phase| {
+        if matches!(phase, Progress::Waiting) {
+            entered.send(()).unwrap();
+        }
+    };
+    let first_token = first.token();
+    let second_token = second.token();
+    let (cancelled, installed, ()) = tokio::join!(
+        prepare_runtime(root.path(), &artifact, &http, &first_token, &progress),
+        prepare_runtime(root.path(), &artifact, &http, &second_token, &progress),
+        async {
+            ready.recv().await.unwrap();
+            ready.recv().await.unwrap();
+            first.cancel();
+            drop(lock);
+        },
+    );
+    assert!(matches!(cancelled, Err(InstallError::Cancelled)));
+    assert!(installed.unwrap().is_file());
     assert_eq!(http.calls.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn redirects_cannot_select_an_unapproved_download_host() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn redirects_cannot_select_an_unapproved_download_host() {
     struct Redirect;
     impl HttpClient for Redirect {
-        fn execute(&self, _: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
-            unreachable!()
-        }
-        fn execute_streaming_with_cancellation(
-            &self,
-            _: &HttpRequest,
-            _: &CancellationToken,
-            _: &mut dyn HttpBodySink,
-        ) -> Result<HttpResponse, HttpClientError> {
-            Ok(HttpResponse::new(
-                302,
-                vec![HttpHeader::new("Location", "http://127.0.0.1/private")],
-                Vec::new(),
-            ))
+        fn send_async<'a>(
+            &'a self,
+            _: &'a ash_http_client::HttpRequest,
+            _: &'a ash_http_client::CancellationToken,
+            sink: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+        ) -> ash_http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(_) => Ok(HttpResponse::new(
+                        302,
+                        vec![HttpHeader::new("Location", "http://127.0.0.1/private")],
+                        Vec::new(),
+                    )),
+                    None => {
+                        unreachable!()
+                    }
+                }
+            })
         }
     }
     let root = tempfile::tempdir().unwrap();
@@ -256,6 +257,7 @@ fn redirects_cannot_select_an_unapproved_download_host() {
         &CancellationSource::new().token(),
         &|_| {},
     )
+    .await
     .unwrap_err();
     assert!(
         matches!(error, InstallError::Failed(message) if message.contains("redirected outside"))

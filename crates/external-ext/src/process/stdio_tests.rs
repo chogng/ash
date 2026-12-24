@@ -66,8 +66,8 @@ fn transport() -> (StdioExtensionHostProcess, BufReader<TcpStream>) {
     )
 }
 
-#[test]
-fn cancelled_invocation_keeps_its_client_reply_until_the_host_callback_finishes() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_invocation_keeps_its_client_reply_until_the_host_callback_finishes() {
     let (process, mut peer) = transport();
     let context = RequestContext::new(1, 1, 1);
     let request = ExtensionHostRequest {
@@ -95,7 +95,10 @@ fn cancelled_invocation_keeps_its_client_reply_until_the_host_callback_finishes(
     };
     write_frame(peer.get_mut(), &call, process.limits.maximum_frame_bytes).unwrap();
     assert!(matches!(
-        waiter.recv_next_timeout(Duration::from_secs(2)).unwrap(),
+        waiter
+            .recv_next_async(Duration::from_secs(2))
+            .await
+            .unwrap(),
         Some(PendingMessage::ClientRequest(_))
     ));
 
@@ -115,7 +118,7 @@ fn cancelled_invocation_keeps_its_client_reply_until_the_host_callback_finishes(
     )
     .unwrap();
     assert_eq!(
-        waiter.recv_timeout(Duration::from_secs(2)).unwrap(),
+        waiter.recv_timeout(Duration::from_secs(2)).await.unwrap(),
         Some(terminal)
     );
 
@@ -155,14 +158,14 @@ fn cancelled_invocation_keeps_its_client_reply_until_the_host_callback_finishes(
     };
     write_frame(peer.get_mut(), &pong, process.limits.maximum_frame_bytes).unwrap();
     assert_eq!(
-        waiter.recv_timeout(Duration::from_secs(2)).unwrap(),
+        waiter.recv_timeout(Duration::from_secs(2)).await.unwrap(),
         Some(pong)
     );
     assert!(!process.has_exited());
 }
 
-#[test]
-fn blocked_stdin_does_not_block_dispatch_or_termination() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn blocked_stdin_does_not_block_dispatch_or_termination() {
     let node = std::process::Command::new("node")
         .args(["--print", "process.execPath"])
         .output()
@@ -217,7 +220,7 @@ fn blocked_stdin_does_not_block_dispatch_or_termination() {
         .expect("dispatch blocked before returning the cancellable waiter")
         .unwrap();
     assert!(matches!(
-        waiter.recv_timeout(Duration::from_secs(1)),
+        waiter.recv_timeout(Duration::from_secs(1)).await,
         Err(ExtensionHostError::HostExited)
     ));
     result
@@ -226,8 +229,8 @@ fn blocked_stdin_does_not_block_dispatch_or_termination() {
     assert!(process.has_exited());
 }
 
-#[test]
-fn retiring_a_full_callback_queue_does_not_wait_for_its_consumer() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retiring_a_full_callback_queue_does_not_wait_for_its_consumer() {
     let (waiter, sender) = PendingHostRequest::channel(1);
     while sender.try_send(Err(PendingFailure::Exited)).is_ok() {}
     let pending = Arc::new(Mutex::new(BTreeMap::from([(
@@ -252,7 +255,7 @@ fn retiring_a_full_callback_queue_does_not_wait_for_its_consumer() {
     });
     let result = finished.recv_timeout(Duration::from_millis(500));
     // Drain once before joining so a regression cannot strand the test worker.
-    assert!(waiter.recv_timeout(Duration::from_secs(1)).is_err());
+    assert!(waiter.recv_timeout(Duration::from_secs(1)).await.is_err());
     thread.join().unwrap();
     result.expect("retirement blocked on the abandoned callback queue");
     assert!(pending.lock().unwrap().is_empty());

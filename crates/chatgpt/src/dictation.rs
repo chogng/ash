@@ -53,9 +53,10 @@ pub struct ChatGptDictation {
 }
 
 impl ChatGptDictation {
-    pub fn new(auth: Arc<ChatGptOAuth>) -> Result<Self, ChatGptDictationError> {
+    pub async fn new(auth: Arc<ChatGptOAuth>) -> Result<Self, ChatGptDictationError> {
         let target = auth
             .api_target_for(BASE_URL)
+            .await
             .map_err(|_| ChatGptDictationError::AuthenticationRequired)?;
         Ok(Self {
             auth,
@@ -63,14 +64,15 @@ impl ChatGptDictation {
         })
     }
 
-    pub fn check_account(&self) -> Result<(), ChatGptDictationError> {
-        self.target().map(|_| ())
+    pub async fn check_account(&self) -> Result<(), ChatGptDictationError> {
+        self.target().await.map(|_| ())
     }
 
-    fn target(&self) -> Result<ChatGptApiTarget, ChatGptDictationError> {
+    async fn target(&self) -> Result<ChatGptApiTarget, ChatGptDictationError> {
         let target = self
             .auth
             .api_target_for(BASE_URL)
+            .await
             .map_err(|_| ChatGptDictationError::AuthenticationRequired)?;
         if target.identity != self.identity {
             return Err(ChatGptDictationError::AccountChanged);
@@ -85,7 +87,7 @@ impl ChatGptDictation {
         connector: &WebSocketConnector,
         language: Option<&str>,
     ) -> Result<ChatGptDictationStream, ChatGptDictationError> {
-        let target = self.target()?;
+        let target = self.target().await?;
         let mut headers = target.api_target().headers().to_vec();
         headers.push(HttpHeader::new("Origin", "https://chatgpt.com"));
         headers.push(HttpHeader::new(
@@ -95,22 +97,24 @@ impl ChatGptDictation {
         let request = WebSocketRequest::new(STREAM_URL, headers)
             .map_err(|_| ChatGptDictationError::RequestFailed)?;
         tokio::time::timeout(Duration::from_secs(10), async {
-            let (socket, _) = connector
-                .connect(request)
-                .await
-                .map_err(|error| match error {
-                    ash_websocket_client::WebSocketClientError::HandshakeRejected(401) => {
-                        self.auth.note_rejected(&target);
-                        ChatGptDictationError::AuthenticationRequired
-                    }
-                    ash_websocket_client::WebSocketClientError::HandshakeRejected(403) => {
-                        ChatGptDictationError::AccessDenied
-                    }
-                    ash_websocket_client::WebSocketClientError::HandshakeRejected(429) => {
-                        ChatGptDictationError::RateLimited
-                    }
-                    _ => ChatGptDictationError::RequestFailed,
-                })?;
+            let (socket, _) = match connector.connect(request).await {
+                Ok(connected) => connected,
+                Err(error) => {
+                    return Err(match error {
+                        ash_websocket_client::WebSocketClientError::HandshakeRejected(401) => {
+                            self.auth.note_rejected(&target).await;
+                            ChatGptDictationError::AuthenticationRequired
+                        }
+                        ash_websocket_client::WebSocketClientError::HandshakeRejected(403) => {
+                            ChatGptDictationError::AccessDenied
+                        }
+                        ash_websocket_client::WebSocketClientError::HandshakeRejected(429) => {
+                            ChatGptDictationError::RateLimited
+                        }
+                        _ => ChatGptDictationError::RequestFailed,
+                    });
+                }
+            };
             let mut stream = ChatGptDictationStream {
                 socket,
                 utterances: Vec::new(),
@@ -120,7 +124,7 @@ impl ChatGptDictation {
                 let event = stream.read().await?;
                 match event {
                     WireEvent::Started => {
-                        self.check_account()?;
+                        self.check_account().await?;
                         return Ok(stream);
                     }
                     WireEvent::Updated { session } if session.status == "closed" => {

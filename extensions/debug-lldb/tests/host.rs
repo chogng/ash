@@ -68,11 +68,6 @@ struct Running {
     launcher: Arc<Launcher>,
     status: Arc<Mutex<Vec<Value>>>,
 }
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.host.shutdown().unwrap();
-    }
-}
 
 fn start(language: &str, capabilities: Vec<ExtensionCapability>) -> Running {
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_ash-debug-lldb"));
@@ -124,7 +119,7 @@ fn start(language: &str, capabilities: Vec<ExtensionCapability>) -> Running {
     }
 }
 
-fn running(language: &str) -> Running {
+async fn running(language: &str) -> Running {
     let running = start(
         language,
         vec![
@@ -138,17 +133,20 @@ fn running(language: &str) -> Running {
         .host
         .start_with_client(
             None,
-            Some(Arc::new(move |_, operation, _, _| match operation {
-                ExtensionClientOperation::SetStatusBarEntries { entries, .. } => {
-                    status
-                        .lock()
-                        .unwrap()
-                        .push(serde_json::to_value(entries).unwrap());
-                    Ok(ExtensionClientResult::Done)
-                }
-                _ => panic!("unexpected background client operation"),
+            Some(Arc::new(move |_, operation, _, _| {
+                Box::pin(std::future::ready(match operation {
+                    ExtensionClientOperation::SetStatusBarEntries { entries, .. } => {
+                        status
+                            .lock()
+                            .unwrap()
+                            .push(serde_json::to_value(entries).unwrap());
+                        Ok(ExtensionClientResult::Done)
+                    }
+                    _ => panic!("unexpected background client operation"),
+                }))
             })),
         )
+        .await
         .unwrap();
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
     assert_eq!(snapshot.registrations.len(), 7);
@@ -179,27 +177,34 @@ fn adapter_request() -> ExtensionInvocation {
     )
 }
 
-fn descriptor(running: &Running, settings: Value) -> Result<Value, ExtensionHostError> {
+async fn descriptor(running: &Running, settings: Value) -> Result<Value, ExtensionHostError> {
     running
         .host
-        .begin_invoke(adapter_request())?
-        .wait_with_client(|operation, _, _| match operation {
-            ExtensionClientOperation::ReadConfiguration { section, resource } => {
-                assert_eq!(section, "debug.lldb");
-                assert_eq!(resource.as_deref(), Some("file:///workspace"));
-                Ok(ExtensionClientResult::Configuration {
-                    value: settings.clone(),
+        .begin_invoke(adapter_request())
+        .await?
+        .wait_with_client_async(
+            || true,
+            |operation, _, _| {
+                std::future::ready(match operation {
+                    ExtensionClientOperation::ReadConfiguration { section, resource } => {
+                        assert_eq!(section, "debug.lldb");
+                        assert_eq!(resource.as_deref(), Some("file:///workspace"));
+                        Ok(ExtensionClientResult::Configuration {
+                            value: settings.clone(),
+                        })
+                    }
+                    _ => panic!("unexpected client service request"),
                 })
-            }
-            _ => panic!("unexpected client service request"),
-        })
+            },
+        )
+        .await
         .map(|result| result.payload)
 }
 
-#[test]
-fn real_rust_provider_handles_all_resolution_phases_and_localizes_templates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_rust_provider_handles_all_resolution_phases_and_localizes_templates() {
     for (language, name) in [("en", "LLDB: Launch program"), ("zh-CN", "LLDB：启动程序")] {
-        let running = running(language);
+        let running = running(language).await;
         let templates = running
             .host
             .invoke(invocation(
@@ -207,6 +212,7 @@ fn real_rust_provider_handles_all_resolution_phases_and_localizes_templates() {
                 "provideDebugConfigurations",
                 json!({"folder":null}),
             ))
+            .await
             .unwrap()
             .payload;
         assert_eq!(templates["configurations"][0]["name"], name);
@@ -222,38 +228,56 @@ fn real_rust_provider_handles_all_resolution_phases_and_localizes_templates() {
                     operation,
                     json!({"folder":null,"configuration":configuration}),
                 ))
+                .await
                 .unwrap()
                 .payload;
             assert_eq!(resolved["configuration"], configuration);
         }
+
+        running
+            .host
+            .shutdown()
+            .await
+            .expect("extension host shuts down");
     }
 }
 
-#[test]
-fn descriptors_use_the_initiating_clients_settings_and_preserve_argument_boundaries() {
-    let running = running("en");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn descriptors_use_the_initiating_clients_settings_and_preserve_argument_boundaries() {
+    let running = running("en").await;
     assert_eq!(
         descriptor(
             &running,
             json!({"adapterPath":"/tools/lldb-dap","adapterArgs":["", "two words"]})
         )
+        .await
         .unwrap(),
         json!({"program":"/tools/lldb-dap","arguments":["", "two words"]})
     );
     assert_eq!(
-        descriptor(&running, json!({})).unwrap()["program"],
+        descriptor(&running, json!({})).await.unwrap()["program"],
         format!("lldb-dap{}", std::env::consts::EXE_SUFFIX)
     );
     assert_eq!(
-        descriptor(&running, json!({"adapterPath":"/other/lldb-dap"})).unwrap()["program"],
+        descriptor(&running, json!({"adapterPath":"/other/lldb-dap"}))
+            .await
+            .unwrap()["program"],
         "/other/lldb-dap"
     );
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn malformed_input_returns_localized_errors_and_does_not_retire_the_provider() {
-    let running = running("zh-CN");
-    let error = descriptor(&running, json!({"adapterPath":""})).unwrap_err();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_input_returns_localized_errors_and_does_not_retire_the_provider() {
+    let running = running("zh-CN").await;
+    let error = descriptor(&running, json!({"adapterPath":""}))
+        .await
+        .unwrap_err();
     assert!(
         matches!(error, ExtensionHostError::HostRejected {code:HostErrorCode::InvalidRequest, ref message} if message.contains("请将"))
     );
@@ -262,24 +286,33 @@ fn malformed_input_returns_localized_errors_and_does_not_retire_the_provider() {
         json!({"folder":null,"configuration":{"name":"App","type":"lldb-dap","request":"launch"}}),
     ] {
         assert!(matches!(
-            running.host.invoke(invocation(
-                "lldb.configuration",
-                "resolveDebugConfiguration",
-                payload
-            )),
+            running
+                .host
+                .invoke(invocation(
+                    "lldb.configuration",
+                    "resolveDebugConfiguration",
+                    payload
+                ))
+                .await,
             Err(ExtensionHostError::HostRejected {
                 code: HostErrorCode::InvalidRequest,
                 ..
             })
         ));
     }
-    assert!(descriptor(&running, json!({})).is_ok());
+    assert!(descriptor(&running, json!({})).await.is_ok());
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn a_waiting_descriptor_does_not_block_configuration_or_cancellation() {
-    let running = running("en");
-    let pending = running.host.begin_invoke(adapter_request()).unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_descriptor_does_not_block_configuration_or_cancellation() {
+    let running = running("en").await;
+    let pending = running.host.begin_invoke(adapter_request()).await.unwrap();
     assert!(
         running
             .host
@@ -288,25 +321,32 @@ fn a_waiting_descriptor_does_not_block_configuration_or_cancellation() {
                 "provideDebugConfigurations",
                 json!({"folder":null})
             ))
+            .await
             .is_ok()
     );
     pending.cancel(CancelReason::Caller).unwrap();
     assert!(matches!(
-        pending.wait(),
+        pending.wait().await,
         Err(ExtensionHostError::HostRejected {
             code: HostErrorCode::Cancelled,
             ..
         })
     ));
-    assert!(descriptor(&running, json!({})).is_ok());
+    assert!(descriptor(&running, json!({})).await.is_ok());
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn capability_denial_crash_recovery_and_disable_release_registration_ownership() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn capability_denial_crash_recovery_and_disable_release_registration_ownership() {
     let denied = start("en", vec![ExtensionCapability::Command]);
-    assert!(denied.host.start().is_err());
+    assert!(denied.host.start().await.is_err());
     assert!(!denied.host.is_running());
-    let running = running("en");
+    let running = running("en").await;
     let previous = running.host.snapshot().incarnation;
     running
         .launcher
@@ -317,18 +357,24 @@ fn capability_denial_crash_recovery_and_disable_release_registration_ownership()
         .unwrap()
         .terminate()
         .unwrap();
-    let snapshot = running.host.reconcile().unwrap();
+    let snapshot = running.host.reconcile().await.unwrap();
     assert_eq!(snapshot.status, ExtensionHostStatus::Ready);
     assert_ne!(snapshot.incarnation, previous);
-    assert!(descriptor(&running, json!({})).is_ok());
+    assert!(descriptor(&running, json!({})).await.is_ok());
     running.authority.0.store(false, Ordering::Release);
     assert!(matches!(
-        running.host.invoke(adapter_request()),
+        running.host.invoke(adapter_request()).await,
         Err(ExtensionHostError::AuthorityDenied)
     ));
-    running.host.shutdown().unwrap();
+    running.host.shutdown().await.unwrap();
     assert!(!running.host.is_running());
     assert!(running.host.snapshot().registrations.is_empty());
+
+    denied
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
 fn managed_request() -> ExtensionInvocation {
@@ -339,9 +385,9 @@ fn managed_request() -> ExtensionInvocation {
     request
 }
 
-#[test]
-fn rust_formatter_guard_preserves_commands_across_both_resolution_phases() {
-    let running = running("en");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rust_formatter_guard_preserves_commands_across_both_resolution_phases() {
+    let running = running("en").await;
     let mut configuration = json!({"type":"lldb","name":"Rust","request":"launch","program":"/workspace/app","sourceLanguages":["rust"],"initCommands":["version"],"preRunCommands":["settings set target.max-children-count 50"]});
     for operation in [
         "resolveDebugConfiguration",
@@ -354,6 +400,7 @@ fn rust_formatter_guard_preserves_commands_across_both_resolution_phases() {
                 operation,
                 json!({"folder":null,"configuration":configuration}),
             ))
+            .await
             .unwrap()
             .payload["configuration"]
             .clone();
@@ -366,11 +413,17 @@ fn rust_formatter_guard_preserves_commands_across_both_resolution_phases() {
         );
         assert!(commands[0].as_str().unwrap().contains("_ash_bounded"));
     }
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn codelldb_override_preserves_arguments_and_keeps_its_configuration_type() {
-    let running = running("zh-CN");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codelldb_override_preserves_arguments_and_keeps_its_configuration_type() {
+    let running = running("zh-CN").await;
     let template = running
         .host
         .invoke(invocation(
@@ -378,14 +431,15 @@ fn codelldb_override_preserves_arguments_and_keeps_its_configuration_type() {
             "provideDebugConfigurations",
             json!({"folder":null}),
         ))
+        .await
         .unwrap()
         .payload;
     assert_eq!(template["configurations"][0]["type"], "lldb");
     assert_eq!(template["configurations"][0]["name"], "CodeLLDB：启动程序");
-    let descriptor = running.host.begin_invoke(managed_request()).unwrap().wait_with_client(|operation, _, _| match operation {
+    let descriptor = running.host.begin_invoke(managed_request()).await.unwrap().wait_with_client_async(||true,|operation, _, _| std::future::ready(match operation {
         ExtensionClientOperation::ReadConfiguration { .. } => Ok(ExtensionClientResult::Configuration { value: json!({"codeLldbPath":"/tools/codelldb","codeLldbArgs":["", "literal value"],"runtimeDirectory":"unused-relative-directory"}) }),
         _ => panic!("unexpected foreground request"),
-    }).unwrap().payload;
+    })).await.unwrap().payload;
     let arguments = if cfg!(windows) {
         assert!(
             descriptor["program"]
@@ -415,11 +469,17 @@ fn codelldb_override_preserves_arguments_and_keeps_its_configuration_type() {
         running.status.lock().unwrap().is_empty(),
         "explicit adapters never prepare a managed runtime"
     );
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }
 
-#[test]
-fn managed_installation_reports_localized_progress_and_can_be_cancelled_and_retried() {
-    let running = running("zh-CN");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_installation_reports_localized_progress_and_can_be_cancelled_and_retried() {
+    let running = running("zh-CN").await;
     let root = tempfile::tempdir().unwrap();
     let version: Value = serde_json::from_str(include_str!("../runtime.json")).unwrap();
     let directory = root.path().join(version["version"].as_str().unwrap());
@@ -438,19 +498,26 @@ fn managed_installation_reports_localized_progress_and_can_be_cancelled_and_retr
     fs2::FileExt::lock_exclusive(&lock).unwrap();
     for _ in 0..2 {
         running.status.lock().unwrap().clear();
-        let pending = Arc::new(running.host.begin_invoke(managed_request()).unwrap());
+        let pending = Arc::new(running.host.begin_invoke(managed_request()).await.unwrap());
         let settings = json!({"runtimeDirectory":root.path()});
-        std::thread::scope(|scope| {
+        {
             let handle = Arc::clone(&pending);
-            let wait = scope.spawn(move || {
-                handle.wait_with_client(|operation, _, _| match operation {
-                    ExtensionClientOperation::ReadConfiguration { .. } => {
-                        Ok(ExtensionClientResult::Configuration {
-                            value: settings.clone(),
-                        })
-                    }
-                    _ => panic!("unexpected foreground request"),
-                })
+            let wait = tokio::spawn(async move {
+                handle
+                    .wait_with_client_async(
+                        || true,
+                        |operation, _, _| {
+                            std::future::ready(match operation {
+                                ExtensionClientOperation::ReadConfiguration { .. } => {
+                                    Ok(ExtensionClientResult::Configuration {
+                                        value: settings.clone(),
+                                    })
+                                }
+                                _ => panic!("unexpected foreground request"),
+                            })
+                        },
+                    )
+                    .await
             });
             let deadline = std::time::Instant::now() + Duration::from_secs(3);
             while running.status.lock().unwrap().is_empty() {
@@ -474,15 +541,16 @@ fn managed_installation_reports_localized_progress_and_can_be_cancelled_and_retr
                     "execute",
                     json!({"arguments":[],"activeEditor":null}),
                 ))
+                .await
                 .unwrap();
             assert!(matches!(
-                wait.join().unwrap(),
+                wait.await.unwrap(),
                 Err(ExtensionHostError::HostRejected {
                     code: HostErrorCode::Cancelled,
                     ..
                 })
             ));
-        });
+        }
         assert!(
             running
                 .status
@@ -499,4 +567,10 @@ fn managed_installation_reports_localized_progress_and_can_be_cancelled_and_retr
             "cancellation must not publish a runtime"
         );
     }
+
+    running
+        .host
+        .shutdown()
+        .await
+        .expect("extension host shuts down");
 }

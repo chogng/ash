@@ -80,129 +80,167 @@ impl CapturingTransport {
 }
 
 impl OperationClient for CapturingTransport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        let body = serde_json::from_slice(request.body())
-            .map_err(|_| ClientError::InvalidRequest("API codec did not produce JSON".into()))?;
-        *self.request.lock().unwrap() =
-            Some((request.url().into(), request.headers().to_vec(), body));
-        let response = serde_json::to_vec(&self.response)
-            .map_err(|_| ClientError::InvalidResponse("test response did not encode".into()))?;
-        Ok(ClientResponse::new(200, Vec::new(), response))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.execute(request)?;
-        let body: Value = serde_json::from_slice(request.body()).unwrap();
-        assert_eq!(body["stream"], true);
-        sink.emit(streaming::response_stream(&self.response).as_bytes())?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    self.execute(request).await?;
+                    let body: Value = serde_json::from_slice(request.body()).unwrap();
+                    assert_eq!(body["stream"], true);
+                    sink.emit(streaming::response_stream(&self.response).as_bytes())?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    let body = serde_json::from_slice(request.body()).map_err(|_| {
+                        ClientError::InvalidRequest("API codec did not produce JSON".into())
+                    })?;
+                    *self.request.lock().unwrap() =
+                        Some((request.url().into(), request.headers().to_vec(), body));
+                    let response = serde_json::to_vec(&self.response).map_err(|_| {
+                        ClientError::InvalidResponse("test response did not encode".into())
+                    })?;
+                    Ok(ClientResponse::new(200, Vec::new(), response))
+                }
+            }
+        })
     }
 }
 
 struct FailingTransport;
 
 impl OperationClient for FailingTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        Err(ClientError::Transport(
-            "fixture count endpoint failure".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            if sink.is_some() {
+                return Err(ash_client::ClientError::InvalidRequest(
+                    "streaming unavailable".into(),
+                ));
+            }
+            Err(ClientError::Transport(
+                "fixture count endpoint failure".into(),
+            ))
+        })
     }
 }
 
 struct StreamingTransport;
 
 impl OperationClient for StreamingTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("registered Responses models must retain the streaming operation path")
-    }
-
-    fn execute_streaming(
-        &self,
-        _: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        let payload = concat!(
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"live\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"live\"}]}]}}\n\n",
-        );
-        sink.emit(payload.as_bytes())?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    let payload = concat!(
+                        "event: response.output_text.delta\n",
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"live\"}\n\n",
+                        "event: response.completed\n",
+                        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"live\"}]}]}}\n\n",
+                    );
+                    sink.emit(payload.as_bytes())?;
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("registered Responses models must retain the streaming operation path")
+                }
+            }
+        })
     }
 }
 
 struct StreamingAnthropicTransport(&'static str);
 
 impl OperationClient for StreamingAnthropicTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("registered Anthropic models must retain the streaming operation path")
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        let body: Value = serde_json::from_slice(request.body()).unwrap();
-        assert_eq!(body["output_config"]["effort"], self.0);
-        let payload = concat!(
-            "event: message_start\n",
-            "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":11,\"output_tokens\":0}}}\n\n",
-            "event: content_block_start\n",
-            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
-            "event: content_block_delta\n",
-            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"inspect\"}}\n\n",
-            "event: content_block_stop\n",
-            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
-            "event: content_block_start\n",
-            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
-            "event: content_block_delta\n",
-            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"live\"}}\n\n",
-            "event: content_block_stop\n",
-            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
-            "event: content_block_start\n",
-            "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"lookup\",\"input\":{}}}\n\n",
-            "event: content_block_delta\n",
-            "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"value\\\"}\"}}\n\n",
-            "event: content_block_stop\n",
-            "data: {\"type\":\"content_block_stop\",\"index\":2}\n\n",
-            "event: message_delta\n",
-            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":4}}\n\n",
-            "event: message_stop\n",
-            "data: {\"type\":\"message_stop\"}\n\n",
-        );
-        for chunk in payload.as_bytes().chunks(29) {
-            sink.emit(chunk)?;
-        }
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    let body: Value = serde_json::from_slice(request.body()).unwrap();
+                    assert_eq!(body["output_config"]["effort"], self.0);
+                    let payload = concat!(
+                        "event: message_start\n",
+                        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":11,\"output_tokens\":0}}}\n\n",
+                        "event: content_block_start\n",
+                        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+                        "event: content_block_delta\n",
+                        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"inspect\"}}\n\n",
+                        "event: content_block_stop\n",
+                        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                        "event: content_block_start\n",
+                        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+                        "event: content_block_delta\n",
+                        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"live\"}}\n\n",
+                        "event: content_block_stop\n",
+                        "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+                        "event: content_block_start\n",
+                        "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"lookup\",\"input\":{}}}\n\n",
+                        "event: content_block_delta\n",
+                        "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"value\\\"}\"}}\n\n",
+                        "event: content_block_stop\n",
+                        "data: {\"type\":\"content_block_stop\",\"index\":2}\n\n",
+                        "event: message_delta\n",
+                        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":4}}\n\n",
+                        "event: message_stop\n",
+                        "data: {\"type\":\"message_stop\"}\n\n",
+                    );
+                    for chunk in payload.as_bytes().chunks(29) {
+                        sink.emit(chunk)?;
+                    }
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("registered Anthropic models must retain the streaming operation path")
+                }
+            }
+        })
     }
 }
 
 struct TruncatedAnthropicTransport;
 
 impl OperationClient for TruncatedAnthropicTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("truncated Anthropic stream fixture must not use unary execution")
-    }
-
-    fn execute_streaming(
-        &self,
-        _: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        sink.emit(
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    sink.emit(
             concat!(
                 "event: message_start\n",
                 "data: {\"type\":\"message_start\",\"message\":{\"content\":[],\"usage\":{}}}\n\n",
             )
             .as_bytes(),
         )?;
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!("truncated Anthropic stream fixture must not use unary execution")
+                }
+            }
+        })
     }
 }
 
@@ -212,44 +250,57 @@ struct CancellingAnthropicTransport {
 }
 
 impl OperationClient for CancellingAnthropicTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("cancelled Anthropic stream fixture must not use unary execution")
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        _: &ClientRequest,
-        _: &ash_async_utils::CancellationToken,
-        _: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.cancellable_stream_path.store(true, Ordering::Relaxed);
-        Err(ClientError::Cancelled(
-            "cancelled during Anthropic stream".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(_) => {
+                    self.cancellable_stream_path.store(true, Ordering::Relaxed);
+                    Err(ClientError::Cancelled(
+                        "cancelled during Anthropic stream".into(),
+                    ))
+                }
+                None => {
+                    panic!("cancelled Anthropic stream fixture must not use unary execution")
+                }
+            }
+        })
     }
 }
 
 struct StreamingChatTransport;
 
 impl OperationClient for StreamingChatTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("registered streaming Chat Completions models must not use unary execution")
-    }
-
-    fn execute_streaming(
-        &self,
-        _: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        let payload = concat!(
-            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"live\"},\"finish_reason\":null}]}\n\n",
-            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n",
-            "data: [DONE]\n\n",
-        );
-        for chunk in payload.as_bytes().chunks(17) {
-            sink.emit(chunk)?;
-        }
-        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => {
+                    let payload = concat!(
+                        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"live\"},\"finish_reason\":null}]}\n\n",
+                        "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n",
+                        "data: [DONE]\n\n",
+                    );
+                    for chunk in payload.as_bytes().chunks(17) {
+                        sink.emit(chunk)?;
+                    }
+                    Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                }
+                None => {
+                    panic!(
+                        "registered streaming Chat Completions models must not use unary execution"
+                    )
+                }
+            }
+        })
     }
 }
 
@@ -320,8 +371,8 @@ fn responses_response(text: &str) -> Value {
     })
 }
 
-#[test]
-fn custom_provider_uses_selected_protocol_and_isolated_credentials() {
+#[tokio::test]
+async fn custom_provider_uses_selected_protocol_and_isolated_credentials() {
     use model_provider_info::CustomProviderConfig;
     use model_provider_info::CustomProviderProtocol;
     for (protocol, path, response) in [
@@ -373,8 +424,9 @@ fn custom_provider_uses_selected_protocol_and_isolated_credentials() {
         );
         let model = runtime
             .build_model(&config, &model_ref("custom-test", "test-model"))
+            .await
             .unwrap();
-        assert!(!invoke_text(model.as_ref(), "hello").is_empty());
+        assert!(!invoke_text(model.as_ref(), "hello").await.is_empty());
         let request = client.request.lock().unwrap();
         let (url, headers, _) = request.as_ref().unwrap();
         assert_eq!(url, &format!("https://custom.test/v1/{path}"));
@@ -389,22 +441,34 @@ fn custom_provider_uses_selected_protocol_and_isolated_credentials() {
     }
 }
 
-fn invoke_text(model: &dyn ModelInvoker, prompt: &str) -> String {
-    model.invoke(&ModelRequest::text(prompt)).unwrap().text()
+async fn invoke_text(model: &dyn ModelInvoker, prompt: &str) -> String {
+    model
+        .execute_async(
+            &ModelRequest::text(prompt),
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap()
+        .text()
 }
 
-#[test]
-fn registered_model_propagates_cancellation_to_the_operation_client() {
+#[tokio::test]
+async fn registered_model_propagates_cancellation_to_the_operation_client() {
     let transport = Arc::new(CancellationRecordingTransport::default());
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
         .build_model(&provider_config("openai"), &model_ref("openai", "gpt-5.6"))
+        .await
         .unwrap();
 
-    let result = model.invoke_with_cancellation(
-        &ModelRequest::text("hello"),
-        &CancellationSource::new().token(),
-    );
+    let result = model
+        .execute_async(
+            &ModelRequest::text("hello"),
+            &CancellationSource::new().token(),
+            None,
+        )
+        .await;
 
     assert_eq!(
         result,
@@ -415,31 +479,33 @@ fn registered_model_propagates_cancellation_to_the_operation_client() {
     assert!(transport.cancellable_path.load(Ordering::Relaxed));
 }
 
-#[test]
-fn registered_openai_model_propagates_wire_stream_events() {
+#[tokio::test]
+async fn registered_openai_model_propagates_wire_stream_events() {
     let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(StreamingTransport));
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("openai", "https://example.test/v1"),
             &model_ref("openai", "gpt-5.6"),
         )
+        .await
         .unwrap();
     let mut events = RecordedModelEvents::default();
 
     let response = model
-        .stream_with_cancellation(
+        .execute_async(
             &ModelRequest::text("hello"),
             &CancellationSource::new().token(),
-            &mut events,
+            Some(&mut events),
         )
+        .await
         .unwrap();
 
     assert_eq!(events.0, vec![ModelStreamEvent::TextDelta("live".into())]);
     assert_eq!(response.text(), "live");
 }
 
-#[test]
-fn registered_anthropic_model_resolves_ultra_and_propagates_wire_stream_events() {
+#[tokio::test]
+async fn registered_anthropic_model_resolves_ultra_and_propagates_wire_stream_events() {
     let model = model_ref("anthropic", "claude-sonnet-5-5");
     let mut config = provider_config_with_endpoint("anthropic", "https://example.test");
     config.ultra_models.insert(model.model.clone());
@@ -450,7 +516,7 @@ fn registered_anthropic_model_resolves_ultra_and_propagates_wire_stream_events()
         let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(
             StreamingAnthropicTransport(wire_effort),
         ));
-        let model = runtime.build_model(&config, &model).unwrap();
+        let model = runtime.build_model(&config, &model).await.unwrap();
         let mut events = RecordedModelEvents::default();
 
         let mut request = ModelRequest::text("hello");
@@ -459,7 +525,12 @@ fn registered_anthropic_model_resolves_ultra_and_propagates_wire_stream_events()
             summary: false,
         });
         let response = model
-            .stream_with_cancellation(&request, &CancellationSource::new().token(), &mut events)
+            .execute_async(
+                &request,
+                &CancellationSource::new().token(),
+                Some(&mut events),
+            )
+            .await
             .unwrap();
 
         assert_eq!(
@@ -483,8 +554,8 @@ fn registered_anthropic_model_resolves_ultra_and_propagates_wire_stream_events()
     }
 }
 
-#[test]
-fn registered_openai_models_resolve_ultra_per_model() {
+#[tokio::test]
+async fn registered_openai_models_resolve_ultra_per_model() {
     let transport = Arc::new(CapturingTransport::new(responses_response("ok")));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let mut config = provider_config_with_endpoint("openai", "https://example.test/v1");
@@ -508,8 +579,14 @@ fn registered_openai_models_resolve_ultra_per_model() {
         }
         runtime
             .build_model(&config, &model)
+            .await
             .unwrap()
-            .invoke(&request)
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None,
+            )
+            .await
             .unwrap();
         let captured = transport.request.lock().unwrap();
         assert_eq!(
@@ -519,8 +596,8 @@ fn registered_openai_models_resolve_ultra_per_model() {
     }
 }
 
-#[test]
-fn openai_ultra_uses_the_advertised_mapping_only_while_supported() {
+#[tokio::test]
+async fn openai_ultra_uses_the_advertised_mapping_only_while_supported() {
     use ash_protocol::ReasoningEffort;
 
     let transport = Arc::new(CapturingTransport::new(responses_response("ok")));
@@ -547,8 +624,14 @@ fn openai_ultra_uses_the_advertised_mapping_only_while_supported() {
             .runtime(
                 ModelRuntimeRequest::new(selected.clone(), config.clone()).with_info(info.clone()),
             )
+            .await
             .unwrap()
-            .invoke(&request)
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None,
+            )
+            .await
             .unwrap();
         let captured = transport.request.lock().unwrap();
         assert_eq!(
@@ -560,21 +643,24 @@ fn openai_ultra_uses_the_advertised_mapping_only_while_supported() {
     }
 }
 
-#[test]
-fn registered_anthropic_model_rejects_a_truncated_stream() {
+#[tokio::test]
+async fn registered_anthropic_model_rejects_a_truncated_stream() {
     let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(TruncatedAnthropicTransport));
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("anthropic", "https://example.test"),
             &model_ref("anthropic", "claude-test"),
         )
+        .await
         .unwrap();
 
-    let result = model.stream_with_cancellation(
-        &ModelRequest::text("hello"),
-        &CancellationSource::new().token(),
-        &mut RecordedModelEvents::default(),
-    );
+    let result = model
+        .execute_async(
+            &ModelRequest::text("hello"),
+            &CancellationSource::new().token(),
+            Some(&mut RecordedModelEvents::default()),
+        )
+        .await;
 
     assert!(matches!(
         result,
@@ -582,8 +668,8 @@ fn registered_anthropic_model_rejects_a_truncated_stream() {
     ));
 }
 
-#[test]
-fn registered_anthropic_model_propagates_stream_cancellation() {
+#[tokio::test]
+async fn registered_anthropic_model_propagates_stream_cancellation() {
     let transport = Arc::new(CancellingAnthropicTransport::default());
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
@@ -591,13 +677,16 @@ fn registered_anthropic_model_propagates_stream_cancellation() {
             &provider_config_with_endpoint("anthropic", "https://example.test"),
             &model_ref("anthropic", "claude-test"),
         )
+        .await
         .unwrap();
 
-    let result = model.stream_with_cancellation(
-        &ModelRequest::text("hello"),
-        &CancellationSource::new().token(),
-        &mut RecordedModelEvents::default(),
-    );
+    let result = model
+        .execute_async(
+            &ModelRequest::text("hello"),
+            &CancellationSource::new().token(),
+            Some(&mut RecordedModelEvents::default()),
+        )
+        .await;
 
     assert_eq!(
         result,
@@ -608,23 +697,25 @@ fn registered_anthropic_model_propagates_stream_cancellation() {
     assert!(transport.cancellable_stream_path.load(Ordering::Relaxed));
 }
 
-#[test]
-fn registered_google_model_propagates_wire_stream_events() {
+#[tokio::test]
+async fn registered_google_model_propagates_wire_stream_events() {
     let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(StreamingChatTransport));
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("google", "https://example.test/v1beta/openai"),
             &model_ref("google", "gemini-test"),
         )
+        .await
         .unwrap();
     let mut events = RecordedModelEvents::default();
 
     let response = model
-        .stream_with_cancellation(
+        .execute_async(
             &ModelRequest::text("hello"),
             &CancellationSource::new().token(),
-            &mut events,
+            Some(&mut events),
         )
+        .await
         .unwrap();
 
     assert_eq!(events.0, vec![ModelStreamEvent::TextDelta("live".into())]);
@@ -632,23 +723,25 @@ fn registered_google_model_propagates_wire_stream_events() {
     assert_eq!(response.usage.unwrap().input_tokens, Some(7));
 }
 
-#[test]
-fn registered_openai_compatible_model_propagates_wire_stream_events() {
+#[tokio::test]
+async fn registered_openai_compatible_model_propagates_wire_stream_events() {
     let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(StreamingChatTransport));
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("openai-compatible", "https://example.test/v1"),
             &model_ref("openai-compatible", "compatible-test"),
         )
+        .await
         .unwrap();
     let mut events = RecordedModelEvents::default();
 
     let response = model
-        .stream_with_cancellation(
+        .execute_async(
             &ModelRequest::text("hello"),
             &CancellationSource::new().token(),
-            &mut events,
+            Some(&mut events),
         )
+        .await
         .unwrap();
 
     assert_eq!(events.0, vec![ModelStreamEvent::TextDelta("live".into())]);
@@ -656,8 +749,8 @@ fn registered_openai_compatible_model_propagates_wire_stream_events() {
     assert_eq!(response.usage.unwrap().input_tokens, Some(7));
 }
 
-#[test]
-fn image_input_policy_belongs_to_the_resolved_model_invoker() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn image_input_policy_belongs_to_the_resolved_model_invoker() {
     use ash_protocol::ImageDetail;
     use ash_utils_image::PromptImageResizeLimits;
 
@@ -706,6 +799,7 @@ fn image_input_policy_belongs_to_the_resolved_model_invoker() {
         };
         let invoker = runtime
             .build_model(&config, &model_ref(provider, model))
+            .await
             .unwrap();
         let policy = invoker.image_input_policy();
         for (detail, (dimension, patches)) in [
@@ -728,8 +822,8 @@ fn image_input_policy_belongs_to_the_resolved_model_invoker() {
     }
 }
 
-#[test]
-fn registered_models_report_their_declared_output_transport() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn registered_models_report_their_declared_output_transport() {
     let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(FailingTransport));
     for (provider, model, expected) in [
         (
@@ -765,6 +859,7 @@ fn registered_models_report_their_declared_output_transport() {
         };
         let model = runtime
             .build_model(&config, &model_ref(provider, model))
+            .await
             .unwrap();
         assert_eq!(model.output_transport(), expected, "provider {provider}");
     }
@@ -788,25 +883,30 @@ struct CancellationRecordingTransport {
 }
 
 impl OperationClient for CancellationRecordingTransport {
-    fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        panic!("registered models must use the cancellable operation path")
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        _: &ClientRequest,
-        _: &ash_async_utils::CancellationToken,
-        _: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.cancellable_path.store(true, Ordering::Relaxed);
-        Err(ClientError::Cancelled(
-            "cancelled inside operation client".into(),
-        ))
+    fn execute_async<'a>(
+        &'a self,
+        _: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(_) => {
+                    self.cancellable_path.store(true, Ordering::Relaxed);
+                    Err(ClientError::Cancelled(
+                        "cancelled inside operation client".into(),
+                    ))
+                }
+                None => {
+                    panic!("registered models must use the cancellable operation path")
+                }
+            }
+        })
     }
 }
 
-#[test]
-fn openai_runtime_uses_the_responses_adapter_and_dynamic_endpoint() {
+#[tokio::test]
+async fn openai_runtime_uses_the_responses_adapter_and_dynamic_endpoint() {
     let transport = Arc::new(CapturingTransport::new(responses_response(
         "Hello from OpenAI",
     )));
@@ -816,11 +916,23 @@ fn openai_runtime_uses_the_responses_adapter_and_dynamic_endpoint() {
             &provider_config_with_endpoint("openai", " https://example.test/v1/ "),
             &model_ref("openai", "gpt-6-astra"),
         )
+        .await
         .unwrap();
 
     let mut input = ModelRequest::text("hello");
     input.prompt_cache_key = Some("public-api-scope".into());
-    assert_eq!(model.invoke(&input).unwrap().text(), "Hello from OpenAI");
+    assert_eq!(
+        model
+            .execute_async(
+                &input,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .unwrap()
+            .text(),
+        "Hello from OpenAI"
+    );
     let (endpoint, headers, request) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://example.test/v1/responses");
     assert!(
@@ -845,8 +957,8 @@ fn openai_runtime_uses_the_responses_adapter_and_dynamic_endpoint() {
     assert_eq!(request["input"][0]["content"][0]["type"], "input_text");
 }
 
-#[test]
-fn direct_provider_runtime_materializes_the_stored_api_key_as_a_header() {
+#[tokio::test]
+async fn direct_provider_runtime_materializes_the_stored_api_key_as_a_header() {
     let transport = Arc::new(CapturingTransport::new(responses_response("key accepted")));
     let secrets = Arc::new(MemorySecretStore::default());
     secrets
@@ -865,13 +977,14 @@ fn direct_provider_runtime_materializes_the_stored_api_key_as_a_header() {
     );
     let model = runtime
         .build_model(&provider_config("openai"), &model_ref("openai", "gpt-5.6"))
+        .await
         .unwrap();
 
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "key accepted");
+    assert_eq!(invoke_text(model.as_ref(), "hello").await, "key accepted");
     let (_, headers, _) = transport.request.lock().unwrap().clone().unwrap();
     assert!(
         headers.iter().any(|header| {
@@ -880,25 +993,27 @@ fn direct_provider_runtime_materializes_the_stored_api_key_as_a_header() {
     );
 }
 
-#[test]
-fn direct_provider_runtime_rejects_a_missing_required_api_key() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_provider_runtime_rejects_a_missing_required_api_key() {
     let runtime = ModelProviderRuntime::with_client_and_secrets(
         ProviderConfigRegistry::builtin(),
         Arc::new(CapturingTransport::new(responses_response("unused"))),
         Arc::new(MemorySecretStore::default()),
     );
 
-    let error =
-        match runtime.build_model(&provider_config("openai"), &model_ref("openai", "gpt-5.6")) {
-            Ok(_) => panic!("missing required API key must reject the direct provider runtime"),
-            Err(error) => error,
-        };
+    let error = match runtime
+        .build_model(&provider_config("openai"), &model_ref("openai", "gpt-5.6"))
+        .await
+    {
+        Ok(_) => panic!("missing required API key must reject the direct provider runtime"),
+        Err(error) => error,
+    };
 
     assert!(matches!(error, ModelProviderError::Credential(message) if message.contains("openai")));
 }
 
-#[test]
-fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
+#[tokio::test]
+async fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
     let transport = Arc::new(CapturingSubscriptionTransport(CapturingTransport::new(
         responses_response("Hello from ChatGPT"),
     )));
@@ -943,6 +1058,7 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
             &provider_config("chatgpt-subscription"),
             &model_ref("openai", "gpt-5.6-luna"),
         )
+        .await
         .unwrap();
 
     // All ChatGPT model validation is restricted to Luna / low, including this wire fixture.
@@ -952,7 +1068,18 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
         effort: ash_protocol::ReasoningEffort::Low,
         summary: false,
     });
-    assert_eq!(model.invoke(&input).unwrap().text(), "Hello from ChatGPT");
+    assert_eq!(
+        model
+            .execute_async(
+                &input,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .unwrap()
+            .text(),
+        "Hello from ChatGPT"
+    );
     let (endpoint, headers, request) = transport.0.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://chatgpt.com/backend-api/codex/responses");
     assert!(headers.iter().any(|header| {
@@ -993,7 +1120,12 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
     let mut events = RecordedModelEvents::default();
     assert_eq!(
         model
-            .stream_with_cancellation(&input, &CancellationSource::new().token(), &mut events)
+            .execute_async(
+                &input,
+                &CancellationSource::new().token(),
+                Some(&mut events)
+            )
+            .await
             .unwrap()
             .text(),
         "Hello from ChatGPT"
@@ -1022,7 +1154,14 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
     for scope in [Some("another-session"), None] {
         let mut other = input.clone();
         other.prompt_cache_key = scope.map(ToOwned::to_owned);
-        model.invoke(&other).unwrap();
+        model
+            .execute_async(
+                &other,
+                &ash_async_utils::CancellationSource::new().token(),
+                None,
+            )
+            .await
+            .unwrap();
         let (_, headers, _) = transport.0.request.lock().unwrap().clone().unwrap();
         let scopes = headers
             .iter()
@@ -1038,7 +1177,13 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
         .store(&disconnected, &SecretValue::new(b"1".to_vec()))
         .unwrap();
     assert!(matches!(
-        model.invoke(&input),
+        model
+            .execute_async(
+                &input,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::Credential(_))
     ));
     assert!(secrets.load(&disconnected).unwrap().is_none());
@@ -1052,7 +1197,13 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
     secrets.delete(&disconnected).unwrap();
     std::fs::remove_file(auth_path).unwrap();
     assert!(matches!(
-        model.stream_with_cancellation(&input, &CancellationSource::new().token(), &mut events),
+        model
+            .execute_async(
+                &input,
+                &CancellationSource::new().token(),
+                Some(&mut events)
+            )
+            .await,
         Err(ModelProviderError::Credential(_))
     ));
     assert!(transport.0.request.lock().unwrap().is_none());
@@ -1060,9 +1211,9 @@ fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
 
 struct CapturingSubscriptionTransport(CapturingTransport);
 
-#[test]
+#[tokio::test]
 #[ignore = "Real Codex subscription request: Luna / low only, read-only credentials"]
-fn live_chatgpt_luna_low_uses_the_ash_model_pipeline() {
+async fn live_chatgpt_luna_low_uses_the_ash_model_pipeline() {
     use sha2::Digest;
     let home = ash_chatgpt::codex_home().unwrap();
     let fingerprint = || match std::fs::read(home.join("auth.json")) {
@@ -1087,6 +1238,7 @@ fn live_chatgpt_luna_low_uses_the_ash_model_pipeline() {
             &provider_config("chatgpt-subscription"),
             &model_ref("openai", "gpt-5.6-luna"),
         )
+        .await
         .unwrap();
     let mut request = ModelRequest::text(
         "Return this exact string without punctuation or extra text: ASH_AUTH_OK",
@@ -1097,8 +1249,13 @@ fn live_chatgpt_luna_low_uses_the_ash_model_pipeline() {
         summary: false,
     });
     let mut events = RecordedModelEvents::default();
-    let response =
-        model.stream_with_cancellation(&request, &CancellationSource::new().token(), &mut events);
+    let response = model
+        .execute_async(
+            &request,
+            &CancellationSource::new().token(),
+            Some(&mut events),
+        )
+        .await;
     assert!(
         before == fingerprint(),
         "Codex auth.json must remain unchanged"
@@ -1138,21 +1295,23 @@ fn live_chatgpt_luna_low_uses_the_ash_model_pipeline() {
 }
 
 impl OperationClient for CapturingSubscriptionTransport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.0.execute(request)
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.0.execute_streaming(request, sink)
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => self.0.execute_streaming(request, sink).await,
+                None => self.0.execute(request).await,
+            }
+        })
     }
 }
 
-#[test]
-fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
+#[tokio::test]
+async fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
     let cache = tempfile::tempdir().unwrap();
     let transport = Arc::new(CapturingTransport::new(completion_response(
         "Hello from Kimi Code",
@@ -1187,9 +1346,13 @@ fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
             &provider_config("kimi-subscription"),
             &model_ref("kimi", "kimi-k2.7-code"),
         )
+        .await
         .unwrap();
 
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "Hello from Kimi Code");
+    assert_eq!(
+        invoke_text(model.as_ref(), "hello").await,
+        "Hello from Kimi Code"
+    );
     let (endpoint, headers, request) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://api.kimi.com/coding/v1/chat/completions");
     assert!(headers.iter().any(|header| {
@@ -1209,9 +1372,10 @@ fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
     );
     let fast_model = runtime
         .build_model(&fast_config, &model_ref("kimi", "kimi-k2.7-code"))
+        .await
         .unwrap();
     assert_eq!(
-        invoke_text(fast_model.as_ref(), "hello"),
+        invoke_text(fast_model.as_ref(), "hello").await,
         "Hello from Kimi Code"
     );
     let (_, _, request) = transport.request.lock().unwrap().clone().unwrap();
@@ -1220,6 +1384,7 @@ fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
 
     let binding = runtime
         .catalog_binding(&provider_config("kimi-subscription"))
+        .await
         .unwrap()
         .unwrap();
     let manager = runtime
@@ -1255,53 +1420,62 @@ fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
         .unwrap();
     let changed = runtime
         .catalog_binding(&provider_config("kimi-subscription"))
+        .await
         .unwrap()
         .unwrap();
     assert_ne!(binding.scope(), changed.scope());
 }
 
-#[test]
-fn kimi_desktop_runtime_discovers_models_and_uses_the_desktop_gateway() {
+#[tokio::test]
+async fn kimi_desktop_runtime_discovers_models_and_uses_the_desktop_gateway() {
     struct DesktopTransport {
         requests: Mutex<Vec<ClientRequest>>,
     }
     impl OperationClient for DesktopTransport {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            let body = if request.url().ends_with("/models") {
-                json!({"data":[
-                    {"id":"k3-agent","display_name":"K3 Agent","context_length":128000},
-                    {"id":"k2d8-preview","display_name":"K2.8 Preview","context_length":1000000,
-                     "defaultContextLength":"CONTEXT_LENGTH_L",
-                     "contextLengthOptions":[{"contextLength":"CONTEXT_LENGTH_L","available":true},
-                                             {"contextLength":"CONTEXT_LENGTH_XL","available":false}]},
-                    {"id":"xl-available","context_length":1000000,
-                     "contextLengthOptions":[{"contextLength":"CONTEXT_LENGTH_XL","available":true}]},
-                    {"id":"no-limit"},
-                    {"id":"zero-limit","context_length":0},
-                    {"id":"invalid-limit","context_length":-1}
-                ]})
-            } else {
-                completion_response("Hello from Kimi Desktop")
-            };
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                serde_json::to_vec(&body).unwrap(),
-            ))
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            sink.emit(
-                streaming::response_stream(&completion_response("Hello from Kimi Desktop"))
-                    .as_bytes(),
-            )?;
-            Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        self.requests.lock().unwrap().push(request.clone());
+                        sink.emit(
+                            streaming::response_stream(&completion_response(
+                                "Hello from Kimi Desktop",
+                            ))
+                            .as_bytes(),
+                        )?;
+                        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                    }
+                    None => {
+                        self.requests.lock().unwrap().push(request.clone());
+                        let body = if request.url().ends_with("/models") {
+                            json!({"data":[
+                                {"id":"k3-agent","display_name":"K3 Agent","context_length":128000},
+                                {"id":"k2d8-preview","display_name":"K2.8 Preview","context_length":1000000,
+                                 "defaultContextLength":"CONTEXT_LENGTH_L",
+                                 "contextLengthOptions":[{"contextLength":"CONTEXT_LENGTH_L","available":true},
+                                                         {"contextLength":"CONTEXT_LENGTH_XL","available":false}]},
+                                {"id":"xl-available","context_length":1000000,
+                                 "contextLengthOptions":[{"contextLength":"CONTEXT_LENGTH_XL","available":true}]},
+                                {"id":"no-limit"},
+                                {"id":"zero-limit","context_length":0},
+                                {"id":"invalid-limit","context_length":-1}
+                            ]})
+                        } else {
+                            completion_response("Hello from Kimi Desktop")
+                        };
+                        Ok(ClientResponse::new(
+                            200,
+                            Vec::new(),
+                            serde_json::to_vec(&body).unwrap(),
+                        ))
+                    }
+                }
+            })
         }
     }
 
@@ -1329,13 +1503,14 @@ api_key = "desktop-key"
     .with_kimi_desktop(desktop);
     let preferred = runtime
         .preferred_connections(&std::collections::BTreeMap::new())
+        .await
         .unwrap();
     assert_eq!(
         preferred[&provider_id("kimi-desktop")].connection.as_str(),
         "kimi-desktop"
     );
     let config = provider_config("kimi-desktop");
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager_for_config(&config).unwrap();
     tokio::runtime::Builder::new_current_thread()
         .build()
@@ -1366,11 +1541,12 @@ api_key = "desktop-key"
     );
     let model = runtime
         .build_model(&config, &model_ref("kimi-desktop", "k2d8-preview"))
+        .await
         .unwrap();
     let rotated = content.replace("desktop-key", "rotated-desktop-key");
     std::fs::write(&path, &rotated).unwrap();
     assert_eq!(
-        invoke_text(model.as_ref(), "hello"),
+        invoke_text(model.as_ref(), "hello").await,
         "Hello from Kimi Desktop"
     );
     let requests = transport.requests.lock().unwrap();
@@ -1391,32 +1567,41 @@ api_key = "desktop-key"
     assert!(!cached.contains("desktop-key"));
 }
 
-#[test]
-fn kimi_cli_runtime_discovers_models_and_uses_the_current_cli_token() {
+#[tokio::test]
+async fn kimi_cli_runtime_discovers_models_and_uses_the_current_cli_token() {
     struct CliTransport {
         requests: Mutex<Vec<ClientRequest>>,
     }
     impl OperationClient for CliTransport {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                serde_json::to_vec(&json!({"data":[{"id":"kimi-k2","display_name":"Kimi K2"}]}))
-                    .unwrap(),
-            ))
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            self.requests.lock().unwrap().push(request.clone());
-            sink.emit(
-                streaming::response_stream(&completion_response("Hello from Kimi CLI")).as_bytes(),
-            )?;
-            Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        self.requests.lock().unwrap().push(request.clone());
+                        sink.emit(
+                            streaming::response_stream(&completion_response("Hello from Kimi CLI"))
+                                .as_bytes(),
+                        )?;
+                        Ok(ClientResponse::new(200, Vec::new(), Vec::new()))
+                    }
+                    None => {
+                        self.requests.lock().unwrap().push(request.clone());
+                        Ok(ClientResponse::new(
+                            200,
+                            Vec::new(),
+                            serde_json::to_vec(
+                                &json!({"data":[{"id":"kimi-k2","display_name":"Kimi K2"}]}),
+                            )
+                            .unwrap(),
+                        ))
+                    }
+                }
+            })
         }
     }
 
@@ -1452,13 +1637,14 @@ key = "oauth/kimi-code"
     .with_kimi_cli(Arc::new(KimiCli::at(directory.path().into())));
     let preferred = runtime
         .preferred_connections(&std::collections::BTreeMap::new())
+        .await
         .unwrap();
     assert_eq!(
         preferred[&provider_id("kimi-cli")].connection.as_str(),
         "kimi-cli"
     );
     let config = provider_config("kimi-cli");
-    let binding = runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager_for_config(&config).unwrap();
     tokio::runtime::Builder::new_current_thread()
         .build()
@@ -1467,13 +1653,17 @@ key = "oauth/kimi-code"
         .unwrap();
     let model = runtime
         .build_model(&config, &model_ref("kimi-cli", "kimi-k2"))
+        .await
         .unwrap();
     std::fs::write(
         &token_path,
         json!({"access_token":"rotated-token","expires_at":4102444800u64}).to_string(),
     )
     .unwrap();
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "Hello from Kimi CLI");
+    assert_eq!(
+        invoke_text(model.as_ref(), "hello").await,
+        "Hello from Kimi CLI"
+    );
     let requests = transport.requests.lock().unwrap();
     assert!(
         requests
@@ -1488,8 +1678,8 @@ key = "oauth/kimi-code"
     }));
 }
 
-#[test]
-fn openai_runtime_exposes_exact_remote_input_measurement() {
+#[tokio::test]
+async fn openai_runtime_exposes_exact_remote_input_measurement() {
     let transport = Arc::new(CapturingTransport::new(json!({"input_tokens": 321})));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
@@ -1497,14 +1687,20 @@ fn openai_runtime_exposes_exact_remote_input_measurement() {
             &provider_config_with_endpoint("openai", "https://example.test/v1"),
             &model_ref("openai", "gpt-5.6"),
         )
+        .await
         .unwrap();
 
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
+    let ContextTokenMeasurementOutcome::Measured(measurement) = model
+        .measure_input_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("expected a provider measurement");
     };
@@ -1518,24 +1714,31 @@ fn openai_runtime_exposes_exact_remote_input_measurement() {
     assert_eq!(endpoint, "https://example.test/v1/responses/input_tokens");
 }
 
-#[test]
-fn provider_preflight_failure_leaves_the_core_estimate_in_effect() {
+#[tokio::test]
+async fn provider_preflight_failure_leaves_the_core_estimate_in_effect() {
     let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(FailingTransport));
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("openai", "https://example.test/v1"),
             &model_ref("openai", "gpt-5.6"),
         )
+        .await
         .unwrap();
 
     assert_eq!(
-        model.measure_input(&ModelRequest::text("hello")).unwrap(),
+        model
+            .measure_input_async(
+                &ModelRequest::text("hello"),
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
+            .unwrap(),
         ContextTokenMeasurementOutcome::Unavailable
     );
 }
 
-#[test]
-fn model_provider_resolves_runtime_from_declarative_config() {
+#[tokio::test]
+async fn model_provider_resolves_runtime_from_declarative_config() {
     let mut provider_response = completion_response("Unified runtime");
     provider_response["usage"] = json!({
         "prompt_tokens": 100,
@@ -1552,9 +1755,17 @@ fn model_provider_resolves_runtime_from_declarative_config() {
             model_ref("deepseek", "deepseek-v4-pro"),
             provider_config_with_endpoint("deepseek", "https://example.test/v1"),
         ))
+        .await
         .unwrap();
 
-    let response = model.invoke(&ModelRequest::text("hello")).unwrap();
+    let response = model
+        .execute_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(response.text(), "Unified runtime");
     assert_eq!(response.usage.unwrap().cached_input_tokens, Some(75));
     let (endpoint, _, request) = transport.request.lock().unwrap().clone().unwrap();
@@ -1562,8 +1773,8 @@ fn model_provider_resolves_runtime_from_declarative_config() {
     assert_eq!(request["model"], "deepseek-v4-pro");
 }
 
-#[test]
-fn runtime_accepts_structured_tool_requests() {
+#[tokio::test]
+async fn runtime_accepts_structured_tool_requests() {
     let transport = Arc::new(CapturingTransport::new(json!({
         "id": "resp_1",
         "status": "completed",
@@ -1593,6 +1804,7 @@ fn runtime_accepts_structured_tool_requests() {
             &model_ref("openai", "gpt-5.6"),
             &request,
         )
+        .await
         .unwrap();
 
     assert_eq!(response.stop_reason, StopReason::ToolUse);
@@ -1604,12 +1816,13 @@ fn runtime_accepts_structured_tool_requests() {
     assert_eq!(body["tools"][0]["name"], "weather");
 }
 
-#[test]
-fn openai_compatible_requires_a_configured_endpoint() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openai_compatible_requires_a_configured_endpoint() {
     let runtime = ModelProviderRuntime::builtin();
     assert_eq!(
         runtime
             .instantiate(&provider_config("openai-compatible"))
+            .await
             .err()
             .unwrap(),
         ModelProviderError::Config(ProviderConfigError::MissingBaseUrl(provider_id(
@@ -1618,8 +1831,8 @@ fn openai_compatible_requires_a_configured_endpoint() {
     );
 }
 
-#[test]
-fn anthropic_runtime_uses_messages_shape_and_declarative_defaults() {
+#[tokio::test]
+async fn anthropic_runtime_uses_messages_shape_and_declarative_defaults() {
     let transport = Arc::new(CapturingTransport::new(json!({
         "id": "msg_1",
         "content": [
@@ -1634,9 +1847,13 @@ fn anthropic_runtime_uses_messages_shape_and_declarative_defaults() {
             &provider_config("anthropic"),
             &model_ref("anthropic", "claude-test"),
         )
+        .await
         .unwrap();
 
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "Hello from Anthropic");
+    assert_eq!(
+        invoke_text(model.as_ref(), "hello").await,
+        "Hello from Anthropic"
+    );
     let (endpoint, headers, request) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://api.anthropic.com/v1/messages");
     assert!(
@@ -1649,8 +1866,8 @@ fn anthropic_runtime_uses_messages_shape_and_declarative_defaults() {
     assert_eq!(request["max_tokens"], 1024);
 }
 
-#[test]
-fn anthropic_runtime_exposes_conservative_remote_input_measurement() {
+#[tokio::test]
+async fn anthropic_runtime_exposes_conservative_remote_input_measurement() {
     let transport = Arc::new(CapturingTransport::new(json!({"input_tokens": 10_000})));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
@@ -1658,14 +1875,20 @@ fn anthropic_runtime_exposes_conservative_remote_input_measurement() {
             &provider_config("anthropic"),
             &model_ref("anthropic", "claude-test"),
         )
+        .await
         .unwrap();
 
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
+    let ContextTokenMeasurementOutcome::Measured(measurement) = model
+        .measure_input_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("expected a provider measurement");
     };
@@ -1682,8 +1905,8 @@ fn anthropic_runtime_exposes_conservative_remote_input_measurement() {
     );
 }
 
-#[test]
-fn google_runtime_uses_native_count_tokens_as_a_conservative_measurement() {
+#[tokio::test]
+async fn google_runtime_uses_native_count_tokens_as_a_conservative_measurement() {
     let transport = Arc::new(CapturingTransport::new(json!({"totalTokens": 100})));
     let secrets = Arc::new(MemorySecretStore::default());
     secrets
@@ -1704,14 +1927,20 @@ fn google_runtime_uses_native_count_tokens_as_a_conservative_measurement() {
             &provider_config("google"),
             &model_ref("google", "gemini-3.6-flash"),
         )
+        .await
         .unwrap();
 
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
+    let ContextTokenMeasurementOutcome::Measured(measurement) = model
+        .measure_input_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("expected a provider measurement");
     };
@@ -1743,26 +1972,29 @@ fn google_runtime_uses_native_count_tokens_as_a_conservative_measurement() {
     );
 }
 
-#[test]
-fn provider_measurement_capability_is_model_specific() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_measurement_capability_is_model_specific() {
     let runtime = ModelProviderRuntime::builtin();
     let google_model = runtime
         .build_model(
             &provider_config("google"),
             &model_ref("google", "unlisted-gemini-model"),
         )
+        .await
         .unwrap();
     let kimi_model = runtime
         .build_model(
             &provider_config("kimi"),
             &model_ref("kimi", "unlisted-kimi-model"),
         )
+        .await
         .unwrap();
     let zai_model = runtime
         .build_model(
             &provider_config("zai"),
             &model_ref("zai", "unlisted-glm-model"),
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -1779,8 +2011,8 @@ fn provider_measurement_capability_is_model_specific() {
     );
 }
 
-#[test]
-fn meta_remote_input_count_requires_the_declared_public_endpoint() {
+#[tokio::test]
+async fn meta_remote_input_count_requires_the_declared_public_endpoint() {
     let transport = Arc::new(CapturingTransport::new(json!({"input_tokens": 200})));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
@@ -1788,13 +2020,19 @@ fn meta_remote_input_count_requires_the_declared_public_endpoint() {
             &provider_config("meta"),
             &model_ref("meta", "muse-spark-1.3"),
         )
+        .await
         .unwrap();
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
+    let ContextTokenMeasurementOutcome::Measured(measurement) = model
+        .measure_input_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("expected remote count");
     };
@@ -1813,13 +2051,20 @@ fn meta_remote_input_count_requires_the_declared_public_endpoint() {
                 &provider_config_with_endpoint(provider, "https://proxy.test/v1"),
                 &model_ref(provider, model),
             )
+            .await
             .unwrap();
         assert_eq!(
             custom.input_token_measurement_capability(),
             ContextTokenMeasurementCapability::Unavailable
         );
         assert_eq!(
-            custom.measure_input(&ModelRequest::text("hello")).unwrap(),
+            custom
+                .measure_input_async(
+                    &ModelRequest::text("hello"),
+                    &ash_async_utils::CancellationSource::new().token()
+                )
+                .await
+                .unwrap(),
             ContextTokenMeasurementOutcome::Unavailable
         );
     }
@@ -1830,14 +2075,15 @@ fn meta_remote_input_count_requires_the_declared_public_endpoint() {
     );
 }
 
-#[test]
-fn google_custom_invocation_endpoint_does_not_guess_a_native_count_url() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn google_custom_invocation_endpoint_does_not_guess_a_native_count_url() {
     let runtime = ModelProviderRuntime::builtin();
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("google", "https://proxy.test/v1/openai"),
             &model_ref("google", "gemini-3.6-flash"),
         )
+        .await
         .unwrap();
 
     assert_eq!(
@@ -1846,22 +2092,28 @@ fn google_custom_invocation_endpoint_does_not_guess_a_native_count_url() {
     );
 }
 
-#[test]
-fn kimi_runtime_exposes_the_documented_remote_estimate() {
+#[tokio::test]
+async fn kimi_runtime_exposes_the_documented_remote_estimate() {
     let transport = Arc::new(CapturingTransport::new(
         json!({"data": {"total_tokens": 200}}),
     ));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
         .build_model(&provider_config("kimi"), &model_ref("kimi", "kimi-k2.6"))
+        .await
         .unwrap();
 
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
+    let ContextTokenMeasurementOutcome::Measured(measurement) = model
+        .measure_input_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("expected a provider measurement");
     };
@@ -1875,22 +2127,28 @@ fn kimi_runtime_exposes_the_documented_remote_estimate() {
     assert_eq!(body["messages"][0]["content"], "hello");
 }
 
-#[test]
-fn zai_runtime_exposes_the_documented_remote_tokenizer() {
+#[tokio::test]
+async fn zai_runtime_exposes_the_documented_remote_tokenizer() {
     let transport = Arc::new(CapturingTransport::new(
         json!({"usage": {"prompt_tokens": 300, "total_tokens": 300}}),
     ));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
         .build_model(&provider_config("zai"), &model_ref("zai", "glm-5.1"))
+        .await
         .unwrap();
 
     assert_eq!(
         model.input_token_measurement_capability(),
         ContextTokenMeasurementCapability::Remote
     );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
+    let ContextTokenMeasurementOutcome::Measured(measurement) = model
+        .measure_input_async(
+            &ModelRequest::text("hello"),
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("expected a provider measurement");
     };
@@ -1900,8 +2158,8 @@ fn zai_runtime_exposes_the_documented_remote_tokenizer() {
     assert_eq!(endpoint, "https://api.z.ai/api/paas/v4/tokenizer");
 }
 
-#[test]
-fn both_coding_plan_runtimes_measure_through_their_own_endpoints() {
+#[tokio::test]
+async fn both_coding_plan_runtimes_measure_through_their_own_endpoints() {
     for (provider, base_url, expected_endpoint) in [
         (
             "bigmodel-coding-plan",
@@ -1947,14 +2205,20 @@ fn both_coding_plan_runtimes_measure_through_their_own_endpoints() {
         let config = provider_config_with_endpoint(provider, base_url);
         let model = runtime
             .build_model(&config, &model_ref(config.provider.as_str(), "glm-5.1"))
+            .await
             .unwrap();
 
         assert_eq!(
             model.input_token_measurement_capability(),
             ContextTokenMeasurementCapability::Remote
         );
-        let ContextTokenMeasurementOutcome::Measured(measurement) =
-            model.measure_input(&ModelRequest::text("hello")).unwrap()
+        let ContextTokenMeasurementOutcome::Measured(measurement) = model
+            .measure_input_async(
+                &ModelRequest::text("hello"),
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
+            .unwrap()
         else {
             panic!("expected a provider measurement");
         };
@@ -1970,8 +2234,8 @@ fn both_coding_plan_runtimes_measure_through_their_own_endpoints() {
     }
 }
 
-#[test]
-fn request_output_limit_overrides_the_provider_default() {
+#[tokio::test]
+async fn request_output_limit_overrides_the_provider_default() {
     let transport = Arc::new(CapturingTransport::new(json!({
         "id": "msg_1",
         "content": [{ "type": "text", "text": "Compacted" }],
@@ -1983,21 +2247,34 @@ fn request_output_limit_overrides_the_provider_default() {
             &provider_config("anthropic"),
             &model_ref("anthropic", "claude-test"),
         )
+        .await
         .unwrap();
     let mut request = ModelRequest::text("compact this context");
     request.max_output_tokens = Some(128);
 
-    assert_eq!(model.invoke(&request).unwrap().text(), "Compacted");
+    assert_eq!(
+        model
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .unwrap()
+            .text(),
+        "Compacted"
+    );
     let (_, _, request) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(request["max_tokens"], 128);
 }
 
-#[test]
-fn builtin_runtime_instantiates_provider_protocols() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn builtin_runtime_instantiates_provider_protocols() {
     let runtime = ModelProviderRuntime::builtin();
     assert_eq!(
         runtime
             .instantiate(&provider_config("openai"))
+            .await
             .unwrap()
             .protocol(),
         ApiProtocol::OpenAiResponses
@@ -2005,21 +2282,30 @@ fn builtin_runtime_instantiates_provider_protocols() {
     assert_eq!(
         runtime
             .instantiate(&provider_config("anthropic"))
+            .await
             .unwrap()
             .protocol(),
         ApiProtocol::AnthropicMessages
     );
 }
 
-#[test]
-fn final_image_detail_gate_uses_model_capability_not_protocol_family() {
+#[tokio::test]
+async fn final_image_detail_gate_uses_model_capability_not_protocol_family() {
     let openai_transport = Arc::new(CapturingTransport::new(responses_response("ok")));
     let openai_runtime = ModelProviderRuntime::builtin_with_client(openai_transport.clone());
     let openai_model = openai_runtime
         .build_model(&provider_config("openai"), &model_ref("openai", "gpt-5.6"))
+        .await
         .unwrap();
     let request = request_with_original_image();
-    openai_model.invoke(&request).unwrap();
+    openai_model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     let (_, _, body) = openai_transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(body["input"][0]["content"][0]["detail"], "original");
 
@@ -2041,8 +2327,16 @@ fn final_image_detail_gate_uses_model_capability_not_protocol_family() {
             &provider_config_with_endpoint("custom-responses", "https://example.test/v1"),
             &model_ref("custom-responses", "unknown-model"),
         )
+        .await
         .unwrap();
-    custom_model.invoke(&request).unwrap();
+    custom_model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     let (_, _, body) = custom_transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(body["input"][0]["content"][0]["detail"], "auto");
 }
@@ -2074,8 +2368,8 @@ fn request_with_original_image() -> ModelRequest {
     }
 }
 
-#[test]
-fn runtime_reports_unknown_and_mismatched_providers_as_config_errors() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_reports_unknown_and_mismatched_providers_as_config_errors() {
     let runtime = ModelProviderRuntime::builtin();
     assert_eq!(
         runtime
@@ -2083,6 +2377,7 @@ fn runtime_reports_unknown_and_mismatched_providers_as_config_errors() {
                 &provider_config("not-registered"),
                 &model_ref("not-registered", "test-model"),
             )
+            .await
             .err()
             .unwrap(),
         ModelProviderError::Config(ProviderConfigError::UnknownProvider(provider_id(
@@ -2095,6 +2390,7 @@ fn runtime_reports_unknown_and_mismatched_providers_as_config_errors() {
                 &provider_config("openai"),
                 &model_ref("anthropic", "claude-test"),
             )
+            .await
             .err()
             .unwrap(),
         ModelProviderError::Config(ProviderConfigError::ProviderMismatch {
@@ -2104,8 +2400,8 @@ fn runtime_reports_unknown_and_mismatched_providers_as_config_errors() {
     );
 }
 
-#[test]
-fn listed_catalog_rejects_unregistered_models_at_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn listed_catalog_rejects_unregistered_models_at_runtime() {
     let definition = ProviderDefinition::new(
         provider_id("test-provider"),
         "Test Provider",
@@ -2122,6 +2418,7 @@ fn listed_catalog_rejects_unregistered_models_at_runtime() {
             &provider_config_with_endpoint("test-provider", "https://example.test/v1"),
             &model_ref("test-provider", "unlisted"),
         )
+        .await
         .err()
         .unwrap();
 
@@ -2134,8 +2431,8 @@ fn listed_catalog_rejects_unregistered_models_at_runtime() {
     );
 }
 
-#[test]
-fn runtime_uses_the_declarative_api_profile_instead_of_the_adapter_name() {
+#[tokio::test]
+async fn runtime_uses_the_declarative_api_profile_instead_of_the_adapter_name() {
     let definition = ProviderDefinition::new(
         provider_id("profile-test"),
         "Profile Test",
@@ -2156,9 +2453,13 @@ fn runtime_uses_the_declarative_api_profile_instead_of_the_adapter_name() {
             &provider_config_with_endpoint("profile-test", "https://example.test/v1"),
             &model_ref("profile-test", "test-model"),
         )
+        .await
         .unwrap();
 
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "profile selected");
+    assert_eq!(
+        invoke_text(model.as_ref(), "hello").await,
+        "profile selected"
+    );
     let (endpoint, _, _) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://example.test/v1/responses");
     assert_eq!(
@@ -2167,14 +2468,15 @@ fn runtime_uses_the_declarative_api_profile_instead_of_the_adapter_name() {
                 "profile-test",
                 "https://example.test/v1",
             ))
+            .await
             .unwrap()
             .protocol(),
         ApiProtocol::OpenAiResponses
     );
 }
 
-#[test]
-fn google_runtime_adds_its_fixed_header() {
+#[tokio::test]
+async fn google_runtime_adds_its_fixed_header() {
     let transport = Arc::new(CapturingTransport::new(completion_response("Gemini reply")));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
@@ -2182,9 +2484,10 @@ fn google_runtime_adds_its_fixed_header() {
             &provider_config("google"),
             &model_ref("google", "gemini-3.6-flash"),
         )
+        .await
         .unwrap();
 
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "Gemini reply");
+    assert_eq!(invoke_text(model.as_ref(), "hello").await, "Gemini reply");
     let (endpoint, headers, _) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(
         endpoint,
@@ -2197,8 +2500,8 @@ fn google_runtime_adds_its_fixed_header() {
     );
 }
 
-#[test]
-fn ollama_runtime_uses_its_local_default_endpoint() {
+#[tokio::test]
+async fn ollama_runtime_uses_its_local_default_endpoint() {
     let transport = Arc::new(CapturingTransport::new(completion_response("Ollama reply")));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let model = runtime
@@ -2206,9 +2509,10 @@ fn ollama_runtime_uses_its_local_default_endpoint() {
             &provider_config("ollama"),
             &model_ref("ollama", "llama-test"),
         )
+        .await
         .unwrap();
 
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "Ollama reply");
+    assert_eq!(invoke_text(model.as_ref(), "hello").await, "Ollama reply");
     let (endpoint, headers, _) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "http://localhost:11434/v1/chat/completions");
     assert_eq!(
@@ -2220,8 +2524,8 @@ fn ollama_runtime_uses_its_local_default_endpoint() {
     );
 }
 
-#[test]
-fn meta_muse_uses_stored_credentials_and_streams_responses() {
+#[tokio::test]
+async fn meta_muse_uses_stored_credentials_and_streams_responses() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
@@ -2244,13 +2548,25 @@ fn meta_muse_uses_stored_credentials_and_streams_responses() {
             &provider_config_with_endpoint("meta", format!("http://{address}/v1")),
             &model_ref("meta", "muse-spark-1.3"),
         )
+        .await
         .unwrap();
     let mut input = ModelRequest::text("hello");
     input.reasoning = Some(ash_protocol::ReasoningConfig {
         effort: ash_protocol::ReasoningEffort::High,
         summary: false,
     });
-    assert_eq!(model.invoke(&input).unwrap().text(), "Muse reply");
+    assert_eq!(
+        model
+            .execute_async(
+                &input,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await
+            .unwrap()
+            .text(),
+        "Muse reply"
+    );
     let request = server.join().unwrap();
     assert!(request.starts_with("POST /v1/responses HTTP/1.1"));
     assert!(
@@ -2264,8 +2580,8 @@ fn meta_muse_uses_stored_credentials_and_streams_responses() {
     assert_eq!(body["stream"], true);
 }
 
-#[test]
-fn default_transport_posts_to_the_normalized_endpoint() {
+#[tokio::test]
+async fn default_transport_posts_to_the_normalized_endpoint() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let received = Arc::new(Mutex::new(String::new()));
@@ -2288,9 +2604,10 @@ fn default_transport_posts_to_the_normalized_endpoint() {
             &provider_config_with_endpoint("openai-compatible", format!("http://{address}/v1/")),
             &model_ref("openai-compatible", "test-model"),
         )
+        .await
         .unwrap();
 
-    assert_eq!(invoke_text(model.as_ref(), "hello"), "Provider reply");
+    assert_eq!(invoke_text(model.as_ref(), "hello").await, "Provider reply");
     server.join().unwrap();
     let request = received.lock().unwrap();
     assert!(request.starts_with("POST /v1/chat/completions HTTP/1.1"));
@@ -2338,33 +2655,45 @@ fn read_http_request(stream: &mut impl Read) -> String {
     }
 }
 
-#[test]
-fn unsaved_anthropic_connection_reads_the_model_list_with_draft_authentication() {
+#[tokio::test]
+async fn unsaved_anthropic_connection_reads_the_model_list_with_draft_authentication() {
     use model_provider_info::CustomProviderConfig;
     use model_provider_info::CustomProviderProtocol;
 
     struct ModelList;
     impl OperationClient for ModelList {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.method(), ash_http_client::HttpMethod::Get);
-            assert_eq!(request.url(), "https://example.test/gateway/v1/models");
-            for (name, value) in [
-                ("x-api-key", "draft-key"),
-                ("anthropic-version", "2023-06-01"),
-            ] {
-                assert!(
-                    request
-                        .headers()
-                        .iter()
-                        .any(|header| header.name().eq_ignore_ascii_case(name)
-                            && header.value() == value)
-                );
-            }
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                br#"{"data":[{"id":"fixture-model"}]}"#.to_vec(),
-            ))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                if sink.is_some() {
+                    return Err(ash_client::ClientError::InvalidRequest(
+                        "streaming unavailable".into(),
+                    ));
+                }
+                assert_eq!(request.method(), ash_http_client::HttpMethod::Get);
+                assert_eq!(request.url(), "https://example.test/gateway/v1/models");
+                for (name, value) in [
+                    ("x-api-key", "draft-key"),
+                    ("anthropic-version", "2023-06-01"),
+                ] {
+                    assert!(
+                        request
+                            .headers()
+                            .iter()
+                            .any(|header| header.name().eq_ignore_ascii_case(name)
+                                && header.value() == value)
+                    );
+                }
+                Ok(ClientResponse::new(
+                    200,
+                    vec![],
+                    br#"{"data":[{"id":"fixture-model"}]}"#.to_vec(),
+                ))
+            })
         }
     }
 
@@ -2386,7 +2715,8 @@ fn unsaved_anthropic_connection_reads_the_model_list_with_draft_authentication()
     });
     assert_eq!(
         runtime
-            .probe_connection(&config, Some(b"draft-key".to_vec()), None)
+            .probe_connection_async(&config, Some(b"draft-key".to_vec()), None)
+            .await
             .unwrap(),
         Some(vec!["fixture-model".to_owned()])
     );
@@ -2398,8 +2728,8 @@ fn unsaved_anthropic_connection_reads_the_model_list_with_draft_authentication()
     );
 }
 
-#[test]
-fn unsaved_provider_probe_uses_exact_ids_and_draft_keys_without_persisting() {
+#[tokio::test]
+async fn unsaved_provider_probe_uses_exact_ids_and_draft_keys_without_persisting() {
     use model_provider_info::CustomProviderConfig;
     use model_provider_info::CustomProviderProtocol;
     for (protocol, suffix, response) in [
@@ -2438,11 +2768,12 @@ fn unsaved_provider_probe_uses_exact_ids_and_draft_keys_without_persisting() {
         });
         assert_eq!(
             runtime
-                .probe_connection(
+                .probe_connection_async(
                     &config,
                     Some(b"draft-key".to_vec()),
                     Some("private-model-alias")
                 )
+                .await
                 .unwrap(),
             None
         );
@@ -2479,11 +2810,12 @@ fn unsaved_provider_probe_uses_exact_ids_and_draft_keys_without_persisting() {
             ModelId::new("wire-target").unwrap(),
         );
         runtime
-            .probe_connection(
+            .probe_connection_async(
                 &config,
                 Some(b"draft-key".to_vec()),
                 Some("private-model-alias"),
             )
+            .await
             .unwrap();
         assert_eq!(
             transport.request.lock().unwrap().as_ref().unwrap().2["model"],
@@ -2492,20 +2824,25 @@ fn unsaved_provider_probe_uses_exact_ids_and_draft_keys_without_persisting() {
     }
 }
 
-#[test]
-fn every_builtin_provider_applies_its_authentication_without_subscription_headers() {
+#[tokio::test]
+async fn every_builtin_provider_applies_its_authentication_without_subscription_headers() {
     struct Capture(Mutex<Option<ClientRequest>>);
     impl OperationClient for Capture {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            *self.0.lock().unwrap() = Some(request.clone());
-            Err(ClientError::Transport("captured".into()))
-        }
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            _: &mut dyn OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            self.execute(request)
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(_) => self.execute(request).await,
+                    None => {
+                        *self.0.lock().unwrap() = Some(request.clone());
+                        Err(ClientError::Transport("captured".into()))
+                    }
+                }
+            })
         }
     }
     let providers = [
@@ -2597,10 +2934,20 @@ fn every_builtin_provider_applies_its_authentication_without_subscription_header
                     model_id("fixture-model"),
                 ),
             )
+            .await
             .unwrap();
         let mut request = ModelRequest::text("input");
         request.prompt_cache_key = Some("cache-scope".into());
-        assert!(model.invoke(&request).is_err());
+        assert!(
+            model
+                .execute_async(
+                    &request,
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None
+                )
+                .await
+                .is_err()
+        );
         let captured = capture
             .0
             .lock()
@@ -2659,8 +3006,8 @@ fn every_builtin_provider_applies_its_authentication_without_subscription_header
     }
 }
 
-#[test]
-fn fast_model_preference_reaches_openai_requests_and_off_selects_standard() {
+#[tokio::test]
+async fn fast_model_preference_reaches_openai_requests_and_off_selects_standard() {
     let transport = Arc::new(CapturingTransport::new(responses_response("ok")));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     for enabled in [true, false] {
@@ -2672,8 +3019,16 @@ fn fast_model_preference_reaches_openai_requests_and_off_selects_standard() {
         }
         let model = runtime
             .build_model(&config, &model_ref("openai", "gpt-6-astra"))
+            .await
             .unwrap();
-        model.invoke(&ModelRequest::text("hello")).unwrap();
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &ash_async_utils::CancellationSource::new().token(),
+                None,
+            )
+            .await
+            .unwrap();
         let (_, _, body) = transport.request.lock().unwrap().clone().unwrap();
         assert_eq!(
             body["service_tier"],
@@ -2682,8 +3037,8 @@ fn fast_model_preference_reaches_openai_requests_and_off_selects_standard() {
     }
 }
 
-#[test]
-fn acceleration_reaches_other_provider_requests_and_off_restores_standard_inference() {
+#[tokio::test]
+async fn acceleration_reaches_other_provider_requests_and_off_restores_standard_inference() {
     for (provider, id, option, name, fast_beta) in [
         ("anthropic", "claude-opus-5-5", "speed:fast", "Fast", false),
         ("anthropic", "claude-opus-5", "speed:fast", "Fast", true),
@@ -2715,7 +3070,7 @@ fn acceleration_reaches_other_provider_requests_and_off_restores_standard_infere
             .model();
         for enabled in [true, false] {
             let mut config = provider_config(provider);
-            let options = runtime.acceleration_options(&config, &info).unwrap();
+            let options = runtime.acceleration_options(&config, &info).await.unwrap();
             assert_eq!(
                 (options[0].id.as_str(), options[0].name.as_str()),
                 (option, name)
@@ -2727,8 +3082,9 @@ fn acceleration_reaches_other_provider_requests_and_off_restores_standard_infere
             }
             let model = runtime
                 .build_model(&config, &model_ref(provider, id))
+                .await
                 .unwrap();
-            assert_eq!(invoke_text(model.as_ref(), "hello"), "ok");
+            assert_eq!(invoke_text(model.as_ref(), "hello").await, "ok");
             let (_, headers, body) = transport.request.lock().unwrap().clone().unwrap();
             match provider {
                 "anthropic" => {
@@ -2760,8 +3116,8 @@ fn acceleration_reaches_other_provider_requests_and_off_restores_standard_infere
     }
 }
 
-#[test]
-fn model_settings_are_applied_to_the_real_request_and_user_values_take_precedence() {
+#[tokio::test]
+async fn model_settings_are_applied_to_the_real_request_and_user_values_take_precedence() {
     let mut response = responses_response("ok");
     response["input_tokens"] = json!(321);
     let transport = Arc::new(CapturingTransport::new(response));
@@ -2774,6 +3130,7 @@ fn model_settings_are_applied_to_the_real_request_and_user_values_take_precedenc
     info.settings.tool_output_limit = Some(ash_protocol::ModelToolOutputLimit::Bytes(180));
     let model = runtime
         .runtime(ModelRuntimeRequest::new(selected, provider_config("openai")).with_info(info))
+        .await
         .unwrap();
     let mut request = ModelRequest::text("inspect the output");
     request.tools.push(ToolDefinition {
@@ -2793,7 +3150,14 @@ fn model_settings_are_applied_to_the_real_request_and_user_values_take_precedenc
             is_error: false,
         },
     ));
-    model.invoke(&request).unwrap();
+    model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     let (_, _, body) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(body["text"]["verbosity"], "low");
     assert_eq!(body["parallel_tool_calls"], false);
@@ -2811,7 +3175,13 @@ fn model_settings_are_applied_to_the_real_request_and_user_values_take_precedenc
     assert!(output.len() <= 180);
     assert!(output.contains("truncated"));
     assert!(matches!(
-        model.measure_input(&request).unwrap(),
+        model
+            .measure_input_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token()
+            )
+            .await
+            .unwrap(),
         ContextTokenMeasurementOutcome::Measured(_)
     ));
     let (endpoint, _, counted) = transport.request.lock().unwrap().clone().unwrap();
@@ -2827,15 +3197,22 @@ fn model_settings_are_applied_to_the_real_request_and_user_values_take_precedenc
     request.verbosity = Some(ash_protocol::ModelVerbosity::High);
     request.reasoning_summary = Some(ash_protocol::ModelReasoningSummary::Detailed);
     request.service_tier = Some("priority".into());
-    model.invoke(&request).unwrap();
+    model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     let (_, _, body) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(body["text"]["verbosity"], "high");
     assert_eq!(body["reasoning"]["summary"], "detailed");
     assert_eq!(body["service_tier"], "priority");
 }
 
-#[test]
-fn known_input_modalities_reject_an_unsupported_attachment_before_transport() {
+#[tokio::test]
+async fn known_input_modalities_reject_an_unsupported_attachment_before_transport() {
     let transport = Arc::new(CapturingTransport::new(responses_response("ok")));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let selected = model_ref("openai", "gpt-6.1-sol");
@@ -2845,16 +3222,23 @@ fn known_input_modalities_reject_an_unsupported_attachment_before_transport() {
     info.settings.input_modalities = Some(vec![ash_protocol::ModelInputModality::Text]);
     let model = runtime
         .runtime(ModelRuntimeRequest::new(selected, provider_config("openai")).with_info(info))
+        .await
         .unwrap();
     assert!(matches!(
-        model.invoke(&request_with_original_image()),
+        model
+            .execute_async(
+                &request_with_original_image(),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::InvalidRequest(_))
     ));
     assert!(transport.request.lock().unwrap().is_none());
 }
 
-#[test]
-fn catalog_tier_ids_drive_acceleration_and_explicit_choices_override_the_preference() {
+#[tokio::test]
+async fn catalog_tier_ids_drive_acceleration_and_explicit_choices_override_the_preference() {
     let transport = Arc::new(CapturingTransport::new(responses_response("ok")));
     let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
     let selected = model_ref("openai", "gpt-6.1-sol");
@@ -2879,15 +3263,30 @@ fn catalog_tier_ids_drive_acceleration_and_explicit_choices_override_the_prefere
         .insert(selected.model.clone(), "flex".into());
     let model = runtime
         .runtime(ModelRuntimeRequest::new(selected, config).with_info(info))
+        .await
         .unwrap();
     let mut request = ModelRequest::text("hello");
-    model.invoke(&request).unwrap();
+    model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(
         transport.request.lock().unwrap().as_ref().unwrap().2["service_tier"],
         "flex"
     );
     request.service_tier = Some("default".into());
-    model.invoke(&request).unwrap();
+    model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(
         transport.request.lock().unwrap().as_ref().unwrap().2["service_tier"],
         "default"
@@ -2895,14 +3294,20 @@ fn catalog_tier_ids_drive_acceleration_and_explicit_choices_override_the_prefere
     transport.request.lock().unwrap().take();
     request.service_tier = Some("undeclared".into());
     assert!(matches!(
-        model.invoke(&request),
+        model
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::InvalidRequest(_))
     ));
     assert!(transport.request.lock().unwrap().is_none());
 }
 
-#[test]
-fn explicit_standard_tier_disables_stored_speed_and_speed_requires_model_support() {
+#[tokio::test]
+async fn explicit_standard_tier_disables_stored_speed_and_speed_requires_model_support() {
     let transport = Arc::new(CapturingTransport::new(
         json!({"content":[{"type":"text","text":"ok"}], "stop_reason":"end_turn", "usage":{"input_tokens":1,"output_tokens":1}}),
     ));
@@ -2914,10 +3319,18 @@ fn explicit_standard_tier_disables_stored_speed_and_speed_requires_model_support
     );
     let model = runtime
         .build_model(&config, &model_ref("anthropic", "claude-opus-5-5"))
+        .await
         .unwrap();
     let mut request = ModelRequest::text("hello");
     request.service_tier = Some("standard_only".into());
-    model.invoke(&request).unwrap();
+    model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     let (_, headers, body) = transport.request.lock().unwrap().take().unwrap();
     assert!(body.get("speed").is_none());
     assert!(
@@ -2927,7 +3340,14 @@ fn explicit_standard_tier_disables_stored_speed_and_speed_requires_model_support
     );
     request.speed = Some(ash_protocol::ModelSpeed::Fast);
     request.service_tier = None;
-    model.invoke(&request).unwrap();
+    model
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
+        .unwrap();
     let (_, _, body) = transport.request.lock().unwrap().take().unwrap();
     assert_eq!(body["speed"], "fast");
     assert_eq!(body["service_tier"], "standard_only");
@@ -2936,16 +3356,23 @@ fn explicit_standard_tier_disables_stored_speed_and_speed_requires_model_support
             &provider_config("anthropic"),
             &model_ref("anthropic", "claude-sonnet-4-6"),
         )
+        .await
         .unwrap();
     assert!(matches!(
-        model.invoke(&request),
+        model
+            .execute_async(
+                &request,
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::InvalidRequest(_))
     ));
     assert!(transport.request.lock().unwrap().is_none());
 }
 
-#[test]
-fn acceleration_options_are_admitted_independently_before_http_requests() {
+#[tokio::test]
+async fn acceleration_options_are_admitted_independently_before_http_requests() {
     let selected = model_ref("openai", "gpt-6.1-sol");
     for disabled in [
         vec![],
@@ -2970,8 +3397,14 @@ fn acceleration_options_are_admitted_independently_before_http_requests() {
                 } else {
                     request.service_tier = Some(option.into());
                 }
-                let model = runtime.build_model(&config, &selected).unwrap();
-                let result = model.invoke(&request);
+                let model = runtime.build_model(&config, &selected).await.unwrap();
+                let result = model
+                    .execute_async(
+                        &request,
+                        &ash_async_utils::CancellationSource::new().token(),
+                        None,
+                    )
+                    .await;
                 if disabled.contains(&option) {
                     assert!(
                         matches!(result, Err(ModelProviderError::InvalidRequest(_))),
@@ -2996,30 +3429,37 @@ struct SpeedTransport {
 }
 
 impl OperationClient for SpeedTransport {
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        if request.url().ends_with("/config/bundle") {
-            return Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                serde_json::to_vec(&*self.bundle.lock().unwrap()).unwrap(),
-            ));
-        }
-        if request.url().contains("/codex/models?") {
-            return Ok(ClientResponse::new(
-                200,
-                Vec::new(),
-                serde_json::to_vec(&json!({"models":[{"slug":"gpt-6-astra","visibility":"list"}]}))
-                    .unwrap(),
-            ));
-        }
-        self.models.execute(request)
-    }
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.models.execute_streaming(request, sink)
+    fn execute_async<'a>(
+        &'a self,
+        request: &'a ash_client::ClientRequest,
+        _: &'a ash_client::CancellationToken,
+        sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+    ) -> ash_client::OperationFuture<'a> {
+        Box::pin(async move {
+            match sink {
+                Some(sink) => self.models.execute_streaming(request, sink).await,
+                None => {
+                    if request.url().ends_with("/config/bundle") {
+                        return Ok(ClientResponse::new(
+                            200,
+                            Vec::new(),
+                            serde_json::to_vec(&*self.bundle.lock().unwrap()).unwrap(),
+                        ));
+                    }
+                    if request.url().contains("/codex/models?") {
+                        return Ok(ClientResponse::new(
+                            200,
+                            Vec::new(),
+                            serde_json::to_vec(
+                                &json!({"models":[{"slug":"gpt-6-astra","visibility":"list"}]}),
+                            )
+                            .unwrap(),
+                        ));
+                    }
+                    self.models.execute(request).await
+                }
+            }
+        })
     }
 }
 
@@ -3045,7 +3485,7 @@ struct ChatGptSpeedFixture {
     transport: Arc<SpeedTransport>,
 }
 
-fn chatgpt_speed_fixture(plan: &str, ultrafast: bool) -> ChatGptSpeedFixture {
+async fn chatgpt_speed_fixture(plan: &str, ultrafast: bool) -> ChatGptSpeedFixture {
     let home = tempfile::tempdir().unwrap();
     speed_credentials(home.path(), plan);
     let transport = Arc::new(SpeedTransport {
@@ -3062,6 +3502,7 @@ fn chatgpt_speed_fixture(plan: &str, ultrafast: bool) -> ChatGptSpeedFixture {
         ash_chatgpt::ChatGptAuthManagement::Codex,
     );
     auth.refresh_speed_access(&CancellationSource::new().token())
+        .await
         .unwrap();
     let runtime = ModelProviderRuntime::with_client_and_secrets(
         ProviderConfigRegistry::builtin(),
@@ -3077,8 +3518,9 @@ fn chatgpt_speed_fixture(plan: &str, ultrafast: bool) -> ChatGptSpeedFixture {
     }
 }
 
-#[test]
-fn astra_ultrafast_subscription_choices_and_http_calls_follow_the_current_plan_and_permission() {
+#[tokio::test]
+async fn astra_ultrafast_subscription_choices_and_http_calls_follow_the_current_plan_and_permission()
+ {
     let astra = model_ref("openai", "gpt-6-astra");
     let config = provider_config("chatgpt-subscription");
     let info = model_provider_info::find_static_model(&astra)
@@ -3096,10 +3538,11 @@ fn astra_ultrafast_subscription_choices_and_http_calls_follow_the_current_plan_a
         ("edu", true, true),
         ("edu", false, false),
     ] {
-        let fixture = chatgpt_speed_fixture(plan, granted);
+        let fixture = chatgpt_speed_fixture(plan, granted).await;
         let choices = fixture
             .runtime
             .acceleration_options(&config, &info)
+            .await
             .unwrap();
         assert_eq!(
             choices.iter().any(|option| option.id == "ultrafast"),
@@ -3113,6 +3556,7 @@ fn astra_ultrafast_subscription_choices_and_http_calls_follow_the_current_plan_a
             !fixture
                 .runtime
                 .acceleration_options(&config, &other)
+                .await
                 .unwrap()
                 .iter()
                 .any(|option| option.id == "ultrafast")
@@ -3127,8 +3571,14 @@ fn astra_ultrafast_subscription_choices_and_http_calls_follow_the_current_plan_a
             } else {
                 request.service_tier = Some("ultrafast".into());
             }
-            let model = fixture.runtime.build_model(&config, &astra).unwrap();
-            let result = model.invoke(&request);
+            let model = fixture.runtime.build_model(&config, &astra).await.unwrap();
+            let result = model
+                .execute_async(
+                    &request,
+                    &ash_async_utils::CancellationSource::new().token(),
+                    None,
+                )
+                .await;
             if allowed {
                 result.unwrap();
                 assert_eq!(
@@ -3155,27 +3605,41 @@ fn astra_ultrafast_subscription_choices_and_http_calls_follow_the_current_plan_a
     }
 }
 
-#[test]
-fn astra_ultrafast_revocation_rejects_an_already_bound_runtime_and_api_keys_use_api_capability() {
-    let fixture = chatgpt_speed_fixture("promax", true);
+#[tokio::test]
+async fn astra_ultrafast_revocation_rejects_an_already_bound_runtime_and_api_keys_use_api_capability()
+ {
+    let fixture = chatgpt_speed_fixture("promax", true).await;
     let astra = model_ref("openai", "gpt-6-astra");
     let mut config = provider_config("chatgpt-subscription");
     config
         .model_acceleration
         .insert(astra.model.clone(), "ultrafast".into());
-    let model = fixture.runtime.build_model(&config, &astra).unwrap();
+    let model = fixture.runtime.build_model(&config, &astra).await.unwrap();
     *fixture.transport.bundle.lock().unwrap() = json!({"requirements_toml":{"enterprise_managed":[{"id":"revoked","name":"revoked","contents":"[features]\nultrafast_mode=false"}]}});
     fixture
         .auth
         .refresh_speed_access(&CancellationSource::new().token())
+        .await
         .unwrap();
     assert!(matches!(
-        model.invoke(&ModelRequest::text("hello")),
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::InvalidRequest(_))
     ));
     speed_credentials(fixture.home.path(), "pro");
     assert!(matches!(
-        model.invoke(&ModelRequest::text("hello")),
+        model
+            .execute_async(
+                &ModelRequest::text("hello"),
+                &ash_async_utils::CancellationSource::new().token(),
+                None
+            )
+            .await,
         Err(ModelProviderError::InvalidRequest(_))
     ));
     assert!(fixture.transport.models.0.request.lock().unwrap().is_none());
@@ -3187,6 +3651,7 @@ fn astra_ultrafast_revocation_rejects_an_already_bound_runtime_and_api_keys_use_
         fixture
             .runtime
             .acceleration_options(&api, &info)
+            .await
             .unwrap()
             .iter()
             .any(|option| option.id == "ultrafast")
@@ -3197,8 +3662,14 @@ fn astra_ultrafast_revocation_rejects_an_already_bound_runtime_and_api_keys_use_
     request.service_tier = Some("ultrafast".into());
     api_runtime
         .build_model(&api, &astra)
+        .await
         .unwrap()
-        .invoke(&request)
+        .execute_async(
+            &request,
+            &ash_async_utils::CancellationSource::new().token(),
+            None,
+        )
+        .await
         .unwrap();
     assert_eq!(
         api_transport.request.lock().unwrap().as_ref().unwrap().2["service_tier"],
@@ -3206,12 +3677,17 @@ fn astra_ultrafast_revocation_rejects_an_already_bound_runtime_and_api_keys_use_
     );
 }
 
-#[test]
-fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_scopes() {
-    let fixture = chatgpt_speed_fixture("promax", true);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_scopes() {
+    let fixture = chatgpt_speed_fixture("promax", true).await;
     let astra = model_ref("openai", "gpt-6-astra");
     let config = provider_config("chatgpt-subscription");
-    let binding = fixture.runtime.catalog_binding(&config).unwrap().unwrap();
+    let binding = fixture
+        .runtime
+        .catalog_binding(&config)
+        .await
+        .unwrap()
+        .unwrap();
     let manager = fixture.runtime.models_manager_for_config(&config).unwrap();
     let executor = tokio::runtime::Runtime::new().unwrap();
     *fixture.transport.bundle.lock().unwrap() = json!({"requirements_toml":{"enterprise_managed":[{
@@ -3220,7 +3696,10 @@ fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_scopes(
     executor
         .block_on(manager.refresh(binding.scope().clone(), binding.source()))
         .unwrap();
-    assert_eq!(fixture.auth.speed_access().unwrap().ultrafast, Some(false));
+    assert_eq!(
+        fixture.auth.speed_access().await.unwrap().ultrafast,
+        Some(false)
+    );
     let info = manager
         .list(
             &[binding.scope().clone()],
@@ -3236,6 +3715,7 @@ fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_scopes(
         fixture
             .runtime
             .acceleration_options(&config, &info)
+            .await
             .unwrap()
             .iter()
             .map(|option| option.id.as_str())
@@ -3243,12 +3723,20 @@ fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_scopes(
         vec!["priority"]
     );
     speed_credentials(fixture.home.path(), "pro");
-    let changed = fixture.runtime.catalog_binding(&config).unwrap().unwrap();
+    let changed = fixture
+        .runtime
+        .catalog_binding(&config)
+        .await
+        .unwrap()
+        .unwrap();
     assert_ne!(binding.scope(), changed.scope());
     assert!(
         executor
             .block_on(manager.refresh(binding.scope().clone(), binding.source()))
             .is_err()
     );
-    assert_eq!(fixture.auth.speed_access().unwrap().ultrafast, Some(false));
+    assert_eq!(
+        fixture.auth.speed_access().await.unwrap().ultrafast,
+        Some(false)
+    );
 }

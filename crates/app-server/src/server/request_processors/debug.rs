@@ -54,7 +54,7 @@ pub(super) trait DebugRequestProcessorContext: Send + Sync {
         &self,
     ) -> Result<std::sync::Arc<ash_debug_manager::DebugWorkspaceStore>, RpcError>;
 
-    fn debug_adapter_service_for(
+    async fn debug_adapter_service_for(
         &self,
         dir_id: Option<&str>,
     ) -> Result<std::sync::Arc<ash_debug_manager::DebugManager>, super::RpcError>;
@@ -181,14 +181,17 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         )
     }
 
-    pub(super) fn debug_adapter_start(
+    pub(super) async fn debug_adapter_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterStartParams = decode(params)?;
         let dir_id = params.dir_id.clone();
-        let service = self.context.debug_adapter_service_for(dir_id.as_deref())?;
+        let service = self
+            .context
+            .debug_adapter_service_for(dir_id.as_deref())
+            .await?;
         let session_id = match (params.program, params.connection) {
             (Some(program), None) => {
                 if params.env.as_ref().is_some_and(|environment| {
@@ -230,41 +233,43 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         })
     }
 
-    fn owned_session(
+    async fn owned_session(
         &self,
         connection: &ConnectionState,
         dir_id: Option<&str>,
         session_id: &str,
     ) -> Result<(Arc<DebugManager>, DebugSessionId), RpcError> {
-        let manager = self.context.debug_adapter_service_for(dir_id)?;
+        let manager = self.context.debug_adapter_service_for(dir_id).await?;
         let session = manager
             .owned_session(connection.connection_id, session_id)
             .map_err(debug_manager_error)?;
         Ok((manager, session))
     }
 
-    pub(super) fn debug_adapter_send(
+    pub(super) async fn debug_adapter_send(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterSendParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         manager
             .reply(&session, params.message)
             .map_err(debug_manager_error)?;
         result(&())
     }
 
-    pub(super) fn debug_adapter_read(
+    pub(super) async fn debug_adapter_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterReadParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         let read = manager
             .read(&session, params.after_sequence, params.max_messages)
             .map_err(debug_manager_error)?;
@@ -301,51 +306,55 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         }
     }
 
-    pub(super) fn debug_adapter_close(
+    pub(super) async fn debug_adapter_close(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterCloseParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         manager.close(&session).map_err(debug_manager_error)?;
         result(&())
     }
 
-    pub(super) fn debug_breakpoints_set(
+    pub(super) async fn debug_breakpoints_set(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugBreakpointsSetParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         manager
             .set_breakpoints(&session, params.version, params.intents)
             .map_err(debug_manager_error)?;
         result(&())
     }
 
-    pub(super) fn debug_breakpoints_read(
+    pub(super) async fn debug_breakpoints_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterCloseParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         result(&manager.breakpoints(&session).map_err(debug_manager_error)?)
     }
 
-    pub(super) fn debug_inspection_start(
+    pub(super) async fn debug_inspection_start(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugInspectionStartParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         let inspection_id = manager
             .inspect(&session, params.query, params.inspection_revision)
             .map_err(debug_manager_error)?;
@@ -355,14 +364,15 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         })
     }
 
-    pub(super) fn debug_inspection_read(
+    pub(super) async fn debug_inspection_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugInspectionReadParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         result(
             &manager
                 .inspection(&session, params.inspection_id)
@@ -370,14 +380,15 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         )
     }
 
-    pub(super) fn debug_session_initialize(
+    pub(super) async fn debug_session_initialize(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionInitializeParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         manager
             .initialize_admitted(
                 &session,
@@ -402,56 +413,60 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         result(&())
     }
 
-    pub(super) fn debug_exceptions_set(
+    pub(super) async fn debug_exceptions_set(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionConfigureParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         let version = manager
             .set_exceptions(&session, params.exception_filters.unwrap_or_default())
             .map_err(debug_manager_error)?;
         result(&ash_app_server_protocol::protocol::debug::DebugExceptionsSetResult { version })
     }
 
-    pub(super) fn debug_session_configure(
+    pub(super) async fn debug_session_configure(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionConfigureParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         manager
             .configure(&session, params.exception_filters)
             .map_err(debug_manager_error)?;
         result(&())
     }
 
-    pub(super) fn debug_session_request(
+    pub(super) async fn debug_session_request(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionRequestParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         let request_id = manager
             .request(&session, &params.command, params.arguments)
             .map_err(debug_manager_error)?;
         result(&DebugSessionRequestResult { request_id })
     }
 
-    pub(super) fn debug_session_response(
+    pub(super) async fn debug_session_response(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionResponseParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         let response = manager
             .response(&session, params.request_id)
             .map_err(debug_manager_error)?;
@@ -462,14 +477,15 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         })
     }
 
-    pub(super) fn debug_session_input(
+    pub(super) async fn debug_session_input(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionInputParams = decode(params)?;
-        let (manager, session) =
-            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let (manager, session) = self
+            .owned_session(connection, params.dir_id.as_deref(), &params.session_id)
+            .await?;
         manager
             .input(
                 &session,

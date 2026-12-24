@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 use ash_action_policy::ActionReviewRequest;
@@ -89,8 +88,8 @@ impl McpSessionFactory for OfflineFactory {
     }
 }
 
-#[test]
-fn offline_servers_do_not_abort_composition_and_can_reconnect() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn offline_servers_do_not_abort_composition_and_can_reconnect() {
     use crate::status::McpServerRuntimeState;
 
     for ids in [
@@ -131,6 +130,7 @@ fn offline_servers_do_not_abort_composition_and_can_reconnect() {
             7,
             Some(Arc::new(OfflineFactory)),
         )
+        .await
         .expect("an optional offline MCP must not abort the directory runtime");
         let offline = composition.status.server("user:mcp:offline").unwrap();
         assert_eq!(offline.state, McpServerRuntimeState::Unavailable);
@@ -145,6 +145,7 @@ fn offline_servers_do_not_abort_composition_and_can_reconnect() {
         drop(composition);
 
         let recovered = start_mcp_tools(definitions(), authorities, 8, Some(Arc::new(FakeFactory)))
+            .await
             .expect("a later reconcile can retry the same durable declarations");
         assert_eq!(recovered.tools.definitions().len(), ids.len());
         assert!(
@@ -212,8 +213,8 @@ impl McpSession for AppSession {
     }
 }
 
-#[test]
-fn app_targets_are_same_server_app_visible_and_still_require_original_mcp_approval() {
+#[tokio::test]
+async fn app_targets_are_same_server_app_visible_and_still_require_original_mcp_approval() {
     let ids = ["user:mcp:app", "user:mcp:other"].map(|id| McpServerId::new(id).unwrap());
     let definitions = ids
         .iter()
@@ -242,8 +243,9 @@ fn app_targets_are_same_server_app_visible_and_still_require_original_mcp_approv
             )
         })
         .collect();
-    let composition =
-        start_mcp_tools(definitions, authorities, 7, Some(Arc::new(AppFactory))).unwrap();
+    let composition = start_mcp_tools(definitions, authorities, 7, Some(Arc::new(AppFactory)))
+        .await
+        .unwrap();
     let model = composition.tools.definitions();
     assert_eq!(model.len(), 2);
     assert_eq!(composition.tools.app_tool_definitions().len(), 3);
@@ -294,11 +296,16 @@ fn app_targets_are_same_server_app_visible_and_still_require_original_mcp_approv
         .validate_call_binding(&call, Some(&target))
         .unwrap();
     assert_eq!(composition.tools.definitions(), model);
-    let review = composition.tools.prepare(&call).unwrap();
+    let review = composition
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .unwrap();
     assert!(matches!(
         composition
             .policy
-            .decide(&review, &CancellationSource::new().token())
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
@@ -363,8 +370,8 @@ impl McpSession for FakeSession {
     }
 }
 
-#[test]
-fn prepares_exact_mcp_provenance_and_requires_user_approval() {
+#[tokio::test]
+async fn prepares_exact_mcp_provenance_and_requires_user_approval() {
     let server = McpServerId::new("user:mcp:test").unwrap();
     let definition = McpServerDefinition::new(
         server.clone(),
@@ -388,6 +395,7 @@ fn prepares_exact_mcp_provenance_and_requires_user_approval() {
         ConfigGeneration::INITIAL.get() + 1,
         Some(Arc::new(FakeFactory)),
     )
+    .await
     .expect("compose MCP tools");
     let definition = composition.tools.definitions().remove(0);
     let call = ToolCall {
@@ -396,13 +404,18 @@ fn prepares_exact_mcp_provenance_and_requires_user_approval() {
         arguments: serde_json::json!({"value": 1}),
     };
 
-    let review = composition.tools.prepare(&call).expect("prepare");
+    let review = composition
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .expect("prepare");
     assert_eq!(review.provenance().source(), &ActionSource::McpServer);
     assert_eq!(review.provenance().source_id(), server.as_str());
     assert!(matches!(
         composition
             .policy
-            .decide(&review, &CancellationSource::new().token())
+            .decide_async(None, &review, &CancellationSource::new().token())
+            .await
             .expect("policy"),
         ExecutionDecision::AskUser(_)
     ));
@@ -423,13 +436,14 @@ fn prepares_exact_mcp_provenance_and_requires_user_approval() {
     assert!(
         composition
             .policy
-            .decide(&weaker, &CancellationSource::new().token())
+            .decide_async(None, &weaker, &CancellationSource::new().token())
+            .await
             .is_err()
     );
 }
 
-#[test]
-fn rejects_relative_stdio_executable_before_starting_runtime() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejects_relative_stdio_executable_before_starting_runtime() {
     let server = McpServerId::new("user:mcp:test").unwrap();
     let config = ResolvedConfig {
         mcp: McpConfig {
@@ -450,15 +464,15 @@ fn rejects_relative_stdio_executable_before_starting_runtime() {
         ..ResolvedConfig::default()
     };
 
-    let error = match compose_mcp_tools(&config, ConfigGeneration::INITIAL) {
+    let error = match compose_mcp_tools(&config, ConfigGeneration::INITIAL).await {
         Ok(_) => panic!("relative executable must be rejected"),
         Err(error) => error,
     };
     assert!(error.to_string().contains("absolute executable path"));
 }
 
-#[test]
-fn materializes_direct_http_credentials_only_from_the_host_secret_store() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn materializes_direct_http_credentials_only_from_the_host_secret_store() {
     let server = McpServerId::new("user:mcp:private").unwrap();
     let config = ResolvedConfig {
         mcp: McpConfig {
@@ -486,7 +500,9 @@ fn materializes_direct_http_credentials_only_from_the_host_secret_store() {
         .unwrap();
 
     let (definitions, authorities) =
-        materialize_servers(&config, Some(&secrets), &BTreeMap::new(), None).unwrap();
+        materialize_servers(&config, Some(&secrets), &BTreeMap::new(), None)
+            .await
+            .unwrap();
     assert_eq!(definitions.len(), 1);
     assert_eq!(authorities.len(), 1);
     assert!(matches!(
@@ -495,8 +511,8 @@ fn materializes_direct_http_credentials_only_from_the_host_secret_store() {
     ));
 }
 
-#[test]
-fn runtime_intents_override_durable_enablement_without_mutating_config() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_intents_override_durable_enablement_without_mutating_config() {
     let server = McpServerId::new("user:mcp:temporary").unwrap();
     let config = ResolvedConfig {
         mcp: McpConfig {
@@ -516,7 +532,9 @@ fn runtime_intents_override_durable_enablement_without_mutating_config() {
         ..ResolvedConfig::default()
     };
     let connect = BTreeMap::from([(server.clone(), McpServerRuntimeIntent::Connect)]);
-    let (definitions, _) = materialize_servers(&config, None, &connect, None).unwrap();
+    let (definitions, _) = materialize_servers(&config, None, &connect, None)
+        .await
+        .unwrap();
     assert_eq!(definitions.len(), 1);
     assert_eq!(
         config.mcp.servers[&server].enablement,
@@ -536,7 +554,9 @@ fn runtime_intents_override_durable_enablement_without_mutating_config() {
         ..ResolvedConfig::default()
     };
     let disconnect = BTreeMap::from([(server, McpServerRuntimeIntent::Disconnect)]);
-    let (definitions, _) = materialize_servers(&enabled_config, None, &disconnect, None).unwrap();
+    let (definitions, _) = materialize_servers(&enabled_config, None, &disconnect, None)
+        .await
+        .unwrap();
     assert!(definitions.is_empty());
 }
 
@@ -590,8 +610,8 @@ fn provider_owned_account_skips_mcp_even_when_connected_without_a_transport_secr
     assert!(mcp.authorities.is_empty());
 }
 
-#[test]
-fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_late_result() {
+#[tokio::test]
+async fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_late_result() {
     let connector = ConnectorDefinition::new(
         ConnectorId::new("acme/github:connector:account").unwrap(),
         "GitHub",
@@ -629,6 +649,7 @@ fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_late_res
             release: release.clone(),
         })),
     )
+    .await
     .unwrap();
     let tool = composition.tools.definitions().remove(0);
     let call = ToolCall {
@@ -636,22 +657,30 @@ fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_late_res
         name: tool.name,
         arguments: serde_json::json!({}),
     };
-    composition.tools.prepare(&call).unwrap();
+    composition
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .unwrap();
 
     let timeout = Duration::from_secs(3);
     let connected_generation = authority.snapshot().generation();
-    let changes = authority.subscribe();
+    let mut changes = authority.subscribe();
     let (done, received) = mpsc::channel();
-    thread::scope(|threads| {
-        let read = threads.spawn(|| {
-            composition.tools.read_resource(
-                &call,
-                "docs://original",
-                &CancellationSource::new().token(),
-            )
+    {
+        let tools = composition.tools.clone();
+        let read_call = call.clone();
+        let read = tokio::spawn(async move {
+            tools
+                .read_resource(
+                    &read_call,
+                    "docs://original",
+                    &CancellationSource::new().token(),
+                )
+                .await
         });
         let started = waiting.recv_timeout(timeout);
-        threads.spawn(move || {
+        let disconnect = tokio::task::spawn_blocking(move || {
             done.send(service.disconnect(
                 ConnectorCommandId::new("disconnect-github").unwrap(),
                 connected_generation,
@@ -660,31 +689,39 @@ fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_late_res
             .unwrap();
         });
         // The authority publishes the revocation before waiting for the read to drain.
-        let revoked = changes.recv_timeout(timeout);
+        let revoked = tokio::time::timeout(timeout, changes.recv()).await;
         let before_release = received.recv_timeout(Duration::from_millis(100));
         release.notify_one();
 
         started.expect("resource read reached the session");
-        revoked.expect("disconnect committed the revocation");
+        revoked
+            .expect("disconnect committed the revocation")
+            .expect("authority open");
         assert!(
             matches!(before_release, Err(mpsc::RecvTimeoutError::Timeout)),
             "disconnect replied while the resource read was still active"
         );
         assert!(
-            matches!(read.join().unwrap(), Err(core_api::CoreError::Policy(_))),
+            matches!(read.await.unwrap(), Err(core_api::CoreError::Policy(_))),
             "retired resource bytes reached the caller"
         );
         received.recv_timeout(timeout).unwrap().unwrap();
-    });
+        disconnect.await.unwrap();
+    }
 
-    assert!(composition.tools.prepare(&call).is_err());
+    assert!(
+        composition
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+            .await
+            .is_err()
+    );
     release.notify_one();
     assert!(matches!(
-        composition.tools.read_resource(
-            &call,
-            "docs://original",
-            &CancellationSource::new().token()
-        ),
+        composition
+            .tools
+            .read_resource(&call, "docs://original", &CancellationSource::new().token())
+            .await,
         Err(core_api::CoreError::Policy(_))
     ));
     assert!(matches!(waiting.try_recv(), Err(mpsc::TryRecvError::Empty)));
@@ -782,8 +819,8 @@ impl McpSession for LateResourceSession {
     }
 }
 
-#[test]
-fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
+#[tokio::test]
+async fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
     let server = McpServerId::new("user:mcp:retiring").unwrap();
     let target = crate::McpOAuthTarget::from_config(&McpServerConfig {
         id: server.clone(),
@@ -801,7 +838,7 @@ fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
         Arc::new(MemorySecretStore::default()),
         [],
     ));
-    let credential = oauth.authorization(target.clone()).unwrap();
+    let credential = oauth.authorization(target.clone()).await.unwrap();
     let scope = credential.scope().unwrap();
     let (entered, waiting) = std::sync::mpsc::channel();
     let release = Arc::new(tokio::sync::Notify::new());
@@ -829,6 +866,7 @@ fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
             release: release.clone(),
         })),
     )
+    .await
     .unwrap();
     let call = ToolCall {
         id: ToolCallId::new("original").unwrap(),
@@ -836,24 +874,28 @@ fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
         arguments: serde_json::json!({}),
     };
     let (done, received) = std::sync::mpsc::channel();
-    std::thread::scope(|threads| {
-        let read = threads.spawn(|| {
-            composition.tools.read_resource(
-                &call,
-                "docs://original",
-                &CancellationSource::new().token(),
-            )
+    {
+        let tools = composition.tools.clone();
+        let read_call = call.clone();
+        let read = tokio::spawn(async move {
+            tools
+                .read_resource(
+                    &read_call,
+                    "docs://original",
+                    &CancellationSource::new().token(),
+                )
+                .await
         });
         waiting
             .recv_timeout(std::time::Duration::from_secs(3))
             .unwrap();
-        threads.spawn(|| {
-            done.send(oauth.logout(&target)).unwrap();
+        let logout = tokio::spawn(async move {
+            done.send(oauth.logout(&target).await).unwrap();
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while !scope.is_closed() {
             assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            tokio::task::yield_now().await;
         }
         assert!(
             received.try_recv().is_err(),
@@ -861,19 +903,26 @@ fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
         );
         release.notify_one();
         assert!(
-            read.join().unwrap().is_err(),
+            read.await.unwrap().is_err(),
             "retired resource bytes reached the caller"
         );
         received
             .recv_timeout(std::time::Duration::from_secs(3))
             .unwrap()
             .unwrap();
-    });
-    assert!(composition.tools.prepare(&call).is_err());
+        logout.await.unwrap();
+    }
+    assert!(
+        composition
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+            .await
+            .is_err()
+    );
     assert!(waiting.try_recv().is_err());
 }
 
-fn bundled_connector(
+async fn bundled_connector(
     factory: Arc<dyn McpSessionFactory>,
 ) -> (
     McpToolComposition,
@@ -917,15 +966,16 @@ fn bundled_connector(
         .unwrap();
     let servers =
         materialize_connector_servers(authority, secrets.as_ref(), provider.as_ref()).unwrap();
-    let composition =
-        start_mcp_tools(servers.definitions, servers.authorities, 7, Some(factory)).unwrap();
+    let composition = start_mcp_tools(servers.definitions, servers.authorities, 7, Some(factory))
+        .await
+        .unwrap();
     (composition, policy, dir)
 }
 
-#[test]
-fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists() {
     use ash_core_plugins::BuiltInToolPermission;
-    let (composition, policy, _dir) = bundled_connector(Arc::new(AppFactory));
+    let (composition, policy, _dir) = bundled_connector(Arc::new(AppFactory)).await;
     let tools = &composition.plugin_tools;
     assert_eq!(tools.len(), 2);
     let report = tools
@@ -968,8 +1018,8 @@ fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists(
     assert_eq!(composition.tools.definitions().len(), 1);
 }
 
-#[test]
-fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dispatch() {
+#[tokio::test]
+async fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dispatch() {
     use crate::connector::InstalledToolOwner;
     use crate::connector::RuntimeInvocationFence;
     use crate::connector::RuntimeInvocationLease;
@@ -980,6 +1030,7 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
     struct Installed(InstalledToolOwner);
     struct Lease;
     impl RuntimeInvocationLease for Lease {}
+    #[async_trait::async_trait]
     impl RuntimeInvocationFence for Installed {
         fn installed_tool_owner(&self) -> Option<&InstalledToolOwner> {
             Some(&self.0)
@@ -987,7 +1038,7 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
         fn authorizes(&self) -> bool {
             true
         }
-        fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+        async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
             Some(Box::new(Lease))
         }
     }
@@ -995,7 +1046,7 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
     let dir = tempfile::tempdir().unwrap();
     let policy = Arc::new(EditorExtensionPolicy::open(dir.path().join("policy.json")).unwrap());
     let package = "ash.docs@ash";
-    let compose = |installation: &str, file_tools| {
+    let compose = async |installation: &str, file_tools| {
         let server = McpServerId::new("marketplace:ash.docs@ash:mcp:word-files").unwrap();
         let definition = McpServerDefinition::new(
             server.clone(),
@@ -1022,9 +1073,10 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
             7,
             Some(Arc::new(FakeFactory)),
         )
+        .await
         .unwrap()
     };
-    let original = compose("original", None);
+    let original = compose("original", None).await;
     let call = ToolCall {
         id: ToolCallId::new("call-1").unwrap(),
         name: original.tools.definitions().remove(0).name,
@@ -1046,25 +1098,50 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
         .unwrap()
     };
     set(BuiltInToolPermission::Allow);
-    let request = original.tools.prepare(&call).unwrap();
-    let ExecutionDecision::RunUnsandboxed { grant_id } =
-        original.policy.decide(&request, &token).unwrap()
+    let request = original
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .unwrap();
+    let ExecutionDecision::RunUnsandboxed { grant_id } = original
+        .policy
+        .decide_async(None, &request, &token)
+        .await
+        .unwrap()
     else {
         panic!("expected a saved grant")
     };
     let grant = ToolAuthorization::UnsandboxedGrant { grant_id };
-    original.tools.execute(&call, &grant, &token).unwrap();
+    original
+        .tools
+        .execute_async(
+            &call,
+            &grant,
+            &token,
+            &ash_core::ToolExecutionFacts::default(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
+        )
+        .await
+        .unwrap();
     // A package file server can only dispatch declared tools with staged access.
-    let hidden = compose("file", Some(BTreeMap::new()));
+    let hidden = compose("file", Some(BTreeMap::new())).await;
     assert!(hidden.tools.definitions().is_empty());
-    assert!(hidden.tools.prepare(&call).is_err());
+    assert!(
+        hidden
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+            .await
+            .is_err()
+    );
     let file = compose(
         "file",
         Some(BTreeMap::from([(
             "write".into(),
             ash_plugin::DirectoryAccess::Read,
         )])),
-    );
+    )
+    .await;
     let reader = &file.plugin_tools[call.name.as_str()];
     assert!(reader.read_only);
     let key = BTreeMap::from([(call.name.to_string(), reader.binding.digest.clone())]);
@@ -1076,44 +1153,79 @@ fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dis
             policy.generation(),
         )
         .unwrap();
-    let request = file.tools.prepare(&call).unwrap();
-    let ExecutionDecision::RunUnsandboxed { grant_id } =
-        file.policy.decide(&request, &token).unwrap()
+    let request = file
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .unwrap();
+    let ExecutionDecision::RunUnsandboxed { grant_id } = file
+        .policy
+        .decide_async(None, &request, &token)
+        .await
+        .unwrap()
     else {
         panic!("expected file grant")
     };
     let saved = ToolAuthorization::UnsandboxedGrant { grant_id };
     assert!(
-        matches!(file.tools.execute(&call, &saved, &token), Err(core_api::CoreError::Policy(message)) if message.contains("snapshot"))
+        matches!(file.tools.execute_async(&call,&saved,&token,&ash_core::ToolExecutionFacts::default(),std::sync::Arc::new(ash_core::test_support::TestToolPort),&mut ash_core::test_support::TestToolPort).await, Err(core_api::CoreError::Policy(message)) if message.contains("snapshot"))
     );
     let input = dir.path().join("input");
     let output = dir.path().join("output");
     assert!(
         reader
             .execute_file(&call, &saved, &token, &input, Some(&output))
+            .await
             .is_err()
     );
     reader
         .execute_file(&call, &saved, &token, &input, None)
+        .await
         .unwrap();
     set(BuiltInToolPermission::Allow);
-    let upgrade = compose("upgrade", None);
+    let upgrade = compose("upgrade", None).await;
     let next = &upgrade.plugin_tools[call.name.as_str()];
     assert_eq!(next.permission(), BuiltInToolPermission::Ask);
-    assert!(upgrade.tools.execute(&call, &grant, &token).is_err());
+    assert!(
+        upgrade
+            .tools
+            .execute_async(
+                &call,
+                &grant,
+                &token,
+                &ash_core::ToolExecutionFacts::default(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
+            )
+            .await
+            .is_err()
+    );
     set(BuiltInToolPermission::Deny);
     assert!(original.tools.definitions().is_empty());
-    assert!(original.tools.execute(&call, &grant, &token).is_err());
+    assert!(
+        original
+            .tools
+            .execute_async(
+                &call,
+                &grant,
+                &token,
+                &ash_core::ToolExecutionFacts::default(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
+            )
+            .await
+            .is_err()
+    );
     assert!(tool.connected_tool().is_some());
     set(BuiltInToolPermission::Ask);
     assert_eq!(original.tools.definitions().len(), 1);
 }
 
-#[test]
-fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions() {
+#[tokio::test]
+async fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions() {
     use ash_core::ToolAuthorization;
     use ash_core_plugins::BuiltInToolPermission;
-    let (composition, policy, _dir) = bundled_connector(Arc::new(FakeFactory));
+    let (composition, policy, _dir) = bundled_connector(Arc::new(FakeFactory)).await;
     let definition = composition.tools.definitions().remove(0);
     let name = definition.name.to_string();
     let tool = &composition.plugin_tools[&name];
@@ -1127,8 +1239,18 @@ fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions()
         arguments: serde_json::json!({}),
     };
     let token = CancellationSource::new().token();
-    let review = composition.tools.prepare(&call).unwrap();
-    let decide = || composition.policy.decide(&review, &token).unwrap();
+    let review = composition
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+        .await
+        .unwrap();
+    let decide = async || {
+        composition
+            .policy
+            .decide_async(None, &review, &token)
+            .await
+            .unwrap()
+    };
     let set = |permission, digest: String| {
         policy
             .set_tool_permission(
@@ -1139,24 +1261,67 @@ fn bundled_connector_tools_keep_their_schema_and_enforce_live_plugin_decisions()
             )
             .unwrap();
     };
-    assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
+    assert!(matches!(decide().await, ExecutionDecision::AskUser(_)));
     set(BuiltInToolPermission::Allow, tool.binding.digest.clone());
-    let ExecutionDecision::RunUnsandboxed { grant_id } = decide() else {
+    let ExecutionDecision::RunUnsandboxed { grant_id } = decide().await else {
         panic!("expected plugin grant");
     };
     let grant = ToolAuthorization::UnsandboxedGrant { grant_id };
-    composition.tools.execute(&call, &grant, &token).unwrap();
+    composition
+        .tools
+        .execute_async(
+            &call,
+            &grant,
+            &token,
+            &ash_core::ToolExecutionFacts::default(),
+            std::sync::Arc::new(ash_core::test_support::TestToolPort),
+            &mut ash_core::test_support::TestToolPort,
+        )
+        .await
+        .unwrap();
     set(BuiltInToolPermission::Allow, "0".repeat(64));
-    assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
-    assert!(composition.tools.execute(&call, &grant, &token).is_err());
+    assert!(matches!(decide().await, ExecutionDecision::AskUser(_)));
+    assert!(
+        composition
+            .tools
+            .execute_async(
+                &call,
+                &grant,
+                &token,
+                &ash_core::ToolExecutionFacts::default(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
+            )
+            .await
+            .is_err()
+    );
     set(BuiltInToolPermission::Deny, tool.binding.digest.clone());
-    assert!(matches!(decide(), ExecutionDecision::Block(_)));
+    assert!(matches!(decide().await, ExecutionDecision::Block(_)));
     assert!(composition.tools.definitions().is_empty());
     assert!(composition.tools.app_tool_definitions().is_empty());
-    assert!(composition.tools.prepare(&call).is_err());
-    assert!(composition.tools.execute(&call, &grant, &token).is_err());
+    assert!(
+        composition
+            .tools
+            .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::default())
+            .await
+            .is_err()
+    );
+    assert!(
+        composition
+            .tools
+            .execute_async(
+                &call,
+                &grant,
+                &token,
+                &ash_core::ToolExecutionFacts::default(),
+                std::sync::Arc::new(ash_core::test_support::TestToolPort),
+                &mut ash_core::test_support::TestToolPort
+            )
+            .await
+            .is_err()
+    );
     assert!(tool.is_current());
     set(BuiltInToolPermission::Ask, tool.binding.digest.clone());
     assert_eq!(composition.tools.definitions().len(), 1);
-    assert!(matches!(decide(), ExecutionDecision::AskUser(_)));
+    assert!(matches!(decide().await, ExecutionDecision::AskUser(_)));
 }

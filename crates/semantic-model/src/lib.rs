@@ -103,32 +103,13 @@ impl EmbeddingResponse {
 ///
 /// Implementations adapt canonical inputs to provider transport and return vectors in input
 /// order. They do not choose code chunks, persist vectors, retrieve candidates, or rank results.
+#[async_trait::async_trait]
 pub trait EmbeddingInvoker: Send + Sync {
-    fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, SemanticModelError>;
-
-    /// Invokes the model while observing a caller-owned cancellation domain.
-    ///
-    /// Implementations with cancellation-aware transports should override this method. The
-    /// default preserves compatibility for local deterministic invokers.
-    fn embed_async<'a>(
-        &'a self,
-        request: &'a EmbeddingRequest,
-        cancellation: &'a CancellationToken,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = Result<EmbeddingResponse, SemanticModelError>> + Send + 'a>,
-    > {
-        Box::pin(async move { self.embed_with_cancellation(request, cancellation) })
-    }
-    fn embed_with_cancellation(
+    async fn embed(
         &self,
         request: &EmbeddingRequest,
         cancellation: &CancellationToken,
-    ) -> Result<EmbeddingResponse, SemanticModelError> {
-        cancellation
-            .check()
-            .map_err(|signal| SemanticModelError::Cancelled(signal.reason().to_string()))?;
-        self.embed(request)
-    }
+    ) -> Result<EmbeddingResponse, SemanticModelError>;
 }
 
 /// Query and candidate texts sent to one immutable rerank model invocation.
@@ -194,29 +175,13 @@ impl RerankResponse {
 ///
 /// Implementations return one score per input document in the same order. Candidate construction,
 /// score interpretation, sorting, filtering, and truncation remain with the Codebase service.
+#[async_trait::async_trait]
 pub trait RerankInvoker: Send + Sync {
-    fn rerank(&self, request: &RerankRequest) -> Result<RerankResponse, SemanticModelError>;
-
-    /// Invokes the reranker while observing a caller-owned cancellation domain.
-    fn rerank_async<'a>(
-        &'a self,
-        request: &'a RerankRequest,
-        cancellation: &'a CancellationToken,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = Result<RerankResponse, SemanticModelError>> + Send + 'a>,
-    > {
-        Box::pin(async move { self.rerank_with_cancellation(request, cancellation) })
-    }
-    fn rerank_with_cancellation(
+    async fn rerank(
         &self,
         request: &RerankRequest,
         cancellation: &CancellationToken,
-    ) -> Result<RerankResponse, SemanticModelError> {
-        cancellation
-            .check()
-            .map_err(|signal| SemanticModelError::Cancelled(signal.reason().to_string()))?;
-        self.rerank(request)
-    }
+    ) -> Result<RerankResponse, SemanticModelError>;
 }
 
 #[cfg(test)]

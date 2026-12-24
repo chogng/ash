@@ -262,7 +262,7 @@ impl CommandRequest {
         }
     }
 
-    pub(crate) fn execute(
+    pub(crate) async fn execute(
         self,
         mut client: AppServerRequestHandle,
         scope: ThreadRequestScope,
@@ -273,19 +273,21 @@ impl CommandRequest {
                 let completion_scope = scope.clone();
                 ThreadCompletion::Interrupted {
                     scope: completion_scope,
-                    result: interrupt_and_read(client, scope, turn_id, history),
+                    result: interrupt_and_read(client, scope, turn_id, history).await,
                 }
             }
             Self::LoadOlderHistory { before_turn_id } => {
                 let session_id = scope.session_id().clone();
                 let thread_id = scope.thread_id().clone();
                 let result =
-                    read_older_thread_history(&mut client, &session_id, &thread_id, before_turn_id);
+                    read_older_thread_history(&mut client, &session_id, &thread_id, before_turn_id)
+                        .await;
                 ThreadCompletion::HistoryPage { scope, result }
             }
             Self::OpenRewindPicker => {
                 let result =
                     rewind::load_selection(&mut client, scope.session_id(), scope.thread_id())
+                        .await
                         .map_err(|error| error.to_string());
                 ThreadCompletion::RewindPickerLoaded { scope, result }
             }
@@ -294,7 +296,7 @@ impl CommandRequest {
                 ThreadCompletion::RequestResolved {
                     scope: completion_scope,
                     request,
-                    result: resolve_request_and_read(client, scope, response, history),
+                    result: resolve_request_and_read(client, scope, response, history).await,
                 }
             }
             Self::SubmitTurn {
@@ -304,7 +306,8 @@ impl CommandRequest {
                 let completion_scope = scope.clone();
                 ThreadCompletion::Started {
                     scope: completion_scope,
-                    result: start_turn_and_read(client, scope, submission, approval_mode, history),
+                    result: start_turn_and_read(client, scope, submission, approval_mode, history)
+                        .await,
                 }
             }
             Self::Queue {
@@ -321,7 +324,7 @@ impl CommandRequest {
                     Command::CancelQueue(target) => (Some(target.queue_id), None),
                     _ => (None, None),
                 };
-                let result = queue_request(&mut client, &scope, command, approval_mode);
+                let result = queue_request(&mut client, &scope, command, approval_mode).await;
                 ThreadCompletion::QueueUpdated {
                     scope,
                     queue_id,
@@ -338,14 +341,14 @@ impl CommandRequest {
                 ThreadCompletion::Steered {
                     scope: completion_scope,
                     steer_id,
-                    result: steer_turn_and_read(client, scope, turn_id, submission, history),
+                    result: steer_turn_and_read(client, scope, turn_id, submission, history).await,
                 }
             }
         }
     }
 }
 
-pub(crate) fn resolve_request_and_read(
+pub(crate) async fn resolve_request_and_read(
     mut client: AppServerRequestHandle,
     scope: ThreadRequestScope,
     response: ThreadRequestResponse,
@@ -359,11 +362,12 @@ pub(crate) fn resolve_request_and_read(
         response.turn_id,
         response.request_id,
         response.response,
-    )?;
-    read_thread_history(&mut client, &session_id, &thread_id, history)
+    )
+    .await?;
+    read_thread_history(&mut client, &session_id, &thread_id, history).await
 }
 
-pub(crate) fn interrupt_and_read(
+pub(crate) async fn interrupt_and_read(
     mut client: AppServerRequestHandle,
     scope: ThreadRequestScope,
     turn_id: TurnId,
@@ -371,11 +375,11 @@ pub(crate) fn interrupt_and_read(
 ) -> Result<LatestThreadSnapshot, ClientError> {
     let session_id = scope.session_id().clone();
     let thread_id = scope.thread_id().clone();
-    interrupt_turn(&mut client, scope, &turn_id)?;
-    read_thread_history(&mut client, &session_id, &thread_id, history)
+    interrupt_turn(&mut client, scope, &turn_id).await?;
+    read_thread_history(&mut client, &session_id, &thread_id, history).await
 }
 
-pub(crate) fn start_turn_and_read(
+pub(crate) async fn start_turn_and_read(
     mut client: AppServerRequestHandle,
     scope: ThreadRequestScope,
     submission: ChatSubmission,
@@ -384,18 +388,18 @@ pub(crate) fn start_turn_and_read(
 ) -> TurnStartCompletion {
     let session_id = scope.session_id().clone();
     let thread_id = scope.thread_id().clone();
-    let start = match submit_prompt(&mut client, scope, submission, approval_mode) {
+    let start = match submit_prompt(&mut client, scope, submission, approval_mode).await {
         Ok(start) => start,
         Err(error) => return TurnStartCompletion::Rejected(error),
     };
-    let snapshot = read_thread_history(&mut client, &session_id, &thread_id, history);
+    let snapshot = read_thread_history(&mut client, &session_id, &thread_id, history).await;
     TurnStartCompletion::Accepted {
         start,
         snapshot: Box::new(snapshot),
     }
 }
 
-pub(crate) fn steer_turn_and_read(
+pub(crate) async fn steer_turn_and_read(
     mut client: AppServerRequestHandle,
     scope: ThreadRequestScope,
     turn_id: TurnId,
@@ -404,8 +408,8 @@ pub(crate) fn steer_turn_and_read(
 ) -> Result<(TurnSteerResult, LatestThreadSnapshot), ClientError> {
     let session_id = scope.session_id().clone();
     let thread_id = scope.thread_id().clone();
-    let steer = steer_prompt(&mut client, scope, turn_id, submission)?;
-    let snapshot = read_thread_history(&mut client, &session_id, &thread_id, history)?;
+    let steer = steer_prompt(&mut client, scope, turn_id, submission).await?;
+    let snapshot = read_thread_history(&mut client, &session_id, &thread_id, history).await?;
     Ok((steer, snapshot))
 }
 
@@ -413,7 +417,7 @@ pub(crate) fn steer_turn_and_read(
 #[path = "completion_tests.rs"]
 mod tests;
 
-fn queue_request(
+async fn queue_request(
     client: &mut AppServerRequestHandle,
     scope: &ThreadRequestScope,
     command: Command,
@@ -431,53 +435,61 @@ fn queue_request(
             submission,
             ..
         } => {
-            let input = super::request::materialize_submission(client, submission)?;
-            let tool_mode = client.read_config()?.tool_mode;
-            client.enqueue_message(QueueEnqueueParams {
-                command_interpretation: None,
-                model: None,
-                model_routing: None,
-                reasoning_effort: None,
-                command_id,
-                session_id: scope.session_id().clone(),
-                thread_id: scope.thread_id().clone(),
-                input,
-                tool_mode: Some(tool_mode),
-                approval_mode: Some(approval_mode),
-            })?;
+            let input = super::request::materialize_submission(client, submission).await?;
+            let tool_mode = client.read_config().await?.tool_mode;
+            client
+                .enqueue_message(QueueEnqueueParams {
+                    command_interpretation: None,
+                    model: None,
+                    model_routing: None,
+                    reasoning_effort: None,
+                    command_id,
+                    session_id: scope.session_id().clone(),
+                    thread_id: scope.thread_id().clone(),
+                    input,
+                    tool_mode: Some(tool_mode),
+                    approval_mode: Some(approval_mode),
+                })
+                .await?;
         }
         Command::EditQueue { target, action } => {
             let action = match action {
                 QueueAction::Pause => QueueEditAction::Pause,
                 QueueAction::Replace(submission) => QueueEditAction::Replace {
-                    input: super::request::materialize_submission(client, submission)?,
+                    input: super::request::materialize_submission(client, submission).await?,
                 },
                 QueueAction::Move(direction) => QueueEditAction::Move { direction },
                 QueueAction::Send(turn_id) => QueueEditAction::Send { turn_id },
             };
-            client.edit_queued_message(QueueEditParams {
-                session_id: scope.session_id().clone(),
-                thread_id: scope.thread_id().clone(),
-                command_id: target.command_id,
-                expected_revision: target.revision,
-                command_interpretation: matches!(&action, QueueEditAction::Replace { .. })
-                    .then_some(ash_protocol::CommandInterpretation::Product),
-                action,
-            })?;
+            client
+                .edit_queued_message(QueueEditParams {
+                    session_id: scope.session_id().clone(),
+                    thread_id: scope.thread_id().clone(),
+                    command_id: target.command_id,
+                    expected_revision: target.revision,
+                    command_interpretation: matches!(&action, QueueEditAction::Replace { .. })
+                        .then_some(ash_protocol::CommandInterpretation::Product),
+                    action,
+                })
+                .await?;
         }
         Command::CancelQueue(target) => {
-            client.cancel_queued_message(QueueCancelParams {
-                session_id: scope.session_id().clone(),
-                thread_id: scope.thread_id().clone(),
-                command_id: target.command_id,
-                expected_revision: Some(target.revision),
-            })?;
+            client
+                .cancel_queued_message(QueueCancelParams {
+                    session_id: scope.session_id().clone(),
+                    thread_id: scope.thread_id().clone(),
+                    command_id: target.command_id,
+                    expected_revision: Some(target.revision),
+                })
+                .await?;
         }
         Command::RefreshQueue => {}
         _ => return Err(ClientError::Protocol("invalid queue command".into())),
     }
-    client.list_queued_messages(QueueListParams {
-        session_id: scope.session_id().clone(),
-        thread_id: scope.thread_id().clone(),
-    })
+    client
+        .list_queued_messages(QueueListParams {
+            session_id: scope.session_id().clone(),
+            thread_id: scope.thread_id().clone(),
+        })
+        .await
 }

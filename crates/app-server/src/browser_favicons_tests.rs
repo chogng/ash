@@ -2,8 +2,8 @@ use super::*;
 use ash_async_utils::CancellationSource;
 use ash_http_client::NetworkAccess;
 
-#[test]
-fn anonymous_favicons_refuse_private_and_reserved_targets() {
+#[tokio::test]
+async fn anonymous_favicons_refuse_private_and_reserved_targets() {
     let favicons = BrowserFavicons::new(OutboundNetworkPolicy::default()).unwrap();
     let cancellation = CancellationSource::new().token();
     for url in [
@@ -13,12 +13,12 @@ fn anonymous_favicons_refuse_private_and_reserved_targets() {
         "https://198.18.0.1/favicon.ico",
         "https://[2001:2::1]/favicon.ico",
     ] {
-        assert_eq!(favicons.read(url, &cancellation), None, "{url}");
+        assert_eq!(favicons.read(url, &cancellation).await, None, "{url}");
     }
 }
 
-#[test]
-fn cached_icons_observe_outbound_policy_changes() {
+#[tokio::test]
+async fn cached_icons_observe_outbound_policy_changes() {
     let policy = OutboundNetworkPolicy::default();
     let favicons = BrowserFavicons::new(policy.clone()).unwrap();
     let cancellation = CancellationSource::new().token();
@@ -34,9 +34,9 @@ fn cached_icons_observe_outbound_policy_changes() {
         },
     );
     assert_eq!(
-        favicons.read(url, &cancellation).as_deref(),
+        favicons.read(url, &cancellation).await.as_deref(),
         Some(image.as_str())
     );
     policy.update(NetworkAccess::Hosts(Default::default()));
-    assert_eq!(favicons.read(url, &cancellation), None);
+    assert_eq!(favicons.read(url, &cancellation).await, None);
 }

@@ -13,6 +13,7 @@ name = "ash-git-extension"
 path = "src/main.rs"
 
 [dependencies]
+tokio = {workspace=true,features=["rt-multi-thread","macros","time","sync"]}
 base64.workspace = true
 ash-file-identity.workspace = true
 ash-utils-path-uri.workspace = true

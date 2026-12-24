@@ -181,9 +181,15 @@ impl Fixture {
     }
     async fn recover(&self) -> Result<usize, CoreError> {
         self.runtime()
-            .recover(async |thread, request, routing, precondition| {
+            .recover(|thread, request, routing, precondition| async move {
                 self.threads
-                    .start_turn_with_admission(thread, request, None, routing, precondition)
+                    .start_turn_with_admission(
+                        &thread,
+                        request,
+                        None,
+                        routing,
+                        precondition.as_ref(),
+                    )
                     .await
             })
             .await

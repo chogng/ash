@@ -11,40 +11,49 @@ use core_api::SequenceExpectation;
 use core_api::StartThreadRequest;
 use std::time::Instant;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automatic_model_routing_survives_restart_and_queued_delivery() {
     #[derive(Default)]
     struct RoutingModel(Mutex<Vec<String>>);
     impl OperationClient for RoutingModel {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            assert_eq!(
-                request.url(),
-                "https://api.openai.com/v1/responses/input_tokens"
-            );
-            // The long user input alone exceeds Luna's configured context. Preflight
-            // must not count as a streaming invocation or affect the replay assertions.
-            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
-            let long_input = body["input"].to_string().contains(&"example ".repeat(100));
-            let count = if long_input { 28_000 } else { 1_200 };
-            Ok(ClientResponse::new(
-                200,
-                vec![],
-                serde_json::to_vec(&serde_json::json!({"input_tokens":count})).unwrap(),
-            ))
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
-            self.0
-                .lock()
-                .unwrap()
-                .push(body["model"].as_str().unwrap().into());
-            sink.emit(b"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"route-ok\"}]}]}}\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(request.body()).unwrap();
+                        self.0
+                            .lock()
+                            .unwrap()
+                            .push(body["model"].as_str().unwrap().into());
+                        sink.emit(b"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"route-ok\"}]}]}}\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        assert_eq!(
+                            request.url(),
+                            "https://api.openai.com/v1/responses/input_tokens"
+                        );
+                        // The long user input alone exceeds Luna's configured context. Preflight
+                        // must not count as a streaming invocation or affect the replay assertions.
+                        let body: serde_json::Value =
+                            serde_json::from_slice(request.body()).unwrap();
+                        let long_input =
+                            body["input"].to_string().contains(&"example ".repeat(100));
+                        let count = if long_input { 28_000 } else { 1_200 };
+                        Ok(ClientResponse::new(
+                            200,
+                            vec![],
+                            serde_json::to_vec(&serde_json::json!({"input_tokens":count})).unwrap(),
+                        ))
+                    }
+                }
+            })
         }
     }
 
@@ -76,7 +85,7 @@ maxOutputTokens = 1024
          { provider = 'openai', model = 'gpt-6.1-sol' }]",
         "[connections.openai.modelContext.gpt-6-luna]\ncontextWindow = 24000\n",
     );
-    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     runtime
         .secrets
         .set_storage_mode(ash_secrets::SecretStorageMode::File)
@@ -93,7 +102,7 @@ maxOutputTokens = 1024
     drop(runtime);
 
     let client = Arc::new(RoutingModel::default());
-    let open = || {
+    let open = async || {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_codex_home(profile.path().join("codex"))
@@ -101,21 +110,23 @@ maxOutputTokens = 1024
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
     let next_id = std::cell::Cell::new(0);
-    let rpc = |server: &AppServer, connection: &mut ConnectionState, method, params| {
+    let rpc = async |server: &AppServer, connection: &mut ConnectionState, method, params| {
         let id = next_id.get() + 1;
         next_id.set(id);
         let response = local_call(
             server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{method}: {response}");
         response["result"].clone()
     };
-    let initialize = |server: &AppServer| {
+    let initialize = async |server: &AppServer| {
         let mut connection = server.connection();
         rpc(
             server,
@@ -124,11 +135,12 @@ maxOutputTokens = 1024
             serde_json::json!({
                 "clientInfo":{"name":"routing-test","version":"1"},"capabilities":{}
             }),
-        );
+        )
+        .await;
         connection
     };
-    let server = open();
-    let mut connection = initialize(&server);
+    let server = open().await;
+    let mut connection = initialize(&server).await;
     let created = rpc(
         &server,
         &mut connection,
@@ -136,22 +148,23 @@ maxOutputTokens = 1024
         serde_json::json!({
             "commandId":"routing-create","title":"Routing fixture","access":"workspace","executionTarget":null
         }),
-    );
+    ).await;
     let session = &created["session"]["sessionId"];
     let thread = &created["session"]["threads"][0]["threadId"];
-    let read = |server: &AppServer, connection: &mut ConnectionState| {
+    let read = async |server: &AppServer, connection: &mut ConnectionState| {
         rpc(
             server,
             connection,
             "session/thread/read",
             serde_json::json!({"sessionId":session,"threadId":thread}),
-        )["thread"]
+        )
+        .await["thread"]
             .clone()
     };
-    let completed = |server: &AppServer, connection: &mut ConnectionState, index: usize| {
+    let completed = async |server: &AppServer, connection: &mut ConnectionState, index: usize| {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
-            let snapshot = read(server, connection);
+            let snapshot = read(server, connection).await;
             let turn = &snapshot["turns"][index];
             assert_ne!(turn["status"], "failed", "{snapshot}");
             if turn["status"] == "completed" {
@@ -161,7 +174,7 @@ maxOutputTokens = 1024
             std::thread::sleep(Duration::from_millis(10));
         }
     };
-    let sequence = read(&server, &mut connection)["sequence"].clone();
+    let sequence = read(&server, &mut connection).await["sequence"].clone();
     let first_request = serde_json::json!({
         "commandId":"routing-first","sessionId":session,"request":{
             "type":"startTurn","threadId":thread,"expectedSequence":sequence,
@@ -173,11 +186,12 @@ maxOutputTokens = 1024
         &mut connection,
         "session/request",
         first_request.clone(),
-    );
-    let first = completed(&server, &mut connection, 0);
+    )
+    .await;
+    let first = completed(&server, &mut connection, 0).await;
     assert_eq!(first["modelRouting"], "selected");
     assert_eq!(first["model"]["model"], "gpt-6-luna");
-    let sequence = read(&server, &mut connection)["sequence"].clone();
+    let sequence = read(&server, &mut connection).await["sequence"].clone();
     rpc(
         &server,
         &mut connection,
@@ -188,35 +202,40 @@ maxOutputTokens = 1024
                 "modelRouting":"auto","input":[{"type":"text","text":"example ".repeat(14000)}]
             }
         }),
-    );
-    let upgraded = completed(&server, &mut connection, 1);
+    )
+    .await;
+    let upgraded = completed(&server, &mut connection, 1).await;
     assert_eq!(upgraded["modelRouting"], "upgraded");
     assert_eq!(upgraded["model"]["model"], "gpt-6.1-sol");
-    let queued: queue::QueuedMessage = serde_json::from_value(rpc(
-        &server,
-        &mut connection,
-        "queue/enqueue",
-        serde_json::json!({
-            "commandId":"routing-queued","sessionId":session,"threadId":thread,
-            "modelRouting":"auto","input":[{"type":"text","text":"Continue"}]
-        }),
-    ))
+    let queued: queue::QueuedMessage = serde_json::from_value(
+        rpc(
+            &server,
+            &mut connection,
+            "queue/enqueue",
+            serde_json::json!({
+                "commandId":"routing-queued","sessionId":session,"threadId":thread,
+                "modelRouting":"auto","input":[{"type":"text","text":"Continue"}]
+            }),
+        )
+        .await,
+    )
     .unwrap();
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
 
     write_config(
         "[agent]\nautoModelCandidates = [{ provider = 'openai', model = 'gpt-6-luna' }]",
         "",
     );
-    let server = open();
-    let mut connection = initialize(&server);
+    let server = open().await;
+    let mut connection = initialize(&server).await;
     let replay = rpc(
         &server,
         &mut connection,
         "session/request",
         first_request.clone(),
-    );
+    )
+    .await;
     assert_eq!(replay, first_receipt);
     let mut conflicting = first_request;
     conflicting["request"]
@@ -229,7 +248,8 @@ maxOutputTokens = 1024
         serde_json::json!({
             "jsonrpc":"2.0","id":1000,"method":"session/request","params":conflicting
         }),
-    );
+    )
+    .await;
     assert!(rejected.get("error").is_some(), "{rejected}");
     let stored = rpc(
         &server,
@@ -238,7 +258,8 @@ maxOutputTokens = 1024
         serde_json::json!({
             "sessionId":session,"threadId":thread
         }),
-    );
+    )
+    .await;
     let stored: queue::QueuedMessage =
         serde_json::from_value(stored["messages"][0].clone()).unwrap();
     assert_eq!(stored, queued);
@@ -246,38 +267,44 @@ maxOutputTokens = 1024
         server.deliver_queued_message(&stored).await.unwrap(),
         queue::Delivery::Started(_)
     ));
-    let delivered = completed(&server, &mut connection, 2);
+    let delivered = completed(&server, &mut connection, 2).await;
     assert_eq!(delivered["modelRouting"], "reused");
     assert_eq!(delivered["model"], upgraded["model"]);
     assert_eq!(
         *client.0.lock().unwrap(),
         ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-sol"]
     );
-    server.close_connection(connection);
+    server.close_connection(connection).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     struct RecoveryModel(std::sync::atomic::AtomicUsize);
     impl OperationClient for RecoveryModel {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            panic!("unexpected non-streaming request: {}", request.url());
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), "http://localhost:11434/v1/chat/completions");
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            sink.emit(b"data: {\"id\":\"recovered\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"recovered answer\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"recovered\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        assert_eq!(request.url(), "http://localhost:11434/v1/chat/completions");
+                        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        sink.emit(b"data: {\"id\":\"recovered\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"recovered answer\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"recovered\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        panic!("unexpected non-streaming request: {}", request.url());
+                    }
+                }
+            })
         }
     }
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     let mut provider = ModelProviderConfig::new(ProviderId::new("ollama").unwrap());
     provider.max_output_tokens = Some(2_048);
     provider.model_context.insert(
@@ -308,6 +335,7 @@ async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let mut created_threads = Vec::new();
     for name in ["first-recovered-goal", "second-recovered-goal"] {
@@ -429,7 +457,7 @@ async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     drop(initial);
     drop(runtime);
     let client = Arc::new(RecoveryModel(std::sync::atomic::AtomicUsize::new(0)));
-    let open = || {
+    let open = async || {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_codex_home(profile.path().join("codex"))
@@ -438,9 +466,10 @@ async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .expect("one failed recovery must not block App Server startup")
     };
-    let server = open();
+    let server = open().await;
     let mut connection = server.connection();
     let initialized = local_call(
         &server,
@@ -449,7 +478,8 @@ async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
             "jsonrpc":"2.0", "id":1, "method":"initialize",
             "params":{"clientInfo":{"name":"goal-recovery-test","version":"1"},"capabilities":{}}
         }),
-    );
+    )
+    .await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     let (legacy_thread, legacy_turn) = &recovered_turns[0];
     let failed = server.threads().read_thread(legacy_thread).await.unwrap();
@@ -488,9 +518,9 @@ async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
-    let restarted = open();
+    let restarted = open().await;
     let persisted = restarted
         .threads()
         .read_thread(legacy_thread)
@@ -501,7 +531,7 @@ async fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
     assert_eq!(client.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
     let profile = tempfile::tempdir().unwrap();
     let cache = profile.path().join("cache/models");
@@ -511,7 +541,7 @@ async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts
     }
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
-    let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
     for index in 0..24 {
         let id = format!("idle-{index}");
         runtime
@@ -529,7 +559,7 @@ async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts
             .unwrap();
     }
     drop(runtime);
-    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
+    let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).await.unwrap());
     assert!(runtime.threads.list_loaded_threads().unwrap().is_empty());
     for directory in [first_dir.path(), second_dir.path()] {
         let server = open_app_server(
@@ -539,6 +569,7 @@ async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap();
         assert!(server.threads().list_loaded_threads().unwrap().is_empty());
     }
@@ -569,6 +600,7 @@ async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts
             .without_built_in_skills(),
         crate::TEST_ADAPTERS,
     )
+    .await
     .unwrap();
     let loaded = server.threads().list_loaded_threads().unwrap();
     assert_eq!(loaded.len(), 1);
@@ -578,7 +610,7 @@ async fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn initial_directory_opens_before_recovered_tool_continuations_resume() {
     for user_config in [false, true] {
         let profile = tempfile::tempdir().unwrap();
@@ -593,7 +625,9 @@ async fn initial_directory_opens_before_recovered_tool_continuations_resume() {
                 options.with_dir_root(directory.path())
             }
         };
-        let server = open_app_server(options(), crate::TEST_ADAPTERS).unwrap();
+        let server = open_app_server(options(), crate::TEST_ADAPTERS)
+            .await
+            .unwrap();
         let thread = server
             .start_thread(StartThreadRequest {
                 access: ash_protocol::SessionAccess::Workspace,
@@ -667,6 +701,7 @@ async fn initial_directory_opens_before_recovered_tool_continuations_resume() {
         drop(server);
 
         let recovered = open_app_server(options(), crate::TEST_ADAPTERS)
+            .await
             .expect("recovered work must not block startup");
         let mut connection = recovered.connection();
         let initialized = local_call(
@@ -676,7 +711,8 @@ async fn initial_directory_opens_before_recovered_tool_continuations_resume() {
                 "jsonrpc":"2.0", "id":1, "method":"initialize",
                 "params":{"clientInfo":{"name":"recovery-test","version":"1"},"capabilities":{}}
             }),
-        );
+        )
+        .await;
         assert!(initialized.get("result").is_some(), "{initialized}");
         let snapshot = recovered
             .threads()
@@ -684,40 +720,45 @@ async fn initial_directory_opens_before_recovered_tool_continuations_resume() {
             .await
             .unwrap();
         assert_ne!(snapshot.turns[0].status, TurnStatus::Created);
-        recovered.close_connection(connection);
+        recovered.close_connection(connection).await;
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
     struct LocalModel(std::sync::atomic::AtomicUsize);
     impl OperationClient for LocalModel {
-        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-            panic!("unexpected non-streaming request: {}", request.url());
-        }
-
-        fn execute_streaming(
-            &self,
-            request: &ClientRequest,
-            sink: &mut dyn ash_client::OperationStreamSink,
-        ) -> Result<ClientResponse, ClientError> {
-            assert_eq!(request.url(), "http://localhost:11434/v1/chat/completions");
-            assert!(
-                !request
-                    .headers()
-                    .iter()
-                    .any(|header| { header.name().eq_ignore_ascii_case("authorization") })
-            );
-            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            sink.emit(b"data: {\"id\":\"local\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"local-model-ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"local\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
-            Ok(ClientResponse::new(200, vec![], vec![]))
+        fn execute_async<'a>(
+            &'a self,
+            request: &'a ash_client::ClientRequest,
+            _: &'a ash_client::CancellationToken,
+            sink: Option<&'a mut dyn ash_client::OperationStreamSink>,
+        ) -> ash_client::OperationFuture<'a> {
+            Box::pin(async move {
+                match sink {
+                    Some(sink) => {
+                        assert_eq!(request.url(), "http://localhost:11434/v1/chat/completions");
+                        assert!(
+                            !request.headers().iter().any(|header| {
+                                header.name().eq_ignore_ascii_case("authorization")
+                            })
+                        );
+                        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        sink.emit(b"data: {\"id\":\"local\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"local-model-ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"local\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")?;
+                        Ok(ClientResponse::new(200, vec![], vec![]))
+                    }
+                    None => {
+                        panic!("unexpected non-streaming request: {}", request.url());
+                    }
+                }
+            })
         }
     }
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();
     let client = Arc::new(LocalModel(std::sync::atomic::AtomicUsize::new(0)));
-    let profile_runtime = || {
-        let mut runtime = LocalProfileRuntime::open(profile.path()).unwrap();
+    let profile_runtime = async || {
+        let mut runtime = LocalProfileRuntime::open(profile.path()).await.unwrap();
         // Use the production encrypted store with a deterministic unavailable keyring.
         runtime.secrets = Arc::new(
             ash_secrets::ProfileSecretStore::open(
@@ -728,7 +769,7 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
         );
         runtime
     };
-    let runtime = profile_runtime();
+    let runtime = profile_runtime().await;
     let mut provider = ModelProviderConfig::new(ProviderId::new("ollama").unwrap());
     provider.max_output_tokens = Some(2_048);
     provider.model_context.insert(
@@ -764,7 +805,7 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
             }),
         })
         .unwrap();
-    let open = |runtime| {
+    let open = async |runtime| {
         open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::new(runtime))
@@ -774,19 +815,21 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
         )
+        .await
         .unwrap()
     };
-    let server = open(runtime);
+    let server = open(runtime).await;
     let mut connection = server.connection();
     let next_id = std::cell::Cell::new(1);
-    let rpc = |method: &str, params: serde_json::Value, connection: &mut ConnectionState| {
+    let rpc = async |method: &str, params: serde_json::Value, connection: &mut ConnectionState| {
         let id = next_id.get();
         next_id.set(id + 1);
         let response = local_call(
             &server,
             connection,
             serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        );
+        )
+        .await;
         assert!(response.get("error").is_none(), "{method}: {response}");
         response["result"].clone()
     };
@@ -794,16 +837,16 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
         "initialize",
         serde_json::json!({"clientInfo":{"name":"keyring-recovery-test","version":"1"},"capabilities":{}}),
         &mut connection,
-    );
+    ).await;
     assert_eq!(
-        rpc("secrets/status", serde_json::json!({}), &mut connection),
+        rpc("secrets/status", serde_json::json!({}), &mut connection).await,
         serde_json::json!({"status":"unavailable","mode":"encrypted"})
     );
     let created = rpc(
         "session/create",
         serde_json::json!({"commandId":"local-model-session","title":"Local model","access":"workspace", "executionTarget":null}),
         &mut connection,
-    );
+    ).await;
     let session = created["session"]["sessionId"].as_str().unwrap();
     let thread = created["session"]["threads"][0]["threadId"]
         .as_str()
@@ -812,7 +855,8 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
         "session/thread/read",
         serde_json::json!({"sessionId":session,"threadId":thread}),
         &mut connection,
-    );
+    )
+    .await;
     rpc(
         "session/request",
         serde_json::json!({"commandId":"local-model-turn","sessionId":session,"request":{
@@ -820,7 +864,8 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
             "input":[{"type":"text","text":"first local turn"}]
         }}),
         &mut connection,
-    );
+    )
+    .await;
     let thread_id = ash_protocol::ThreadId::new(thread).unwrap();
     let wait = async |server: &crate::AppServer, count: usize| {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -849,13 +894,13 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
             "input":[{"type":"text","text":"second local turn"}],
             "toolMode":"direct","approvalMode":ash_protocol::ApprovalMode::default()}),
         &mut connection,
-    ))
+    ).await)
     .unwrap();
     assert!(message.request.model.is_none());
-    server.close_connection(connection);
+    server.close_connection(connection).await;
     drop(server);
 
-    let restarted = Arc::new(open(profile_runtime()));
+    let restarted = Arc::new(open(profile_runtime().await).await);
     let queue = restarted.start_queue().unwrap().unwrap();
     wait(&restarted, 2).await;
     assert_eq!(client.0.load(std::sync::atomic::Ordering::Relaxed), 2);
@@ -878,17 +923,19 @@ async fn unavailable_keyring_allows_local_model_turns_and_queue_restart() {
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "clientInfo":{"name":"keyring-recovery-test","version":"1"},"capabilities":{}}}),
-    );
+    )
+    .await;
     assert!(initialized.get("error").is_none(), "{initialized}");
     let status = local_call(
         &restarted,
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":2,"method":"secrets/status","params":{}}),
-    );
+    )
+    .await;
     assert_eq!(
         status["result"],
         serde_json::json!({"status":"unavailable","mode":"encrypted"})
     );
-    restarted.close_connection(connection);
+    restarted.close_connection(connection).await;
     drop(queue);
 }

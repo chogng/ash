@@ -1,6 +1,5 @@
 use crate::ClientError;
 use crate::ClientRequest;
-use crate::ClientResponse;
 use crate::OperationClient;
 use crate::OperationStreamSink;
 use ash_async_utils::CancellationToken;
@@ -103,59 +102,5 @@ impl OperationClient for TelemetryOperationClient {
             });
             result
         })
-    }
-
-    fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
-        self.record(|| self.inner.execute(request))
-    }
-
-    fn execute_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ClientResponse, ClientError> {
-        self.record(|| self.inner.execute_with_cancellation(request, cancellation))
-    }
-
-    fn execute_streaming(
-        &self,
-        request: &ClientRequest,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.record(|| self.inner.execute_streaming(request, sink))
-    }
-
-    fn execute_streaming_with_cancellation(
-        &self,
-        request: &ClientRequest,
-        cancellation: &CancellationToken,
-        sink: &mut dyn OperationStreamSink,
-    ) -> Result<ClientResponse, ClientError> {
-        self.record(|| {
-            self.inner
-                .execute_streaming_with_cancellation(request, cancellation, sink)
-        })
-    }
-}
-
-impl TelemetryOperationClient {
-    fn record<T>(
-        &self,
-        operation: impl FnOnce() -> Result<T, ClientError>,
-    ) -> Result<T, ClientError> {
-        let span = self.telemetry.start(self.operation);
-        let started = Instant::now();
-        let result = operation();
-        let outcome = match &result {
-            Ok(_) => ClientTelemetryOutcome::Succeeded,
-            Err(ClientError::Cancelled(_)) => ClientTelemetryOutcome::Cancelled,
-            Err(_) => ClientTelemetryOutcome::Failed,
-        };
-        span.finish(ClientTelemetryEvent {
-            operation: self.operation,
-            outcome,
-            elapsed: started.elapsed(),
-        });
-        result
     }
 }

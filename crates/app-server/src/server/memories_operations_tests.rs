@@ -8,7 +8,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
     use ash_protocol::CommandId;
     use ash_protocol::ProjectId;
@@ -23,26 +23,32 @@ async fn project_memory_from_message_keeps_verified_source_and_user_ownership() 
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_local_projects(&path)
+    .await
     .unwrap()
     .with_local_memories(&path)
+    .await
     .unwrap();
     let mut host = server.product_host_connection();
     let mut request_id = 0;
-    let mut call = |method: &str, params: Value| {
+    let mut call = async |method: &str, params: Value| {
         request_id += 1;
         crate::tests::call(
             &server,
             &mut host,
             json!({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}),
         )
+        .await
     };
     assert!(
         call(
             "initialize",
             json!({"clientInfo":{"name":"test","version":"1"}})
         )
+        .await
         .get("result")
         .is_some()
     );
@@ -51,7 +57,7 @@ async fn project_memory_from_message_keeps_verified_source_and_user_ownership() 
         json!({
             "commandId":"create-session", "access":"workspace", "title":"Project work", "executionTarget":null,
         }),
-    );
+    ).await;
     assert!(created.get("result").is_some(), "{created}");
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let created = call(
@@ -59,7 +65,7 @@ async fn project_memory_from_message_keeps_verified_source_and_user_ownership() 
         json!({
             "commandId":"create-thread", "sessionId":session_id, "request":{"type":"createThread","title":"root"},
         }),
-    );
+    ).await;
     let thread_id = created["result"]["value"]["threadId"].as_str().unwrap();
     let thread = ash_protocol::ThreadId::new(thread_id).unwrap();
     let sequence = server
@@ -76,7 +82,8 @@ async fn project_memory_from_message_keeps_verified_source_and_user_ownership() 
                 "input":[{"type":"text","text":"The demo uses the violet sample."}],
             },
         }),
-    );
+    )
+    .await;
     assert!(started.get("result").is_some(), "{started}");
     let snapshot = server.threads().read_thread(&thread).await.unwrap();
     let (turn, item) = snapshot
@@ -133,30 +140,34 @@ async fn project_memory_from_message_keeps_verified_source_and_user_ownership() 
     let mut forged = add.clone();
     forged["origin"]["itemId"] = json!("nonexistent-item");
     assert_eq!(
-        call("memory/add", forged)["error"]["message"],
+        call("memory/add", forged).await["error"]["message"],
         "InvalidParams"
     );
-    let saved = call("memory/add", add.clone());
+    let saved = call("memory/add", add.clone()).await;
     assert_eq!(
         saved["result"]["memory"]["source"]["userFromTurn"], origin,
         "{saved}"
     );
-    assert_eq!(call("memory/add", add)["result"]["disposition"], "replayed");
+    assert_eq!(
+        call("memory/add", add).await["result"]["disposition"],
+        "replayed"
+    );
     let edited = call(
         "memory/update",
         json!({
             "commandId":"edit", "memoryId":"demo-note", "scope":scope,
             "expectedRevision":1, "title":"Demo sample", "body":"Use the violet sample for demos.",
         }),
-    );
+    )
+    .await;
     assert_eq!(
         edited["result"]["memory"]["source"]["userFromTurn"], origin,
         "{edited}"
     );
 }
 
-#[test]
-fn chat_project_memory_requires_the_agents_profile_connection() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_project_memory_requires_the_agents_profile_connection() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.sqlite");
     let server = AppServer::new(
@@ -166,21 +177,26 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_ephemeral_environment_state()
     .with_local_projects(&path)
+    .await
     .unwrap()
     .with_local_memories(&path)
+    .await
     .unwrap();
     let mut agents = server.agents_gateway_connection();
     let mut ide = server.product_host_connection();
     let mut id = 0;
-    let mut call = |host: &mut crate::server::ConnectionState, method, params| {
+    let mut call = async |host: &mut crate::server::ConnectionState, method, params| {
         id += 1;
         crate::tests::call(
             &server,
             host,
             json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
         )
+        .await
     };
     for host in [&mut agents, &mut ide] {
         assert!(
@@ -189,6 +205,7 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
                 "initialize",
                 json!({"clientInfo":{"name":"test","version":"1"}})
             )
+            .await
             .get("result")
             .is_some()
         );
@@ -201,7 +218,8 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
             "commandId":"create-project","projectId":project_id,"scope":"chat",
             "name":"Chat project","description":"","materials":[]
         }),
-    );
+    )
+    .await;
     assert!(created.get("result").is_some(), "{created}");
     let scope = json!({"type":"chatProject","projectId":project_id});
     let add = json!({
@@ -209,27 +227,28 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
         "title":"Chat decision","body":"Use the golden sample"
     });
     assert_eq!(
-        call(&mut ide, "memory/add", add.clone())["error"]["message"],
+        call(&mut ide, "memory/add", add.clone()).await["error"]["message"],
         "PermissionRequired"
     );
     assert_eq!(
-        call(&mut agents, "memory/add", add)["result"]["memory"]["scope"],
+        call(&mut agents, "memory/add", add).await["result"]["memory"]["scope"],
         scope
     );
     let read = json!({"scope":scope,"memoryId":"chat-note"});
     assert_eq!(
-        call(&mut ide, "memory/read", read.clone())["error"]["message"],
+        call(&mut ide, "memory/read", read.clone()).await["error"]["message"],
         "PermissionRequired"
     );
     assert_eq!(
-        call(&mut agents, "memory/read", read)["result"]["body"],
+        call(&mut agents, "memory/read", read).await["result"]["body"],
         "Use the golden sample"
     );
     let citation = call(
         &mut agents,
         "memory/search",
         json!({"scope":scope,"query":"golden"}),
-    )["result"]["matches"][0]["citation"]
+    )
+    .await["result"]["matches"][0]["citation"]
         .clone();
     assert_eq!(citation["namespace"], "chat");
     assert_eq!(
@@ -237,7 +256,8 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
             &mut ide,
             "memory/citation/read",
             json!({"citation":citation})
-        )["error"]["message"],
+        )
+        .await["error"]["message"],
         "PermissionRequired"
     );
     // A Code session may also save project memories for a project created in Chat.
@@ -247,12 +267,13 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
             "memory/list",
             json!({"scope":{"type":"project","projectId":project_id}})
         )
+        .await
         .get("result")
         .is_some()
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
     for revision in [0, 1] {
         let root = tempfile::tempdir().unwrap();
@@ -263,8 +284,11 @@ async fn memory_requests_forward_cancellation_and_only_notify_committed_writes()
             Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
             ash_app_server_diff::compute,
         )
+        .await
+        .unwrap()
         .with_ephemeral_environment_state()
         .with_local_memories(&root.path().join("state.sqlite"))
+        .await
         .unwrap();
         let mut host = server.product_host_connection();
         server

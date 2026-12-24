@@ -11,6 +11,7 @@ mod sse;
 mod target;
 mod telemetry;
 
+pub use ash_async_utils::CancellationToken;
 pub use error::ClientError;
 pub use operation::AshClient;
 pub use operation::ClientRequest;

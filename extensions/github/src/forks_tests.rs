@@ -8,7 +8,7 @@ use std::sync::Arc;
 async fn fork_creation_names_destination_and_preserves_uncertain_outcome() {
     let http = Arc::new(FakeHttp::default());
     http.push(202, json!({"full_name":"organization/new-fork","html_url":"https://github.com/organization/new-fork","default_branch":"main"}));
-    let client = github(http.clone());
+    let client = github(http.clone()).await;
     let options = CreateFork {
         organization: Some("organization".into()),
         name: "new-fork".into(),

@@ -50,6 +50,7 @@ async fn combines_classic_protection_with_rulesets_and_waits_for_an_unreported_r
     http.push(200, json!({"name":BASE,"protection":{"required_status_checks":{"enforcement_level":"everyone","contexts":["build"]}}}));
     http.push(200, json!([{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"gate"}]}}]));
     let status = github(http.clone())
+        .await
         .pull_request_checks(&repository(), 7, HEAD)
         .await
         .unwrap();
@@ -87,6 +88,7 @@ async fn passing_required_checks_ignore_optional_failures_across_rollup_pages() 
     http.push(200, json!({"name":BASE,"protection":{"required_status_checks":{"checks":[{"context":"build"}]}}}));
     http.push(200, json!([{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"gate"}]}}]));
     let status = github(http.clone())
+        .await
         .pull_request_checks(&repository(), 7, HEAD)
         .await
         .unwrap();
@@ -123,6 +125,7 @@ async fn uses_the_test_merge_checks_and_paginates_them_independently() {
     http.push(200, json!({"name": BASE}));
     http.push(200, json!([]));
     let status = github(http.clone())
+        .await
         .pull_request_checks(&repository(), 7, HEAD)
         .await
         .unwrap();
@@ -153,6 +156,7 @@ async fn an_empty_test_merge_rollup_uses_the_head_checks() {
     http.push(200, json!({"name": BASE}));
     http.push(200, json!([]));
     let status = github(http)
+        .await
         .pull_request_checks(&repository(), 7, HEAD)
         .await
         .unwrap();
@@ -177,6 +181,7 @@ async fn drops_partial_checks_when_the_test_merge_commit_changes() {
         ),
     );
     let status = github(http.clone())
+        .await
         .pull_request_checks(&repository(), 7, HEAD)
         .await
         .unwrap();
@@ -194,6 +199,7 @@ async fn drops_a_rollup_when_the_pr_head_changes_during_pagination() {
     );
     http.push(200, rollup(&"b".repeat(40), Vec::new(), None));
     let status = github(http.clone())
+        .await
         .pull_request_checks(&repository(), 7, HEAD)
         .await
         .unwrap();

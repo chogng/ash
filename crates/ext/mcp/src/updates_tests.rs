@@ -49,27 +49,29 @@ struct TestInteractions {
 }
 
 impl ToolInteractionService for TestInteractions {
-    fn approve_network(
-        &self,
-        _: &ash_action_policy::ActionReviewRequest,
-        _: &ash_async_utils::CancellationToken,
-    ) -> Result<ash_protocol::ActionApprovalDecision, CoreError> {
-        panic!("MCP elicitation must not request network approval")
+    fn approve_network_async<'a>(
+        &'a self,
+        _: &'a ash_action_policy::ActionReviewRequest,
+        _: &'a ash_async_utils::CancellationToken,
+    ) -> ash_core::ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
+        Box::pin(async move { panic!("MCP elicitation must not request network approval") })
     }
 
-    fn request_user_input(
-        &self,
+    fn request_user_input_async<'a>(
+        &'a self,
         request: RequestUserInput,
-    ) -> Result<ToolUserInputOutcome, CoreError> {
-        self.requests.lock().unwrap().push(request);
-        Ok(ToolUserInputOutcome::Answered(RequestUserInputResponse {
-            answers: BTreeMap::from([(
-                "choice".into(),
-                UserInputAnswer {
-                    value: self.answer.clone(),
-                },
-            )]),
-        }))
+    ) -> ash_core::ToolInteractionFuture<'a, ToolUserInputOutcome> {
+        Box::pin(async move {
+            self.requests.lock().unwrap().push(request);
+            Ok(ToolUserInputOutcome::Answered(RequestUserInputResponse {
+                answers: BTreeMap::from([(
+                    "choice".into(),
+                    UserInputAnswer {
+                        value: self.answer.clone(),
+                    },
+                )]),
+            }))
+        })
     }
 }
 
@@ -194,12 +196,13 @@ fn mcp_elicitation_delivers_optional_fields_and_accepts_their_absence() {
 #[derive(Default)]
 struct EventHooks(Mutex<Vec<HookEventRequest>>);
 
+#[async_trait::async_trait]
 impl HookService for EventHooks {
     fn has_enabled_event(&self, _: HookEvent) -> bool {
         true
     }
 
-    fn event(
+    async fn event(
         &self,
         request: &HookEventRequest,
         _: &ash_async_utils::CancellationToken,
@@ -208,7 +211,7 @@ impl HookService for EventHooks {
         Ok(HookEventDecision::Continue)
     }
 
-    fn before_tool(
+    async fn before_tool(
         &self,
         _: &core_api::BeforeToolHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -216,7 +219,7 @@ impl HookService for EventHooks {
         Ok(core_api::BeforeToolHookDecision::Continue)
     }
 
-    fn after_tool(
+    async fn after_tool(
         &self,
         _: &core_api::AfterToolHookRequest,
         _: &ash_async_utils::CancellationToken,
@@ -224,7 +227,7 @@ impl HookService for EventHooks {
         Ok(())
     }
 
-    fn turn_completed(
+    async fn turn_completed(
         &self,
         _: &core_api::TurnCompletedHookRequest,
         _: &ash_async_utils::CancellationToken,

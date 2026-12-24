@@ -30,14 +30,21 @@ fn authenticates_browser_sessions_and_preserves_independent_connections() {
                 origin: None,
             },
             move |reader, mut writer| {
-                accepted.fetch_add(1, Ordering::Relaxed);
-                for line in std::io::BufReader::new(reader).lines() {
-                    let Ok(line) = line else {
-                        break;
-                    };
-                    if writeln!(writer, "{line}").is_err() {
-                        break;
-                    }
+                let accepted = accepted.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        accepted.fetch_add(1, Ordering::Relaxed);
+                        for line in std::io::BufReader::new(reader).lines() {
+                            let Ok(line) = line else {
+                                break;
+                            };
+                            if writeln!(writer, "{line}").is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .await
+                    .unwrap()
                 }
             },
             |token| serde_json::json!({ "token": token, "workspaceRoot": "allowed" }).to_string(),
@@ -205,7 +212,7 @@ async fn draining_finishes_an_admitted_http_request_and_closes_keep_alive() {
             assets: None,
             origin: None,
         },
-        |_, _| unreachable!(),
+        |_, _| async { unreachable!() },
         |token| token,
     )
     .await
@@ -266,7 +273,7 @@ fn workspace_control_requires_an_authenticated_same_origin_session() {
                 assets: None,
                 origin: None,
             },
-            |_, _| {},
+            |_, _| async { {} },
             |token| serde_json::json!({ "token": token }).to_string(),
         )
         .await
@@ -351,7 +358,7 @@ fn static_assets_cannot_escape_the_launch_root_or_accept_another_host() {
                 assets: Some(root),
                 origin: None,
             },
-            |_, _| {},
+            |_, _| async { {} },
             |_| String::new(),
         )
         .await
@@ -408,7 +415,7 @@ fn isolated_webview_hosts_receive_only_bootstrap_assets() {
                 assets: Some(directory.path().to_owned()),
                 origin: None,
             },
-            |_, _| panic!("An isolated webview must never open a product connection"),
+            |_, _| async {panic!("An isolated webview must never open a product connection")},
             |_| panic!("An isolated webview must never acquire a product session"),
         )
         .await

@@ -35,7 +35,7 @@ impl VerifiedRemoteProfile {
 }
 
 /// Verifies the previous generation before conditionally swapping the shared runtime history.
-pub fn rollback_remote_profile(
+pub async fn rollback_remote_profile(
     store: &RemoteConnectionProfileStore,
     target: &ash_remote::SshTarget,
     ssh_executable: Option<&Path>,
@@ -55,6 +55,7 @@ pub fn rollback_remote_profile(
     }
     let verified = connection
         .verify_profile(client_info, capabilities)
+        .await
         .map_err(RemoteProfileError::Connection)?;
     store
         .rollback_to_verified(&previous, verified.profile())
@@ -64,20 +65,21 @@ pub fn rollback_remote_profile(
 
 impl SshAppServerConnectionOptions {
     /// Probes and handshakes without leaving a live connection behind.
-    pub fn verify_profile(
+    pub async fn verify_profile(
         &self,
         client_info: ClientInfo,
         capabilities: ClientCapabilities,
     ) -> Result<VerifiedRemoteProfile, RemoteConnectionError> {
-        let (profile, session) = self.connect_verified(client_info, capabilities)?;
+        let (profile, session) = self.connect_verified(client_info, capabilities).await?;
         session
             .shutdown()
+            .await
             .map_err(|error| RemoteConnectionError::transport(error.to_string()))?;
         Ok(profile)
     }
 
     /// Gives callers both a live session and the exact profile verified by its handshake.
-    pub fn connect_verified(
+    pub async fn connect_verified(
         &self,
         client_info: ClientInfo,
         capabilities: ClientCapabilities,
@@ -97,7 +99,7 @@ impl SshAppServerConnectionOptions {
         // Preserve host transport selection and timeout while freezing the resolved runtime.
         connection = connection.with_ssh_executable(self.ssh_executable());
         connection = connection.with_connect_timeout_seconds(self.connect_timeout_seconds());
-        let session = connection.connect(client_info, capabilities)?;
+        let session = connection.connect(client_info, capabilities).await?;
         Ok((VerifiedRemoteProfile::new(profile), session))
     }
 }

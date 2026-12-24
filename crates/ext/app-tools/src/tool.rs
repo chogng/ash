@@ -79,15 +79,6 @@ pub type AppToolFuture<'a> =
     std::pin::Pin<Box<dyn Future<Output = Result<Value, CoreError>> + Send + 'a>>;
 
 pub trait AppToolHost: Send + Sync {
-    fn execute(
-        &self,
-        operation: AppToolOperation,
-        context: &AppToolContext,
-        cancellation: &CancellationToken,
-    ) -> Result<Value, CoreError> {
-        ash_async_utils::block_on(self.execute_async(operation, context, cancellation))
-    }
-
     fn execute_async<'a>(
         &'a self,
         operation: AppToolOperation,
@@ -619,26 +610,8 @@ impl AppToolService {
     }
 }
 
-impl ToolService for AppToolService {
-    fn tool_set(&self, name: &ToolName) -> Option<&'static str> {
-        catalog::capability(name.as_str()).map(|(_, set)| set)
-    }
-
-    fn tool_category(&self, name: &ToolName) -> Option<ash_protocol::ToolCategory> {
-        catalog::capability(name.as_str()).map(|(category, _)| category)
-    }
-
-    fn definitions(&self) -> Vec<ToolDefinition> {
-        catalog::definitions()
-    }
-
-    fn source_provenance(&self, _: &ToolName) -> Vec<ToolSourceProvenance> {
-        vec![ToolSourceProvenance::Product {
-            component: "ash-app-tools".into(),
-        }]
-    }
-
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
+impl AppToolService {
+    fn operation_review(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
         let operation = Self::operation(call)?;
         if call.name.as_str() == "tasks_run" {
             return Err(CoreError::Execution(
@@ -700,83 +673,88 @@ impl ToolService for AppToolService {
             ActionPolicyRevision::new(POLICY_REVISION),
         ))
     }
+}
 
-    fn prepare_with_facts(
-        &self,
-        call: &ToolCall,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ActionReviewRequest, CoreError> {
-        let AppToolOperation::TasksRun {
-            directory,
-            task_id,
-            revision,
-        } = Self::operation(call)?
-        else {
-            return self.prepare(call);
-        };
-        let identity = facts.execution_identity().ok_or_else(|| {
-            CoreError::Execution("task execution requires durable caller identity".into())
-        })?;
-        let context = AppToolContext {
-            session_id: identity.session_id().clone(),
-            thread_id: identity.thread_id().clone(),
-            turn_id: identity.turn_id().clone(),
-            call_id: call.id.clone(),
-        };
-        let description: TaskRecipe = serde_json::from_value(self.host.execute(
-            AppToolOperation::TasksDescribe {
+impl ToolService for AppToolService {
+    fn tool_set(&self, name: &ToolName) -> Option<&'static str> {
+        catalog::capability(name.as_str()).map(|(_, set)| set)
+    }
+
+    fn tool_category(&self, name: &ToolName) -> Option<ash_protocol::ToolCategory> {
+        catalog::capability(name.as_str()).map(|(category, _)| category)
+    }
+
+    fn definitions(&self) -> Vec<ToolDefinition> {
+        catalog::definitions()
+    }
+
+    fn source_provenance(&self, _: &ToolName) -> Vec<ToolSourceProvenance> {
+        vec![ToolSourceProvenance::Product {
+            component: "ash-app-tools".into(),
+        }]
+    }
+
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            let AppToolOperation::TasksRun {
                 directory,
                 task_id,
                 revision,
-            },
-            &context,
-            &ash_async_utils::CancellationSource::new().token(),
-        )?)
-        .map_err(|error| CoreError::Execution(error.to_string()))?;
-        let canonical = serde_json::to_vec(
-            &json!({ "tool": call.name, "arguments": call.arguments, "recipe": description }),
-        )
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                format!(
-                    "Run this existing workspace task in the development terminal environment. Untrusted project configuration: {}",
-                    serde_json::to_string(&description)
-                        .map_err(|error| CoreError::Policy(error.to_string()))?
+            } = Self::operation(call)?
+            else {
+                return self.operation_review(call);
+            };
+            let identity = facts.execution_identity().ok_or_else(|| {
+                CoreError::Execution("task execution requires durable caller identity".into())
+            })?;
+            let context = AppToolContext {
+                session_id: identity.session_id().clone(),
+                thread_id: identity.thread_id().clone(),
+                turn_id: identity.turn_id().clone(),
+                call_id: call.id.clone(),
+            };
+            let description: TaskRecipe = serde_json::from_value(
+                self.host
+                    .execute_async(
+                        AppToolOperation::TasksDescribe {
+                            directory,
+                            task_id,
+                            revision,
+                        },
+                        &context,
+                        &ash_async_utils::CancellationSource::new().token(),
+                    )
+                    .await?,
+            )
+            .map_err(|error| CoreError::Execution(error.to_string()))?;
+            let canonical = serde_json::to_vec(
+                &json!({ "tool": call.name, "arguments": call.arguments, "recipe": description }),
+            )
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::SystemOperation,
+                    format!(
+                        "Run this existing workspace task in the development terminal environment. Untrusted project configuration: {}",
+                        serde_json::to_string(&description)
+                            .map_err(|error| CoreError::Policy(error.to_string()))?
+                    ),
+                    capabilities(call.name.as_str()),
                 ),
-                capabilities(call.name.as_str()),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
-            SandboxCompatibility::NotApplicable {
-                reason:
-                    "configured IDE tasks use the existing development terminal execution owner"
-                        .into(),
-            },
-            ActionPolicyRevision::new(POLICY_REVISION),
-        ))
-    }
-
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "application tools require a durable caller identity".into(),
-        ))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_admitted(call, authorization, cancellation, facts))
+                ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
+                SandboxCompatibility::NotApplicable {
+                    reason:
+                        "configured IDE tasks use the existing development terminal execution owner"
+                            .into(),
+                },
+                ActionPolicyRevision::new(POLICY_REVISION),
+            ))
+        })
     }
 
     fn execute_async<'a>(
@@ -790,17 +768,6 @@ impl ToolService for AppToolService {
     ) -> ash_core::ToolServiceFuture<'a> {
         Box::pin(self.execute_admitted(call, authorization, cancellation, facts))
     }
-
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
-    }
 }
 
 pub struct AppToolPolicy;
@@ -810,39 +777,42 @@ impl ActionPolicyService for AppToolPolicy {
         POLICY_REVISION.into()
     }
 
-    fn decide(
-        &self,
-        request: &ActionReviewRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        cancellation
-            .check()
-            .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-        let name = request.provenance().source_id();
-        if request.action_policy_revision().as_str() != POLICY_REVISION
-            || request.provenance().source() != &ActionSource::BuiltInTool
-            || request.action().kind() != &ActionKind::SystemOperation
-            || !matches!(request.phase(), ActionReviewPhase::Initial)
-            || !matches!(
-                request.sandbox(),
-                SandboxCompatibility::NotApplicable { .. }
-            )
-            || catalog::capability(name).is_none()
-            || request.action().required_capabilities() != &capabilities(name)
-        {
-            return Err(CoreError::Policy(
-                "application action does not match its registered authority".into(),
-            ));
-        }
-        if requires_review(name) {
-            return Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
-                request.action().digest().clone(),
-                capabilities(name),
-                request.action().summary(),
-            )));
-        }
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: GrantId::new(format!("ash-managed-app:{name}")),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let name = request.provenance().source_id();
+            if request.action_policy_revision().as_str() != POLICY_REVISION
+                || request.provenance().source() != &ActionSource::BuiltInTool
+                || request.action().kind() != &ActionKind::SystemOperation
+                || !matches!(request.phase(), ActionReviewPhase::Initial)
+                || !matches!(
+                    request.sandbox(),
+                    SandboxCompatibility::NotApplicable { .. }
+                )
+                || catalog::capability(name).is_none()
+                || request.action().required_capabilities() != &capabilities(name)
+            {
+                return Err(CoreError::Policy(
+                    "application action does not match its registered authority".into(),
+                ));
+            }
+            if requires_review(name) {
+                return Ok(ExecutionDecision::AskUser(ApprovalRequest::new(
+                    request.action().digest().clone(),
+                    capabilities(name),
+                    request.action().summary(),
+                )));
+            }
+            Ok(ExecutionDecision::RunUnsandboxed {
+                grant_id: GrantId::new(format!("ash-managed-app:{name}")),
+            })
         })
     }
 }

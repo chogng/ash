@@ -5,7 +5,6 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::thread;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -16,7 +15,6 @@ use sha2::Sha256;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::task::JoinSet;
@@ -201,13 +199,14 @@ impl Drop for StartedWebSocketListener {
 }
 
 /// Binds a loopback WebSocket listener and starts accepting authenticated connections.
-pub async fn start_websocket_acceptor<H>(
+pub async fn start_websocket_acceptor<H, F>(
     bind_address: SocketAddr,
     token_sha256: CapabilityTokenSha256,
     handler: H,
 ) -> io::Result<StartedWebSocketListener>
 where
-    H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
+    H: Fn(WebSocketReader, WebSocketWriter) -> F + Send + Sync + 'static,
+    F: std::future::Future<Output = ()> + Send + 'static,
 {
     if !bind_address.ip().is_loopback() {
         return Err(io::Error::new(
@@ -232,14 +231,15 @@ where
     })
 }
 
-async fn run_accept_loop<H>(
+async fn run_accept_loop<H, F>(
     listener: TcpListener,
     token_sha256: CapabilityTokenSha256,
     handler: Arc<H>,
     shutdown: watch::Receiver<bool>,
 ) -> io::Result<()>
 where
-    H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
+    H: Fn(WebSocketReader, WebSocketWriter) -> F + Send + Sync + 'static,
+    F: std::future::Future<Output = ()> + Send + 'static,
 {
     let stopping = wait_for_shutdown(shutdown.clone());
     tokio::pin!(stopping);
@@ -266,13 +266,14 @@ where
     Ok(())
 }
 
-async fn run_connection<H>(
+async fn run_connection<H, F>(
     stream: TcpStream,
     token_sha256: CapabilityTokenSha256,
     handler: Arc<H>,
     shutdown: watch::Receiver<bool>,
 ) where
-    H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
+    H: Fn(WebSocketReader, WebSocketWriter) -> F + Send + Sync + 'static,
+    F: std::future::Future<Output = ()> + Send + 'static,
 {
     let callback = move |request: &Request, response: UpgradeResponse| {
         authorize_upgrade(request, response, token_sha256)
@@ -288,20 +289,20 @@ async fn run_connection<H>(
     serve_websocket(websocket, handler, shutdown).await;
 }
 
-pub(crate) async fn serve_websocket<S, H>(
+pub(crate) async fn serve_websocket<S, H, F>(
     mut websocket: tokio_tungstenite::WebSocketStream<S>,
     handler: Arc<H>,
     shutdown: watch::Receiver<bool>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-    H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
+    H: Fn(WebSocketReader, WebSocketWriter) -> F + Send + Sync + 'static,
+    F: std::future::Future<Output = ()> + Send + 'static,
 {
     if shutdown.is_closed() || *shutdown.borrow() {
         return;
     }
     let (inbound_sender, inbound_receiver) = mpsc::channel(INBOUND_QUEUE_CAPACITY);
     let (outbound_sender, mut outbound_receiver) = mpsc::channel(OUTBOUND_QUEUE_CAPACITY);
-    let (done_sender, mut done_receiver) = oneshot::channel();
     let reader = WebSocketReader {
         receiver: inbound_receiver,
         buffered: Vec::new(),
@@ -312,85 +313,84 @@ pub(crate) async fn serve_websocket<S, H>(
         sender: outbound_sender,
         buffered: Vec::new(),
     };
-    if thread::Builder::new()
-        .name("ash-app-server-websocket".into())
-        .spawn(move || {
-            handler(reader, writer);
-            let _ = done_sender.send(());
-        })
-        .is_err()
-    {
-        return;
-    }
-
-    let mut pending = None;
-    let mut ping_sequence = 0_u64;
-    let mut awaiting_pong: Option<[u8; 8]> = None;
-    let liveness = sleep(IDLE_BEFORE_PING);
-    let stopping = wait_for_shutdown(shutdown);
-    tokio::pin!(liveness, stopping);
-    loop {
-        tokio::select! {
-            () = &mut stopping => break,
-            _ = &mut done_receiver => break,
-            permit = inbound_sender.reserve(), if pending.is_some() => {
-                let Ok(permit) = permit else { return; };
-                permit.send(pending.take().expect("pending frame owns a reserved queue slot"));
-                // A frame was received and we can read again. Time spent with reads paused
-                // for backpressure is not evidence that the peer stopped responding.
-                awaiting_pong = None;
-                liveness.as_mut().reset(Instant::now() + IDLE_BEFORE_PING);
-            }
-            incoming = websocket.next(), if pending.is_none() => {
-                match incoming {
-                    Some(Ok(Message::Text(text)))
-                        if text.len() <= DEFAULT_MAX_MESSAGE_BYTES =>
-                    {
-                        // Apply socket backpressure while keeping outbound responses
-                        // and shutdown live. Ordinary startup bursts are not errors.
-                        pending = Some(text.to_string());
-                        continue;
-                    }
-                    Some(Ok(Message::Ping(payload))) => {
-                        if !write_frame(&mut websocket, Message::Pong(payload), &mut stopping).await {
-                            return;
-                        }
-                    }
-                    Some(Ok(Message::Pong(payload))) => {
-                        if !awaiting_pong.is_some_and(|expected| payload.as_ref() == expected.as_slice()) {
+    let session = handler(reader, writer);
+    tokio::pin!(session);
+    let mut finished = false;
+    let transport = async {
+        let mut pending = None;
+        let mut ping_sequence = 0_u64;
+        let mut awaiting_pong: Option<[u8; 8]> = None;
+        let liveness = sleep(IDLE_BEFORE_PING);
+        let stopping = wait_for_shutdown(shutdown);
+        tokio::pin!(liveness, stopping);
+        loop {
+            tokio::select! {
+                () = &mut stopping => break,
+                _ = &mut session => {finished=true; break;},
+                permit = inbound_sender.reserve(), if pending.is_some() => {
+                    let Ok(permit) = permit else { return; };
+                    permit.send(pending.take().expect("pending frame owns a reserved queue slot"));
+                    // A frame was received and we can read again. Time spent with reads paused
+                    // for backpressure is not evidence that the peer stopped responding.
+                    awaiting_pong = None;
+                    liveness.as_mut().reset(Instant::now() + IDLE_BEFORE_PING);
+                }
+                incoming = websocket.next(), if pending.is_none() => {
+                    match incoming {
+                        Some(Ok(Message::Text(text)))
+                            if text.len() <= DEFAULT_MAX_MESSAGE_BYTES =>
+                        {
+                            // Apply socket backpressure while keeping outbound responses
+                            // and shutdown live. Ordinary startup bursts are not errors.
+                            pending = Some(text.to_string());
                             continue;
                         }
+                        Some(Ok(Message::Ping(payload))) => {
+                            if !write_frame(&mut websocket, Message::Pong(payload), &mut stopping).await {
+                                return;
+                            }
+                        }
+                        Some(Ok(Message::Pong(payload))) => {
+                            if !awaiting_pong.is_some_and(|expected| payload.as_ref() == expected.as_slice()) {
+                                continue;
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                        Some(Ok(Message::Binary(_) | Message::Frame(_)))
+                        | Some(Ok(Message::Text(_))) => break,
                     }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
-                    Some(Ok(Message::Binary(_) | Message::Frame(_)))
-                    | Some(Ok(Message::Text(_))) => break,
+                    awaiting_pong = None;
+                    liveness.as_mut().reset(Instant::now() + IDLE_BEFORE_PING);
                 }
-                awaiting_pong = None;
-                liveness.as_mut().reset(Instant::now() + IDLE_BEFORE_PING);
-            }
-            outgoing = outbound_receiver.recv() => {
-                let Some(outgoing) = outgoing else { break; };
-                if !write_frame(&mut websocket, Message::Text(outgoing.into()), &mut stopping).await {
-                    return;
+                outgoing = outbound_receiver.recv() => {
+                    let Some(outgoing) = outgoing else { break; };
+                    if !write_frame(&mut websocket, Message::Text(outgoing.into()), &mut stopping).await {
+                        return;
+                    }
                 }
-            }
-            _ = &mut liveness, if pending.is_none() => {
-                if awaiting_pong.is_some() {
-                    return;
+                _ = &mut liveness, if pending.is_none() => {
+                    if awaiting_pong.is_some() {
+                        return;
+                    }
+                    ping_sequence = ping_sequence.wrapping_add(1);
+                    let payload = ping_sequence.to_be_bytes();
+                    let ping = Message::Ping(Bytes::copy_from_slice(&payload));
+                    if !write_frame(&mut websocket, ping, &mut stopping).await {
+                        return;
+                    }
+                    awaiting_pong = Some(payload);
+                    liveness.as_mut().reset(Instant::now() + PONG_TIMEOUT);
                 }
-                ping_sequence = ping_sequence.wrapping_add(1);
-                let payload = ping_sequence.to_be_bytes();
-                let ping = Message::Ping(Bytes::copy_from_slice(&payload));
-                if !write_frame(&mut websocket, ping, &mut stopping).await {
-                    return;
-                }
-                awaiting_pong = Some(payload);
-                liveness.as_mut().reset(Instant::now() + PONG_TIMEOUT);
             }
         }
-    }
+    };
+    transport.await;
     drop(inbound_sender);
     drop(outbound_receiver);
+    if !finished {
+        session.await;
+    }
+
     let _ = timeout(WRITE_TIMEOUT, websocket.close(None)).await;
 }
 

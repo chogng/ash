@@ -104,27 +104,29 @@ impl<'a> Client<'a> {
         url
     }
 
-    pub(crate) fn get<T: DeserializeOwned>(
+    pub(crate) async fn get<T: DeserializeOwned>(
         &self,
         url: Url,
         headers: &[HttpHeader],
         cancellation: &CancellationToken,
     ) -> Result<T, RequestError> {
-        let response = self.send(HttpMethod::Get, url, headers, Vec::new(), cancellation)?;
+        let response = self
+            .send(HttpMethod::Get, url, headers, Vec::new(), cancellation)
+            .await?;
         decode(response.body())
     }
 
-    pub(crate) fn post<T: DeserializeOwned>(
+    pub(crate) async fn post<T: DeserializeOwned>(
         &self,
         url: Url,
         body: &impl Serialize,
         cancellation: &CancellationToken,
     ) -> Result<T, RequestError> {
-        let response = self.post_response(url, body, cancellation)?;
+        let response = self.post_response(url, body, cancellation).await?;
         decode(response.body())
     }
 
-    fn post_response(
+    async fn post_response(
         &self,
         url: Url,
         body: &impl Serialize,
@@ -138,9 +140,10 @@ impl<'a> Client<'a> {
             body,
             cancellation,
         )
+        .await
     }
 
-    fn send(
+    async fn send(
         &self,
         method: HttpMethod,
         url: Url,
@@ -153,7 +156,8 @@ impl<'a> Client<'a> {
             .request(method, url.as_str(), extra_headers.to_vec(), body)?;
         let response = self
             .client
-            .execute_with_cancellation(&request, cancellation)?;
+            .execute_async(&request, cancellation, None)
+            .await?;
         if !response.is_success() {
             return Err(RequestError::HttpStatus(response.status()));
         }

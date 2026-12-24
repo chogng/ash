@@ -11,8 +11,8 @@ use ash_core::InMemoryThreadStore;
 use ash_core::ThreadController;
 use ash_model_provider::EchoModel;
 
-#[test]
-fn app_server_exposes_only_the_manager_business_contract() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_server_exposes_only_the_manager_business_contract() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
@@ -21,6 +21,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_plugin_package_service(Arc::new(FakeExtensionPackageManager));
     let mut connection = server.connection();
     let initialized = call(
@@ -32,7 +34,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
             "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     assert_eq!(
         initialized["result"]["capabilities"]["extensionManagement"],
         true
@@ -48,7 +51,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
             "clientInfo": {"name": "observer", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
 
     let found = call(
         &server,
@@ -56,7 +60,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
         2,
         "extensions/search",
         json!({"query": "github", "packageType": "plugin", "capabilityKind": "skill", "languageId": "typescriptreact", "limit": 20, "forceRefresh": true}),
-    );
+    ).await;
     assert_eq!(found["result"]["packages"][0]["id"], "extensions/github");
     assert_eq!(found["result"]["packages"][0]["updatedAt"], "2026-12-12");
     assert_eq!(found["result"]["packages"][0]["recommendationRank"], 3);
@@ -71,7 +75,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         32,
         "extensions/lookup",
         json!({"packageIds": ["ash.github@ash", "ash.code-review@ash"]}),
-    );
+    )
+    .await;
     assert_eq!(matched["result"]["packages"][0]["id"], "ash.github@ash");
     assert_eq!(matched["result"]["packages"][0]["hasIcon"], true);
     let icon = call(
@@ -80,7 +85,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         31,
         "extensions/icon",
         json!({"packageId":"extensions/github","version":"1.1.0"}),
-    );
+    )
+    .await;
     assert_eq!(
         icon["result"],
         json!({"mediaType":"image/svg+xml","dataBase64":"PHN2Zy8+"})
@@ -98,7 +104,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
             "sourceId": "ash", "query": "github", "packageType": "plugin", "capabilityKind": "skill",
             "languageId": "typescriptreact", "pageSize": 20, "cursor": null, "forceRefresh": true
         }),
-    );
+    ).await;
     assert_eq!(paged["result"]["packages"][0]["id"], "extensions/github");
     assert_eq!(paged["result"]["packages"][0]["updatedAt"], "2026-12-12");
     assert_eq!(paged["result"]["packages"][0]["recommendationRank"], 3);
@@ -119,7 +125,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         20,
         "extensions/get",
         json!({"packageId": "extensions/docs-mcp", "version": "1.2.3"}),
-    );
+    )
+    .await;
     assert_eq!(
         details["result"]["localizedDescriptions"]["en"],
         "Search documentation."
@@ -150,7 +157,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         3,
         "extensions/install",
         json!({"packageId": "extensions/github", "version": "1.1.0"}),
-    );
+    )
+    .await;
     assert_eq!(installed["result"]["installationId"], "ins_opaque");
     assert_eq!(
         installed["result"]["firstInstalledAt"],
@@ -173,7 +181,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         22,
         "extensions/listInstalled",
         json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         installed_snapshot["result"]["instanceId"],
         changed["params"]["instanceId"]
@@ -193,7 +202,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         4,
         "extensions/acquireCapability",
         json!({"capability": {"id": "cap_opaque"}}),
-    );
+    )
+    .await;
     assert_eq!(acquired["result"]["lease"]["id"], "lease_opaque");
 
     let mut other_connection = server.connection();
@@ -206,14 +216,16 @@ fn app_server_exposes_only_the_manager_business_contract() {
             "clientInfo": {"name": "other", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     let rejected = call(
         &server,
         &mut other_connection,
         6,
         "extensions/openResource",
         json!({"leaseId": "lease_opaque", "resource": {"id": "res_opaque"}}),
-    );
+    )
+    .await;
     assert!(rejected["error"].is_object());
 
     let released = call(
@@ -222,7 +234,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         7,
         "extensions/releaseCapability",
         json!({"leaseId": "lease_opaque"}),
-    );
+    )
+    .await;
     assert_eq!(released["result"], json!(null));
     let notifications = server.drain_notifications(&mut observer);
     assert_eq!(notifications.len(), 1);
@@ -240,15 +253,17 @@ fn app_server_exposes_only_the_manager_business_contract() {
             "clientInfo": {"name": "disconnecting", "version": "1"},
             "capabilities": {}
         }),
-    );
+    )
+    .await;
     call(
         &server,
         &mut disconnecting,
         9,
         "extensions/acquireCapability",
         json!({"capability": {"id": "cap_opaque"}}),
-    );
-    server.close_connection(disconnecting);
+    )
+    .await;
+    server.close_connection(disconnecting).await;
     let notifications = server.drain_notifications(&mut observer);
     assert_eq!(notifications.len(), 1);
     let changed_after_disconnect: Value = serde_json::from_str(&notifications[0]).unwrap();
@@ -490,7 +505,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
     }
 }
 
-fn call(
+async fn call(
     server: &AppServer,
     connection: &mut ConnectionState,
     id: u64,
@@ -503,12 +518,12 @@ fn call(
         "method": method,
         "params": params,
     });
-    serde_json::from_str(&server.handle_json(connection, &request.to_string())).unwrap()
+    serde_json::from_str(&server.handle_json(connection, &request.to_string()).await).unwrap()
 }
 
-#[test]
-fn extension_packages_source_mutations_share_authenticated_client_authority_and_persist_revisions()
-{
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extension_packages_source_mutations_share_authenticated_client_authority_and_persist_revisions()
+ {
     let root = tempfile::tempdir().unwrap();
     let manager = Arc::new(
         ash_core_plugins::ExtensionPackageManager::open(
@@ -525,6 +540,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_plugins_manager(Arc::clone(&manager));
     let mut ordinary = server.connection();
     let mut owner = server.product_host_connection();
@@ -538,7 +555,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
             json!({
                 "clientInfo": {"name": "extensions-test", "version": "1"}, "capabilities": {}
             }),
-        );
+        )
+        .await;
     }
     let request = json!({
         "sourceId": "vendor",
@@ -553,10 +571,11 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         2,
         "extensions/sources/add",
         request.clone(),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner");
     assert_eq!(manager.sources().unwrap().revision, 0);
-    let added = call(&server, &mut browser, 3, "extensions/sources/add", request);
+    let added = call(&server, &mut browser, 3, "extensions/sources/add", request).await;
     assert_eq!(added["result"]["revision"], 1);
     assert_eq!(
         added["result"]["sources"],
@@ -572,7 +591,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         json!({
             "sourceId": "vendor", "enabled": false, "expectedRevision": 0
         }),
-    );
+    )
+    .await;
     assert!(stale.get("error").is_some());
     let paused = call(
         &server,
@@ -582,7 +602,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         json!({
             "sourceId": "vendor", "enabled": false, "expectedRevision": 1
         }),
-    );
+    )
+    .await;
     assert_eq!(paused["result"]["revision"], 2);
     assert_eq!(paused["result"]["sources"][0]["enabled"], false);
     let denied = call(
@@ -593,7 +614,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         json!({
             "sourceId": "vendor", "enabled": true, "expectedRevision": 2
         }),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner");
     let listed = call(
         &server,
@@ -601,7 +623,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         6,
         "extensions/sources/list",
         json!({}),
-    );
+    )
+    .await;
     assert_eq!(listed["result"], paused["result"]);
     let policy = call(
         &server,
@@ -609,7 +632,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         20,
         "extensions/updates/read",
         json!({}),
-    );
+    )
+    .await;
     assert_eq!(policy["result"]["canManage"], true);
     assert_eq!(
         policy["result"]["policy"],
@@ -621,7 +645,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         21,
         "extensions/updates/setPolicy",
         json!({"policy":{"autoCheckUpdates":false,"autoUpdate":false},"expectedRevision":0}),
-    );
+    )
+    .await;
     assert!(denied.get("error").is_some());
     let configured = call(
         &server,
@@ -629,7 +654,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         22,
         "extensions/updates/setPolicy",
         json!({"policy":{"autoCheckUpdates":false,"autoUpdate":false},"expectedRevision":0}),
-    );
+    )
+    .await;
     assert_eq!(configured["result"]["revision"], 1);
     let conflict = call(
         &server,
@@ -637,7 +663,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         23,
         "extensions/updates/setPolicy",
         json!({"policy":{"autoCheckUpdates":true,"autoUpdate":false},"expectedRevision":0}),
-    );
+    )
+    .await;
     assert!(conflict.get("error").is_some());
     let checked = call(
         &server,
@@ -645,7 +672,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
         24,
         "extensions/updates/check",
         json!({}),
-    );
+    )
+    .await;
     assert!(checked["result"]["lastCheckedAt"].as_u64().is_some());
     assert_eq!(
         checked["result"]["policy"]["autoCheckUpdates"], false,
@@ -664,8 +692,8 @@ fn extension_packages_source_mutations_share_authenticated_client_authority_and_
     assert_eq!(reopened.updates().unwrap().revision, 1);
 }
 
-#[test]
-fn built_in_provider_policy_checks_authority_revision_and_change_notifications() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn built_in_provider_policy_checks_authority_revision_and_change_notifications() {
     use ash_core_plugins::EditorExtensionPolicy;
     use ash_external_ext::BuiltInExtensionRuntime;
     use std::sync::atomic::AtomicBool;
@@ -674,6 +702,7 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         policy: Arc<EditorExtensionPolicy>,
         running: AtomicBool,
     }
+    #[async_trait::async_trait]
     impl BuiltInExtensionRuntime for Runtime {
         fn id(&self) -> &str {
             "ash.github-authentication"
@@ -681,7 +710,7 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         fn is_running(&self) -> bool {
             self.running.load(Ordering::Acquire)
         }
-        fn reconcile_enablement(&self) -> Result<(), ash_external_ext::ExtensionHostError> {
+        async fn reconcile_enablement(&self) -> Result<(), ash_external_ext::ExtensionHostError> {
             self.running.store(
                 self.policy.is_extension_enabled(self.id()),
                 Ordering::Release,
@@ -703,6 +732,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
+    .await
+    .unwrap()
     .with_editor_extension_policy(policy.clone())
     .with_built_in_extension_runtime(runtime);
     let mut owner = server.product_host_connection();
@@ -716,7 +747,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
             1,
             "initialize",
             json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
-        );
+        )
+        .await;
     }
     let inspected = call(
         &server,
@@ -724,7 +756,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         2,
         "extensions/builtInProviders",
         json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         inspected["result"],
         json!({
@@ -739,7 +772,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         2,
         "extensions/builtInProviders",
         json!({}),
-    );
+    )
+    .await;
     assert_eq!(denied["error"]["message"], "ResourceNotOwner");
     for connection in [&mut owner, &mut remote] {
         let inspected = call(
@@ -748,7 +782,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
             2,
             "extensions/builtInProviders",
             json!({}),
-        );
+        )
+        .await;
         assert_eq!(inspected["result"]["canChangeEnablement"], true);
         assert_eq!(inspected["result"]["revision"], 1);
     }
@@ -760,7 +795,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
             3,
             "extensions/setBuiltInProviderEnablement",
             request.clone(),
-        );
+        )
+        .await;
         assert_eq!(denied["error"]["message"], "ResourceNotOwner");
     }
     assert_eq!(policy.generation(), 1);
@@ -771,7 +807,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         3,
         "extensions/setBuiltInProviderEnablement",
         request.clone(),
-    );
+    )
+    .await;
     assert_eq!(
         result["result"]["providers"][0],
         json!({"id":"ash.github-authentication","enabled":false,"running":false})
@@ -784,7 +821,8 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         4,
         "extensions/builtInProviders",
         json!({}),
-    );
+    )
+    .await;
     assert_eq!(
         refreshed["result"],
         json!({
@@ -807,6 +845,7 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
             "extensions/setBuiltInProviderEnablement",
             request
         )
+        .await
         .get("error")
         .is_some()
     );
@@ -818,6 +857,7 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
             "extensions/setBuiltInProviderEnablement",
             json!({"id":"ash.unknown","enabled":true,"expectedRevision":2})
         )
+        .await
         .get("error")
         .is_some()
     );
@@ -828,6 +868,7 @@ fn built_in_provider_policy_checks_authority_revision_and_change_notifications()
         6,
         "extensions/setBuiltInProviderEnablement",
         json!({"id":"ash.github-authentication","enabled":true,"expectedRevision":2}),
-    );
+    )
+    .await;
     assert_eq!(enabled["result"]["providers"][0]["enabled"], true);
 }

@@ -2,11 +2,12 @@ use crate::AppRegistry;
 
 /// A host-owned account adapter materializes a server for exactly one revision.
 /// An absent server keeps the account dormant, signed out or disabled.
+#[async_trait::async_trait]
 pub trait AccountServer: Send + Sync {
     type Server;
     fn app_id(&self) -> &'static str;
     fn revision(&self) -> u64;
-    fn materialize(&self, revision: u64) -> Option<Self::Server>;
+    async fn materialize(&self, revision: u64) -> Option<Self::Server>;
 }
 
 /// Directory-owned sources are kept separate from the shared profile registry.
@@ -41,14 +42,20 @@ impl<S> Accounts<S> {
             .eq(revisions.iter().copied())
     }
 
-    pub fn servers(&self, revisions: &[u64]) -> Vec<S> {
+    pub async fn servers(&self, revisions: &[u64]) -> Vec<S> {
         if !self.is_current(revisions) {
             return Vec::new();
         }
-        self.0
-            .iter()
-            .zip(revisions)
-            .filter_map(|(source, revision)| source.materialize(*revision))
-            .collect()
+        let mut servers = Vec::new();
+        for (source, &revision) in self.0.iter().zip(revisions) {
+            if let Some(server) = source.materialize(revision).await {
+                servers.push(server);
+            }
+        }
+        if self.is_current(revisions) {
+            servers
+        } else {
+            Vec::new()
+        }
     }
 }

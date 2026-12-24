@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -46,7 +45,6 @@ mod storage_tests;
 
 struct EditorPeer {
     queue: crate::server::notification_queue::NotificationQueue,
-    worker: Option<JoinHandle<()>>,
 }
 
 impl EditorPeer {
@@ -55,8 +53,8 @@ impl EditorPeer {
         client.register(owner, false, queue.clone());
         let listener = queue.listener();
         let name = name.to_owned();
-        let worker = std::thread::spawn(move || {
-            while listener.wait() {
+        tokio::spawn(async move {
+            while listener.wait().await {
                 for request in listener.drain() {
                     let operation: ExtensionClientOperation =
                         serde_json::from_value(request["params"]["operation"].clone()).unwrap();
@@ -109,19 +107,13 @@ impl EditorPeer {
                 }
             }
         });
-        Self {
-            queue,
-            worker: Some(worker),
-        }
+        Self { queue }
     }
 }
 
 impl Drop for EditorPeer {
     fn drop(&mut self) {
         self.queue.close();
-        if let Some(worker) = self.worker.take() {
-            worker.join().unwrap();
-        }
     }
 }
 
@@ -230,8 +222,8 @@ exports.activate = context => {
     )
 }
 
-#[test]
-fn ash_sdk_commands_use_rust_workspace_grants_and_retire_on_cancellation_and_disable() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ash_sdk_commands_use_rust_workspace_grants_and_retire_on_cancellation_and_disable() {
     use ash_core_plugins::LocalPluginPackage;
     use ash_core_plugins::PluginActivationAuthority;
     use ash_core_plugins::PluginAuthorityCommand;
@@ -370,6 +362,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
             client,
             None,
         )
+        .await
         .unwrap();
         runtime
             .bind_dir(
@@ -377,6 +370,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                     .authorize(Permission::DiscoverPlugins)
                     .unwrap(),
             )
+            .await
             .unwrap();
         assert!(runtime.snapshot_for(11).extensions.is_empty());
         apply(
@@ -388,6 +382,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
         );
         runtime
             .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+            .await
             .unwrap();
         assert!(
             runtime.snapshot_for(11).extensions.is_empty(),
@@ -402,6 +397,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
         );
         runtime
             .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+            .await
             .unwrap();
         let dormant = runtime.snapshot_for(11).extensions[0].clone();
         let active = runtime
@@ -413,6 +409,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                 None,
                 Ok(files.clone()),
             )
+            .await
             .unwrap()
             .extensions[0]
             .clone();
@@ -454,18 +451,20 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                 }
             }
         };
-        let invoke = |path: &str| {
+        let invoke = async |path: &str| {
             let (id, _) = runtime
                 .start_invocation(11, request(path), Ok(files.clone()))
+                .await
                 .unwrap();
             wait(&id)
         };
-        let first = invoke("data.txt");
+        let first = invoke("data.txt").await;
         if package_read {
             let mut example = request("data.txt");
             example.registration_id = "ash.example.inspect".into();
             let (example_id, _) = runtime
                 .start_invocation(11, example, Ok(files.clone()))
+                .await
                 .unwrap();
             assert_eq!(wait(&example_id), "Rust-owned workspace text");
             assert_eq!(first["text"], "Rust-owned workspace text");
@@ -473,13 +472,14 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                 first["pid"].as_u64().unwrap(),
                 u64::from(std::process::id())
             );
-            assert_eq!(invoke("../data.txt")["code"], "invalidRequest");
+            assert_eq!(invoke("../data.txt").await["code"], "invalidRequest");
             assert_eq!(
-                invoke(workspace.path().join("data.txt").to_str().unwrap())["code"],
+                invoke(workspace.path().join("data.txt").to_str().unwrap()).await["code"],
                 "invalidRequest"
             );
             let (absent, _) = runtime
                 .start_invocation(11, request("data.txt"), Err(test_files_unavailable()))
+                .await
                 .unwrap();
             assert_eq!(
                 wait(&absent)["code"],
@@ -489,18 +489,19 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
 
             let (pending, _) = runtime
                 .start_invocation(11, request(":wait"), Ok(files.clone()))
+                .await
                 .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
-            while invoke(":status")["waiting"] != true {
+            while invoke(":status").await["waiting"] != true {
                 assert!(Instant::now() < deadline, "delayed command did not start");
                 std::thread::sleep(Duration::from_millis(5));
             }
             runtime
                 .cancel_invocation(11, &pending, super::super::ResultRetention::Retain)
                 .unwrap();
-            invoke(":release");
+            invoke(":release").await;
             loop {
-                let status = invoke(":status");
+                let status = invoke(":status").await;
                 if status["resumed"] == "cancelled" {
                     break;
                 }
@@ -525,9 +526,12 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
                     }
                 }
             }
-            assert_eq!(invoke("data.txt")["text"], "Rust-owned workspace text");
+            assert_eq!(
+                invoke("data.txt").await["text"],
+                "Rust-owned workspace text"
+            );
             read_grant.revoke();
-            assert_eq!(invoke("data.txt")["code"], "permissionDenied");
+            assert_eq!(invoke("data.txt").await["code"], "permissionDenied");
         } else {
             assert_eq!(
                 first["code"], "permissionDenied",
@@ -551,6 +555,7 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
         );
         runtime
             .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+            .await
             .unwrap();
         assert_eq!(
             supervisor.snapshot().status,
@@ -558,14 +563,16 @@ fs.writeFileSync(process.argv[2], stripTypeScriptTypes(fs.readFileSync(process.a
         );
         assert!(runtime.snapshot_for(11).extensions.is_empty());
         assert!(matches!(
-            runtime.start_invocation(11, request("data.txt"), Ok(files)),
+            runtime
+                .start_invocation(11, request("data.txt"), Ok(files))
+                .await,
             Err(ExtensionHostRuntimeError::Stale)
         ));
-        runtime.shutdown();
+        runtime.shutdown().await;
     }
 }
 
-fn invoke(runtime: &ExtensionHostRuntime, owner: u64) -> Value {
+async fn invoke(runtime: &ExtensionHostRuntime, owner: u64) -> Value {
     invoke_registration(
         runtime,
         owner,
@@ -573,9 +580,10 @@ fn invoke(runtime: &ExtensionHostRuntime, owner: u64) -> Value {
         "execute",
         json!({"arguments": []}),
     )
+    .await
 }
 
-fn invoke_registration(
+async fn invoke_registration(
     runtime: &ExtensionHostRuntime,
     owner: u64,
     registration: &str,
@@ -608,6 +616,7 @@ fn invoke_registration(
     };
     let (id, _) = runtime
         .start_invocation(owner, request, Err(test_files_unavailable()))
+        .await
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -622,7 +631,7 @@ fn invoke_registration(
     }
 }
 
-fn runtime_with_recipe(
+async fn runtime_with_recipe(
     launcher: ProductNodeLauncher,
     deployment: EditorExtensionDeployment,
     grant: &Grant,
@@ -640,16 +649,18 @@ fn runtime_with_recipe(
         client,
         None,
     )
+    .await
     .unwrap();
     runtime
         .bind_dir(grant.authorize(Permission::DiscoverPlugins).unwrap())
+        .await
         .unwrap();
     // Seed an admitted package recipe; the production activation path creates both instances.
     runtime.inner.state.lock().unwrap().entries.insert(
         deployment.id.clone(),
         RuntimeEntry {
             scope: deployment.scope,
-            activation_gate: Arc::new(std::sync::Mutex::new(())),
+            activation_gate: Arc::new(tokio::sync::Mutex::new(())),
             version: deployment.version.clone(),
             workspace_read: WorkspaceReadAccess::Denied,
             backend_channels: BTreeMap::new(),
@@ -677,8 +688,8 @@ fn runtime_with_recipe(
     runtime
 }
 
-#[test]
-fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
     let directory = tempfile::tempdir().unwrap();
     let (launcher, deployment) = install_node_fixture(directory.path());
     let grant = Grant::for_environment(
@@ -689,8 +700,8 @@ fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
     let client = Arc::new(crate::client_host::ClientHost::default());
     let _first = EditorPeer::start(client.clone(), 11, "first");
     let _second = EditorPeer::start(client.clone(), 22, "second");
-    let runtime = runtime_with_recipe(launcher, deployment, &grant, client);
-    let activate = |owner| {
+    let runtime = runtime_with_recipe(launcher, deployment, &grant, client).await;
+    let activate = async |owner| {
         runtime
             .activate_by_event(
                 owner,
@@ -700,10 +711,11 @@ fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
                 None,
                 Err(test_files_unavailable()),
             )
+            .await
             .unwrap()
     };
     assert_eq!(
-        activate(11).extensions[0].lifecycle,
+        activate(11).await.extensions[0].lifecycle,
         ExtensionHostLifecycle::Ready
     );
     assert_eq!(
@@ -711,11 +723,11 @@ fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
         ExtensionHostLifecycle::Dormant
     );
     assert_eq!(
-        activate(22).extensions[0].lifecycle,
+        activate(22).await.extensions[0].lifecycle,
         ExtensionHostLifecycle::Ready
     );
-    let first = invoke(&runtime, 11);
-    let second = invoke(&runtime, 22);
+    let first = invoke(&runtime, 11).await;
+    let second = invoke(&runtime, 22).await;
     assert_eq!(first["name"], "first");
     assert_eq!(first["value"], "first");
     assert_eq!(first["echoed"], "first");
@@ -734,7 +746,7 @@ fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
         .clone()
         .unwrap();
     runtime.inner.client_host.unregister(11);
-    runtime.close_owner(11);
+    runtime.close_owner(11).await;
     assert_eq!(
         first_supervisor.snapshot().status,
         ash_external_ext::ExtensionHostStatus::Stopped
@@ -743,44 +755,49 @@ fn standard_extensions_keep_window_facts_callbacks_and_lifetimes_separate() {
         runtime.snapshot_for(11).extensions[0].lifecycle,
         ExtensionHostLifecycle::Dormant
     );
-    assert_eq!(invoke(&runtime, 22), second);
+    assert_eq!(invoke(&runtime, 22).await, second);
     assert!(matches!(
-        runtime.start_invocation(
-            11,
-            ExtensionHostInvocationRequest {
-                registration_generation: None,
-                extension_id: "test.node".into(),
-                registration_id: "test.node".into(),
-                activation_generation: 7,
-                incarnation: 1,
-                operation: "execute".into(),
-                payload: json!({"arguments": []}),
-                deadline_unix_millis: 1,
-            },
-            Err(test_files_unavailable())
-        ),
+        runtime
+            .start_invocation(
+                11,
+                ExtensionHostInvocationRequest {
+                    registration_generation: None,
+                    extension_id: "test.node".into(),
+                    registration_id: "test.node".into(),
+                    activation_generation: 7,
+                    incarnation: 1,
+                    operation: "execute".into(),
+                    payload: json!({"arguments": []}),
+                    deadline_unix_millis: 1,
+                },
+                Err(test_files_unavailable())
+            )
+            .await,
         Err(ExtensionHostRuntimeError::Stale)
     ));
     assert!(matches!(
-        runtime.activate_by_event(
-            11,
-            "test.node",
-            7,
-            ActivationEvent::Command("test.node".into()),
-            None,
-            Err(test_files_unavailable())
-        ),
+        runtime
+            .activate_by_event(
+                11,
+                "test.node",
+                7,
+                ActivationEvent::Command("test.node".into()),
+                None,
+                Err(test_files_unavailable())
+            )
+            .await,
         Err(ExtensionHostRuntimeError::Stale)
     ));
     grant.revoke();
     runtime
         .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap_err();
-    runtime.close_owner(22);
+    runtime.close_owner(22).await;
 }
 
-#[test]
-fn slow_window_shutdown_does_not_block_another_windows_reconciliation() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_window_shutdown_does_not_block_another_windows_reconciliation() {
     let directory = tempfile::tempdir().unwrap();
     let (launcher, deployment) = install_node_fixture(directory.path());
     let entry = directory.path().join("extension/extension.cjs");
@@ -806,7 +823,7 @@ exports.deactivate = async () => {{
     );
     let client = Arc::new(crate::client_host::ClientHost::default());
     let _peer = EditorPeer::start(client.clone(), 11, "first");
-    let runtime = runtime_with_recipe(launcher, deployment, &grant, client);
+    let runtime = runtime_with_recipe(launcher, deployment, &grant, client).await;
     runtime
         .activate_by_event(
             11,
@@ -816,10 +833,11 @@ exports.deactivate = async () => {{
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
     runtime.inner.client_host.unregister(11);
     let closing = runtime.clone();
-    let close = std::thread::spawn(move || closing.close_owner(11));
+    let close = tokio::spawn(async move { closing.close_owner(11).await });
     let deadline = Instant::now() + Duration::from_secs(3);
     let flag = directory.path().join("extension/deactivating");
     while !flag.exists() && Instant::now() < deadline {
@@ -828,16 +846,20 @@ exports.deactivate = async () => {{
     let deactivating = flag.exists();
     let (tx, rx) = std::sync::mpsc::channel();
     let other = runtime.clone();
-    let progress = std::thread::spawn(move || {
-        let _ = tx.send(other.reconcile_for(22, super::super::ExtensionHostReconcileMode::Refresh));
+    let progress = tokio::spawn(async move {
+        let _ = tx.send(
+            other
+                .reconcile_for(22, super::super::ExtensionHostReconcileMode::Refresh)
+                .await,
+        );
     });
     let result = rx.recv_timeout(Duration::from_millis(500));
     let retired =
         runtime.snapshot_for(11).extensions[0].lifecycle == ExtensionHostLifecycle::Dormant;
     // Always release and join before asserting, including the negative control.
     std::fs::write(directory.path().join("extension/release"), b"").unwrap();
-    close.join().unwrap();
-    progress.join().unwrap();
+    close.await.unwrap();
+    progress.await.unwrap();
     assert!(
         deactivating,
         "the real extension reached its delayed deactivate callback"
@@ -850,11 +872,11 @@ exports.deactivate = async () => {{
         retired,
         "the old owner must lose its registrations before slow cleanup"
     );
-    runtime.shutdown();
+    runtime.shutdown().await;
 }
 
-#[test]
-fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate() {
     let executable = PathBuf::from(
         std::env::var_os("ASH_DEBUG_LLDB_BIN")
             .expect("Cargo wrapper builds the Rust LLDB extension"),
@@ -874,6 +896,7 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
         client,
         None,
     )
+    .await
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let grant = Grant::for_environment(
@@ -882,14 +905,17 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
         Permissions::new([Permission::DiscoverPlugins]),
     );
     let authorization = grant.authorize(Permission::DiscoverPlugins).unwrap();
-    runtime.bind_dir(authorization.clone()).unwrap();
+    runtime.bind_dir(authorization.clone()).await.unwrap();
     let deployment =
         super::super::source::product_lldb_deployment(executable.parent().unwrap()).unwrap();
-    let entry = runtime.inner.build_entry(
-        Some(&authorization),
-        &deployment,
-        std::num::NonZeroU64::new(7).unwrap(),
-    );
+    let entry = runtime
+        .inner
+        .build_entry(
+            Some(&authorization),
+            &deployment,
+            std::num::NonZeroU64::new(7).unwrap(),
+        )
+        .await;
     assert!(
         entry.is_window_template(),
         "the production recipe must bind Rust Debug to a window"
@@ -901,7 +927,7 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
         .unwrap()
         .entries
         .insert(deployment.id.clone(), entry);
-    let activate = |owner| {
+    let activate = async |owner| {
         runtime
             .activate_by_event(
                 owner,
@@ -924,10 +950,11 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
                 }),
                 Err(test_files_unavailable()),
             )
+            .await
             .unwrap()
     };
     assert_eq!(
-        activate(11).extensions[0].lifecycle,
+        activate(11).await.extensions[0].lifecycle,
         ExtensionHostLifecycle::Ready
     );
     assert_eq!(
@@ -935,7 +962,7 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
         ExtensionHostLifecycle::Dormant
     );
     assert_eq!(
-        activate(22).extensions[0].lifecycle,
+        activate(22).await.extensions[0].lifecycle,
         ExtensionHostLifecycle::Ready
     );
     for (owner, name) in [(11, "LLDB: Launch program"), (22, "LLDB：启动程序")] {
@@ -946,7 +973,8 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
                 "lldb.configuration",
                 "provideDebugConfigurations",
                 json!({"folder":null})
-            )["configurations"][0]["name"],
+            )
+            .await["configurations"][0]["name"],
             name
         );
     }
@@ -959,7 +987,8 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
                 "lldb.adapter",
                 "createDebugAdapterDescriptor",
                 payload.clone()
-            )["program"],
+            )
+            .await["program"],
             path
         );
     }
@@ -984,7 +1013,7 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
         .clone()
         .unwrap();
     runtime.inner.client_host.unregister(11);
-    runtime.close_owner(11);
+    runtime.close_owner(11).await;
     assert_eq!(
         first.snapshot().status,
         ash_external_ext::ExtensionHostStatus::Stopped
@@ -996,10 +1025,11 @@ fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_separate(
             "lldb.adapter",
             "createDebugAdapterDescriptor",
             payload
-        )["program"],
+        )
+        .await["program"],
         "/tools/zh-CN/lldb-dap"
     );
-    runtime.close_owner(22);
+    runtime.close_owner(22).await;
     assert_eq!(
         second.snapshot().status,
         ash_external_ext::ExtensionHostStatus::Stopped
@@ -1018,8 +1048,8 @@ impl ash_external_ext::ActivationAuthority for DeniedActivation {
     }
 }
 
-#[test]
-fn first_window_activation_publishes_authority_failure_without_waiting_for_health() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_window_activation_publishes_authority_failure_without_waiting_for_health() {
     let directory = tempfile::tempdir().unwrap();
     let (launcher, mut deployment) = install_node_fixture(directory.path());
     deployment.authority = Arc::new(DeniedActivation);
@@ -1031,7 +1061,7 @@ fn first_window_activation_publishes_authority_failure_without_waiting_for_healt
     let client = Arc::new(crate::client_host::ClientHost::default());
     let _first = EditorPeer::start(client.clone(), 11, "first");
     let _second = EditorPeer::start(client.clone(), 22, "second");
-    let runtime = runtime_with_recipe(launcher, deployment, &grant, client);
+    let runtime = runtime_with_recipe(launcher, deployment, &grant, client).await;
     let before = runtime.snapshot_for(11);
     let activated = runtime
         .activate_by_event(
@@ -1042,6 +1072,7 @@ fn first_window_activation_publishes_authority_failure_without_waiting_for_healt
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
     let extension = &activated.extensions[0];
     assert_eq!(extension.lifecycle, ExtensionHostLifecycle::Failed);
@@ -1070,8 +1101,8 @@ fn first_window_activation_publishes_authority_failure_without_waiting_for_healt
     );
 }
 
-#[test]
-fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
     let directory = tempfile::tempdir().unwrap();
     let (launcher, mut deployment) = install_node_fixture(directory.path());
     deployment
@@ -1094,26 +1125,9 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
     );
     let client = Arc::new(crate::client_host::ClientHost::default());
     let _peer = EditorPeer::start(client.clone(), 11, "first");
-    let runtime = runtime_with_recipe(launcher, deployment, &grant, client);
+    let runtime = runtime_with_recipe(launcher, deployment, &grant, client).await;
     // Only the registration event callback can publish after this point.
-    runtime
-        .inner
-        .shutdown
-        .lock()
-        .unwrap()
-        .take()
-        .unwrap()
-        .send(())
-        .unwrap();
-    runtime
-        .inner
-        .worker
-        .lock()
-        .unwrap()
-        .take()
-        .unwrap()
-        .join()
-        .unwrap();
+    runtime.stop_monitor().await;
     let queue = crate::server::notification_queue::NotificationQueue::default();
     runtime.inner.updates.register(11, false, &queue);
     runtime
@@ -1125,6 +1139,7 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
     queue.drain();
     let initial = runtime.snapshot_for(11).generation;
@@ -1134,7 +1149,8 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
         "test.node",
         "execute",
         json!({"arguments":["register"]}),
-    );
+    )
+    .await;
     let wait_changed = || {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
@@ -1171,7 +1187,8 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
         &speech.registration_id,
         "createSpeechSession",
         json!({"sessionId":"a1234567-1234-1234-1234-123456789abc","kind":"speechToText"}),
-    );
+    )
+    .await;
     queue.drain();
     invoke_registration(
         &runtime,
@@ -1179,7 +1196,8 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
         "test.node",
         "execute",
         json!({"arguments":["unregister"]}),
-    );
+    )
+    .await;
     wait_changed();
     assert!(
         !runtime.snapshot_for(11).extensions[0]
@@ -1190,16 +1208,16 @@ fn late_speech_host_events_publish_the_admitted_fleet_without_health_polling() {
                 external_ext_protocol::RegistrationKind::SpeechProvider { .. }
             ))
     );
-    assert_eq!(invoke(&runtime, 11), json!(1));
-    runtime.close_owner(11);
+    assert_eq!(invoke(&runtime, 11).await, json!(1));
+    runtime.close_owner(11).await;
     assert_eq!(
         runtime.snapshot_for(11).extensions[0].lifecycle,
         ExtensionHostLifecycle::Dormant
     );
 }
 
-#[test]
-fn admitted_plugin_terminal_resources_survive_factory_disposal_and_retire_on_revoke() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admitted_plugin_terminal_resources_survive_factory_disposal_and_retire_on_revoke() {
     use ash_core_plugins::LocalPluginPackage;
     use ash_core_plugins::PluginActivationAuthority;
     use ash_core_plugins::PluginAuthorityCommand;
@@ -1290,9 +1308,11 @@ exports.activate = context => {
         client,
         None,
     )
+    .await
     .unwrap();
     runtime
         .bind_dir(grant.authorize(Permission::DiscoverPlugins).unwrap())
+        .await
         .unwrap();
     assert!(
         runtime.snapshot_for(11).extensions.is_empty(),
@@ -1307,6 +1327,7 @@ exports.activate = context => {
     );
     runtime
         .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap();
     assert!(
         runtime.snapshot_for(11).extensions.is_empty(),
@@ -1321,6 +1342,7 @@ exports.activate = context => {
     );
     runtime
         .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap();
     let snapshot = runtime.snapshot_for(11);
     let extension_id = snapshot.extensions[0].id.clone();
@@ -1334,8 +1356,9 @@ exports.activate = context => {
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
-    let control = |action: &str| {
+    let control = async |action: &str| {
         invoke_registration(
             &runtime,
             11,
@@ -1343,9 +1366,10 @@ exports.activate = context => {
             "execute",
             json!({"arguments": [action]}),
         )
+        .await
     };
-    let first_pid = control("")["pid"].as_u64().unwrap();
-    control("install");
+    let first_pid = control("").await["pid"].as_u64().unwrap();
+    control("install").await;
     let wait_kind = |kind: fn(&RegistrationKind) -> bool| {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -1373,15 +1397,17 @@ exports.activate = context => {
         &links,
         "provideTerminalLinks",
         json!({"line": "LINK", "terminal": {"id": "one", "name": "Shell", "processId": 1}}),
-    );
+    )
+    .await;
     invoke_registration(
         &runtime,
         11,
         &links,
         "handleTerminalLink",
         json!({"id": provided["links"][0]["id"]}),
-    );
-    let start_profile = || {
+    )
+    .await;
+    let start_profile = async || {
         let active = runtime.snapshot_for(11).extensions[0].clone();
         runtime
             .start_invocation(
@@ -1402,10 +1428,11 @@ exports.activate = context => {
                 },
                 Err(test_files_unavailable()),
             )
+            .await
             .unwrap()
             .0
     };
-    let abandoned = start_profile();
+    let abandoned = start_profile().await;
     let deadline = Instant::now() + Duration::from_secs(5);
     while !runtime
         .inner
@@ -1426,7 +1453,7 @@ exports.activate = context => {
             .unwrap(),
         super::super::ExtensionHostInvocationCancelDisposition::AlreadyTerminal
     ));
-    while control("")["closes"] != 1 {
+    while control("").await["closes"] != 1 {
         assert!(
             Instant::now() < deadline,
             "discarded completed profile leaked its PTY"
@@ -1444,7 +1471,7 @@ exports.activate = context => {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    let delivered = start_profile();
+    let delivered = start_profile().await;
     let deadline = Instant::now() + Duration::from_secs(5);
     while !runtime
         .inner
@@ -1473,7 +1500,7 @@ exports.activate = context => {
             .unwrap(),
         super::super::ExtensionHostInvocationCancelDisposition::AlreadyTerminal
     ));
-    while control("")["closes"] != 2 {
+    while control("").await["closes"] != 2 {
         assert!(
             Instant::now() < deadline,
             "read-but-unadopted profile leaked after discard"
@@ -1481,7 +1508,7 @@ exports.activate = context => {
         std::thread::sleep(Duration::from_millis(5));
     }
     for (index, expiry) in [true, false].into_iter().enumerate() {
-        let unread = start_profile();
+        let unread = start_profile().await;
         let deadline = Instant::now() + Duration::from_secs(5);
         while !runtime.inner.sessions.lock().unwrap().is_completed(&unread) {
             assert!(Instant::now() < deadline);
@@ -1499,7 +1526,7 @@ exports.activate = context => {
                 );
             }
         }
-        while control("")["closes"] != index + 3 {
+        while control("").await["closes"] != index + 3 {
             assert!(
                 Instant::now() < deadline,
                 "unread profile resource survived expiry or owner detachment"
@@ -1507,32 +1534,32 @@ exports.activate = context => {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    control("delay");
+    control("delay").await;
     let active = runtime.snapshot_for(11).extensions[0].clone();
     let (pending_id, _) = runtime.start_invocation(11, ExtensionHostInvocationRequest {
         extension_id: extension_id.clone(), registration_id: links.clone(), registration_generation: None,
         activation_generation: active.activation_generation, incarnation: active.incarnation.unwrap(),
         operation: "provideTerminalLinks".into(), payload: json!({"line": "LINK", "terminal": {"id": "one", "name": "Shell", "processId": 1}}),
         deadline_unix_millis: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 10000,
-    }, Err(test_files_unavailable())).unwrap();
+    }, Err(test_files_unavailable())).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while control("")["pending"] != true {
+    while control("").await["pending"] != true {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
     runtime
         .cancel_invocation(11, &pending_id, super::super::ResultRetention::Discard)
         .unwrap();
-    while control("")["cancelled"] != 1 {
+    while control("").await["cancelled"] != 1 {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    control("release");
+    control("release").await;
     assert!(
         runtime.read_invocation(11, &pending_id).is_err(),
         "late result must not revive a discarded invocation"
     );
-    let adopted = start_profile();
+    let adopted = start_profile().await;
     let deadline = Instant::now() + Duration::from_secs(5);
     while !runtime
         .inner
@@ -1557,7 +1584,7 @@ exports.activate = context => {
         wait_kind(|kind| matches!(kind, RegistrationKind::TerminalPty {})),
         resource
     );
-    control("withdraw");
+    control("withdraw").await;
     let deadline = Instant::now() + Duration::from_secs(5);
     while runtime.snapshot_for(11).extensions[0]
         .registrations
@@ -1567,14 +1594,15 @@ exports.activate = context => {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(control("")["closes"], 4);
+    assert_eq!(control("").await["closes"], 4);
     let opened = invoke_registration(
         &runtime,
         11,
         resource,
         "openTaskTerminal",
         json!({"ptyId": pty["ptyId"], "dimensions": {"columns": 80, "rows": 24}}),
-    );
+    )
+    .await;
     assert_eq!(
         opened,
         json!({"events": [{"type": "data", "data": "READY"}]})
@@ -1586,20 +1614,21 @@ exports.activate = context => {
         ),
         "opening adopts the lease; old result cancellation must not close the live terminal"
     );
-    assert_eq!(control("")["closes"], 4);
+    assert_eq!(control("").await["closes"], 4);
     let accepted = invoke_registration(
         &runtime,
         11,
         resource,
         "inputTaskTerminal",
         json!({"ptyId": pty["ptyId"], "data": "exit"}),
-    );
+    )
+    .await;
     assert_eq!(
         accepted,
         json!({"events": [{"type": "data", "data": "ACK:exit"}, {"type": "close", "code": 0}]})
     );
-    assert_eq!(control("")["inputs"], json!(["owner", "exit"]));
-    assert_eq!(control("")["pid"], first_pid);
+    assert_eq!(control("").await["inputs"], json!(["owner", "exit"]));
+    assert_eq!(control("").await["pid"], first_pid);
     let old = runtime.snapshot_for(11).extensions[0].clone();
     let stale = || ExtensionHostInvocationRequest {
         extension_id: extension_id.clone(),
@@ -1624,9 +1653,12 @@ exports.activate = context => {
     );
     runtime
         .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap();
     assert!(matches!(
-        runtime.start_invocation(11, stale(), Err(test_files_unavailable())),
+        runtime
+            .start_invocation(11, stale(), Err(test_files_unavailable()))
+            .await,
         Err(ExtensionHostRuntimeError::Stale)
     ));
     apply(
@@ -1636,6 +1668,7 @@ exports.activate = context => {
     );
     runtime
         .reconcile(super::super::ExtensionHostReconcileMode::Refresh)
+        .await
         .unwrap();
     let fresh = runtime.snapshot_for(11);
     runtime
@@ -1647,10 +1680,13 @@ exports.activate = context => {
             None,
             Err(test_files_unavailable()),
         )
+        .await
         .unwrap();
-    assert_ne!(control("")["pid"], first_pid);
+    assert_ne!(control("").await["pid"], first_pid);
     assert!(matches!(
-        runtime.start_invocation(11, stale(), Err(test_files_unavailable())),
+        runtime
+            .start_invocation(11, stale(), Err(test_files_unavailable()))
+            .await,
         Err(ExtensionHostRuntimeError::Stale)
     ));
     assert!(
@@ -1659,5 +1695,5 @@ exports.activate = context => {
             .iter()
             .all(|entry| !matches!(entry.kind, RegistrationKind::TerminalPty {}))
     );
-    runtime.close_owner(11);
+    runtime.close_owner(11).await;
 }

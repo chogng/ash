@@ -118,14 +118,14 @@ impl ThreadController {
             .clone()
     }
 
-    pub(crate) async fn enqueue_runtime_turn(
+    pub(crate) async fn enqueue_runtime_turn<F: Future<Output = ()> + Send + 'static>(
         &self,
         thread_id: &ThreadId,
         turn_id: &TurnId,
         start: TurnStart,
-        freeze_models: impl FnOnce(&TurnSnapshot) -> Result<TurnModelServices, CoreError>,
+        freeze_models: impl AsyncFnOnce(&TurnSnapshot) -> Result<TurnModelServices, CoreError>,
         close_cells: impl FnOnce(&SessionId) -> Box<dyn FnOnce() + Send>,
-        run: impl FnOnce(ThreadExecutionContext) + Send + 'static,
+        run: impl FnOnce(ThreadExecutionContext) -> F + Send + 'static,
     ) -> Result<(), CoreError> {
         let slot = self.loaded_threads.slot(thread_id)?;
         let _permit = slot.enter_mutation().await;
@@ -144,19 +144,41 @@ impl ThreadController {
                 loaded.snapshot.find_turn(turn_id)?.clone(),
             )
         };
-        // Serialize admission with release. A failed enqueue rolls back only the resources it
-        // created, since an earlier wakeup can still be waiting to run with the same snapshot.
+        let key = (thread_id.clone(), turn_id.clone());
+        // Reuse the admitted snapshot for a wakeup. Serialize this enqueue with release.
+        {
+            let resources = self
+                .turn_resources
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if resources.contains_key(&key) {
+                return self.execution_mailboxes.enqueue_loaded(
+                    thread_id,
+                    turn_id,
+                    incarnation,
+                    run,
+                );
+            }
+        }
+        if !is_interruptible_turn(turn.status) {
+            return Ok(());
+        }
+        // The per-thread mutation permit keeps this turn stable while account resolution
+        // yields. Other threads can still finish or acquire their own resources.
+        let models = match turn.kind {
+            TurnKind::Tool | TurnKind::Shell => None,
+            TurnKind::Coding
+            | TurnKind::Review
+            | TurnKind::Advisor
+            | TurnKind::ContextCompaction => Some(freeze_models(&turn).await?),
+        };
         let mut resources = self
             .turn_resources
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let key = (thread_id.clone(), turn_id.clone());
         let created = match resources.entry(key.clone()) {
             Entry::Occupied(_) => false,
             Entry::Vacant(entry) => {
-                if !is_interruptible_turn(turn.status) {
-                    return Ok(());
-                }
                 let kind = turn.kind;
                 let observers = self.turn_observers.get();
                 let milestones = match start {
@@ -164,13 +186,6 @@ impl ThreadController {
                         observers.map(|host| Arc::new(host.watches.start(thread_id, turn_id, kind)))
                     }
                     TurnStart::Recovered => None,
-                };
-                let models = match kind {
-                    TurnKind::Tool | TurnKind::Shell => None,
-                    TurnKind::Coding
-                    | TurnKind::Review
-                    | TurnKind::Advisor
-                    | TurnKind::ContextCompaction => Some(freeze_models(&turn)?),
                 };
                 entry.insert(TurnResources {
                     close_cells: close_cells(&session_id),
@@ -187,9 +202,9 @@ impl ThreadController {
                 true
             }
         };
-        let result =
-            self.execution_mailboxes
-                .enqueue_loaded(thread_id, turn_id, incarnation, Box::new(run));
+        let result = self
+            .execution_mailboxes
+            .enqueue_loaded(thread_id, turn_id, incarnation, run);
         if let Err(error) = result {
             if created {
                 resources.remove(&key);

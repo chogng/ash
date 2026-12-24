@@ -33,41 +33,48 @@ struct Model {
     cancelled: std::sync::atomic::AtomicBool,
     requests: Mutex<Vec<(ModelRef, ModelRequest)>>,
 }
+#[async_trait::async_trait]
 impl ModelService for Model {
-    fn context_budget(&self, _: ModelSelection<'_>) -> Result<ash_core::ContextBudget, CoreError> {
+    async fn context_budget(
+        &self,
+        _: ModelSelection<'_>,
+    ) -> Result<ash_core::ContextBudget, CoreError> {
         Ok(*self.budget.lock().unwrap())
     }
-    fn invoke(
-        &self,
-        selection: ModelSelection<'_>,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let ModelSelection::Session(model) = selection else {
-            panic!("model must be frozen")
-        };
-        self.requests
-            .lock()
-            .unwrap()
-            .push((model.clone(), request.clone()));
-        if self.block.load(std::sync::atomic::Ordering::SeqCst) {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while !cancellation.is_cancelled() {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "advisor was not cancelled"
-                );
-                std::thread::yield_now();
+    fn execute_async<'a>(
+        &'a self,
+        selection: ModelSelection<'a>,
+        request: &'a ModelRequest,
+        cancellation: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let ModelSelection::Session(model) = selection else {
+                panic!("model must be frozen")
+            };
+            self.requests
+                .lock()
+                .unwrap()
+                .push((model.clone(), request.clone()));
+            if self.block.load(std::sync::atomic::Ordering::SeqCst) {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while !cancellation.is_cancelled() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "advisor was not cancelled"
+                    );
+                    std::thread::yield_now();
+                }
+                self.cancelled
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                return Err(CoreError::Cancelled("test cancellation".into()));
             }
-            self.cancelled
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-            return Err(CoreError::Cancelled("test cancellation".into()));
-        }
-        self.responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("unexpected model request")
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected model request")
+        })
     }
 }
 struct Allow;
@@ -75,13 +82,16 @@ impl ActionPolicyService for Allow {
     fn revision(&self) -> String {
         "test-policy".into()
     }
-    fn decide(
-        &self,
-        _: &ActionReviewRequest,
-        _: &CancellationToken,
-    ) -> Result<ExecutionDecision, CoreError> {
-        Ok(ExecutionDecision::RunUnsandboxed {
-            grant_id: action_policy::GrantId::new("test"),
+    fn decide_async<'a>(
+        &'a self,
+        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+        Box::pin(async move {
+            Ok(ExecutionDecision::RunUnsandboxed {
+                grant_id: action_policy::GrantId::new("test"),
+            })
         })
     }
 }

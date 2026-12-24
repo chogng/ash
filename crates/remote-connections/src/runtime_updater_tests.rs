@@ -4,8 +4,8 @@ use std::fs::File;
 use std::path::Path;
 use std::sync::Mutex;
 
+use ash_http_client::BlockingHttpClient;
 use ash_http_client::HttpBodySink;
-use ash_http_client::HttpClient;
 use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;
 use ash_http_client::HttpRequest;
@@ -389,7 +389,7 @@ impl FixtureHttpClient {
     }
 }
 
-impl HttpClient for FixtureHttpClient {
+impl BlockingHttpClient for FixtureHttpClient {
     fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
         self.response(request)
     }

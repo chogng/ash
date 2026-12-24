@@ -162,34 +162,40 @@ impl ToolService for CodebaseRetrievalTool {
         vec![self.definition.clone()]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        let query = self.query(call)?;
-        let canonical = serde_json::to_vec(&json!({
-            "root": self.retrieval.root_id().as_str(),
-            "query": query.text(),
-            "max_results": query.result_limit().get(),
-        }))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                "retrieve bounded source excerpts from the active Codebase",
-                CapabilitySet::new([Capability::new(
-                    CapabilityKind::FileRead,
-                    self.authorization
-                        .dir()
-                        .canonical_path()
-                        .display()
-                        .to_string(),
-                )]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, CODE_RETRIEVAL_TOOL_NAME),
-            SandboxCompatibility::NotApplicable {
-                reason: "code retrieval reads an authorized in-process codebase index".into(),
-            },
-            self.action_policy_revision.clone(),
-        ))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            let query = self.query(call)?;
+            let canonical = serde_json::to_vec(&json!({
+                "root": self.retrieval.root_id().as_str(),
+                "query": query.text(),
+                "max_results": query.result_limit().get(),
+            }))
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::SystemOperation,
+                    "retrieve bounded source excerpts from the active Codebase",
+                    CapabilitySet::new([Capability::new(
+                        CapabilityKind::FileRead,
+                        self.authorization
+                            .dir()
+                            .canonical_path()
+                            .display()
+                            .to_string(),
+                    )]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, CODE_RETRIEVAL_TOOL_NAME),
+                SandboxCompatibility::NotApplicable {
+                    reason: "code retrieval reads an authorized in-process codebase index".into(),
+                },
+                self.action_policy_revision.clone(),
+            ))
+        })
     }
 
     fn execute_async<'a>(
@@ -202,14 +208,6 @@ impl ToolService for CodebaseRetrievalTool {
         _sink: &'a mut dyn ash_core::ToolOutputSink,
     ) -> ash_core::ToolServiceFuture<'a> {
         Box::pin(self.search(call, authorization, cancellation))
-    }
-    fn execute(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.search(call, authorization, cancellation))
     }
 }
 impl CodebaseRetrievalTool {

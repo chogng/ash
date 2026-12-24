@@ -257,6 +257,7 @@ pub trait ExtensionHostProcess: Send + Sync {
         response: external_ext_protocol::ExtensionClientResponse,
     ) -> Result<(), ExtensionHostError>;
     /// Drains bounded lifecycle calls; non-Node peers reject these frames.
+    fn background_ready(&self) -> Arc<tokio::sync::Notify>;
     fn drain_background_client_requests(
         &self,
     ) -> Vec<external_ext_protocol::ExtensionBackgroundClientRequest>;
@@ -306,11 +307,11 @@ impl PendingHostRequest {
         self.request_id
     }
 
-    pub fn recv_timeout(
+    pub async fn recv_timeout(
         &self,
         timeout: Duration,
     ) -> Result<Option<ExtensionHostResponse>, ExtensionHostError> {
-        match self.recv_next_timeout(timeout)? {
+        match self.recv_next_async(timeout).await? {
             Some(PendingMessage::Response(response)) => Ok(Some(response)),
             Some(PendingMessage::ClientRequest(_)) => Err(ExtensionHostError::InvalidProtocol(
                 "client request requires an invocation handler".into(),
@@ -319,29 +320,39 @@ impl PendingHostRequest {
         }
     }
 
-    pub(crate) fn recv_next_timeout(
-        &self,
-        timeout: Duration,
-    ) -> Result<Option<PendingMessage>, ExtensionHostError> {
-        ash_async_utils::block_on(self.recv_next_async(timeout))
+    /// Health checks inspect an already sent probe without delaying revocations.
+    pub(crate) fn try_response(&self) -> Result<Option<ExtensionHostResponse>, ExtensionHostError> {
+        let Ok(mut receiver) = self.receiver.try_lock() else {
+            return Ok(None);
+        };
+        let message = match receiver.try_recv() {
+            Ok(response) => Some(response),
+            Err(mpsc::error::TryRecvError::Empty) => return Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => None,
+        };
+        match Self::decode(message)? {
+            Some(PendingMessage::Response(response)) => Ok(Some(response)),
+            Some(PendingMessage::ClientRequest(_)) => Err(ExtensionHostError::InvalidProtocol(
+                "unexpected health probe request".into(),
+            )),
+            None => Ok(None),
+        }
     }
 
     pub(crate) async fn recv_next_async(
         &self,
         timeout: Duration,
     ) -> Result<Option<PendingMessage>, ExtensionHostError> {
-        let source = ash_async_utils::CancellationSource::new();
-        let receive = async { self.receiver.lock().await.recv().await };
-        let message = ash_async_utils::wait_until(
-            receive,
-            std::time::Instant::now() + timeout,
-            &source.token(),
-        )
-        .await
-        .expect("private wait cannot be cancelled");
-        let ash_async_utils::WaitOutcome::Ready(message) = message else {
-            return Ok(None);
-        };
+        match tokio::time::timeout(timeout, async { self.receiver.lock().await.recv().await }).await
+        {
+            Ok(message) => Self::decode(message),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn decode(
+        message: Option<Result<PendingMessage, PendingFailure>>,
+    ) -> Result<Option<PendingMessage>, ExtensionHostError> {
         match message {
             Some(Ok(response)) => Ok(Some(response)),
             Some(Err(PendingFailure::Exited)) => Err(ExtensionHostError::HostExited),

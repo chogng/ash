@@ -47,7 +47,6 @@ use ash_protocol::ThreadEvent;
 use ash_protocol::ThreadItem;
 use ash_protocol::ThreadUpdate;
 use ash_protocol::TurnStatus;
-use core_api::CoreError;
 use core_api::ModelService;
 use std::fs;
 use std::sync::Arc;
@@ -57,43 +56,50 @@ use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-fn app_server() -> AppServer {
+async fn app_server() -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
     AppServer::new(threads, Arc::new(TestModel), ash_app_server_diff::compute)
+        .await
+        .unwrap()
 }
 
 struct TestModel;
 
 impl ModelService for TestModel {
-    fn invoke(
-        &self,
-        _: core_api::ModelSelection<'_>,
-        request: &ModelRequest,
-        _: &CancellationToken,
-    ) -> Result<ModelResponse, CoreError> {
-        let prompt = request
-            .input
-            .iter()
-            .rev()
-            .find_map(|item| match item {
-                ModelInputItem::Message(message) => {
-                    message.content.iter().find_map(|content| match content {
-                        ContentPart::Text(text) => Some(text.as_str()),
-                        ContentPart::Artifact { .. } | ContentPart::ImageUrl { .. } => None,
-                        ContentPart::ImageAttachment { .. } => None,
-                        ContentPart::AudioAttachment { .. } | ContentPart::AudioUrl { .. } => None,
-                    })
-                }
-                ModelInputItem::ToolResult(_) | ModelInputItem::Reasoning(_) => None,
+    fn execute_async<'a>(
+        &'a self,
+        _: core_api::ModelSelection<'a>,
+        request: &'a ModelRequest,
+        _: &'a CancellationToken,
+        _: Option<&'a mut dyn core_api::ModelStreamSink>,
+    ) -> core_api::ModelFuture<'a> {
+        Box::pin(async move {
+            let prompt = request
+                .input
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    ModelInputItem::Message(message) => {
+                        message.content.iter().find_map(|content| match content {
+                            ContentPart::Text(text) => Some(text.as_str()),
+                            ContentPart::Artifact { .. } | ContentPart::ImageUrl { .. } => None,
+                            ContentPart::ImageAttachment { .. } => None,
+                            ContentPart::AudioAttachment { .. } | ContentPart::AudioUrl { .. } => {
+                                None
+                            }
+                        })
+                    }
+                    ModelInputItem::ToolResult(_) | ModelInputItem::Reasoning(_) => None,
+                })
+                .unwrap_or_default();
+            Ok(ModelResponse {
+                output: vec![ResponseItem::Text(format!("Ash: {prompt}"))],
+                usage: None,
+                billing: None,
+                stop_reason: StopReason::Completed,
             })
-            .unwrap_or_default();
-        Ok(ModelResponse {
-            output: vec![ResponseItem::Text(format!("Ash: {prompt}"))],
-            usage: None,
-            billing: None,
-            stop_reason: StopReason::Completed,
         })
     }
 }
@@ -121,8 +127,8 @@ fn write_skill(path: &std::path::Path, name: &str, description: &str) {
     .unwrap();
 }
 
-#[test]
-fn client_preserves_the_initialized_slash_command_snapshot() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_preserves_the_initialized_slash_command_snapshot() {
     let definition = SlashCommandDefinition {
         name: "diagnose".into(),
         description: "inspect the current directory".into(),
@@ -130,6 +136,7 @@ fn client_preserves_the_initialized_slash_command_snapshot() {
         argument_hint: None,
     };
     let server = app_server()
+        .await
         .with_slash_command_catalog(SlashCommandCatalog::new([definition.clone()]).unwrap());
     let mut client = AppServerClient::new(InProcessTransport::from_server(server));
 
@@ -141,6 +148,7 @@ fn client_preserves_the_initialized_slash_command_snapshot() {
             },
             capabilities: ClientCapabilities::default(),
         })
+        .await
         .unwrap();
 
     assert_eq!(
@@ -149,8 +157,8 @@ fn client_preserves_the_initialized_slash_command_snapshot() {
     );
 }
 
-#[test]
-fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
     let state_root = unique_directory("skills-state");
     let skills_root = unique_directory("skills-root");
     write_skill(&skills_root, "skill-creator", "Create or update a Skill");
@@ -167,6 +175,7 @@ fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
         )
         .with_built_in_skill_root(&skills_root),
     )
+    .await
     .unwrap();
 
     let listed = client
@@ -174,6 +183,7 @@ fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
             reload: SkillCatalogReloadDto::Refresh,
             session_id: None,
         })
+        .await
         .unwrap();
     assert_eq!(listed.skills.len(), 1);
     assert_eq!(listed.skills[0].id.name.as_str(), "skill-creator");
@@ -186,6 +196,7 @@ fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
             skill_content_digest: listed.skills[0].content_digest.clone(),
             path: "assets/icon.png".into(),
         })
+        .await
         .unwrap();
     assert_eq!(
         opened.kind,
@@ -198,11 +209,12 @@ fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
             offset: 0,
             max_bytes: 262_144,
         })
+        .await
         .unwrap();
     assert_eq!(resource.decoded_length, asset.len());
     assert!(resource.eof);
 
-    let revision = client.read_config().unwrap().revision;
+    let revision = client.read_config().await.unwrap().revision;
     client
         .set_skill_enablement(SkillSetEnablementParams {
             session_id: None,
@@ -211,8 +223,12 @@ fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
             skill_id: listed.skills[0].id.clone(),
             enablement: SkillEnablementDto::Disabled,
         })
+        .await
         .unwrap();
-    let disabled = client.list_skills(SkillListParams::default()).unwrap();
+    let disabled = client
+        .list_skills(SkillListParams::default())
+        .await
+        .unwrap();
     assert_eq!(disabled.generation, listed.generation + 1);
     assert_eq!(disabled.skills[0].enablement, SkillEnablementDto::Disabled);
     assert!(
@@ -232,8 +248,8 @@ fn embedded_skill_catalog_lists_built_ins_and_persists_enablement() {
     let _ = fs::remove_dir_all(skills_root);
 }
 
-#[test]
-fn embedded_skill_watcher_invalidates_changed_content() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_skill_watcher_invalidates_changed_content() {
     let state_root = unique_directory("watch-state");
     let skills_root = unique_directory("watch-root");
     write_skill(&skills_root, "review", "Review code");
@@ -247,8 +263,12 @@ fn embedded_skill_watcher_invalidates_changed_content() {
         )
         .with_built_in_skill_root(&skills_root),
     )
+    .await
     .unwrap();
-    let initial = client.list_skills(SkillListParams::default()).unwrap();
+    let initial = client
+        .list_skills(SkillListParams::default())
+        .await
+        .unwrap();
     thread::sleep(Duration::from_millis(150));
 
     write_skill(&skills_root, "review", "Review code and tests");
@@ -270,7 +290,10 @@ fn embedded_skill_watcher_invalidates_changed_content() {
         assert!(Instant::now() < deadline, "Skill watcher did not publish");
         thread::sleep(Duration::from_millis(10));
     };
-    let refreshed = client.list_skills(SkillListParams::default()).unwrap();
+    let refreshed = client
+        .list_skills(SkillListParams::default())
+        .await
+        .unwrap();
     assert_eq!(refreshed.generation, changed_generation);
     assert_eq!(refreshed.skills[0].description, "Review code and tests");
     assert!(refreshed.generation > initial.generation);
@@ -280,8 +303,8 @@ fn embedded_skill_watcher_invalidates_changed_content() {
     let _ = fs::remove_dir_all(skills_root);
 }
 
-#[test]
-fn embedded_startup_accepts_product_host_capabilities() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_startup_accepts_product_host_capabilities() {
     let state_root = unique_directory("product-host-capabilities");
     let client = start_in_process_client(
         InProcessClientOptions::new(
@@ -296,6 +319,7 @@ fn embedded_startup_accepts_product_host_capabilities() {
             ..ClientCapabilities::default()
         }),
     )
+    .await
     .unwrap();
 
     assert!(client.initialization().unwrap().capabilities.memories);
@@ -304,8 +328,8 @@ fn embedded_startup_accepts_product_host_capabilities() {
     let _ = fs::remove_dir_all(state_root);
 }
 
-#[test]
-fn embedded_startup_propagates_the_host_slash_command_catalog() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_startup_propagates_the_host_slash_command_catalog() {
     let definition = SlashCommandDefinition {
         name: "diagnose".into(),
         description: "inspect the current directory".into(),
@@ -330,6 +354,7 @@ fn embedded_startup_propagates_the_host_slash_command_catalog() {
         )
         .with_slash_command_catalog(SlashCommandCatalog::new([definition.clone()]).unwrap()),
     )
+    .await
     .unwrap();
 
     assert_eq!(
@@ -340,8 +365,8 @@ fn embedded_startup_propagates_the_host_slash_command_catalog() {
     let _ = fs::remove_dir_all(state_root);
 }
 
-#[test]
-fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
     let state_root = unique_directory("ephemeral-session-state");
     let mut durable = start_in_process_client(InProcessClientOptions::new(
         &state_root,
@@ -350,6 +375,7 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
             version: "1".into(),
         },
     ))
+    .await
     .unwrap();
     durable
         .create_session(SessionCreateParams {
@@ -364,6 +390,7 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
             title: "durable seed".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     drop(durable);
 
@@ -377,8 +404,9 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
         )
         .with_session_state_mode(SessionStateMode::Ephemeral),
     )
+    .await
     .unwrap();
-    assert!(ephemeral.list_sessions().unwrap().sessions.is_empty());
+    assert!(ephemeral.list_sessions().await.unwrap().sessions.is_empty());
     ephemeral
         .create_session(SessionCreateParams {
             defer_catalog: false,
@@ -392,6 +420,7 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
             title: "ephemeral session".into(),
             execution_target: None,
         })
+        .await
         .unwrap();
     drop(ephemeral);
 
@@ -402,8 +431,9 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
             version: "1".into(),
         },
     ))
+    .await
     .unwrap();
-    let sessions = durable_again.list_sessions().unwrap().sessions;
+    let sessions = durable_again.list_sessions().await.unwrap().sessions;
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].title, "durable seed");
 
@@ -411,9 +441,9 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
     let _ = fs::remove_dir_all(state_root);
 }
 
-#[test]
-fn in_process_client_routes_syntax_analysis_to_the_server() {
-    let mut client = AppServerClient::new(InProcessTransport::from_server(app_server()));
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_process_client_routes_syntax_analysis_to_the_server() {
+    let mut client = AppServerClient::new(InProcessTransport::from_server(app_server().await));
     client
         .initialize(InitializeParams {
             client_info: ClientInfo {
@@ -422,6 +452,7 @@ fn in_process_client_routes_syntax_analysis_to_the_server() {
             },
             capabilities: ClientCapabilities::default(),
         })
+        .await
         .expect("in-process client initializes");
 
     client
@@ -431,6 +462,7 @@ fn in_process_client_routes_syntax_analysis_to_the_server() {
             revision: 9,
             text: "fn main() {\n}\n".into(),
         })
+        .await
         .expect("syntax document opens");
     client
         .update_syntax(SyntaxUpdateParams {
@@ -443,12 +475,14 @@ fn in_process_client_routes_syntax_analysis_to_the_server() {
                 text: "renamed".into(),
             }],
         })
+        .await
         .expect("syntax edit applies");
     let result = client
         .analyze_syntax(SyntaxAnalyzeParams {
             document_id: "model-1".into(),
             revision: 10,
         })
+        .await
         .expect("syntax analysis succeeds");
 
     assert_eq!(result.revision, 10);
@@ -462,12 +496,13 @@ fn in_process_client_routes_syntax_analysis_to_the_server() {
         .close_syntax(SyntaxCloseParams {
             document_id: "model-1".into(),
         })
+        .await
         .expect("syntax document closes");
 }
 
-#[test]
-fn in_process_client_uses_session_first_contract_and_canonical_updates() {
-    let mut client = AppServerClient::new(InProcessTransport::from_server(app_server()));
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_process_client_uses_session_first_contract_and_canonical_updates() {
+    let mut client = AppServerClient::new(InProcessTransport::from_server(app_server().await));
     let initialized = client
         .initialize(InitializeParams {
             client_info: ClientInfo {
@@ -476,6 +511,7 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
             },
             capabilities: ClientCapabilities::default(),
         })
+        .await
         .expect("in-process client initializes");
     assert_eq!(initialized.schema_hash.0, schema_hash());
     assert_eq!(client.initialization().unwrap(), &initialized);
@@ -492,6 +528,7 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
             title: "test".into(),
             execution_target: None,
         })
+        .await
         .expect("Session is created");
     let thread = client
         .request_session(SessionRequestParams {
@@ -502,6 +539,7 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
                 title: "root".into(),
             },
         })
+        .await
         .expect("Thread is created");
     let thread = match thread {
         SessionRequestResult::Thread(thread) => thread,
@@ -536,6 +574,7 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
                 ],
             }),
         })
+        .await
         .expect("Turn starts");
     let turn = match turn {
         SessionRequestResult::Turn(turn) => turn,
@@ -549,6 +588,7 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
                 thread_id: thread.thread_id.clone(),
                 history: None,
             })
+            .await
             .expect("Thread remains readable");
         if snapshot.thread.turns[0].status == TurnStatus::Completed {
             break snapshot;
@@ -589,8 +629,8 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
     ));
 }
 
-#[test]
-fn shared_embedded_host_opens_independent_initialized_connections() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_embedded_host_opens_independent_initialized_connections() {
     let state_root = std::env::temp_dir().join(format!(
         "ash-app-server-client-shared-{}",
         SystemTime::now()
@@ -605,9 +645,10 @@ fn shared_embedded_host_opens_independent_initialized_connections() {
             version: "1".into(),
         },
     ))
+    .await
     .unwrap();
-    let first = host.connect().unwrap();
-    let second = host.connect().unwrap();
+    let first = host.connect().await.unwrap();
+    let second = host.connect().await.unwrap();
 
     assert_eq!(
         first.initialization().unwrap().schema_hash,

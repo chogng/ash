@@ -9,8 +9,16 @@ use std::sync::Arc;
 struct NoTools;
 
 impl ToolInvoker for NoTools {
-    fn invoke(&self, _: NestedToolCall) -> Result<serde_json::Value, String> {
-        Err("unexpected tool call".into())
+    fn invoke(
+        self: std::sync::Arc<Self>,
+        _: NestedToolCall,
+        reply: ash_code_mode_protocol::ToolCompletion,
+    ) {
+        std::thread::spawn(move || {
+            let result =
+                (|| -> Result<serde_json::Value, String> { Err("unexpected tool call".into()) })();
+            reply.complete(result);
+        });
     }
 }
 

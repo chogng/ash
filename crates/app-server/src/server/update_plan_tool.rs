@@ -4,9 +4,7 @@ use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
 use ash_core::ThreadController;
-use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
-use ash_core::ToolOutputSink;
 use ash_core::ToolService;
 use ash_core::UpdatePlanDisposition;
 use ash_protocol::ActionDigest;
@@ -122,10 +120,7 @@ impl UpdatePlanToolService {
                         tool_name: None,
                     };
                     let hooks = self.hooks.clone();
-                    let token = cancellation.clone();
-                    if let Err(error) =
-                        core_api::run_blocking_task(move || hooks.event(&request, &token)).await
-                    {
+                    if let Err(error) = hooks.event(&request, cancellation).await {
                         log::warn!("Task Hook failed after the plan update: {error}");
                     }
                 }
@@ -152,52 +147,37 @@ impl ToolService for UpdatePlanToolService {
         vec![self.definition.clone()]
     }
 
-    fn prepare(&self, call: &ToolCall) -> Result<ActionReviewRequest, CoreError> {
-        if call.name != self.definition.name {
-            return Err(CoreError::Policy(format!(
-                "tool is not available: {}",
-                call.name
-            )));
-        }
-        let canonical = serde_json::to_vec(&json!({
-            "tool": call.name,
-            "arguments": call.arguments,
-        }))
-        .map_err(|error| CoreError::Policy(error.to_string()))?;
-        Ok(ActionReviewRequest::new(
-            ResolvedAction::new(
-                ActionDigest::from_canonical_bytes(canonical),
-                ActionKind::SystemOperation,
-                "update the current Turn plan",
-                CapabilitySet::new([]),
-            ),
-            ActionProvenance::new(ActionSource::BuiltInTool, UPDATE_PLAN_TOOL_NAME),
-            SandboxCompatibility::NotApplicable {
-                reason: "update_plan only mutates durable Ash Turn state".into(),
-            },
-            self.action_policy_revision.clone(),
-        ))
-    }
-
-    fn execute(
-        &self,
-        _: &ToolCall,
-        _: &ToolAuthorization,
-        _: &CancellationToken,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        Err(CoreError::Execution(
-            "update_plan requires durable execution facts".into(),
-        ))
-    }
-
-    fn execute_with_facts(
-        &self,
-        call: &ToolCall,
-        _: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        ash_async_utils::block_on(self.execute_with_context(call, cancellation, facts))
+    fn prepare_with_facts<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        _: &'a ash_core::ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, ActionReviewRequest> {
+        Box::pin(async move {
+            if call.name != self.definition.name {
+                return Err(CoreError::Policy(format!(
+                    "tool is not available: {}",
+                    call.name
+                )));
+            }
+            let canonical = serde_json::to_vec(&json!({
+                "tool": call.name,
+                "arguments": call.arguments,
+            }))
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+            Ok(ActionReviewRequest::new(
+                ResolvedAction::new(
+                    ActionDigest::from_canonical_bytes(canonical),
+                    ActionKind::SystemOperation,
+                    "update the current Turn plan",
+                    CapabilitySet::new([]),
+                ),
+                ActionProvenance::new(ActionSource::BuiltInTool, UPDATE_PLAN_TOOL_NAME),
+                SandboxCompatibility::NotApplicable {
+                    reason: "update_plan only mutates durable Ash Turn state".into(),
+                },
+                self.action_policy_revision.clone(),
+            ))
+        })
     }
 
     fn execute_async<'a>(
@@ -210,16 +190,6 @@ impl ToolService for UpdatePlanToolService {
         _sink: &'a mut dyn ash_core::ToolOutputSink,
     ) -> ash_core::ToolServiceFuture<'a> {
         Box::pin(self.execute_with_context(call, cancellation, facts))
-    }
-    fn execute_streaming_with_facts(
-        &self,
-        call: &ToolCall,
-        authorization: &ToolAuthorization,
-        cancellation: &CancellationToken,
-        facts: &ToolExecutionFacts,
-        _: &mut dyn ToolOutputSink,
-    ) -> Result<ToolExecutionOutput, CoreError> {
-        self.execute_with_facts(call, authorization, cancellation, facts)
     }
 }
 
