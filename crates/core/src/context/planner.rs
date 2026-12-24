@@ -12,6 +12,7 @@ use super::compaction::estimate_compaction_input;
 use super::compaction::render_checkpoint;
 use super::input_limits::limit_model_input_items;
 use super::plan::ContextPlanInput;
+use super::plan::PlannedInput;
 use crate::ContextEvidence;
 use crate::thread_reducer::ReferenceHistory;
 use ash_context_engine::ResolvedContextBudget;
@@ -22,8 +23,13 @@ use ash_protocol::ThreadItem;
 use ash_protocol::ToolCallId;
 use ash_protocol::ToolDefinition;
 use ash_protocol::TurnId;
+use incremental::INCREMENTAL_REVISION;
+pub(crate) use incremental::UsageBaseline;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+
+#[path = "incremental.rs"]
+mod incremental;
 
 pub(crate) const CONTEXT_ESTIMATOR_REVISION: &str = "deterministic-bytes-reasoning-v4";
 const TEXT_ITEM_OVERHEAD: u32 = 6;
@@ -155,6 +161,13 @@ impl ContextPlanner {
     pub(crate) fn prepare(
         input: &ContextInput,
     ) -> Result<ContextPreparation, ContextPreparationError> {
+        Self::prepare_with_baseline(input, None)
+    }
+
+    pub(crate) fn prepare_with_baseline(
+        input: &ContextInput,
+        baseline: Option<&UsageBaseline>,
+    ) -> Result<ContextPreparation, ContextPreparationError> {
         let buffered;
         let input =
             if let ash_protocol::ContextCompactionPolicy::Handoff { buffer_tokens, .. } =
@@ -169,12 +182,13 @@ impl ContextPlanner {
             } else {
                 input
             };
-        Self::prepare_inner(input, true)
+        Self::prepare_inner(input, true, baseline)
     }
 
     fn prepare_inner(
         input: &ContextInput,
         allow_compaction: bool,
+        baseline: Option<&UsageBaseline>,
     ) -> Result<ContextPreparation, ContextPreparationError> {
         validate_shape(input)?;
         let mut required_instructions = input
@@ -204,52 +218,80 @@ impl ContextPlanner {
             .collect::<Vec<_>>();
         validate_items(&raw_items)?;
         let mut model_items = limit_model_input_items(&raw_items);
+        let mut incremental = baseline.and_then(|previous| {
+            previous.estimate(input, &required_instructions, &model_items, hint_tokens)
+        });
+        let fallback_budget = || {
+            super::calibrated_budget(input.budget(), input.calibration.as_ref())
+                .map_err(|_| ContextPreparationError::InvalidBudget)
+        };
+        let mut budget = if incremental.is_some() || !allow_compaction {
+            input.budget()
+        } else {
+            fallback_budget()?
+        };
         if let ash_protocol::ContextCompactionPolicy::Summary { recent_tokens, .. } = input.policy()
-            && let ResolvedContextBudget::CoreManaged(limits) = input
-                .budget()
+            && let ResolvedContextBudget::CoreManaged(limits) = budget
                 .resolve()
                 .map_err(|_| ContextPreparationError::InvalidBudget)?
-            && required_instruction_tokens
-                .saturating_add(tool_tokens)
-                .saturating_add(estimate_items(&model_items))
-                .saturating_add(estimate_checkpoint(
-                    checkpoint.as_ref(),
-                    input.reference_history(),
-                ))
-                > limits.maximum_input()
+            && incremental.unwrap_or_else(|| {
+                required_instruction_tokens
+                    .saturating_add(tool_tokens)
+                    .saturating_add(estimate_items(&model_items))
+                    .saturating_add(estimate_checkpoint(
+                        checkpoint.as_ref(),
+                        input.reference_history(),
+                    ))
+            }) > limits.maximum_input()
+            && clear_old_read_results(&mut model_items, ContextTokenCount::new(*recent_tokens))
         {
-            clear_old_read_results(&mut model_items, ContextTokenCount::new(*recent_tokens));
+            // Pruning rewrites previously measured history. Rebuild from the bounded items.
+            incremental = None;
+            budget = fallback_budget()?;
         }
         let groups = group_visible_items(&model_items);
         let current_group = groups
             .iter()
             .find(|group| &group.turn_id == input.current_turn_id());
-        let current_turn_tokens = match current_group {
-            Some(group) => estimate_group(input, group),
-            None if input.allow_empty_current_turn() => ContextTokenCount::ZERO,
-            None => {
-                return Err(ContextPreparationError::UnsupportedContextShape(format!(
-                    "current Turn {} has no model-visible input",
-                    input.current_turn_id()
-                )));
-            }
+        if current_group.is_none() && !input.allow_empty_current_turn() {
+            return Err(ContextPreparationError::UnsupportedContextShape(format!(
+                "current Turn {} has no model-visible input",
+                input.current_turn_id()
+            )));
         }
-        .saturating_add(estimate_environment(input.environment()));
-        let history_groups = groups
-            .iter()
-            .filter(|group| &group.turn_id != input.current_turn_id())
-            .collect::<Vec<_>>();
-        let history_tokens = history_groups
-            .iter()
-            .fold(ContextTokenCount::ZERO, |total, group| {
-                total.saturating_add(estimate_group(input, group))
-            })
-            .saturating_add(estimate_checkpoint(
-                checkpoint.as_ref(),
-                input.reference_history(),
-            ));
-        let budget = match input
-            .budget()
+        let (planned, required_input, revision) = if let Some(tokens) = incremental {
+            (
+                PlannedInput::Incremental(tokens),
+                tokens,
+                INCREMENTAL_REVISION,
+            )
+        } else {
+            let current_turn_tokens = current_group
+                .map_or(ContextTokenCount::ZERO, |group| {
+                    estimate_group(input, group)
+                })
+                .saturating_add(estimate_environment(input.environment()));
+            let history_tokens = groups
+                .iter()
+                .filter(|group| &group.turn_id != input.current_turn_id())
+                .fold(
+                    estimate_checkpoint(checkpoint.as_ref(), input.reference_history()),
+                    |total, group| total.saturating_add(estimate_group(input, group)),
+                );
+            let total = required_instruction_tokens
+                .saturating_add(tool_tokens)
+                .saturating_add(current_turn_tokens)
+                .saturating_add(history_tokens);
+            (
+                PlannedInput::Full {
+                    current_turn_tokens,
+                    history_tokens,
+                },
+                total,
+                CONTEXT_ESTIMATOR_REVISION,
+            )
+        };
+        let budget = match budget
             .resolve()
             .map_err(|_| ContextPreparationError::InvalidBudget)?
         {
@@ -260,10 +302,8 @@ impl ContextPlanner {
                 sort_instructions(&mut instructions);
                 let instruction_tokens =
                     estimate_instructions(&instructions).saturating_add(hint_tokens);
-                let estimated_input = instruction_tokens
-                    .saturating_add(tool_tokens)
-                    .saturating_add(current_turn_tokens)
-                    .saturating_add(history_tokens)
+                let estimated_input = required_input
+                    .saturating_add(subtract(instruction_tokens, required_instruction_tokens))
                     .saturating_add(evidence_tokens);
                 let selected_items = groups
                     .iter()
@@ -285,7 +325,7 @@ impl ContextPlanner {
                         tools: input.tools().clone(),
                         budget: ContextBudgetReport::ProviderManaged {
                             estimated_input,
-                            estimator_revision: CONTEXT_ESTIMATOR_REVISION,
+                            estimator_revision: revision,
                         },
                     },
                 )));
@@ -293,47 +333,44 @@ impl ContextPlanner {
             ResolvedContextBudget::CoreManaged(budget) => budget,
         };
         let maximum_input = budget.maximum_input();
-        if required_instruction_tokens > maximum_input {
+        if incremental.is_none() && required_instruction_tokens > maximum_input {
             return Err(ContextPreparationError::MandatoryInstructionsTooLarge {
                 required: required_instruction_tokens,
                 available: maximum_input,
             });
         }
         let after_instructions = subtract(maximum_input, required_instruction_tokens);
-        if tool_tokens > after_instructions {
+        if incremental.is_none() && tool_tokens > after_instructions {
             return Err(ContextPreparationError::ToolDefinitionsTooLarge {
                 required: tool_tokens,
                 available: after_instructions,
             });
         }
         let after_tools = subtract(after_instructions, tool_tokens);
-        if !allow_compaction && current_turn_tokens.saturating_add(history_tokens) > after_tools {
+        if !allow_compaction && required_input > maximum_input {
             return Err(ContextPreparationError::CurrentInputTooLarge {
-                required: current_turn_tokens.saturating_add(history_tokens),
+                required: required_input
+                    .saturating_sub(required_instruction_tokens)
+                    .saturating_sub(tool_tokens),
                 available: after_tools,
             });
         }
-        let after_current = subtract(after_tools, current_turn_tokens);
         let base_report = ContextBudgetReport::CoreManaged {
-            context_window: budget.context_window(),
-            reserved_output: budget.reserved_output(),
-            safety_margin: budget.safety_margin(),
-            maximum_input,
+            limits: budget,
             instruction_tokens: required_instruction_tokens,
             tool_tokens,
-            current_turn_tokens,
-            history_tokens,
+            input: planned,
             evidence_tokens: ContextTokenCount::ZERO,
-            estimator_revision: CONTEXT_ESTIMATOR_REVISION,
+            estimator_revision: revision,
         };
-        if current_turn_tokens.saturating_add(history_tokens) > after_tools {
+        if required_input > maximum_input {
             return automatic_compaction(input, &model_items, checkpoint, budget, base_report)
                 .map(ContextPreparation::NeedsCompaction);
         }
 
         let mut selected_instructions = required_instructions;
         let mut omitted_instructions = Vec::new();
-        let mut remaining = subtract(after_current, history_tokens);
+        let mut remaining = subtract(maximum_input, required_input);
         for fragment in input
             .instructions()
             .iter()
@@ -356,16 +393,18 @@ impl ContextPlanner {
         let instruction_tokens =
             estimate_instructions(&selected_instructions).saturating_add(hint_tokens);
         let final_report = ContextBudgetReport::CoreManaged {
-            context_window: budget.context_window(),
-            reserved_output: budget.reserved_output(),
-            safety_margin: budget.safety_margin(),
-            maximum_input,
+            limits: budget,
             instruction_tokens,
             tool_tokens,
-            current_turn_tokens,
-            history_tokens,
+            input: match planned {
+                PlannedInput::Full { .. } => planned,
+                PlannedInput::Incremental(tokens) => PlannedInput::Incremental(
+                    tokens
+                        .saturating_add(subtract(instruction_tokens, required_instruction_tokens)),
+                ),
+            },
             evidence_tokens,
-            estimator_revision: CONTEXT_ESTIMATOR_REVISION,
+            estimator_revision: revision,
         };
         let selected_items = groups
             .iter()
@@ -659,7 +698,8 @@ fn pinned_user_input(input: &ContextInput, item: &ThreadItem) -> bool {
         )
 }
 
-fn clear_old_read_results(items: &mut [ThreadItem], recent: ContextTokenCount) {
+fn clear_old_read_results(items: &mut [ThreadItem], recent: ContextTokenCount) -> bool {
+    let mut changed = false;
     let mut tail = ContextTokenCount::ZERO;
     let mut first_recent = items.len();
     for (index, item) in items.iter().enumerate().rev() {
@@ -703,11 +743,13 @@ fn clear_old_read_results(items: &mut [ThreadItem], recent: ContextTokenCount) {
             && let Some(name) = reads.get(tool_call_id)
             && text.len() > 512
         {
+            changed = true;
             *text = format!(
                 "[older {name} output removed from model input; durable item {item_id}; use the original call arguments to read the source again]"
             );
         }
     }
+    changed
 }
 
 fn automatic_compaction(
@@ -924,7 +966,8 @@ fn automatic_compaction(
         let hard_input = input
             .clone()
             .with_budget(input.budget().for_checkpoint(target));
-        let ContextPreparation::Ready(context) = ContextPlanner::prepare_inner(&hard_input, false)?
+        let ContextPreparation::Ready(context) =
+            ContextPlanner::prepare_inner(&hard_input, false, None)?
         else {
             unreachable!("checkpoint planning disables compaction")
         };
@@ -1137,7 +1180,11 @@ fn estimate_instructions(instructions: &[InstructionFragment]) -> ContextTokenCo
 }
 
 fn estimate_instruction(fragment: &InstructionFragment) -> ContextTokenCount {
-    estimate_bytes(fragment.body().len(), TEXT_ITEM_OVERHEAD)
+    estimate_text(fragment.body())
+}
+
+fn estimate_text(text: &str) -> ContextTokenCount {
+    estimate_bytes(text.len(), TEXT_ITEM_OVERHEAD)
 }
 
 fn estimate_environment(environment: &str) -> ContextTokenCount {

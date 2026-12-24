@@ -18,10 +18,6 @@ use ash_http_client::HttpHeader;
 use ash_kimi::KimiCli;
 use ash_kimi::KimiDesktop;
 use ash_kimi::KimiOAuth;
-use ash_model_tokenizer::LocalTokenCount;
-use ash_model_tokenizer::LocalTokenizationOutcome;
-use ash_model_tokenizer::LocalTokenizerError;
-use ash_model_tokenizer::LocalTokenizerService;
 use ash_secrets::MemorySecretStore;
 use ash_secrets::SecretKey;
 use ash_secrets::SecretStore;
@@ -1523,14 +1519,8 @@ fn openai_runtime_exposes_exact_remote_input_measurement() {
 }
 
 #[test]
-fn provider_preflight_takes_priority_over_an_available_local_counter() {
-    let transport = Arc::new(CapturingTransport::new(json!({"input_tokens": 321})));
-    let local_tokenizers = Arc::new(FixedLocalTokenizer {
-        model: model_ref("openai", "gpt-5.6"),
-        tokens: 99,
-    });
-    let runtime = ModelProviderRuntime::builtin_with_client(transport)
-        .with_local_tokenizers(local_tokenizers);
+fn provider_preflight_failure_leaves_the_core_estimate_in_effect() {
+    let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(FailingTransport));
     let model = runtime
         .build_model(
             &provider_config_with_endpoint("openai", "https://example.test/v1"),
@@ -1539,45 +1529,8 @@ fn provider_preflight_takes_priority_over_an_available_local_counter() {
         .unwrap();
 
     assert_eq!(
-        model.input_token_measurement_capability(),
-        ContextTokenMeasurementCapability::Remote
-    );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
-    else {
-        panic!("expected the provider preflight result");
-    };
-    assert_eq!(measurement.measured_input().get(), 321);
-    assert_eq!(
-        measurement.source().kind(),
-        ash_context_engine::ContextTokenMeasurementSourceKind::ProviderPreflight
-    );
-}
-
-#[test]
-fn provider_preflight_failure_falls_back_to_the_local_counter() {
-    let local_tokenizers = Arc::new(FixedLocalTokenizer {
-        model: model_ref("openai", "gpt-5.6"),
-        tokens: 99,
-    });
-    let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(FailingTransport))
-        .with_local_tokenizers(local_tokenizers);
-    let model = runtime
-        .build_model(
-            &provider_config_with_endpoint("openai", "https://example.test/v1"),
-            &model_ref("openai", "gpt-5.6"),
-        )
-        .unwrap();
-
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&ModelRequest::text("hello")).unwrap()
-    else {
-        panic!("the local tokenizer should cover provider preflight failures");
-    };
-    assert_eq!(measurement.measured_input().get(), 99);
-    assert_eq!(
-        measurement.source().kind(),
-        ash_context_engine::ContextTokenMeasurementSourceKind::LocalTokenizer
+        model.measure_input(&ModelRequest::text("hello")).unwrap(),
+        ContextTokenMeasurementOutcome::Unavailable
     );
 }
 
@@ -1607,79 +1560,6 @@ fn model_provider_resolves_runtime_from_declarative_config() {
     let (endpoint, _, request) = transport.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://example.test/v1/chat/completions");
     assert_eq!(request["model"], "deepseek-v4-pro");
-}
-
-#[test]
-fn deepseek_uses_only_an_exact_model_binding_for_local_measurement() {
-    let transport = Arc::new(CapturingTransport::new(completion_response("unused")));
-    let local_tokenizers = Arc::new(FixedLocalTokenizer {
-        model: model_ref("deepseek", "deepseek-chat"),
-        tokens: 120,
-    });
-    let runtime = ModelProviderRuntime::builtin_with_client(transport)
-        .with_local_tokenizers(local_tokenizers);
-    let bound = runtime
-        .build_model(
-            &provider_config("deepseek"),
-            &model_ref("deepseek", "deepseek-chat"),
-        )
-        .unwrap();
-
-    assert_eq!(
-        bound.input_token_measurement_capability(),
-        ContextTokenMeasurementCapability::Local
-    );
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        bound.measure_input(&ModelRequest::text("hello")).unwrap()
-    else {
-        panic!("bound DeepSeek model should use the local tokenizer");
-    };
-    assert_eq!(measurement.measured_input().get(), 120);
-    assert_eq!(measurement.accounted_input().get(), 184);
-    assert_eq!(
-        measurement.accuracy(),
-        ContextTokenMeasurementAccuracy::Estimated
-    );
-    assert_eq!(
-        measurement.source().kind(),
-        ash_context_engine::ContextTokenMeasurementSourceKind::LocalTokenizer
-    );
-
-    let unbound = runtime
-        .build_model(
-            &provider_config("deepseek"),
-            &model_ref("deepseek", "deepseek-reasoner"),
-        )
-        .unwrap();
-    assert_eq!(
-        unbound.input_token_measurement_capability(),
-        ContextTokenMeasurementCapability::Unavailable
-    );
-}
-
-struct FixedLocalTokenizer {
-    model: ModelRef,
-    tokens: u32,
-}
-
-impl LocalTokenizerService for FixedLocalTokenizer {
-    fn supports(&self, model: &ModelRef) -> bool {
-        model == &self.model
-    }
-
-    fn count_input_tokens(
-        &self,
-        model: &ModelRef,
-        _: &ModelRequest,
-    ) -> Result<LocalTokenizationOutcome, LocalTokenizerError> {
-        if !self.supports(model) {
-            return Ok(LocalTokenizationOutcome::UnsupportedRequest);
-        }
-        Ok(LocalTokenizationOutcome::Count(LocalTokenCount::new(
-            self.tokens,
-            "fixture-tokenizer-and-template-revision",
-        )?))
-    }
 }
 
 #[test]

@@ -12,7 +12,7 @@ fn exact_count_below_pressure_fits() {
         budget(),
         ContextTokenMeasurement::exact(
             ContextTokenCount::new(69_000),
-            ContextTokenMeasurementSource::local_tokenizer("model-tokenizer-v3").unwrap(),
+            ContextTokenMeasurementSource::provider_preflight("provider-v3").unwrap(),
         ),
     )
     .unwrap();

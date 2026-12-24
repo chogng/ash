@@ -1,6 +1,8 @@
 use super::ContextTokenCount;
 use super::InstructionFragment;
 use crate::thread_reducer::ReferenceHistory;
+use ash_context_engine::ContextBudgetLimits;
+use ash_context_engine::ResolvedContextBudget;
 use ash_protocol::ContextCheckpoint;
 use ash_protocol::ContextSourceRange;
 use ash_protocol::ThreadItem;
@@ -38,17 +40,24 @@ pub(crate) enum ContextBudgetReport {
         estimator_revision: &'static str,
     },
     CoreManaged {
-        context_window: ContextTokenCount,
-        reserved_output: ContextTokenCount,
-        safety_margin: ContextTokenCount,
-        maximum_input: ContextTokenCount,
+        limits: ContextBudgetLimits,
         instruction_tokens: ContextTokenCount,
         tool_tokens: ContextTokenCount,
-        current_turn_tokens: ContextTokenCount,
-        history_tokens: ContextTokenCount,
+        input: PlannedInput,
         evidence_tokens: ContextTokenCount,
         estimator_revision: &'static str,
     },
+}
+
+/// The reported prefix already accounts for the fixed instructions and tools.
+/// Byte estimates keep those separate so diagnostics can identify pressure.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PlannedInput {
+    Full {
+        current_turn_tokens: ContextTokenCount,
+        history_tokens: ContextTokenCount,
+    },
+    Incremental(ContextTokenCount),
 }
 
 impl ContextBudgetReport {
@@ -71,24 +80,34 @@ impl ContextBudgetReport {
             Self::CoreManaged {
                 instruction_tokens,
                 tool_tokens,
-                current_turn_tokens,
-                history_tokens,
+                input,
                 evidence_tokens,
                 ..
-            } => instruction_tokens
-                .saturating_add(*tool_tokens)
-                .saturating_add(*current_turn_tokens)
-                .saturating_add(*history_tokens)
-                .saturating_add(*evidence_tokens),
+            } => match input {
+                PlannedInput::Full {
+                    current_turn_tokens,
+                    history_tokens,
+                } => instruction_tokens
+                    .saturating_add(*tool_tokens)
+                    .saturating_add(*current_turn_tokens)
+                    .saturating_add(*history_tokens),
+                PlannedInput::Incremental(tokens) => *tokens,
+            }
+            .saturating_add(*evidence_tokens),
+        }
+    }
+
+    pub(crate) fn resolved_budget(&self) -> ResolvedContextBudget {
+        match self {
+            Self::ProviderManaged { .. } => ResolvedContextBudget::ProviderManaged,
+            Self::CoreManaged { limits, .. } => ResolvedContextBudget::CoreManaged(*limits),
         }
     }
 
     pub(crate) fn max_output_tokens(&self) -> Option<u32> {
         match self {
             Self::ProviderManaged { .. } => None,
-            Self::CoreManaged {
-                reserved_output, ..
-            } => Some(reserved_output.get()),
+            Self::CoreManaged { limits, .. } => Some(limits.reserved_output().get()),
         }
     }
 }
@@ -176,6 +195,10 @@ impl ContextPlan {
 
     pub(super) fn reference_history(&self) -> &ReferenceHistory {
         &self.reference_history
+    }
+
+    pub(super) fn turn_endings(&self) -> &BTreeMap<TurnId, ash_prompts::PromptArtifact> {
+        &self.turn_endings
     }
 
     pub(crate) fn turn_ending(&self, turn_id: &TurnId) -> Option<&ash_prompts::PromptArtifact> {

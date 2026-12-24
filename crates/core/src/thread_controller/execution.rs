@@ -404,6 +404,7 @@ impl ThreadController {
         source_thread_sequence: u64,
         items: Vec<ThreadItem>,
         mut decision: ash_protocol::TurnLoopDecision,
+        baseline: Option<crate::context::UsageBaseline>,
     ) -> Result<CommitModelResponseResult, CoreError> {
         self.mutate_thread(thread_id, |snapshot| {
             let turn = snapshot.turns.iter().find(|turn| &turn.turn_id == turn_id)
@@ -433,6 +434,7 @@ impl ThreadController {
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
                 source_thread_sequence,
+                baseline: baseline.filter(|_| !superseded && !failed).map(|value| value.0),
                 decision,
             }];
             if !superseded {

@@ -4176,6 +4176,7 @@ fn speech_committed_during_a_model_request_does_not_supersede_the_original_respo
                 message_phases: vec![None],
                 tool_call_count: 0,
             },
+            None,
         )
         .unwrap();
     assert!(matches!(

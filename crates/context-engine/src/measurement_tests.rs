@@ -65,7 +65,7 @@ fn source_and_accuracy_are_independent() {
 #[test]
 fn rejects_unidentified_sources_or_optimistic_estimates() {
     assert_eq!(
-        ContextTokenMeasurementSource::local_tokenizer(" ").unwrap_err(),
+        ContextTokenMeasurementSource::provider_preflight(" ").unwrap_err(),
         ContextTokenMeasurementError::MissingSourceRevision
     );
     let source = ContextTokenMeasurementSource::heuristic("test-v1").unwrap();

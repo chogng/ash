@@ -77,6 +77,7 @@ pub use parameters::ModelToolOutputLimit;
 pub use parameters::ModelVerbosity;
 pub use reasoning_effort::ModelReasoningEffortOption;
 pub use reasoning_effort::ReasoningEffort;
+pub use usage::ModelContextBaseline;
 pub use usage::ModelContextUsage;
 pub use usage::ModelContextUsageSource;
 pub use usage::ModelInputEstimate;

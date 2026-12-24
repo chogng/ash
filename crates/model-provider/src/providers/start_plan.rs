@@ -1,5 +1,3 @@
-use ash_api::ModelRequest;
-
 // ZCode's Start Plan checks these two separate system blocks before accepting a request.
 // Verified with Ash's own login and headers: removing either block or merging them into one
 // returns 405 / 3012. No desktop context, device metadata or source-client headers are needed.
@@ -20,11 +18,3 @@ IMPORTANT: Assist with authorized security testing, defensive security, CTF chal
 "#;
 
 pub(crate) const SYSTEM_PRELUDE: &[&str] = &[PREFIX, HARNESS];
-
-/// Local input accounting includes the fixed prelude even though its wire blocks are separate.
-pub(crate) fn measurement_request(request: &ModelRequest) -> ModelRequest {
-    let mut request = request.clone();
-    let own = request.instructions.as_deref().unwrap_or_default();
-    request.instructions = Some(format!("{PREFIX}\n\n{HARNESS}\n\n{own}"));
-    request
-}

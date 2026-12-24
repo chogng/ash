@@ -295,11 +295,8 @@ session/request::SteerTurn { command_id, expected_sequence, thread_id, turn_id, 
   `ModelProviderConfig.model_context`；自动压缩阈值不超过窗口的 90%；
 - `ContextWindow::Unknown` 不猜 128k，而是明确使用 `ContextBudget::ProviderManaged`；
 - `ash-context-engine` 已统一压力线、模型硬窗口、精准计量与带保守记账余量的估算结果；
-- 生产 planner 仍由 `deterministic-bytes-v1` 以 bytes/4 加结构开销做确定性估算，并在诊断中记录
-  revision；最终 request 接近压力线或 compaction 后会调用声明式 model binding 对应的 remote
-  preflight：OpenAI exact，Anthropic、Google、Kimi、Z.AI estimated；DeepSeek 可按
-  exact model binding 使用带资产 revision 的本地整请求 tokenizer，其结果当前声明为 estimated；
-- 模型响应在输出验证、取消仲裁和 steering 仲裁之前写入 durable `ModelUsageRecorded`，因此
+- Core 使用[增量估算](core-context.md#72-预算顺序)规划输入，接近压力线或压缩后按连接能力远程预检。
+- 模型响应在输出验证、取消仲裁和 steering 仲裁之前写入 durable `ModelInvocationRecorded`，因此
   空响应重试和被 steering 丢弃的响应仍分别计账；模型驱动的 compaction 在解析 summary 前通过
   service recorder 回调进入同一账本；reducer 同时维护 Turn 内投影和公开 Thread 聚合；
 - 每项聚合由 `reported` 与 `complete` 组成：缺失 usage 只让完整性变为 false，已报告值仍作为可验证

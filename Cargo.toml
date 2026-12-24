@@ -197,7 +197,6 @@ members = [
     "crates/model-provider",
     "crates/model-provider-info",
     "crates/models-manager",
-    "crates/model-tokenizer",
     "crates/ollama",
     "crates/ash-mcp",
     "crates/action-policy",
@@ -438,7 +437,6 @@ log = "0.4"
 lru = "0.18.2"
 lsp-types = "0.97"
 memchr = "2"
-hf-chat-template = { version = "1.0.0", features = ["strftime"] }
 # Recursive workspace watches must use FSEvents on macOS; kqueue holds one file
 # descriptor per watched entry and exhausts the process limit on large workspaces.
 notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
@@ -521,7 +519,6 @@ objc2 = "0.5.2"
 objc2-foundation = { version = "0.2.2", default-features = false }
 tough = { version = "0.24", features = ["http"] }
 tracing = "0.1"
-tokenizers = { version = "0.23.1", default-features = false, features = ["fancy-regex"] }
 toml = "0.9"
 toml_edit = "0.25"
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
@@ -644,7 +641,6 @@ ash-model-accounting = { path = "crates/model-accounting" }
 ash-model-provider = { path = "crates/model-provider" }
 model-provider-info = { package = "ash-model-provider-info", path = "crates/model-provider-info" }
 ash-models-manager = { path = "crates/models-manager" }
-ash-model-tokenizer = { path = "crates/model-tokenizer" }
 ash-ollama = { path = "crates/ollama" }
 ash-action-policy = { path = "crates/action-policy" }
 ash-plugin = { path = "crates/plugin" }

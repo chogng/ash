@@ -218,7 +218,8 @@ binding 都由 `ProviderDefinition.input_token_count` 明确声明 profile、tar
 | Kimi                      | [`estimate-token-count`](https://platform.kimi.ai/docs/api/estimate)                                                        | 部分具备：estimated remote            | 文档 schema 只有 model/messages；带 tools/reasoning 的当前请求退回 unavailable                                   |
 | Z.AI                      | [`POST /tokenizer`](https://docs.z.ai/api-reference/tools/tokenizer)                                                        | 部分具备：estimated remote            | 使用 `usage.total_tokens`，支持 tools；带 Tool Call/Result 历史暂退 unavailable                                  |
 | xAI                       | [`tokenize-text`](https://docs.x.ai/developers/rest-api-reference/inference/other)                                          | ❌ full-request preflight unavailable | 只 tokenize 裸文本；[billing FAQ](https://docs.x.ai/developers/faq/billing) 说明 inference 还会加入预定义 tokens |
-| DeepSeek                  | [token usage / offline tokenizer](https://api-docs.deepseek.com/quick_start/token_usage)                                    | 部分具备：local/estimated             | 已接入完整 `ModelRef` binding、请求级模板渲染与 tokenizer runtime；当前仍需宿主提供固定资产清单                  |
+| DeepSeek                  | [token usage](https://api-docs.deepseek.com/quick_start/token_usage)                                                        | ❌ preflight unavailable              | 未声明完整请求的远程预检                                                                                         |
+| Meta                      | [`POST /responses/input_tokens`](https://dev.meta.ai/docs/protocols/responses)                                              | 部分具备：estimated remote            | 使用 Meta 的默认 API 地址                                                                                        |
 | Ollama                    | [API usage fields](https://github.com/ollama/ollama/blob/main/docs/api.md)                                                  | ❌ preflight unavailable              | `prompt_eval_count` 是调用完成后的 usage                                                                         |
 | Generic OpenAI-compatible | 无统一标准                                                                                                                  | ❌ unavailable                        | 必须由具体 provider definition 显式增加 count profile                                                            |
 
@@ -230,14 +231,11 @@ binding 都由 `ProviderDefinition.input_token_count` 明确声明 profile、tar
 | 订阅                       | 订阅网关                                | 服务端计量                                                       | 依据                                                                                                                                                                                                                                              |
 | -------------------------- | --------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Z.AI GLM Coding Plan       | `https://api.z.ai/api/coding/paas/v4`   | 部分具备：estimated remote，路由与标准端点同为 `POST /tokenizer` | 同一网关家族探测该路由返回 401（路由存在、缺鉴权），标准端点 `/tokenizer` 见 [Z.AI API reference](https://docs.z.ai/api-reference/tools/tokenizer)；最终边界以真实登录账户实连为准                                                                |
-| Kimi Code                  | `https://api.kimi.com/coding/v1`        | ❌ preflight unavailable，退回本地 tokenizer                     | 官方 [Kimi Code 文档](https://www.kimi.com/code/docs/en)只声明 chat/completions；[`estimate-token-count`](https://platform.kimi.ai/docs/api/estimate) 仅存在于平台 API（`api.moonshot.ai/v1`），coding 网关探测该路由返回 404                     |
-| ChatGPT 订阅（Codex 后端） | `https://chatgpt.com/backend-api/codex` | ❌ preflight unavailable，退回本地 tokenizer                     | Codex 后端没有公开 contract；[`/responses/input_tokens`](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens) 属于 Platform API，Codex 生态（CLI `/status`、社区监控工具）均按本地或调用完成后的 usage 统计 |
-| xAI 订阅（Grok CLI 代理）  | `https://cli-chat-proxy.grok.com/v1`    | ❌ preflight unavailable，退回本地 tokenizer                     | 订阅代理探测 tokenize 路由返回 404；[`tokenize-text`](https://docs.x.ai/developers/rest-api-reference/inference/other) 只在 Platform API（`api.x.ai`）且只接受裸文本，无法表达完整请求                                                            |
+| Kimi Code                  | `https://api.kimi.com/coding/v1`        | ❌ preflight unavailable，使用 Core 估算                         | 官方 [Kimi Code 文档](https://www.kimi.com/code/docs/en)只声明 chat/completions；[`estimate-token-count`](https://platform.kimi.ai/docs/api/estimate) 仅存在于平台 API（`api.moonshot.ai/v1`），coding 网关探测该路由返回 404                     |
+| ChatGPT 订阅（Codex 后端） | `https://chatgpt.com/backend-api/codex` | ❌ preflight unavailable，使用 Core 估算                         | Codex 后端没有公开 contract；[`/responses/input_tokens`](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens) 属于 Platform API，Codex 生态（CLI `/status`、社区监控工具）均按本地或调用完成后的 usage 统计 |
+| xAI 订阅（Grok CLI 代理）  | `https://cli-chat-proxy.grok.com/v1`    | ❌ preflight unavailable，使用 Core 估算                         | 订阅代理探测 tokenize 路由返回 404；[`tokenize-text`](https://docs.x.ai/developers/rest-api-reference/inference/other) 只在 Platform API（`api.x.ai`）且只接受裸文本，无法表达完整请求                                                            |
 
-本地回退由 `LocalInputTokenCounter` 承担：remote 计量不可用的连接自动尝试本地 tokenizer
-binding（`ManagedLocalTokenizerService` 按 `ModelRef` 按需下载并缓存 tokenizer 资产），仍不可用
-时计量能力保持 `Unavailable`。不得因为订阅网关外形兼容就为它伪造 count profile；上游新增
-count 路由时，先复核官方文档再更新对应的 subscription definition。
+预检不可用或失败时，Core 沿用当前估算。取消仍传播。只有明确声明计数能力的连接才会发送预检。
 
 ### 5.3 调用完成后的 token 使用量
 
@@ -251,6 +249,9 @@ JSON 字段：
 | `cache_write_input_tokens` | 写入缓存的输入 token                       | OpenAI `cache_write_tokens`；Anthropic `cache_creation_input_tokens`；DeepSeek 未报告时保持未知 |
 | `output_tokens`            | 总输出                                     | 各模型商的总输出字段                                                                            |
 | `reasoning_tokens`         | 总输出中的推理/思考明细                    | 只在响应明确提供明细时记录                                                                      |
+
+Kimi 的流式和非流式 Chat Completions 优先读取顶层 `usage`，缺失时读取所选 choice 的
+`usage`。流末尾单独返回的用量块可以更新最终统计，同一次调用只记一笔。
 
 缓存占比定义为 `cached_input_tokens / input_tokens`，表示 token 维度的缓存读取占比，不表示“多少次
 请求命中了缓存”。只有分子和分母都完整、且总输入大于 0 时才能给出精确百分比；否则显示未知。

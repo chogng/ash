@@ -2545,6 +2545,148 @@ fn retries_one_empty_response_and_completes_refusal_as_agent_message() {
 }
 
 #[test]
+fn tool_steps_keep_unreported_results_in_the_estimate_without_inventing_usage() {
+    let store = Arc::new(InMemoryThreadStore::default());
+    let model = ModelRef::new(
+        ProviderId::new("provider").unwrap(),
+        ModelId::new("model").unwrap(),
+    );
+    let (threads, thread_id, turn_id) =
+        started_turn_with_model(ash_protocol::ToolMode::Direct, store.clone(), Some(model));
+    let forecast = |call_id: &str, usage| {
+        Ok(ModelResponse {
+            output: vec![ResponseItem::ToolCall(ToolCall {
+                id: ToolCallId::new(call_id).unwrap(),
+                name: ToolName::new("weather").unwrap(),
+                arguments: json!({"city": "Paris"}),
+            })],
+            usage,
+            billing: None,
+            stop_reason: StopReason::ToolUse,
+        })
+    };
+    let model = Arc::new(ScriptedModel::new([
+        forecast(
+            "forecast-1",
+            Some(ModelUsage {
+                input_tokens: Some(2000),
+                output_tokens: Some(40),
+                ..Default::default()
+            }),
+        ),
+        forecast("forecast-2", None),
+        Ok(text_response("done")),
+    ]));
+    TurnExecutor::new(
+        threads.clone(),
+        model,
+        Arc::new(WeatherTool),
+        Arc::new(SandboxActionPolicyService),
+    )
+    .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+    .unwrap();
+
+    let estimates = store
+        .events()
+        .into_iter()
+        .filter_map(|event| match event.event {
+            ash_protocol::ThreadEvent::ModelInvocationRecorded { record, .. } => {
+                record.input_estimate
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(estimates.len(), 3);
+    assert_eq!(
+        estimates[0].estimator_revision,
+        crate::context::CONTEXT_ESTIMATOR_REVISION
+    );
+    assert_eq!(estimates[1].estimator_revision, "reported-prefix-bytes-v1");
+    // The reported 2040 covers the first call. Add its result, then one unreported call/result pair.
+    assert_eq!(estimates[1].estimated_input_tokens, 2040 + 14);
+    assert_eq!(estimates[2].estimated_input_tokens, 2040 + 14 + 18 + 14);
+    let usage = threads.read_thread(&thread_id).unwrap().usage;
+    assert_eq!(usage.model_invocations, 3);
+    assert_eq!(usage.input_tokens.reported, 2000);
+    assert_eq!(usage.output_tokens.reported, 40);
+}
+
+#[test]
+fn restored_usage_baseline_counts_only_new_input_after_restart() {
+    let store = Arc::new(InMemoryThreadStore::default());
+    let model = ModelRef::new(
+        ProviderId::new("provider").unwrap(),
+        ModelId::new("model").unwrap(),
+    );
+    let (original, thread_id, turn_id) = started_turn_with_model(
+        ash_protocol::ToolMode::Direct,
+        store.clone(),
+        Some(model.clone()),
+    );
+    let response = ModelResponse {
+        usage: Some(ModelUsage {
+            input_tokens: Some(2000),
+            output_tokens: Some(40),
+            ..Default::default()
+        }),
+        ..text_response("answer")
+    };
+    TurnExecutor::without_tools(original, Arc::new(ScriptedModel::new([Ok(response)])))
+        .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+        .unwrap();
+
+    let threads = Arc::new(ThreadController::with_store(store.clone()));
+    threads.recover_thread(&thread_id).unwrap();
+    let turn_id = threads
+        .start_turn(
+            &thread_id,
+            StartTurnRequest {
+                context_policy: Default::default(),
+                advisor: None,
+                kind: ash_protocol::TurnKind::Coding,
+                instructions: crate::test_turn_instructions(),
+                command_id: CommandId::new("after-restart").unwrap(),
+                expected_sequence: SequenceExpectation::Any,
+                model: Some(model),
+                reasoning_effort: None,
+                policy_revision: "test-policy-v1".into(),
+                approval_mode: ash_protocol::ApprovalMode::Manual,
+                tool_mode: ash_protocol::ToolMode::Direct,
+                tool_profile: None,
+                activated_skills: Vec::new(),
+                input: vec![UserInput::Text {
+                    text: "next".into(),
+                }],
+            },
+        )
+        .unwrap()
+        .turn_id;
+    TurnExecutor::without_tools(
+        threads.clone(),
+        Arc::new(ScriptedModel::new([Ok(text_response("done"))])),
+    )
+    .execute(&thread_id, &turn_id, &CancellationSource::new().token())
+    .unwrap();
+    let estimate = store
+        .events()
+        .into_iter()
+        .rev()
+        .find_map(|event| match event.event {
+            ash_protocol::ThreadEvent::ModelInvocationRecorded { record, .. } => {
+                record.input_estimate
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(estimate.estimator_revision, "reported-prefix-bytes-v1");
+    assert_eq!(estimate.estimated_input_tokens, 2040 + 7);
+    let usage = threads.read_thread(&thread_id).unwrap().usage;
+    assert_eq!(usage.model_invocations, 2);
+    assert_eq!(usage.input_tokens.reported, 2000);
+    assert!(!usage.input_tokens.complete);
+}
+
+#[test]
 fn model_usage_and_goal_projection_are_identical_after_recovery() {
     let store = Arc::new(InMemoryThreadStore::default());
     let original = Arc::new(ThreadController::with_store(store.clone()));
@@ -4507,6 +4649,14 @@ fn started_turn_with_store(
     tool_mode: ash_protocol::ToolMode,
     store: Arc<InMemoryThreadStore>,
 ) -> (Arc<ThreadController>, ThreadId, TurnId) {
+    started_turn_with_model(tool_mode, store, None)
+}
+
+fn started_turn_with_model(
+    tool_mode: ash_protocol::ToolMode,
+    store: Arc<InMemoryThreadStore>,
+    model: Option<ModelRef>,
+) -> (Arc<ThreadController>, ThreadId, TurnId) {
     let threads = Arc::new(ThreadController::with_store(store));
     let thread_id = ThreadId::new("thread").unwrap();
     threads
@@ -4530,7 +4680,7 @@ fn started_turn_with_store(
                 instructions: crate::test_turn_instructions(),
                 command_id: CommandId::new("start").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
-                model: None,
+                model,
                 reasoning_effort: None,
                 policy_revision: "test-policy-v1".into(),
                 approval_mode: ash_protocol::ApprovalMode::Manual,

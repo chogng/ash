@@ -361,40 +361,14 @@ async fn start_plan_catalog_contains_only_models_granted_by_the_current_balance(
     );
 }
 
-struct StartPlanTokenizer {
-    requests: Mutex<Vec<ModelRequest>>,
-}
-
-impl LocalTokenizerService for StartPlanTokenizer {
-    fn supports(&self, model: &ModelRef) -> bool {
-        model.provider.as_str() == "bigmodel"
-    }
-
-    fn count_input_tokens(
-        &self,
-        _: &ModelRef,
-        request: &ModelRequest,
-    ) -> Result<LocalTokenizationOutcome, LocalTokenizerError> {
-        self.requests.lock().unwrap().push(request.clone());
-        Ok(LocalTokenizationOutcome::Count(LocalTokenCount::new(
-            400,
-            "start-plan-tokenizer",
-        )?))
-    }
-}
-
 #[test]
-fn start_plan_local_input_accounting_includes_the_required_prelude() {
+fn start_plan_does_not_send_a_preflight() {
     let transport = Arc::new(StartPlanTransport {
         requests: Mutex::new(vec![]),
         verification_required: false,
         expired: false,
     });
-    let tokenizer = Arc::new(StartPlanTokenizer {
-        requests: Mutex::new(vec![]),
-    });
-    let runtime = runtime(transport.clone(), GlmProvider::BigModelStartPlan)
-        .with_local_tokenizers(tokenizer.clone());
+    let runtime = runtime(transport.clone(), GlmProvider::BigModelStartPlan);
     let model = runtime
         .build_model(
             &provider_config("bigmodel-start-plan"),
@@ -403,19 +377,14 @@ fn start_plan_local_input_accounting_includes_the_required_prelude() {
         .unwrap();
     let mut request = ModelRequest::text("hello");
     request.instructions = Some("You are Ash.".into());
-    let ContextTokenMeasurementOutcome::Measured(measurement) =
-        model.measure_input(&request).unwrap()
-    else {
-        panic!("expected local count");
-    };
-    assert_eq!(measurement.measured_input().get(), 400);
-    let requests = tokenizer.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    let instructions = requests[0].instructions.as_deref().unwrap();
-    assert!(instructions.starts_with("You are ZCode, an interactive coding agent"));
-    assert!(instructions.contains("# Harness"));
-    assert!(instructions.ends_with("You are Ash."));
-    assert_eq!(requests[0].input, request.input);
+    assert_eq!(
+        model.input_token_measurement_capability(),
+        ContextTokenMeasurementCapability::Unavailable
+    );
+    assert_eq!(
+        model.measure_input(&request).unwrap(),
+        ContextTokenMeasurementOutcome::Unavailable
+    );
     assert!(transport.requests.lock().unwrap().is_empty());
     assert_eq!(request.instructions.as_deref(), Some("You are Ash."));
 }

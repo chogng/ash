@@ -31,22 +31,21 @@ config resolver。本 crate 仍只拥有模型 API 选择、credential materiali
 
 ## 公共契约
 
-| Symbol                                                                               | 职责                                                      | 生命周期                                                                                           |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `ModelProvider`                                                                      | `ModelRuntimeRequest → ModelInvoker` port                 | composition/invocation safe point                                                                  |
-| `ModelProviderRuntime`                                                               | built-in concrete resolver                                | 持有 config registry、shared `ModelsManager`、lazy operation client 和可选 local tokenizer service |
-| `ModelRuntimeRequest`                                                                | exact `ModelRef + ModelProviderConfig` 与可选有效 `Model` | immutable selection request                                                                        |
-| `ModelInvoker`                                                                       | canonical `ModelRequest → ModelResponse`                  | one immutable provider/model snapshot                                                              |
-| `ModelInvoker::image_input_policy`                                                   | 按已解析的模型能力提供图片尺寸与 patch 限制               | 与请求计量和调用使用同一实例                                                                       |
-| `ModelInvoker::{input_token_measurement_capability,measure_input_with_cancellation}` | frozen request 的 tokenizer/preflight port                | 与 invocation 相同 immutable snapshot                                                              |
-| re-exported `LocalTokenizerBinding` / `LocalTokenizerRegistry`                       | 宿主安装资产后的通用本地 tokenizer 接口                   | composition safe point 构建后注入 runtime                                                          |
-| `EmbeddingInvoker`                                                                   | ordered text batch → finite equal-dimension vectors       | one immutable embedding model snapshot                                                             |
-| `RerankInvoker`                                                                      | query + ordered documents → ordered finite scores         | one immutable rerank model snapshot                                                                |
-| `SemanticModelProvider`                                                              | exact model/config → embedding 或 rerank invoker          | provider transport/credential boundary                                                             |
-| `Provider`                                                                           | normalized provider runtime                               | definition、config、private adapter、client                                                        |
-| `UnavailableModel`                                                                   | explicit failing invoker                                  | host 无法配置 model 时 fail closed                                                                 |
-| `EchoModel`                                                                          | deterministic test/local fixture                          | 不是 production model                                                                              |
-| `ModelProviderError`                                                                 | config/model/API/credential/unavailable error             | 保留 failure domain                                                                                |
+| Symbol                                                                               | 职责                                                      | 生命周期                                                             |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------------- |
+| `ModelProvider`                                                                      | `ModelRuntimeRequest → ModelInvoker` port                 | composition/invocation safe point                                    |
+| `ModelProviderRuntime`                                                               | built-in concrete resolver                                | 持有 config registry、shared `ModelsManager`和 lazy operation client |
+| `ModelRuntimeRequest`                                                                | exact `ModelRef + ModelProviderConfig` 与可选有效 `Model` | immutable selection request                                          |
+| `ModelInvoker`                                                                       | canonical `ModelRequest → ModelResponse`                  | one immutable provider/model snapshot                                |
+| `ModelInvoker::image_input_policy`                                                   | 按已解析的模型能力提供图片尺寸与 patch 限制               | 与请求计量和调用使用同一实例                                         |
+| `ModelInvoker::{input_token_measurement_capability,measure_input_with_cancellation}` | frozen request 的 remote preflight port                   | 与 invocation 相同 immutable snapshot                                |
+| `EmbeddingInvoker`                                                                   | ordered text batch → finite equal-dimension vectors       | one immutable embedding model snapshot                               |
+| `RerankInvoker`                                                                      | query + ordered documents → ordered finite scores         | one immutable rerank model snapshot                                  |
+| `SemanticModelProvider`                                                              | exact model/config → embedding 或 rerank invoker          | provider transport/credential boundary                               |
+| `Provider`                                                                           | normalized provider runtime                               | definition、config、private adapter、client                          |
+| `UnavailableModel`                                                                   | explicit failing invoker                                  | host 无法配置 model 时 fail closed                                   |
+| `EchoModel`                                                                          | deterministic test/local fixture                          | 不是 production model                                                |
+| `ModelProviderError`                                                                 | config/model/API/credential/unavailable error             | 保留 failure domain                                                  |
 
 App Server 在接受每轮执行时，用同一目录快照计算预算并绑定有效模型资料。配置和目录更新影响后续执行，不原地修改已经运行的 `RegisteredModelInvoker`；账号就绪状态在每次调用前重新检查。
 
@@ -77,7 +76,6 @@ Ultra 调整模型请求，由当前任务命令指导委托。[Swarm 的执行�
 | `Provider::instantiate`                            | crate-private          | enforce definition/config ID equality，materialize adapter          | 不读取 mutable config/credential store               |
 | `providers::instantiate`                           | crate-private function | exhaustive `ProviderAdapter` enum dispatch                          | provider selection 唯一 switch                       |
 | `ProviderAdapter`                                  | crate-private trait    | endpoint、模型名映射、固定 Header、图片输入限制与 token measurement | 不拥有生成请求执行或响应解析                         |
-| `LocalInputTokenCounter`                           | crate-private struct   | 官方预检不可用时把整份请求交给本地计数服务                          | 不下载资产、不按 provider 猜 tokenizer revision      |
 | `api_endpoint`                                     | private function       | `ApiProfile → ash_api::ApiEndpoint`                                 | 按 profile，不按 provider name 猜                    |
 | provider `*Adapter::new`                           | crate-private          | endpoint 与供应商专属计数配置                                       | one immutable runtime snapshot                       |
 | `Provider::resolve_model`                          | private method         | 委托 shared manager 的 static typed resolution                      | 不复制 catalog policy 或做远端请求                   |
@@ -113,9 +111,7 @@ RegisteredModelInvoker::{invoke_with_cancellation, stream_with_cancellation}
 默认 `max_output_tokens` 与最终 invocation 一致；adapter 再把 canonical input 编成 count endpoint
 接受的 wire shape。`ProviderInputTokenCounter` 只 materialize config 已声明且 model policy 允许的
 profile/target，adapter 不按 model ID 或 URL 猜能力。OpenAI Responses 声明 remote/exact；Anthropic、
-Google、Kimi 与 Z.AI 声明 remote/estimated。`Provider` 统一执行“官方预检 → 本地整请求计数 →
-unavailable”的优先级；因此任何 provider 只要注入精确 `ModelRef` binding 都能使用 local/estimated，
-不再由各 adapter 复制本地选择逻辑。
+Google、Kimi、Meta 与 Z.AI 声明 remote/estimated。未声明计量能力的连接返回 `Unavailable`。
 
 `Provider::complete` 再次通过同一个 manager resolve model，因此 direct Provider callers 与 bound
 invoker 使用相同 catalog policy。App Server 通过 `ModelProviderRuntime::models_manager()` 获得同一
@@ -201,10 +197,7 @@ credential binding 属于各自的后续适配工作。静态 invocation resolut
 caller-owned cancellation。所有 estimated endpoint 使用额外 1%/至少 32 tokens 的保守记账余量；这
 只是 Ash 的预算策略，不是 provider 承诺的硬上界。Google 对不能无损映射到 native request 的远程
 图片返回 unavailable；Kimi 当前带 tools/reasoning 的请求返回 unavailable；Z.AI 当前带 Tool
-Call/Result 历史的请求返回 unavailable。DeepSeek 的本地 tokenizer adapter 已实现，
-使用 2%/至少 64 tokens 的保守余量；宿主通过 `ModelProviderRuntime::with_local_tokenizers` 注入已经
-验证的 registry 或 manager。App Server 注入带磁盘缓存和内存 LRU 的 manager；模型资产需由宿主提供固定清单。官方预检或本地计数的非取消
-错误不会中止真实模型调用，而是继续降级到下一计量来源。
+Call/Result 历史的请求返回 unavailable。预检失败时 Core 继续使用当前估算，取消请求仍会中止。
 
 完整结果与增量调用共用 `Provider::execute_with_cancellation`，caller token 经 `ash-api` 传给
 `OperationClient`。取消是独立的

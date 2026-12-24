@@ -9,62 +9,15 @@ use ash_context_engine::ContextTokenCount;
 use ash_context_engine::ContextTokenMeasurement;
 use ash_context_engine::ContextTokenMeasurementOutcome;
 use ash_context_engine::ContextTokenMeasurementSource;
-use ash_model_tokenizer::LocalTokenCount;
-use ash_model_tokenizer::LocalTokenizationOutcome;
-use ash_model_tokenizer::LocalTokenizerService;
-use ash_protocol::ModelRef;
 use model_provider_info::InputTokenCountModelPolicy;
 use model_provider_info::InputTokenCountProfile;
 use model_provider_info::ModelId;
 use model_provider_info::NormalizedModelProviderConfig;
-use model_provider_info::ProviderId;
-use std::sync::Arc;
 
 pub(crate) struct ProviderInputTokenCounter {
     endpoint: InputTokenCountEndpoint,
     base_url: String,
     models: InputTokenCountModelPolicy,
-}
-
-#[derive(Clone)]
-pub(crate) struct LocalInputTokenCounter {
-    provider: ProviderId,
-    tokenizers: Arc<dyn LocalTokenizerService>,
-}
-
-impl LocalInputTokenCounter {
-    pub(crate) fn new(provider: ProviderId, tokenizers: Arc<dyn LocalTokenizerService>) -> Self {
-        Self {
-            provider,
-            tokenizers,
-        }
-    }
-
-    pub(crate) fn supports(&self, model: &str) -> bool {
-        model_ref(&self.provider, model).is_some_and(|model| self.tokenizers.supports(&model))
-    }
-
-    pub(crate) fn count(
-        &self,
-        model: &str,
-        request: &ModelRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-        check_cancellation(cancellation)?;
-        let Some(model) = model_ref(&self.provider, model) else {
-            return Ok(ContextTokenMeasurementOutcome::Unavailable);
-        };
-        let outcome = self.tokenizers.count_input_tokens(&model, request)?;
-        check_cancellation(cancellation)?;
-        match outcome {
-            LocalTokenizationOutcome::UnsupportedRequest
-            | LocalTokenizationOutcome::Preparing
-            | LocalTokenizationOutcome::Unavailable => {
-                Ok(ContextTokenMeasurementOutcome::Unavailable)
-            }
-            LocalTokenizationOutcome::Count(count) => estimated_local_measurement(count),
-        }
-    }
 }
 
 impl ProviderInputTokenCounter {
@@ -135,29 +88,4 @@ pub(crate) fn estimated_provider_measurement(
     let measurement = ContextTokenMeasurement::estimated(expected, conservative_input, source)
         .expect("the provider uncertainty policy cannot lower the reported count");
     Ok(ContextTokenMeasurementOutcome::Measured(measurement))
-}
-
-fn estimated_local_measurement(
-    count: LocalTokenCount,
-) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
-    let expected = ContextTokenCount::new(count.tokens());
-    let uncertainty = ContextTokenCount::new(count.tokens().div_ceil(50).max(64));
-    let conservative_input = expected.saturating_add(uncertainty);
-    let source = ContextTokenMeasurementSource::local_tokenizer(count.source_revision())
-        .expect("validated local tokenizer revisions are non-empty");
-    let measurement = ContextTokenMeasurement::estimated(expected, conservative_input, source)
-        .expect("the local tokenizer uncertainty policy cannot lower the reported count");
-    Ok(ContextTokenMeasurementOutcome::Measured(measurement))
-}
-
-fn model_ref(provider: &ProviderId, model: &str) -> Option<ModelRef> {
-    ModelId::new(model)
-        .ok()
-        .map(|model| ModelRef::new(provider.clone(), model))
-}
-
-fn check_cancellation(cancellation: &CancellationToken) -> Result<(), ModelProviderError> {
-    cancellation
-        .check()
-        .map_err(|signal| ModelProviderError::Cancelled(signal.reason().to_string()))
 }

@@ -3,10 +3,8 @@
 > 状态：核心纵向切片已实现。`ContextInput`、纯规划器、`ContextPlan`、每个已加载 Thread 的
 > `ContextManager`、持久化 checkpoint、预算压缩、供应商溢出恢复和 `ContextAssembler` 已接入
 > `TurnExecutor`。Skill 正文通过通用 `TurnInputContributor` 在 invocation safe point 注入；
-> 通用预算、精准/估算计量结果和边界判定已拆入 `ash-context-engine`；OpenAI exact，以及
-> Anthropic、Google、Kimi、Z.AI estimated remote preflight 已接入，DeepSeek local
-> tokenizer adapter 已接入；provider usage 会按冻结模型和估算 revision 校准未来 Core-managed
-> capacity；产品接入的未知窗口必须配置后才能执行。本地 tokenizer 的固定资产目录、reference baseline、跨 Thread seed 与自动 Skill 选择仍是扩展点。
+> `ash-context-engine` 提供通用预算和边界判定。Core 根据已提交响应的 usage 增量估算后续输入，
+> 接近压力线时按连接能力调用远程预检。产品接入的未知窗口必须配置后才能执行。
 >
 > Core 总体边界：[`core.md`](core.md)
 > Canonical Thread/Turn/Item contract：[`protocol.md`](protocol.md)
@@ -269,7 +267,7 @@ ContextManager/Planner 完成。
 ### 5.4 通用预算引擎
 
 [`ash-context-engine`](../crates/context-engine/README.md) 只拥有模型无关的预算数学和 token 计量
-结果：它区分普通请求的压缩压力线与模型硬窗口，接受精准 preflight/本地 tokenizer 结果或带保守
+结果：它区分普通请求的压缩压力线与模型硬窗口，接受精确的远程预检结果或带保守
 记账余量的估算，并返回 `Fits`、`NeedsCompaction` 或 `ExceedsContextWindow`。
 
 它不读取 Thread、不选择历史、不执行 provider 请求，也不消费响应 usage。Core planner 使用它解析
@@ -378,12 +376,11 @@ URL，canonical attachment reference 继续作为 durable authority。
 - Tool/Agent continuation minimum；
 - safety margin；
 - compaction threshold；
-- tokenizer/estimate revision。
+- estimator revision。
 
 预算计量与响应 usage 是两类事实：前者在调用前判断候选请求能否发送，后者在调用完成后记录实际
-消耗。精准计量可来自匹配模型的本地 tokenizer 或 provider preflight；provider preflight 本身不
-等于精准，准确度必须由 provider 契约独立声明。估算的 measured value 用于诊断，预算边界使用带
-策略余量的 accounted value；该余量不冒充 provider 承诺的数学硬上界。
+消耗。provider 契约决定预检准确度。估算的 measured value 用于诊断，预算边界使用带策略余量的
+accounted value。
 
 不得使用一个含义不明的 `max_tokens: Option<u32>` 同时表达 context window、output limit 和缺省。
 这些值使用独立 newtype/enum。
@@ -432,18 +429,22 @@ Core-managed plan 会把同一份 `reserved_output` 写入该次不可变 `Model
 已知窗口可以来自内置 `ModelInfo`，也可以由 `ModelProviderConfig.model_context` 按模型 ID 配置；
 App Server 统一读取静态规格和当前连接的缓存目录，冻结每轮预算；窗口未知时返回具体的
 `ModelConfiguration`，不调用模型。通用引擎的 `ProviderManaged` 仍供显式委托预算的嵌入方使用，
-产品配置路径不产生该状态。预算解析、精准/估算计量结果和统一边界判定由 `ash-context-engine` 提供；生产 planner 首轮仍使用带 revision 的
-确定性 byte estimate。最终 canonical request 会按“官方 preflight → 匹配模型的本地整请求计数 →
-Core 保守估算”降级：OpenAI Responses 为 exact；Anthropic、Google native `countTokens`、Kimi
-estimate 与 Z.AI tokenizer 为 estimated remote；本地 `hf-chat-template + tokenizers` 结果为
-estimated。只有 provider definition 明确声明且 model policy 允许的 binding 才会触发远程计量。
+产品配置路径不产生该状态。
 
-有冻结 `ModelRef` 的普通调用和模型驱动 compaction 会把调用前 input estimate、estimator revision
-与 calibration revision 附在同一 durable `ModelUsageRecorded` 上。reducer 仍先按原始 provider
-usage 维护 Thread/Turn 聚合，再按 Thread 内的模型与 estimator revision 重建低估比例：更大的低估
-立即收紧未来容量，较小误差按非对称 EMA 渐进衰减；缺失 provider input usage 时不生成样本。
-校准只减少后续 Core-managed budget，不能放大配置容量，不能改变历史 usage 或 checkpoint；
-`ProviderManaged` 没有本地可信容量，因此即使存在样本也保持原语义。
+Core 将最近一次被接受、具有完整输入和输出 usage 的响应边界写入 `ModelResponseEvaluated`，
+与该响应生成的消息一起提交。重启后，Thread 回放恢复估算版本、前缀摘要、覆盖项数、已报告总量和临时内容估算值。
+前缀摘要不含原文。失败、被替代或缺少完整 usage 的响应不会覆盖上次有效边界。
+模型、思考档位、工具、必需指令、checkpoint 与模型可见历史前缀一致时，Core 以
+`input_tokens + output_tokens` 为基数，按字节和内容类型估算后续新增项。环境、提示、可选指令和
+检索材料按本次实际选择调整。缓存与思考明细已包含在总量内。缺少 usage 的响应留在未计量部分。
+旧历史没有边界、估算版本变化或前缀不匹配时，Core 对完整输入做确定性估算。
+
+支持[远程预检](model-provider.md#52-输入-token-计量矩阵)的连接在距压力线不足 10%（至少 4096 tokens）、
+压缩后或计量触发重新规划时复核最终请求。预检不可用时沿用当前估算，取消会中止请求。
+
+冻结模型的调用将输入估算和版本写入 `ModelInvocationRecorded`，与 provider 实际 usage 分开保存。
+reducer 按 Thread、模型和估算版本重建校准值。完整输入估算可根据历史低估比例收紧预算，
+增量估算不对已计量部分重复校准。估算不会补入用量、成本或目标消耗。
 
 ## 8. 压缩
 
@@ -690,8 +691,8 @@ TurnExecutor
 | 供应商上下文溢出恢复                             | ✅ 已实现 | 只压缩 terminal 旧历史；checkpoint 与 Turn 恢复标记原子提交；最多重试一次                                                           |
 | 已知模型窗口的生产启用                           | ✅ 已实现 | 内置规格、缓存发现或 `model_context` 提供容量；未知窗口阻止调用并提示配置                                                           |
 | 通用预算与精准/估算计量契约                      | ✅ 已实现 | `ash-context-engine` 统一压力线、硬窗口和保守记账判定                                                                               |
-| provider input-token preflight                   | 部分具备  | OpenAI exact；Anthropic、Google、Kimi、Z.AI estimated；官方接口失败时降级到本地或 Core 估算                                         |
-| 请求级本地 token 计数                            | 部分具备  | HF 公共模型按需发现/下载/缓存；其他 provider 需固定资产清单；多模态 processor 尚未接入                                              |
+| provider input-token preflight                   | 部分具备  | 连接按声明执行远程预检，失败时沿用 Core 估算                                                                                        |
+| 增量输入估算                                     | ✅ 已实现 | 基于最近一次完整 usage 与其后的新增内容，前缀失效时按完整输入估算                                                                   |
 | provider usage 校准                              | ✅ 已实现 | estimate 与 usage 仍是独立 durable 字段；按 Thread、冻结模型和 estimator revision 重建只影响未来 Core-managed capacity 的非对称 EMA |
 | provider prompt cache intent                     | ✅ 已实现 | Session 级 key + 请求内前缀断点；fork 继承检查点和历史前缀，cache miss 不影响正确性                                                 |
 | cache/reference baseline                         | 推迟      | 只有性能证据证明重复组装是瓶颈后才增加                                                                                              |

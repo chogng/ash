@@ -5,10 +5,6 @@ use crate::context::ContextPreparation;
 use crate::context::ContextPreparationError;
 
 /// Coordinates context preparation for one loaded Thread without owning canonical history.
-///
-/// The first implementation intentionally holds no plan cache, reference baseline, or token
-/// estimate. Dropping it and preparing again from the same durable facts must produce an
-/// equivalent plan.
 #[derive(Default)]
 pub(crate) struct ContextManager {
     observed_thread_sequence: u64,
@@ -20,7 +16,7 @@ impl ContextManager {
         input: &ContextInput,
     ) -> Result<ContextPreparation, ContextPreparationError> {
         self.validate_sequence(input)?;
-        let preparation = ContextPlanner::prepare(input)?;
+        let preparation = ContextPlanner::prepare_with_baseline(input, input.baseline.as_ref())?;
         self.observed_thread_sequence = input.source_thread_sequence();
         Ok(preparation)
     }

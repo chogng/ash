@@ -41,8 +41,6 @@ use ash_http_client::UreqHttpClient;
 use ash_kimi::KimiCli;
 use ash_kimi::KimiDesktop;
 use ash_kimi::KimiOAuth;
-use ash_model_tokenizer::LocalTokenizerRegistry;
-use ash_model_tokenizer::LocalTokenizerService;
 use ash_models_manager::ModelRequirements;
 use ash_models_manager::ModelsManager;
 use ash_models_manager::ModelsManagerError;
@@ -386,7 +384,6 @@ pub struct Provider {
     account_identity: Option<String>,
     remote_measurement: RemoteMeasurement,
     client: Arc<dyn OperationClient>,
-    local_counter: providers::measurement::LocalInputTokenCounter,
     diagnostics: Option<Arc<dyn ResponseDiagnosticSink>>,
 }
 
@@ -396,7 +393,6 @@ impl Provider {
         config: NormalizedModelProviderConfig,
         models: ModelsManager,
         client: Arc<dyn OperationClient>,
-        local_tokenizers: Arc<dyn LocalTokenizerService>,
         connection: ProviderConnection,
     ) -> Result<Self, ModelProviderError> {
         if definition.id != config.provider {
@@ -466,10 +462,6 @@ impl Provider {
                 (ProviderTarget::ChatGpt(auth), RemoteMeasurement::Disabled)
             }
         };
-        let local_counter = providers::measurement::LocalInputTokenCounter::new(
-            config.provider.clone(),
-            local_tokenizers,
-        );
         Ok(Self {
             definition,
             config,
@@ -479,7 +471,6 @@ impl Provider {
             target,
             remote_measurement,
             client,
-            local_counter,
             diagnostics: None,
         })
     }
@@ -875,18 +866,11 @@ impl Provider {
         &self,
         model: &Model,
     ) -> ContextTokenMeasurementCapability {
-        let provider = if !matches!(self.remote_measurement, RemoteMeasurement::Disabled) {
-            self.adapter
-                .input_token_measurement_capability(model.id.as_str())
-        } else {
-            ContextTokenMeasurementCapability::Unavailable
-        };
-        if provider != ContextTokenMeasurementCapability::Unavailable {
-            provider
-        } else if self.local_counter.supports(model.id.as_str()) {
-            ContextTokenMeasurementCapability::Local
-        } else {
-            ContextTokenMeasurementCapability::Unavailable
+        match self.remote_measurement {
+            RemoteMeasurement::Disabled => ContextTokenMeasurementCapability::Unavailable,
+            RemoteMeasurement::Enabled(_) | RemoteMeasurement::Authenticated(_) => self
+                .adapter
+                .input_token_measurement_capability(model.id.as_str()),
         }
     }
 
@@ -908,54 +892,34 @@ impl Provider {
     ) -> Result<ContextTokenMeasurementOutcome, ModelProviderError> {
         self.ensure_account()?;
         let request = self.prepare_request(model, request)?;
-        let request = if self.is_start_plan() {
-            std::borrow::Cow::Owned(providers::start_plan::measurement_request(&request))
-        } else {
-            std::borrow::Cow::Borrowed(&request)
-        };
+        check_cancellation(cancellation)?;
         let target = match &self.remote_measurement {
-            RemoteMeasurement::Enabled(target) => Some(target.clone()),
+            RemoteMeasurement::Enabled(target) => target.clone(),
             RemoteMeasurement::Authenticated(auth) => {
                 let target = ResolvedProviderTarget::Glm(
                     auth.input_token_count_target()
                         .map_err(|error| ModelProviderError::Credential(error.to_string()))?,
                 );
                 target.ensure_account(&self.account_identity)?;
-                Some(target.into_api_target())
+                target.into_api_target()
             }
-            RemoteMeasurement::Disabled => None,
+            RemoteMeasurement::Disabled => return Ok(ContextTokenMeasurementOutcome::Unavailable),
         };
-        let provider = if let Some(target) = target {
-            let diagnostic = DiagnosticClient::new(
-                self.client.clone(),
-                self.diagnostics.clone(),
-                ResponseOperation::InputTokenCount,
-            );
-            let result = self.adapter.measure_input(
-                &target,
-                self.upstream_model(model),
-                &request,
-                &diagnostic,
-                cancellation,
-            );
-            diagnostic.finish(&result);
-            result
-        } else {
-            Ok(ContextTokenMeasurementOutcome::Unavailable)
-        };
-        match provider {
-            Ok(ContextTokenMeasurementOutcome::Measured(measurement)) => {
-                return Ok(ContextTokenMeasurementOutcome::Measured(measurement));
-            }
-            Err(ModelProviderError::Cancelled(message)) => {
-                return Err(ModelProviderError::Cancelled(message));
-            }
-            Ok(ContextTokenMeasurementOutcome::Unavailable) | Err(_) => {}
-        }
-        match self
-            .local_counter
-            .count(model.id.as_str(), &request, cancellation)
-        {
+        let diagnostic = DiagnosticClient::new(
+            self.client.clone(),
+            self.diagnostics.clone(),
+            ResponseOperation::InputTokenCount,
+        );
+        let result = self.adapter.measure_input(
+            &target,
+            self.upstream_model(model),
+            &request,
+            &diagnostic,
+            cancellation,
+        );
+        diagnostic.finish(&result);
+        check_cancellation(cancellation)?;
+        match result {
             Ok(outcome) => Ok(outcome),
             Err(ModelProviderError::Cancelled(message)) => {
                 Err(ModelProviderError::Cancelled(message))
@@ -1016,7 +980,6 @@ pub struct ModelProviderRuntime {
     models: ModelsManager,
     client: Arc<dyn OperationClient>,
     credentials: Option<ProviderCredentialService>,
-    local_tokenizers: Arc<dyn LocalTokenizerService>,
     chatgpt_oauth: Option<Arc<ChatGptOAuth>>,
     chatgpt_plan: Option<Arc<ChatGptPlanOAuth>>,
     kimi_oauth: Option<Arc<KimiOAuth>>,
@@ -1244,7 +1207,6 @@ impl ModelProviderRuntime {
             models,
             client,
             credentials: None,
-            local_tokenizers: Arc::new(LocalTokenizerRegistry::new()),
             chatgpt_oauth: None,
             chatgpt_plan: None,
             kimi_oauth: None,
@@ -1276,7 +1238,6 @@ impl ModelProviderRuntime {
             models,
             client,
             credentials: Some(credentials),
-            local_tokenizers: Arc::new(LocalTokenizerRegistry::new()),
             chatgpt_oauth: None,
             chatgpt_plan: None,
             kimi_oauth: None,
@@ -1286,18 +1247,6 @@ impl ModelProviderRuntime {
             glm_accounts: BTreeMap::new(),
             diagnostics: None,
         }
-    }
-
-    /// Installs the read-only local tokenizer service used by provider/model adapters.
-    ///
-    /// The host must finish loading and validating model bindings before composition. Existing
-    /// model invokers remain immutable and retain the service snapshot they were created with.
-    pub fn with_local_tokenizers(
-        mut self,
-        local_tokenizers: Arc<dyn LocalTokenizerService>,
-    ) -> Self {
-        self.local_tokenizers = local_tokenizers;
-        self
     }
 
     pub fn with_catalog_cache(mut self, directory: PathBuf) -> Self {
@@ -1814,7 +1763,6 @@ impl ModelProviderRuntime {
             normalized,
             self.models.clone(),
             self.client.clone(),
-            self.local_tokenizers.clone(),
             connection,
         )?;
         provider.diagnostics = self.diagnostics.clone();
@@ -2085,7 +2033,7 @@ pub trait ModelInvoker: Send + Sync {
 
     /// Measures input tokens within one caller-owned cancellation scope.
     ///
-    /// Implementations that declare a local or remote capability must override this method and
+    /// Implementations that declare a remote capability must override this method and
     /// measure the same canonical request snapshot that will be passed to invocation.
     fn measure_input_with_cancellation(
         &self,

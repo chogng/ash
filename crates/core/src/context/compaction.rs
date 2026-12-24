@@ -70,13 +70,10 @@ impl ContextCompactionRequest {
             reference_history: plan.reference_history.clone(),
             input_limit: match &plan.budget {
                 super::ContextBudgetReport::ProviderManaged { .. } => None,
-                super::ContextBudgetReport::CoreManaged {
-                    context_window,
-                    safety_margin,
-                    ..
-                } => Some(
-                    context_window
-                        .saturating_sub(*safety_margin)
+                super::ContextBudgetReport::CoreManaged { limits, .. } => Some(
+                    limits
+                        .context_window()
+                        .saturating_sub(limits.safety_margin())
                         .saturating_sub(plan.target_tokens),
                 ),
             },

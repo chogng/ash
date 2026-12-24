@@ -39,12 +39,12 @@
 因此，“只需约 10 Token”不能作为通用上限。短片段通常是几十个文本 Token，精度、时区和参照信息都会改变大小；实际输入计费仍以指定模型的 usage 为准。
 
 - [固定文本、token ID 与计数](time-context-tokens-2026-09-13.json)
-- [可复现计数脚本](../../model-tokenizer/benchmarks/time_context.py)
+- [可复现计数脚本](time_context.py)
 
 ```sh
 python3.12 -m venv .build/time-context-python
 .build/time-context-python/bin/python -m pip install tiktoken==0.12.0
-.build/time-context-python/bin/python crates/model-tokenizer/benchmarks/time_context.py \
+.build/time-context-python/bin/python crates/docs/benchmarks/time_context.py \
   --output crates/docs/benchmarks/time-context-tokens-2026-09-13.json
 ```
 

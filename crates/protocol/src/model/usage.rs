@@ -132,3 +132,14 @@ pub struct ModelUsageGroup {
     pub model: Option<crate::ModelId>,
     pub usage: ModelUsageSummary,
 }
+
+/// A committed response's measured prefix. No message or tool bodies are stored here.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelContextBaseline {
+    pub revision: String,
+    pub prefix_digest: String,
+    pub covered_items: u32,
+    pub reported_tokens: u32,
+    pub transient_tokens: u32,
+}

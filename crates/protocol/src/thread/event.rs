@@ -381,6 +381,9 @@ pub enum ThreadEvent {
         turn_id: TurnId,
         source_thread_sequence: u64,
         decision: crate::TurnLoopDecision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        baseline: Option<crate::ModelContextBaseline>,
     },
     TurnFailed {
         thread_id: ThreadId,

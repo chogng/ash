@@ -55,6 +55,7 @@ pub(crate) use plan::ContextPreparationError;
 pub(crate) use plan::OmittedInstruction;
 pub(crate) use planner::CONTEXT_ESTIMATOR_REVISION;
 pub(crate) use planner::ContextPlanner;
+pub(crate) use planner::UsageBaseline;
 
 #[cfg(test)]
 #[path = "context/benchmarks.rs"]

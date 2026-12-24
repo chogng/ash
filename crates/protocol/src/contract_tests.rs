@@ -63,6 +63,7 @@ fn loop_decision_event_preserves_generation_facts_separately_from_the_action() {
         thread_id: ThreadId::new("thread").unwrap(),
         turn_id: TurnId::new("turn").unwrap(),
         source_thread_sequence: 7,
+        baseline: None,
         decision: TurnLoopDecision {
             action: TurnLoopAction::ExecuteTools,
             reason: TurnLoopReason::ToolRequests,

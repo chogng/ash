@@ -180,6 +180,7 @@ pub use model::ModelCapabilities;
 pub use model::ModelCatalogFreshness;
 pub use model::ModelConnectionId;
 pub use model::ModelContextAllocation;
+pub use model::ModelContextBaseline;
 pub use model::ModelContextCategory;
 pub use model::ModelContextCategoryUsage;
 pub use model::ModelContextInspection;

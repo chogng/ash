@@ -10,13 +10,20 @@ pub struct ContextBudgetPlanner;
 impl ContextBudgetPlanner {
     /// Compares a precise or conservative input measurement with both context boundaries.
     ///
-    /// Callers should pass the best available pre-invocation measurement: an exact local tokenizer
-    /// or provider preflight result when supported, otherwise a conservative accounted estimate.
+    /// Callers pass a provider preflight result or a conservative estimate of the full request.
     pub fn assess(
         budget: ContextBudget,
         measurement: ContextTokenMeasurement,
     ) -> Result<ContextBudgetAssessment, ContextBudgetError> {
-        let decision = match budget.resolve()? {
+        Ok(Self::assess_resolved(budget.resolve()?, measurement))
+    }
+
+    /// Uses the same validated limits that selected the request, including any budget adjustments.
+    pub fn assess_resolved(
+        budget: ResolvedContextBudget,
+        measurement: ContextTokenMeasurement,
+    ) -> ContextBudgetAssessment {
+        let decision = match budget {
             ResolvedContextBudget::ProviderManaged => ContextBudgetDecision::ProviderManaged,
             ResolvedContextBudget::CoreManaged(limits) => {
                 let accounted_input = measurement.accounted_input();
@@ -46,10 +53,10 @@ impl ContextBudgetPlanner {
                 }
             }
         };
-        Ok(ContextBudgetAssessment {
+        ContextBudgetAssessment {
             measurement,
             decision,
-        })
+        }
     }
 }
 

@@ -110,6 +110,7 @@ pub struct ThreadSnapshot {
     /// The Turn that crossed a Goal budget. This is derived from the event log and lets the
     /// remainder of that in-flight Turn be accounted without charging later Turns.
     pub(crate) goal_budget_limited_turn_id: Option<TurnId>,
+    pub(crate) usage_baseline: Option<crate::context::UsageBaseline>,
     pub(crate) context_calibrations: Vec<ContextCalibration>,
     pub turns: Vec<TurnSnapshot>,
     pub hook_runs: Vec<ash_protocol::HookRunRecord>,
@@ -534,6 +535,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     user_goal_changes: Vec::new(),
                     advisor: ash_protocol::AdvisorSelection::Default,
                     goal_budget_limited_turn_id: None,
+                    usage_baseline: None,
                     context_calibrations: Vec::new(),
                     turns: Vec::new(),
                     history_redo: Vec::new(),
@@ -1158,6 +1160,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
             turn_id,
             source_thread_sequence,
             decision,
+            baseline,
             ..
         } => {
             require_no_command(envelope)?;
@@ -1175,6 +1178,14 @@ pub(crate) fn reduce_thread_event_with_prefix(
                 return Err(CoreError::Journal(
                     "model decision requires a running Turn".into(),
                 ));
+            }
+            if let Some(saved) = baseline
+                && !matches!(
+                    decision.action,
+                    ash_protocol::TurnLoopAction::Fail | ash_protocol::TurnLoopAction::Superseded
+                )
+            {
+                snapshot.usage_baseline = Some(crate::context::UsageBaseline(saved.clone()));
             }
             if decision.action == ash_protocol::TurnLoopAction::Continue {
                 turn.nonterminal_continuations = turn
@@ -3036,6 +3047,7 @@ fn import_history(
             execution_restart_required: false,
         })
         .collect();
+    snapshot.usage_baseline = None;
     snapshot.items = turns
         .iter()
         .flat_map(|turn| turn.items.iter().cloned())

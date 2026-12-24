@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// Stable rendering position, not permission or semantic authority.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
 pub(crate) enum InstructionPlacement {
     System,
     Product,
@@ -82,6 +82,10 @@ pub(crate) struct ContextInput {
     tools: Arc<Vec<ToolDefinition>>,
     budget: ContextBudget,
     allow_empty_current_turn: bool,
+    pub(crate) baseline: Option<super::UsageBaseline>,
+    pub(super) model: Option<ash_protocol::ModelRef>,
+    pub(super) effort: Option<ash_protocol::ReasoningEffort>,
+    pub(super) calibration: Option<super::ContextCalibration>,
 }
 
 impl ContextInput {
@@ -194,7 +198,19 @@ impl ContextInput {
             tools: tools.into(),
             budget,
             allow_empty_current_turn,
+            baseline: snapshot.usage_baseline.clone(),
+            model: current.and_then(|turn| turn.model.clone()),
+            effort: current.and_then(|turn| turn.reasoning_effort),
+            calibration: None,
         }
+    }
+
+    pub(crate) fn with_calibration(
+        mut self,
+        calibration: Option<super::ContextCalibration>,
+    ) -> Self {
+        self.calibration = calibration;
+        self
     }
 
     pub(crate) fn with_evidence(mut self, evidence: Vec<ContextEvidence>) -> Self {

@@ -62,15 +62,11 @@ use ash_mcp_extension::McpRuntimeStatusSnapshot;
 use ash_mcp_extension::PluginConnectorMcpRuntimeProvider;
 use ash_mcp_extension::compose_mcp_tools_at_generation_with_runtime_intents_and_updates;
 use ash_mcp_extension::compose_mcp_tools_with_connectors_and_runtime_intents_and_updates;
-use ash_model_provider::HttpTokenizerAssetDownloader;
-use ash_model_provider::ManagedLocalTokenizerService;
-use ash_model_provider::MemoryTokenizerCapacity;
 use ash_model_provider::ModelEventSink;
 use ash_model_provider::ModelInvoker;
 use ash_model_provider::ModelProvider;
 use ash_model_provider::ModelProviderRuntime;
 use ash_model_provider::ModelRuntimeRequest;
-use ash_model_provider::TokenizerAssetCatalog;
 use ash_model_provider::UnavailableModel;
 use ash_models_manager::CatalogQuery;
 use ash_models_manager::ModelRequirements;
@@ -1908,18 +1904,6 @@ pub fn open_app_server_with_codebase_providers(
             .read_authorized(&user_config)
             .map_err(|error| OpenAppServerError(error.0))?;
     }
-    let tokenizer_downloader = Arc::new(HttpTokenizerAssetDownloader::with_policy(
-        network_policy.clone(),
-    ));
-    let local_tokenizers = Arc::new(
-        ManagedLocalTokenizerService::new(
-            options.profile_root.join("cache/model-tokenizers"),
-            TokenizerAssetCatalog::new(),
-            tokenizer_downloader,
-            MemoryTokenizerCapacity::default(),
-        )
-        .map_err(|error| OpenAppServerError(error.to_string()))?,
-    );
     let provider_configs = ProviderConfigRegistry::builtin();
     let (diagnostics, telemetry, analytics) = match &profile_runtime {
         Some(runtime) => (
@@ -2029,7 +2013,6 @@ pub fn open_app_server_with_codebase_providers(
     }
     .with_catalog_cache(catalog_cache)
     .with_response_diagnostics(Arc::new(diagnostics.clone()))
-    .with_local_tokenizers(local_tokenizers)
     .with_chatgpt_oauth(Arc::clone(&chatgpt_oauth))
     .with_chatgpt_plan(Arc::clone(&chatgpt_plan))
     .with_kimi_oauth(Arc::clone(&kimi_oauth))

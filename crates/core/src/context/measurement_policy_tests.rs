@@ -9,36 +9,24 @@ use ash_context_engine::ContextTokenMeasurementSource;
 use ash_context_engine::ResolvedContextBudget;
 
 #[test]
-fn local_measurement_always_runs_and_remote_measurement_waits_for_pressure() {
+fn remote_measurement_waits_for_pressure() {
     let policy = ContextMeasurementPolicy::default();
 
-    assert!(
-        policy
-            .should_measure(
-                budget(),
-                ContextTokenCount::new(1_000),
-                ContextTokenMeasurementCapability::Local,
-            )
-            .unwrap()
-    );
-    assert!(
-        !policy
-            .should_measure(
-                budget(),
-                ContextTokenCount::new(30_000),
-                ContextTokenMeasurementCapability::Remote,
-            )
-            .unwrap()
-    );
-    assert!(
-        policy
-            .should_measure(
-                budget(),
-                ContextTokenCount::new(64_000),
-                ContextTokenMeasurementCapability::Remote,
-            )
-            .unwrap()
-    );
+    assert!(!policy.should_measure(
+        budget().resolve().unwrap(),
+        ContextTokenCount::new(1_000),
+        ContextTokenMeasurementCapability::Unavailable,
+    ));
+    assert!(!policy.should_measure(
+        budget().resolve().unwrap(),
+        ContextTokenCount::new(30_000),
+        ContextTokenMeasurementCapability::Remote,
+    ));
+    assert!(policy.should_measure(
+        budget().resolve().unwrap(),
+        ContextTokenCount::new(64_000),
+        ContextTokenMeasurementCapability::Remote,
+    ));
 }
 
 #[test]
@@ -46,15 +34,11 @@ fn compaction_forces_remote_measurement() {
     let mut policy = ContextMeasurementPolicy::default();
     policy.note_compaction();
 
-    assert!(
-        policy
-            .should_measure(
-                budget(),
-                ContextTokenCount::new(1_000),
-                ContextTokenMeasurementCapability::Remote,
-            )
-            .unwrap()
-    );
+    assert!(policy.should_measure(
+        budget().resolve().unwrap(),
+        ContextTokenCount::new(1_000),
+        ContextTokenMeasurementCapability::Remote,
+    ));
 }
 
 #[test]
@@ -65,7 +49,11 @@ fn measured_estimator_error_tightens_the_next_plan() {
 
     assert_eq!(
         policy
-            .assess(budget(), ContextTokenCount::new(69_000), measurement)
+            .assess(
+                budget().resolve().unwrap(),
+                ContextTokenCount::new(69_000),
+                measurement
+            )
             .unwrap(),
         ContextMeasurementDisposition::Replan
     );

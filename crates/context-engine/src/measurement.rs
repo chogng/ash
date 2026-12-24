@@ -5,7 +5,6 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContextTokenMeasurementSourceKind {
     ProviderPreflight,
-    LocalTokenizer,
     Heuristic,
 }
 
@@ -27,12 +26,6 @@ impl ContextTokenMeasurementSource {
             ContextTokenMeasurementSourceKind::ProviderPreflight,
             revision,
         )
-    }
-
-    pub fn local_tokenizer(
-        revision: impl Into<String>,
-    ) -> Result<Self, ContextTokenMeasurementError> {
-        Self::new(ContextTokenMeasurementSourceKind::LocalTokenizer, revision)
     }
 
     pub fn heuristic(revision: impl Into<String>) -> Result<Self, ContextTokenMeasurementError> {
@@ -70,7 +63,6 @@ pub enum ContextTokenMeasurementAccuracy {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContextTokenMeasurementCapability {
     Unavailable,
-    Local,
     Remote,
 }
 

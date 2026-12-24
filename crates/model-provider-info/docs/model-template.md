@@ -29,7 +29,7 @@
 
 有效能力必须同时满足模型声明、所选接入协议和 Ash 已实现的调用能力；账户权限在运行时确认。API、订阅代理和第三方托管接入分别声明，不能从厂商公共 API 继承全部能力。
 
-自定义兼容端点按其明确声明的协议和约束接入；通用 tokenizer 资产绑定与聊天模板执行独立于推理接入，安装和绑定见 [tokenizer 文档](../../model-tokenizer/README.md)。第三方托管接入还需记录实际服务商与路由约束，通用声明规范应区分模型事实与托管接入能力。
+自定义兼容端点按其明确声明的协议和约束接入。第三方托管接入还需记录实际服务商与路由约束，通用声明规范应区分模型事实与托管接入能力。
 
 ## 2. 官方接口逐家对照
 
@@ -112,7 +112,7 @@ Claude 的常规系统指导使用顶层 `system`；新型号另有带 beta 头�
 | Gemini／OpenAI 兼容生成        | 原生 `models/{model}:countTokens`；已接入，限定型号与默认地址，保守估算               | 只读取兼容响应实际给出的字段。原生 `candidatesTokenCount` 与 `thoughtsTokenCount` 分开，不能直接套 Responses 输出包含思考的语义；不靠 total 的差值猜缺失思考数 | [计数](https://ai.google.dev/api/tokens)、[原生 usage](https://ai.google.dev/api/generate-content#UsageMetadata)                                                                                                |
 | GLM BigModel／Z.AI API         | `/tokenizer`；已接入，部分接入限定型号，保守估算                                      | `prompt_tokens_details.cached_tokens`；当前 Chat 文档未声明独立 reasoning token 数，缺失保留未知                                                               | [BigModel 计数](https://docs.bigmodel.cn/api-reference/模型-api/文本分词器)、[Z.AI 计数](https://docs.z.ai/api-reference/tools/tokenizer)、[Chat](https://docs.z.ai/api-reference/llm/chat-completion)          |
 | GLM Coding Plan                | 独立计数声明与型号限制；不从公共 API 权益自动推导成功                                 | 终态实际 usage 优先；套餐入口须用真实账户另验                                                                                                                  | [Ash 接入声明](../src/providers/zai.rs)                                                                                                                                                                         |
-| Kimi 公共 API／Chat            | `/tokenizers/estimate-token-count`；已接入，限定型号，工具或 reasoning 请求当前不测量 | 缓存读取支持 nested 字段与旧顶层 `cached_tokens`，优先 nested；已补 cache write；独立 reasoning 计数未在 Chat 文档声明                                         | [计数](https://platform.kimi.com/docs/api/estimate)、[Chat](https://platform.kimi.com/docs/api/chat)                                                                                                            |
+| Kimi 公共 API／Chat            | `/tokenizers/estimate-token-count`；已接入，限定型号，工具或 reasoning 请求当前不测量 | 流式和非流式都优先读取顶层 `usage`，缺失时读取所选 choice 的 `usage`。缓存读取优先使用 nested 字段，兼容旧字段 `cached_tokens`                                 | [计数](https://platform.kimi.com/docs/api/estimate)、[Chat](https://platform.kimi.com/docs/api/chat)                                                                                                            |
 | Kimi Code OAuth／CLI／Desktop  | 未声明输入计数能力                                                                    | 公共 API 字段可用于解析实际返回值，不能保证订阅入口一定返回这些字段                                                                                            | [Ash 接入声明](../src/providers/kimi.rs)                                                                                                                                                                        |
 | Grok 公共 API／Responses       | `tokenize-text` 是文本分词，不是完整请求计数；Ash 不启用远程输入计数                  | 当前 Responses 样例有 input/output 与 nested cache/reasoning；旧 Chat 形状和 reasoning 包含关系不同，不凭名称混用或猜测旧响应                                  | [Responses](https://docs.x.ai/developers/rest-api-reference/inference/responses)、[分词](https://docs.x.ai/developers/rest-api-reference/inference/other)、[计费差异](https://docs.x.ai/developers/faq/billing) |
 | Grok 订阅／CLI 代理            | 未声明输入计数能力                                                                    | 仅解析实际返回的 Responses 用量；公共 API 文档不构成订阅字段保证                                                                                               | [Ash 接入声明](../src/providers/xai.rs)                                                                                                                                                                         |
@@ -120,7 +120,7 @@ Claude 的常规系统指导使用顶层 `system`；新型号另有带 beta 头�
 | Meta API／Responses            | `/responses/input_tokens`；本次补接入，保守估算                                       | input/output、cached、reasoning；缓存与推理明细缺失不等于零                                                                                                    | [Responses 与计数](https://dev.meta.ai/docs/protocols/responses)                                                                                                                                                |
 | 自定义兼容端点                 | 默认不推导端点；按已选 connection 的显式计数声明与覆盖范围执行                        | 有效字段读取，未知保留；协议兼容不等于所有扩展字段或权益相同                                                                                                   | [Ash 计数边界](../../model-provider/src/providers/measurement.rs)                                                                                                                                               |
 
-远程计数失败时，现有 provider 边界回退到已绑定的本地 tokenizer；本地也不可用则返回 `Unavailable`，继续使用 Core 的保守预算，不伪造计数或阻断正常生成。取消仍传播。计数结果和完成后 usage 的来源不可互换。
+远程计数不可用或失败时，provider 返回 `Unavailable`，Core 沿用当前估算。取消仍传播。预检结果与完成后的 usage 分开记录。
 
 `ModelInvocationRecord.timing` 可选，保存在已有账目事件中；旧记录仍可回放。`totalUs` 从 ModelService 调用开始到返回，包含认证、请求准备、网络与本地流处理，不含调用前的上下文装配或输入计数。`firstTextUs` 仅首个非空正文增量，排除 reasoning、metadata 与 completed 快照。生成耗时为两者之差，并非引擎解码耗时。
 

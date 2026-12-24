@@ -18,9 +18,8 @@ pub(crate) enum ContextMeasurementDisposition {
 
 /// Invocation-local policy for deciding when provider token preflight is worth its latency.
 ///
-/// Deterministic local tokenizers run for every candidate. Remote preflight runs only near the
-/// ordinary pressure boundary or after compaction. Measured estimator error is converted into a
-/// conservative input-capacity reduction for the next deterministic Core plan.
+/// Remote preflight runs near the pressure boundary and after compaction or replanning.
+/// A measured underestimate reduces the input capacity for the next plan.
 #[derive(Default)]
 pub(crate) struct ContextMeasurementPolicy {
     input_capacity_reduction: ContextTokenCount,
@@ -35,38 +34,35 @@ impl ContextMeasurementPolicy {
 
     pub(crate) fn should_measure(
         &self,
-        budget: ContextBudget,
+        budget: ResolvedContextBudget,
         estimated_input: ContextTokenCount,
         capability: ContextTokenMeasurementCapability,
-    ) -> Result<bool, ContextMeasurementPolicyError> {
+    ) -> bool {
         match capability {
-            ContextTokenMeasurementCapability::Unavailable => Ok(false),
-            ContextTokenMeasurementCapability::Local => Ok(true),
+            ContextTokenMeasurementCapability::Unavailable => false,
             ContextTokenMeasurementCapability::Remote => {
                 if self.force_next_measurement {
-                    return Ok(true);
+                    return true;
                 }
-                let ResolvedContextBudget::CoreManaged(limits) =
-                    self.adjusted_budget(budget).resolve()?
-                else {
-                    return Ok(false);
+                let ResolvedContextBudget::CoreManaged(limits) = budget else {
+                    return false;
                 };
                 let proportional_headroom =
                     ContextTokenCount::new(limits.maximum_input().get() / 10);
                 let headroom = proportional_headroom.max(REMOTE_MEASUREMENT_MINIMUM_HEADROOM);
-                Ok(estimated_input.saturating_add(headroom) >= limits.maximum_input())
+                estimated_input.saturating_add(headroom) >= limits.maximum_input()
             }
         }
     }
 
     pub(crate) fn assess(
         &mut self,
-        budget: ContextBudget,
+        budget: ResolvedContextBudget,
         estimated_input: ContextTokenCount,
         measurement: ContextTokenMeasurement,
     ) -> Result<ContextMeasurementDisposition, ContextMeasurementPolicyError> {
         let accounted_input = measurement.accounted_input();
-        let assessment = ContextBudgetPlanner::assess(self.adjusted_budget(budget), measurement)?;
+        let assessment = ContextBudgetPlanner::assess_resolved(budget, measurement);
         match assessment.decision() {
             ContextBudgetDecision::ProviderManaged | ContextBudgetDecision::Fits { .. } => {
                 self.force_next_measurement = false;
@@ -102,7 +98,6 @@ impl ContextMeasurementPolicy {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ContextMeasurementPolicyError {
-    InvalidBudget,
     AdjustmentStalled,
     ReplanLimitReached,
 }
@@ -110,21 +105,12 @@ pub(crate) enum ContextMeasurementPolicyError {
 impl fmt::Display for ContextMeasurementPolicyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidBudget => formatter.write_str(
-                "context budget leaves no input capacity after measured-token adjustment",
-            ),
             Self::AdjustmentStalled => formatter.write_str(
                 "measured input exceeds the context budget without a correctable estimator error",
             ),
             Self::ReplanLimitReached => formatter
                 .write_str("input token measurement remained unstable after three context replans"),
         }
-    }
-}
-
-impl From<ash_context_engine::ContextBudgetError> for ContextMeasurementPolicyError {
-    fn from(_: ash_context_engine::ContextBudgetError) -> Self {
-        Self::InvalidBudget
     }
 }
 

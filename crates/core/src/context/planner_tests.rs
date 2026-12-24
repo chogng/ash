@@ -36,6 +36,147 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 #[test]
+fn reported_usage_covers_the_prefix_once_and_drives_compaction() {
+    let model = ash_protocol::ModelRef::new(
+        ash_protocol::ProviderId::new("provider").unwrap(),
+        ash_protocol::ModelId::new("model").unwrap(),
+    );
+    let old = id::<TurnId>("old");
+    let current = id::<TurnId>("current");
+    let user = user_item("user", old.clone(), &"a".repeat(800));
+    let answer = agent_item("answer", old.clone(), "answer");
+    let next = user_item("next", current.clone(), "continue");
+    let mut previous = snapshot(old.clone(), vec![user.clone()]);
+    previous.turns[0].model = Some(model.clone());
+    let prior = ContextInput::new(&previous, old, vec![], vec![], budget(5_000))
+        .with_rendered_environment("environment");
+    let ContextPreparation::Ready(plan) = ContextPlanner::prepare(&prior).unwrap() else {
+        panic!("first request must fit");
+    };
+    let mut usage = ash_protocol::ModelUsage {
+        input_tokens: Some(700),
+        cached_input_tokens: Some(600),
+        reasoning_tokens: Some(10),
+        ..Default::default()
+    };
+    let baseline = |usage: &ash_protocol::ModelUsage| {
+        super::UsageBaseline::from_response(
+            &model,
+            None,
+            &plan,
+            std::slice::from_ref(&answer),
+            usage,
+        )
+    };
+    assert!(baseline(&usage).is_none());
+    usage.output_tokens = Some(20);
+    let baseline = baseline(&usage).unwrap();
+    let mut state = snapshot(current.clone(), vec![user, answer, next.clone()]);
+    for turn in &mut state.turns {
+        turn.model = Some(model.clone());
+    }
+    let input = ContextInput::new(&state, current, vec![], vec![], budget(5_000))
+        .with_rendered_environment("environment");
+    let ContextPreparation::Ready(plan) =
+        ContextPlanner::prepare_with_baseline(&input, Some(&baseline)).unwrap()
+    else {
+        panic!("incremental request must fit");
+    };
+    assert_eq!(
+        plan.budget().estimator_revision(),
+        super::INCREMENTAL_REVISION
+    );
+    assert_eq!(
+        plan.budget().total_input(),
+        ContextTokenCount::new(720).saturating_add(super::estimate_item(&next))
+    );
+    let pressured = input.with_budget(ContextBudget::core_managed(
+        ContextTokenCount::new(5_000),
+        ContextTokenCount::new(20),
+        ContextTokenCount::new(10),
+        ContextCompactionLimit::Tokens(ContextTokenCount::new(500)),
+    ));
+    assert!(matches!(
+        ContextPlanner::prepare(&pressured).unwrap(),
+        ContextPreparation::Ready(_)
+    ));
+    assert!(matches!(
+        ContextPlanner::prepare_with_baseline(&pressured, Some(&baseline)).unwrap(),
+        ContextPreparation::NeedsCompaction(_)
+    ));
+}
+
+#[test]
+fn changing_model_history_tools_or_instructions_discards_the_reported_prefix() {
+    let turn = id::<TurnId>("current");
+    let model = ash_protocol::ModelRef::new(
+        ash_protocol::ProviderId::new("provider").unwrap(),
+        ash_protocol::ModelId::new("model").unwrap(),
+    );
+    let mut state = snapshot(turn.clone(), vec![user_item("user", turn.clone(), "hello")]);
+    state.turns[0].model = Some(model.clone());
+    let input = |state: &ThreadSnapshot, instructions, tools| {
+        ContextInput::new(state, turn.clone(), instructions, tools, budget(5_000))
+    };
+    let ContextPreparation::Ready(plan) =
+        ContextPlanner::prepare(&input(&state, vec![], vec![])).unwrap()
+    else {
+        panic!("first request must fit");
+    };
+    let baseline = super::UsageBaseline::from_response(
+        &model,
+        None,
+        &plan,
+        &[],
+        &ash_protocol::ModelUsage {
+            input_tokens: Some(700),
+            output_tokens: Some(20),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let assert_fallback = |input: ContextInput| {
+        let ContextPreparation::Ready(plan) =
+            ContextPlanner::prepare_with_baseline(&input, Some(&baseline)).unwrap()
+        else {
+            panic!("rebuilt request must fit");
+        };
+        assert_eq!(
+            plan.budget().estimator_revision(),
+            super::CONTEXT_ESTIMATOR_REVISION
+        );
+    };
+    assert_fallback(input(
+        &state,
+        vec![instruction(
+            "extra",
+            InstructionPlacement::System,
+            InstructionRetention::Required,
+            "extra",
+        )],
+        vec![],
+    ));
+    assert_fallback(input(
+        &state,
+        vec![],
+        vec![ToolDefinition {
+            name: ToolName::new("new-tool").unwrap(),
+            description: "new tool".into(),
+            parameters: serde_json::json!({"type": "object"}),
+            strict: true,
+        }],
+    ));
+    state.turns[0].model = Some(ash_protocol::ModelRef::new(
+        ash_protocol::ProviderId::new("other-provider").unwrap(),
+        model.model.clone(),
+    ));
+    assert_fallback(input(&state, vec![], vec![]));
+    state.turns[0].model = Some(model);
+    state.items[0] = user_item("user", turn.clone(), "updated");
+    assert_fallback(input(&state, vec![], vec![]));
+}
+
+#[test]
 fn evidence_budget_counts_the_escaped_prompt_sent_to_the_model() {
     let turn = id::<TurnId>("current");
     let snapshot = snapshot(turn.clone(), vec![user_item("user", turn.clone(), "now")]);
@@ -71,9 +212,9 @@ fn evidence_budget_counts_the_escaped_prompt_sent_to_the_model() {
     );
     assert!(matches!(
         plan.budget(),
-        ContextBudgetReport::CoreManaged { evidence_tokens, maximum_input, .. }
+        ContextBudgetReport::CoreManaged { evidence_tokens, limits, .. }
             if *evidence_tokens == super::estimate_bytes(prompt.len(), super::TEXT_ITEM_OVERHEAD)
-                && evidence_tokens.get() <= maximum_input.get() / 8
+                && evidence_tokens.get() <= limits.maximum_input().get() / 8
     ));
 }
 
@@ -328,11 +469,10 @@ fn same_input_produces_an_equivalent_ordered_plan() {
             InstructionPlacement::Turn
         ]
     );
-    let super::super::ContextBudgetReport::CoreManaged { maximum_input, .. } = first.budget()
-    else {
+    let super::super::ContextBudgetReport::CoreManaged { limits, .. } = first.budget() else {
         panic!("test budget must be Core-managed");
     };
-    assert!(first.budget().total_input() <= *maximum_input);
+    assert!(first.budget().total_input() <= limits.maximum_input());
 }
 
 #[test]
@@ -579,7 +719,10 @@ fn requests_compaction_for_an_oldest_prefix_without_dropping_current_input() {
     assert_eq!(plan.covered_turns, vec![old_one]);
     assert!(!plan.covered_turns.contains(&old_two));
     let super::super::ContextBudgetReport::CoreManaged {
-        current_turn_tokens,
+        input: super::PlannedInput::Full {
+            current_turn_tokens,
+            ..
+        },
         ..
     } = plan.budget
     else {
@@ -878,7 +1021,10 @@ fn inherited_checkpoint_uses_item_provenance_and_preserves_the_raw_tail() {
     );
 
     assert_eq!(plan.checkpoint().unwrap().summary, "old history summary");
-    let super::super::ContextBudgetReport::CoreManaged { history_tokens, .. } = plan.budget()
+    let super::super::ContextBudgetReport::CoreManaged {
+        input: super::PlannedInput::Full { history_tokens, .. },
+        ..
+    } = plan.budget()
     else {
         panic!("core budget required");
     };
@@ -1012,6 +1158,7 @@ fn snapshot(current_turn_id: TurnId, items: Vec<ThreadItem>) -> ThreadSnapshot {
         goal: None,
         user_goal_changes: Vec::new(),
         goal_budget_limited_turn_id: None,
+        usage_baseline: None,
         context_calibrations: Vec::new(),
         turns: turn_ids
             .into_iter()

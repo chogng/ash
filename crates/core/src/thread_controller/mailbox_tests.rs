@@ -369,6 +369,7 @@ fn snapshot(thread_id: &ThreadId) -> ThreadSnapshot {
         goal: None,
         user_goal_changes: Vec::new(),
         goal_budget_limited_turn_id: None,
+        usage_baseline: None,
         context_calibrations: Vec::new(),
         turns: Vec::new(),
         items: Vec::new(),

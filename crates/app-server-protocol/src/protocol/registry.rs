@@ -3221,6 +3221,8 @@ use ash_protocol::ModelConnectionId;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelContextAllocation;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::ModelContextBaseline;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelContextCategory;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelContextCategoryUsage;
@@ -8154,6 +8156,7 @@ typescript_bindings! {
     ModelUsage,
     ModelUsageTotal,
     ModelUsageGroup,
+    ModelContextBaseline,
     ModelUsageSummary,
     ModelBillingEvidence,
     ModelBillingRecord,

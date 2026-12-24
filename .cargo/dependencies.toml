@@ -4,13 +4,13 @@
 
 [[multiple_versions]]
 name = "base64"
-versions = ["0.13.1", "0.21.7", "0.22.1", "0.23.1"]
-reason = "0.13 via spm_precompiled; 0.21 via LiveKit signaling and pbjson; 0.22 via application APIs and rtc-stun; 0.23 via rmcp and rtc-shared -> rcgen -> pem 4."
+versions = ["0.21.7", "0.22.1", "0.23.1"]
+reason = "0.21 via LiveKit signaling and pbjson; 0.22 via application APIs and rtc-stun; 0.23 via rmcp and rtc-shared -> rcgen -> pem 4."
 
 [[multiple_versions]]
 name = "bit-set"
 versions = ["0.5.3", "0.8.0"]
-reason = "0.5.3 is retained by Ratatui's optional Termwiz backend through fancy-regex 0.11. Syntect and tokenizers use 0.8.0 through newer fancy-regex releases."
+reason = "0.5.3 is retained by Ratatui's optional Termwiz backend through fancy-regex 0.11. Syntect uses 0.8.0 through fancy-regex 0.16."
 
 [[multiple_versions]]
 name = "bit-vec"
@@ -50,12 +50,12 @@ reason = "Current upstream API families: 0.1.7 via cipher, digest; 0.2.2 via dig
 [[multiple_versions]]
 name = "darling"
 versions = ["0.20.11", "0.24.1"]
-reason = "0.20 via cached/derive_builder; 0.24.1 via instability and katex-rs -> bon-macros. Macro API families remain isolated."
+reason = "0.20 via cached; 0.24.1 via instability and katex-rs -> bon-macros. Macro API families remain isolated."
 
 [[multiple_versions]]
 name = "darling_core"
 versions = ["0.20.11", "0.24.1"]
-reason = "Matches darling and darling_macro 0.20 (cached/derive_builder) and 0.24.1 (instability and katex-rs -> bon-macros)."
+reason = "Matches darling and darling_macro 0.20 (cached) and 0.24.1 (instability and katex-rs -> bon-macros)."
 
 [[multiple_versions]]
 name = "darling_macro"
@@ -69,8 +69,8 @@ reason = "Current upstream API families: 0.10.7 via ecdsa, elliptic-curve, hmac 
 
 [[multiple_versions]]
 name = "fancy-regex"
-versions = ["0.11.0", "0.16.2", "0.17.0"]
-reason = "0.11.0 remains in the lockfile through Ratatui's optional Termwiz backend. Syntect uses 0.16.2 and tokenizers uses 0.17.0."
+versions = ["0.11.0", "0.16.2"]
+reason = "0.11.0 remains in the lockfile through Ratatui's optional Termwiz backend. Syntect uses 0.16.2."
 
 [[multiple_versions]]
 name = "foldhash"
@@ -80,7 +80,7 @@ reason = "Current upstream API families: 0.1.5 via hashbrown; 0.2.0 via glifo, h
 [[multiple_versions]]
 name = "getrandom"
 versions = ["0.2.17", "0.3.4", "0.4.3"]
-reason = "Current upstream API families: 0.2.17 via mxc-sdk, ash-app-server, ash-collab and other importers; 0.3.4 via ahash, rand_core, tokenizers; 0.4.3 via ashpd, jobserver, quinn-proto and other importers. Review the introducing packages together before changing this set."
+reason = "Current upstream API families: 0.2.17 via mxc-sdk, ash-app-server, ash-collab and other importers; 0.3.4 via ahash and rand_core; 0.4.3 via ashpd, jobserver, quinn-proto and other importers. Review the introducing packages together before changing this set."
 
 [[multiple_versions]]
 name = "hashbrown"
@@ -95,7 +95,7 @@ reason = "Current upstream API families: 0.4.1 via glib-macros; 0.5.0 via clap_d
 [[multiple_versions]]
 name = "itertools"
 versions = ["0.11.0", "0.12.1", "0.13.0", "0.14.0", "0.15.0"]
-reason = "LiveKit's pbjson-build and prost 0.12 use itertools 0.11 and 0.12 respectively. Bindgen uses 0.13. Ratatui, prost 0.14 and tokenizers use 0.14. The Liquid upstream fix that removes anymap2 uses 0.15."
+reason = "LiveKit's pbjson-build and prost 0.12 use itertools 0.11 and 0.12 respectively. Bindgen uses 0.13. Ratatui and prost 0.14 use 0.14. The Liquid upstream fix that removes anymap2 uses 0.15."
 
 [[multiple_versions]]
 name = "jni-sys"

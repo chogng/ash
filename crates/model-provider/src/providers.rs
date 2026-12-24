@@ -47,7 +47,7 @@ pub(crate) trait ProviderAdapter: Send + Sync {
         ContextTokenMeasurementCapability::Unavailable
     }
 
-    /// Measures one fully assembled request using the adapter's declared tokenizer contract.
+    /// Measures one fully assembled request using the adapter's declared preflight contract.
     fn measure_input(
         &self,
         _: &ResolvedApiTarget,

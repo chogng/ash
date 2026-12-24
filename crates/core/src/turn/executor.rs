@@ -914,15 +914,7 @@ impl TurnExecutor {
                 .model
                 .context_budget(model)
                 .map_err(ExecutionFailure::service)?;
-            let base_budget = calibrated_budget(configured_budget, step.calibration.as_ref())
-                .map_err(|error| ExecutionFailure::model(CoreError::Context(error.to_string())))?;
-            let base_budget = match step.context_policy {
-                ash_protocol::ContextCompactionPolicy::Handoff { buffer_tokens, .. } => {
-                    base_budget.with_input_buffer(crate::ContextTokenCount::new(buffer_tokens))
-                }
-                ash_protocol::ContextCompactionPolicy::Summary { .. } => base_budget,
-            };
-            let budget = measurement_policy.adjusted_budget(base_budget);
+            let budget = measurement_policy.adjusted_budget(configured_budget);
             let harness_context = self
                 .harness_context
                 .snapshot(&crate::HarnessContextRequest {
@@ -1055,6 +1047,7 @@ impl TurnExecutor {
                 .model
                 .billing_scope(model)
                 .map_err(ExecutionFailure::service)?;
+            let limits = invocation.context().budget().resolved_budget();
             let estimated_input = invocation.context().budget().total_input();
             let input_estimate = frozen_model.as_ref().map(|_| ModelInputEstimate {
                 estimated_input_tokens: u64::from(estimated_input.get()),
@@ -1065,10 +1058,7 @@ impl TurnExecutor {
                 .model
                 .input_token_measurement_capability(model)
                 .map_err(ExecutionFailure::service)?;
-            let should_measure = measurement_policy
-                .should_measure(base_budget, estimated_input, measurement_capability)
-                .map_err(|error| ExecutionFailure::model(CoreError::Context(error.to_string())))?;
-            if should_measure {
+            if measurement_policy.should_measure(limits, estimated_input, measurement_capability) {
                 match retry_invalid_model_response(|| {
                     self.model.measure_input(model, &request, cancellation)
                 })
@@ -1077,7 +1067,7 @@ impl TurnExecutor {
                     ContextTokenMeasurementOutcome::Unavailable => {}
                     ContextTokenMeasurementOutcome::Measured(measurement) => {
                         let disposition = measurement_policy
-                            .assess(base_budget, estimated_input, measurement)
+                            .assess(limits, estimated_input, measurement)
                             .map_err(|error| {
                                 ExecutionFailure::model(CoreError::Context(error.to_string()))
                             })?;
@@ -1233,6 +1223,19 @@ impl TurnExecutor {
             let action = decision.action.clone();
             let reason = decision.reason.clone();
             let final_text_match = stream.match_final_text(&response_items);
+            let baseline =
+                frozen_model
+                    .as_ref()
+                    .zip(response.usage.as_ref())
+                    .and_then(|(model, usage)| {
+                        crate::context::UsageBaseline::from_response(
+                            model,
+                            turn.reasoning_effort,
+                            invocation.context(),
+                            &response_items,
+                            usage,
+                        )
+                    });
             let committed = self
                 .threads
                 .commit_model_response(
@@ -1241,6 +1244,7 @@ impl TurnExecutor {
                     source_thread_sequence,
                     response_items,
                     decision,
+                    baseline,
                 )
                 .map_err(ExecutionFailure::persistence)?;
             if !matches!(committed, CommitModelResponseResult::SupersededBySteer)

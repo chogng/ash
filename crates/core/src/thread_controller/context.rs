@@ -7,7 +7,6 @@ use crate::CoreError;
 use crate::ToolActivationResult;
 use crate::TurnSnapshot;
 use crate::context::CONTEXT_ESTIMATOR_REVISION;
-use crate::context::ContextCalibration;
 use crate::context::ContextInput;
 use crate::context::ContextOverflowRecoveryPreparation;
 use crate::context::ContextPreparation;
@@ -20,7 +19,6 @@ use crate::tool_execution_facts::successful_read_paths;
 use ash_protocol::ContextCheckpoint;
 use ash_protocol::ContextCheckpointId;
 use ash_protocol::ContextCheckpointVerification;
-use ash_protocol::ContextCompactionPolicy;
 use ash_protocol::MessagePhase;
 use ash_protocol::SessionId;
 use ash_protocol::ThreadCommand;
@@ -40,8 +38,6 @@ pub(crate) struct ModelStepInputs {
     pub(crate) turn: TurnSnapshot,
     pub(crate) session_id: SessionId,
     pub(crate) sequence: u64,
-    pub(crate) context_policy: ContextCompactionPolicy,
-    pub(crate) calibration: Option<ContextCalibration>,
     pub(crate) read_paths: Vec<PathBuf>,
     pub(crate) first_query: Option<String>,
     pub(crate) tool_results: Vec<ToolActivationResult<'static>>,
@@ -84,17 +80,10 @@ impl ThreadController {
                         ..
                     })
                 );
-            let calibration = turn
-                .model
-                .as_ref()
-                .and_then(|model| snapshot.context_calibration(model, CONTEXT_ESTIMATOR_REVISION))
-                .cloned();
             Ok(ModelStepInputs {
                 turn: turn.clone(),
                 session_id: snapshot.session_id.clone(),
                 sequence: snapshot.sequence,
-                context_policy: snapshot.context_policy(turn_id),
-                calibration,
                 read_paths,
                 first_query: first_model_query(&items),
                 tool_results,
@@ -372,7 +361,18 @@ impl ThreadController {
             if let Some(time) = request.harness_context.time_context() {
                 input = input.with_time_context(time, &loaded.snapshot.user_time_contexts)?;
             }
-            input = input.with_evidence(request.evidence);
+            let calibration = turn
+                .model
+                .as_ref()
+                .and_then(|model| {
+                    loaded
+                        .snapshot
+                        .context_calibration(model, CONTEXT_ESTIMATOR_REVISION)
+                })
+                .cloned();
+            input = input
+                .with_evidence(request.evidence)
+                .with_calibration(calibration);
             match loaded
                 .context
                 .prepare(&input)
