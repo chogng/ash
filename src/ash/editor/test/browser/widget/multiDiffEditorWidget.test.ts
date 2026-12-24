@@ -3,11 +3,16 @@ import { FontMeasurements } from '../../../browser/config/fontMeasurements.js';
 import { computeDiffRowLayout, computeDiffPreviewLayout } from '../../../browser/widget/multiDiffEditor/compressedVirtualizedScrollLayout.js';
 import { TEST_FONT_INFO } from '../config/testConfiguration.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../test/fixtures/codeEditorFeatures.js';
-import { after as afterCodeFeatures } from 'mocha';
 import assert from 'node:assert/strict';
 import { test, suite, suiteTeardown, teardown } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { h } from '../../../../base/browser/dom.js';
+import { h, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
+import { getWindows } from '../../../../base/browser/window.js';
+import { PixelRatio } from '../../../../base/browser/pixelRatio.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { FindWidgetSearchHistory } from '../../../contrib/find/browser/findWidgetSearchHistory.js';
+import { ReplaceWidgetHistory } from '../../../contrib/find/browser/replaceWidgetHistory.js';
 import { setIconResolver } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { type CancellationToken } from '../../../../base/common/cancellation.js';
 import { Event } from '../../../../base/common/event.js';
@@ -44,7 +49,22 @@ const { DiffModel } = await import('../../../common/diff/diffModel.js');
 const { MultiDiffEditorWidget } = await import('../../../browser/widget/multiDiffEditor/multiDiffEditorWidget.js');
 const { createCodeEditorServices } = await import('../testCodeEditor.js');
 await import('../../../contrib/diffEditorBreadcrumbs/browser/contribution.js');
+// The window and find histories are shared across all editors in this file.
+const sharedResources = new DisposableStore();
+sharedResources.add(registerTestCodeEditorFeatures());
+const registration = getWindows().find(entry => entry.window === window)!;
+PixelRatio.getInstance(window);
+ModifierKeyEmitter.getInstance(window);
+const sharedServices = createCodeEditorServices(sharedResources);
+sharedServices.get(IQuickInputService); // TestQuickInputService registers the in-memory storage.
+const storage = sharedServices.get(IStorageService);
+FindWidgetSearchHistory.getOrCreate(storage);
+ReplaceWidgetHistory.getOrCreate(storage);
 suiteTeardown(() => {
+	sharedResources.dispose();
+	ModifierKeyEmitter.disposeInstance(window);
+	window.dispatchEvent(new window.Event('pagehide'));
+	registration.disposables.dispose();
 	installedGlobals.dispose();
 	browserEnvironment.window.close();
 });
@@ -936,6 +956,3 @@ function waitForReady(model: InstanceType<typeof DiffModel>): Promise<void> {
 		});
 	});
 }
-
-const codeFeatures = registerTestCodeEditorFeatures();
-afterCodeFeatures(() => codeFeatures.dispose());
