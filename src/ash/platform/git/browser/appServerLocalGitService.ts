@@ -8,10 +8,7 @@ import { DisposableStore, toDisposable, type IDisposable } from '../../../base/c
 import { hash } from '../../../base/common/hash.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { GitComparisonFile, GitRepositoryContext, GitSessionComparison, GitSessionComparisonSnapshot, GitWorktreeChangesSnapshot, GitWorktreeEditSnapshot, GitWorktreeEditStatus, GitWorktreeWatchEvent, ILocalGitService } from '../common/localGitService.js';
-import type { GitSessionComparisonResult } from '../../../../../.build/protocol/typescript/types/GitSessionComparisonResult.js';
-import type { GitWorktreeChangesResult } from '../../../../../.build/protocol/typescript/types/GitWorktreeChangesResult.js';
-import type { GitSessionComparisonFileDto } from '../../../../../.build/protocol/typescript/types/GitSessionComparisonFileDto.js';
-import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
+import { APP_SERVER_METHODS, type GitSessionComparisonFileDto, type GitSessionComparisonResult, type GitWorktreeChangesResult } from '../../../../../.build/protocol/typescript/index.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import { canceled } from '../../../base/common/errors.js';
 
