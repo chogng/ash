@@ -489,7 +489,6 @@
 	width: var(--ash-toolbar-actionSize);
 	min-width: var(--ash-toolbar-actionSize);
 	padding: 4px;
-	color: var(--ash-description-foreground);
 	border-radius: var(--ash-cornerRadius-large);
 }
 
