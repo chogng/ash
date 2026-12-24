@@ -62,10 +62,11 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 		when: changesTool, group: '2_files', order: 2,
 	}));
 	for (const [order, [position, title]] of ([
-		['automatic', localize2({ bundle: 'ash.workbench', key: 'diffView.automatic' }, 'Automatic')],
 		['left', localize2('sessions.changes.left', 'Left')],
 		['right', localize2('sessions.changes.right', 'Right')],
 		['top', localize2('sessions.changes.top', 'Top')],
+		['bottom', localize2('sessions.changes.bottom', 'Bottom')],
+		['floating', localize2('sessions.layout.detailsFloating', 'Floating')],
 	] as const).entries()) {
 		add({
 			id: 'ash.sessions.changes.fileListPosition.' + position, title,

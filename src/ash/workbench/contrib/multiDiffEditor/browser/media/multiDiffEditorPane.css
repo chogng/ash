@@ -30,9 +30,14 @@
 }
 
 .ash-multi-diff-comparison {
+	position: relative;
 	min-width: 0;
 	min-height: 0;
 	flex: 1;
+}
+
+.ash-floating-file-list {
+	position: absolute;
 }
 
 .ash-multi-diff-file-list {

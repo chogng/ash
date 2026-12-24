@@ -4,14 +4,14 @@ import { type IStorageService, StorageScope } from '../../../../platform/storage
 import type { MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import type { MultiDiffFileListPosition } from '../../multiDiffEditor/browser/multiDiffEditorWithFileListWidget.js';
 
-export const ChangesFileListPosition = new RawContextKey<MultiDiffFileListPosition>('sessions.changes.fileListPosition', 'automatic');
+export const ChangesFileListPosition = new RawContextKey<MultiDiffFileListPosition>('sessions.changes.fileListPosition', 'right');
 export const ChangesSeparateFiles = new RawContextKey<boolean>('sessions.changes.separateFiles', false);
 export const ChangesGroupByFolder = new RawContextKey<boolean>('sessions.changes.groupByFolder', false);
 export const ChangesShowFileList = new RawContextKey<boolean>('sessions.changes.showFileList', false);
 
 export function getFileListPosition(storage: IStorageService): MultiDiffFileListPosition {
 	const position = storage.get(ChangesFileListPosition.key, StorageScope.PROFILE);
-	return position === 'left' || position === 'right' || position === 'top' ? position : 'automatic';
+	return position === 'left' || position === 'top' || position === 'bottom' || position === 'floating' ? position : 'right';
 }
 
 export function getChangePath(item: MultiDiffEditorInputItem): string {
