@@ -5,7 +5,7 @@ import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
 import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
-import { ISessionsListModelService, type ISessionsListRecentItem, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, type ISessionsListRecentItem, type ISessionsListTreeNode, type SessionListTarget, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
@@ -306,7 +306,10 @@ export class SessionsList extends DomWidget {
 		}));
 		this.listToolbar.element.classList.add('ash-sessions-list-more');
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
-		if (!this.entry) this._register(listModel.registerTree(mode, () => this.tree.readTree()));
+		if (!this.entry) this._register(listModel.registerTree(mode, {
+			read: () => this.tree.readTree(),
+			navigate: target => this.navigateSession(target),
+		}));
 		const activeContext = this.entry?.activeContext ?? (mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key);
 		if (!this.catalog && contextKeys) {
 			const keys = new Set([activeContext]);
@@ -431,6 +434,28 @@ export class SessionsList extends DomWidget {
 		if (!this.catalog) {
 			this._register(projectService.onDidChange(() => { void this.loadProjects(); }));
 			void this.loadProjects();
+		}
+	}
+
+	private navigateSession(target: SessionListTarget): void {
+		// Project, pinned and recent entries can point to the same session.
+		const rows = new Map<string, SessionListItem>();
+		let current: string | undefined;
+		for (const node of this.tree.model.visibleNodes) {
+			const item = this.items.get(node.id);
+			const id = item?.navigationId;
+			if (!item || !id || item.button.disabled) continue;
+			if (item.active) current = id;
+			if (!rows.has(id)) rows.set(id, item);
+		}
+		const index = current === undefined ? -1 : [...rows.keys()].indexOf(current);
+		const position = target === 'next' ? index + 1
+			: target === 'previous' ? (index < 0 ? rows.size : index) - 1
+				: target === 'last' ? rows.size - 1 : target;
+		const row = [...rows.values()][position];
+		if (row && position !== index) {
+			this.tree.reveal(SessionsListTree.id(row.domNode));
+			row.activate();
 		}
 	}
 
@@ -1703,7 +1728,7 @@ class SessionListItem extends AbstractDisposable {
 	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
 		icon: ThemeIcon | undefined, readonly leadingIcon: SessionLeadingIcon | undefined,
 		showMenuForRow: (item: SessionListItem, delegate: IContextMenuDelegate) => void,
-		onActivate: () => void, private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
+		private readonly onActivate: () => void, private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
 	) {
 		super();
 		this.row = new SessionListRowRenderer(ownerDocument, leadingIcon?.element);
@@ -1745,10 +1770,7 @@ class SessionListItem extends AbstractDisposable {
 			this.button.prepend(appendIcon(icon, this.button));
 		}
 		this.button.setAttribute('aria-current', 'false');
-		this.clickListener = addDisposableListener(this.button, 'click', () => {
-			onActivate();
-			this.open();
-		});
+		this.clickListener = addDisposableListener(this.button, 'click', () => this.activate());
 		const showMenu = (event: MouseEvent | KeyboardEvent): void => {
 			if (!this.getActions) return;
 			event.preventDefault(); event.stopPropagation();
@@ -1914,6 +1936,15 @@ class SessionListItem extends AbstractDisposable {
 		this.updateDescription();
 		this.setActive(selected);
 		this.open = open;
+	}
+
+	activate(): void {
+		this.onActivate();
+		this.open();
+	}
+
+	get navigationId(): string | undefined {
+		return this.catalogRow?.sessionId ?? this.catalogRow?.id ?? this.target?.sessionId;
 	}
 
 	active = false;

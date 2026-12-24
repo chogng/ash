@@ -1,3 +1,10 @@
+import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
+import { NEXT_SESSION_COMMAND, PREVIOUS_SESSION_COMMAND } from '../../../../browser/parts/sessionSwipeNavigation.js';
+import { isMacintosh } from '../../../../../base/common/platform.js';
+import { KeybindingsRegistry, KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { inQuickInputContext } from '../../../../../platform/quickinput/browser/quickInput.js';
+import { TerminalContextKeys } from '../../../../../workbench/contrib/terminal/common/terminalContextKey.js';
+import { ISessionsListModelService, type SessionListTarget } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { getAgentSessionId } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { newProjectLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
@@ -10,7 +17,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
+import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -40,6 +47,29 @@ import { ContinueInPrimaryFolderAction } from '../projectContinuation.js';
 
 const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const scheduledAvailable = ContextKeyExpr.and(ContextKeyExpr.or(AgentWindowModeContext.isEqualTo('chat'), AgentWindowModeContext.isEqualTo('code')), ContextKeyExpr.has('sessions.scheduledAvailable'));
+
+const sessionNavigationWhen = ContextKeyExpr.and(
+	IsSessionsWindowContext.isEqualTo(true),
+	ContextKeyExpr.not(SessionsEditorToolContext.key),
+	ContextKeyExpr.not(SessionsSettingsVisibleContext.key),
+	ContextKeyExpr.not(TerminalContextKeys.focus.key),
+	ContextKeyExpr.not(inQuickInputContext.key),
+);
+
+function registerSessionNavigation(command: string, keybinding: number, target: SessionListTarget): void {
+	CommandsRegistry.register(command, accessor => {
+		const mode = accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key);
+		if (mode === 'chat' || mode === 'code') accessor.get(ISessionsListModelService).navigateSession(mode, target);
+	});
+	KeybindingsRegistry.registerKeybindingRule({ command, keybinding, when: sessionNavigationWhen, priority: KeybindingWeight.SessionsContrib });
+}
+
+registerSessionNavigation(PREVIOUS_SESSION_COMMAND, KeyMod.Alt | KeyCode.UpArrow, 'previous');
+registerSessionNavigation(NEXT_SESSION_COMMAND, KeyMod.Alt | KeyCode.DownArrow, 'next');
+for (let digit = 1; digit <= 9; digit++) {
+	registerSessionNavigation('sessionsViewPane.openSessionAtIndex' + digit,
+		(isMacintosh ? KeyMod.WinCtrl : KeyMod.Alt) | (KeyCode.Digit0 + digit), digit === 9 ? 'last' : digit - 1);
+}
 
 registerAction2(class CloseSessionAction extends Action2 {
 	constructor() {

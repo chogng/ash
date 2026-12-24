@@ -7,7 +7,8 @@ import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, re
 import { validateProjectName } from '../../contrib/projects/browser/projectName.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { KeybindingsRegistry, KeybindingRuleKind } from '../../../platform/keybinding/common/keybindingsRegistry.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { contextMenuTargetClass, showContextMenuTarget, type IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
 import { NotificationService } from '../../../workbench/services/notification/common/notificationService.js';
@@ -536,6 +537,25 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.equal(detailReads, 0);
 });
 
+test('session shortcuts are scoped to the Agent Window and leave terminal navigation alone', () => {
+	using context = new ContextKeyService();
+	const window = context.createKey<boolean>('isSessionsWindow', false);
+	const terminal = context.createKey<boolean>('terminalFocus', false);
+	const rules = KeybindingsRegistry.getKeybindings();
+	for (const command of ['sessions.showSessionsPicker', 'sessionsViewPane.navigatePreviousSession', 'sessionsViewPane.navigateNextSession',
+		...Array.from({ length: 9 }, (_, index) => 'sessionsViewPane.openSessionAtIndex' + (index + 1))]) {
+		const rule = rules.find(candidate => candidate.kind === KeybindingRuleKind.Command && candidate.command === command);
+		assert.ok(rule?.when, command);
+		assert.equal(context.contextMatchesRules(rule.when), false, command);
+		window.set(true);
+		assert.equal(context.contextMatchesRules(rule.when), true, command);
+		terminal.set(true);
+		assert.equal(context.contextMatchesRules(rule.when), false, command);
+		window.reset();
+		terminal.reset();
+	}
+});
+
 test('Needs Attention reuses title bar alerts in the sessions tree below navigation', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
@@ -612,6 +632,17 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 		return action;
 	};
 
+	using navigation = new InstantiationService();
+	using context = new ContextKeyService();
+	AgentWindowModeContext.bindTo(context).set('chat');
+	navigation.registerInstance(IContextKeyService, context);
+	navigation.registerInstance(ISessionsListModelService, model);
+	for (const action of ['navigateNextSession', 'navigatePreviousSession', 'openSessionAtIndex9', 'openSessionAtIndex5']) {
+		navigation.invokeFunction(CommandsRegistry.getCommand('sessionsViewPane.' + action)!);
+	}
+	// No active session starts at the nearest edge. The four distinct sessions have no fifth entry.
+	assert.deepEqual(opened.map(([id]) => id), ['pinned', 'chat', 'chat']);
+	opened.length = 0;
 	assert.equal(attention(), undefined);
 	assert.equal(attentionAction().checked, false);
 	assert.equal(attentionAction().label, '需要处理');

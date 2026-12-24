@@ -4,6 +4,8 @@ import { isRecord } from '../../../../base/common/types.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
+import { TerminalContextKeys } from '../../../../workbench/contrib/terminal/common/terminalContextKey.js';
+import { inQuickInputContext } from '../../../../platform/quickinput/browser/quickInput.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -141,6 +143,12 @@ registerAction2(class ShowSessionsPickerAction extends Action2 {
 	constructor() {
 		super({
 			id: SHOW_SESSIONS_PICKER_COMMAND_ID,
+			keybinding: {
+				primary: KeyMod.CtrlCmd | KeyCode.KeyR,
+				mac: { primary: KeyMod.WinCtrl | KeyMod.Alt | KeyCode.KeyR },
+				weight: KeybindingWeight.SessionsContrib,
+				when: ContextKeyExpr.and(ContextKeyExpr.not(TerminalContextKeys.focus.key), ContextKeyExpr.not(inQuickInputContext.key)),
+			},
 			f1: true,
 			title: localize2({ bundle: 'ash.sessions', key: 'command.ShowSessionsChatHistoryAction' }, 'Show Session History'),
 			precondition: IsSessionsWindowContext.isEqualTo(true),

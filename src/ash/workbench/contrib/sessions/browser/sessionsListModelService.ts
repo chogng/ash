@@ -20,6 +20,12 @@ export type SessionGrouping = typeof sessionGroupings[number];
 export type AutomationSessionsListMode = 'always' | 'afterReply' | 'never';
 const listModes = ['chat', 'code'] as const;
 export type SessionsListMode = typeof listModes[number];
+export type SessionListTarget = 'previous' | 'next' | 'last' | number;
+interface ISessionsListTree {
+	read(): readonly ISessionsListTreeNode[];
+	navigate(target: SessionListTarget): void;
+}
+
 export interface ISessionsListTreeNode {
 	readonly id: string;
 	readonly label: string;
@@ -90,8 +96,9 @@ export interface ISessionsListModelService {
 	unpinSession(session: SessionListIdentity): void;
 	getRowIcon(rowId: string, scope?: 'catalog'): string | undefined;
 	setRowIcon(rowId: string, iconId: string | undefined, scope?: 'catalog'): void;
-	registerTree(mode: SessionsListMode, read: () => readonly ISessionsListTreeNode[]): IDisposable;
+	registerTree(mode: SessionsListMode, tree: ISessionsListTree): IDisposable;
 	readTree(mode: SessionsListMode): readonly ISessionsListTreeNode[] | undefined;
+	navigateSession(mode: SessionsListMode, target: SessionListTarget): void;
 }
 
 export const ISessionsListModelService = createServiceIdentifier<ISessionsListModelService>('sessionsListModelService');
@@ -133,17 +140,21 @@ export class SessionsListModelService implements ISessionsListModelService {
 		});
 	}
 
-	private readonly trees = new Map<SessionsListMode, () => readonly ISessionsListTreeNode[]>();
+	private readonly trees = new Map<SessionsListMode, ISessionsListTree>();
 
-	registerTree(mode: SessionsListMode, read: () => readonly ISessionsListTreeNode[]): IDisposable {
-		this.trees.set(mode, read);
+	registerTree(mode: SessionsListMode, tree: ISessionsListTree): IDisposable {
+		this.trees.set(mode, tree);
 		return toDisposable(() => {
-			if (this.trees.get(mode) === read) this.trees.delete(mode);
+			if (this.trees.get(mode) === tree) this.trees.delete(mode);
 		});
 	}
 
 	readTree(mode: SessionsListMode): readonly ISessionsListTreeNode[] | undefined {
-		return this.trees.get(mode)?.();
+		return this.trees.get(mode)?.read();
+	}
+
+	navigateSession(mode: SessionsListMode, target: SessionListTarget): void {
+		this.trees.get(mode)?.navigate(target);
 	}
 
 	constructor(@IStorageService private readonly storage: IStorageService) {

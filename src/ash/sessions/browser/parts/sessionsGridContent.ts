@@ -1,5 +1,7 @@
 import { IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
+import { registerSessionSwipeNavigation } from './sessionSwipeNavigation.js';
 import { MenusRegistry, MenuId } from '../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -102,6 +104,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ISessionPaneFactory private readonly chatViewsFactory: ISessionPaneFactory,
+		@IConfigurationService configuration: IConfigurationService,
+		@ICommandService commands: ICommandService,
 	) {
 		super();
 		this._register(chatViewsFactory.onDidUnregisterSource(id => {
@@ -159,6 +163,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}
 		this.content = h(host.contentArea.ownerDocument, 'section');
 		this.content.className = 'ash-sessions-chat-view';
+		this._register(registerSessionSwipeNavigation(this.content, configuration, commands));
 		host.contentArea.append(this.content);
 		this.empty = this._register(
 			new SessionsChatEmptyView(this.content, () =>

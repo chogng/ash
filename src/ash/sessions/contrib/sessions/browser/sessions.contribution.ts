@@ -11,6 +11,7 @@ import './sessionsActions.js';
 import './views/sessionsViewActions.js';
 import './sessionDetailsAction.js';
 import { MOUSE_BACK_FORWARD_NAVIGATION_SETTING, SessionsMouseNavigationContribution } from './sessionsMouseNavigation.js';
+import { SESSION_SWIPE_SETTING } from '../../../browser/parts/sessionSwipeNavigation.js';
 import { AutomationSessionsListingContribution } from './automationSessionsListing.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -134,6 +135,20 @@ registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.After
 });
 
 registerSingleton(IBlockedSessionsIndicatorService, BlockedSessions, InstantiationType.Delayed);
+
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: SESSION_SWIPE_SETTING,
+	defaultValue: true,
+	parse: value => {
+		if (typeof value !== 'boolean') throw new TypeError(localize({ bundle: 'ash.sessions', key: 'sessions.swipeToNavigate.invalid' }, 'Swipe navigation must be enabled or disabled.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		title: localize({ bundle: 'ash.sessions', key: 'sessions.swipeToNavigate.title' }, 'Swipe to switch sessions'),
+		description: localize({ bundle: 'ash.sessions', key: 'sessions.swipeToNavigate.description' }, 'Swipe horizontally over chat messages to switch sessions in sidebar order.'),
+	},
+});
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: MOUSE_BACK_FORWARD_NAVIGATION_SETTING,
