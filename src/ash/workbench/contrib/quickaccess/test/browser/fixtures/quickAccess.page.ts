@@ -55,6 +55,7 @@ import { IQuickInputService } from '../../../../../../platform/quickinput/common
 import type { AnythingQuickAccessProviderRunOptions } from '../../../../../../platform/quickinput/common/quickAccess.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
+import { registerTestSetiTheme } from '../../../../../../../../test/fixtures/browser/setiTheme.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
@@ -71,16 +72,12 @@ import { IPreferencesService } from '../../../../../services/preferences/common/
 import { ILanguageService } from '../../../../../../editor/common/languages/language.js';
 import { LanguageService } from '../../../../../../editor/common/services/languageService.js';
 import { IFileTextModelService } from '../../../../../services/textmodelResolver/common/textModelResourceService.js';
-import { FileIconThemeData } from '../../../../../services/themes/browser/fileIconThemeData.js';
 import { WorkbenchThemeService } from '../../../../../services/themes/browser/workbenchThemeService.js';
-import { WorkbenchFileIconThemesRegistry } from '../../../../../services/themes/common/themeExtensionPoints.js';
 import { IHostColorSchemeService } from '../../../../../services/themes/common/hostColorSchemeService.js';
 import { BrowserHostColorSchemeService } from '../../../../../services/themes/browser/browserHostColorSchemeService.js';
 import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { WorkbenchConfiguration } from '../../../../../common/configuration.js';
-import setiDocument from '../../../../../../../../extensions/theme-seti/icons/vs-seti-icon-theme.json' with { type: 'json' };
-import setiFontUrl from '../../../../../../../../extensions/theme-seti/icons/seti.woff?url';
 import '../../../../../browser/media/style.css';
 import '../../../../../services/quickinput/browser/media/quickInput.css';
 import '../../../../../../base/browser/ui/inputbox/inputbox.css';
@@ -292,9 +289,7 @@ if (parameters.get('reopen') === '1') {
 const quickAccess = quickInput.quickAccess;
 const theme = parameters.get('theme') === 'hc' ? highContrastDarkColorTheme : parameters.get('theme') === 'hcLight' ? highContrastLightColorTheme : parameters.get('theme') === 'dark' ? darkColorTheme : lightColorTheme;
 if (parameters.has('fileIcons')) {
-	const seti = await FileIconThemeData.load('vs-seti', 'Seti', setiDocument, async () => new Uint8Array(await (await fetch(setiFontUrl)).arrayBuffer()));
-	const registration = resources.add(WorkbenchFileIconThemesRegistry.registerThemes());
-	registration.replace([seti]);
+	resources.add(await registerTestSetiTheme());
 	document.body.classList.add('ash-workbench');
 	await configuration.updateValue(WorkbenchConfiguration.colorTheme, parameters.get('theme') === 'hcLight' ? 'ash-high-contrast-light' : theme.id);
 	await configuration.updateValue(WorkbenchConfiguration.iconTheme, 'vs-seti');

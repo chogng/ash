@@ -5,7 +5,7 @@ import type { ColorThemeChangeSource, IWorkbenchFileIconTheme, IWorkbenchThemeSe
 import { Emitter } from '../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { equals } from '../../../../base/common/objects.js';
-import { appendIcon, setIconResolver } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { setIconResolver } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import './media/fileIcons.css';
 import { Disposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -55,11 +55,6 @@ interface IWindowColorOverrides {
 	resolve(theme: IColorTheme): Readonly<Record<string, ColorValue>> | undefined;
 }
 
-interface IWorkbenchThemeOptions {
-	readonly colorOverrides?: IWindowColorOverrides;
-	readonly fileIconTheme?: IWorkbenchFileIconTheme;
-}
-
 /** Owns active theme selection and its window-scoped visual resources. */
 export class WorkbenchThemeService extends Disposable implements IWorkbenchThemeService, IResourceIconRenderer {
 	private readonly colorThemeChange = this._register(new Emitter<IColorTheme>());
@@ -71,7 +66,6 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 	private reportedColorTheme: ReportedColorTheme | undefined;
 	private initialized = false;
 	private windowColorOverrides: IWindowColorOverrides | undefined;
-	private windowFileIconTheme: IWorkbenchFileIconTheme | undefined;
 	public readonly onDidColorThemeChange = this.colorThemeChange.event;
 	private readonly resourceIconChange = this._register(new Emitter<void>());
 	public readonly onDidChangeResourceIcons = this.resourceIconChange.event;
@@ -96,14 +90,13 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 		this._register(toDisposable(() => this.previews.clear()));
 	}
 
-	public initialize(options: IWorkbenchThemeOptions = {}): void {
+	public initialize(colorOverrides?: IWindowColorOverrides): void {
 		this.assertNotDisposed();
 		if (this.initialized) {
 			throw new Error('Workbench themes are already initialized');
 		}
 		this.initialized = true;
-		this.windowColorOverrides = options.colorOverrides;
-		this.windowFileIconTheme = options.fileIconTheme;
+		this.windowColorOverrides = colorOverrides;
 		this.colorStyles = this._register(new ManagedStyleSheet(this.container.ownerDocument));
 		// The document scope also covers popups mounted outside the workbench container.
 		const root = this.container.ownerDocument.documentElement;
@@ -313,7 +306,7 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 
 	private updateFileIconTheme(): void {
 		const id = this.configurationService.getValue<string | null>(WorkbenchConfiguration.iconTheme);
-		const theme = this.windowFileIconTheme ?? WorkbenchFileIconThemesRegistry.getThemes().find(theme => theme.id === id);
+		const theme = WorkbenchFileIconThemesRegistry.getThemes().find(theme => theme.id === id);
 		if (theme === this.fileIconTheme) { return; }
 		this.fileIconTheme = theme;
 		if (this.iconStyles) {
@@ -368,10 +361,6 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 		container.style.backgroundImage = icon?.image ? `url("${icon.image}")` : '';
 		container.style.backgroundSize = icon?.image ? 'contain' : '';
 		container.style.backgroundRepeat = icon?.image ? 'no-repeat' : '';
-		if (icon?.productIcon) {
-			container.replaceChildren();
-			appendIcon(icon.productIcon, container);
-		}
 	}
 }
 

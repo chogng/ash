@@ -1,16 +1,13 @@
 import type { Icon } from '../../base/common/icon.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 
-export const builtinFileIcons: ReadonlyMap<string, Icon> = new Map([
+const downloadFileIcons: ReadonlyMap<string, Icon> = new Map([
 	['csv', Lxicon.csvGreen],
 	['doc', Lxicon.docxBlue],
 	['docx', Lxicon.docxBlue],
 	['pdf', Lxicon.pdfRed],
 	['xls', Lxicon.xlsGreen],
 	['xlsx', Lxicon.xlsGreen],
-]);
-
-const downloadFileIcons: ReadonlyMap<string, Icon> = new Map([
 	['txt', Lxicon.fileText],
 	['log', Lxicon.fileText],
 	['md', Lxicon.fileText],
@@ -55,5 +52,5 @@ export function getBuiltinFileIcon(name: string): Icon {
 	const dot = name.lastIndexOf('.');
 	if (dot < 0) return Lxicon.file;
 	const extension = name.slice(dot + 1).toLowerCase();
-	return builtinFileIcons.get(extension) ?? downloadFileIcons.get(extension) ?? Lxicon.file;
+	return downloadFileIcons.get(extension) ?? Lxicon.file;
 }

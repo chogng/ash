@@ -1162,6 +1162,40 @@
 	--ash-icon-label-icon-slot-size: var(--ash-icon-font-size);
 }
 
+/* The file icon reserves the space for both states. Keep the normal disclosure
+   when the current file has no themed icon. */
+.ash-sessions-window
+	.ash-session-changes-editor
+	.stanza-multi-diff-editor-header:has(
+		.ash-multi-diff-resource:not(.original) .ash-file-icon
+	) {
+	& .stanza-multi-diff-editor-header-toggle {
+		padding-inline-start: var(--ash-spacing-size80);
+	}
+
+	& .ash-multi-diff-resource .ash-icon-label {
+		gap: var(--ash-spacing-size60);
+	}
+
+	& .stanza-multi-diff-editor-chevron {
+		position: absolute;
+		width: var(--ash-lxiconFontSize-large);
+		height: var(--ash-lxiconFontSize-large);
+		visibility: hidden;
+	}
+
+	&:hover,
+	&:has(> .stanza-multi-diff-editor-header-toggle:focus-visible) {
+		& .stanza-multi-diff-editor-chevron {
+			visibility: visible;
+		}
+
+		& .ash-multi-diff-resource:not(.original) .ash-file-icon {
+			visibility: hidden;
+		}
+	}
+}
+
 .ash-sessions-window
 	.ash-session-changes-editor
 	.stanza-multi-diff-editor-file-actions {

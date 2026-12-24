@@ -53,7 +53,7 @@
 | 状态和辅助图标                                   | 12px，compact |
 
 - 控件按上表选择显示尺寸。图稿、线宽、字重和光学尺寸遵循 [Agent Window 图标规范](../../../.agents/skills/svg-icon-font/references/agent-window.md)。
-- 项目侧栏、文件标签页与聊天附件使用内置 Lxicon，按扩展名映射，未知类型用通用文件图标。IDE 的文件图标由 `workbench.iconTheme` 选择。头像、内容插图按各自角色设计。
+- 文件列表、更改视图和文件标签页与 IDE 共用 `workbench.iconTheme`，默认使用 Seti。聊天下载链接保留内置 Lxicon。头像、内容插图按各自角色设计。
 
 | 点击区域                                   | 尺寸                   |
 | ------------------------------------------ | ---------------------- |

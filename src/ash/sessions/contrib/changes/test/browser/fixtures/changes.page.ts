@@ -4,8 +4,15 @@ import { ChangesPullRequestService } from '../../../../github/browser/changesPul
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ILanguageFeaturesService } from '../../../../../../editor/common/services/languageFeatures.js';
-import { appendIcon, setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
-import { Lxicon } from '../../../../../../base/common/lxicons.js';
+import { setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
+import { ILanguageService } from '../../../../../../editor/common/languages/language.js';
+import { LanguageService } from '../../../../../../editor/common/services/languageService.js';
+import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
+import { IHostColorSchemeService } from '../../../../../../workbench/services/themes/common/hostColorSchemeService.js';
+import { BrowserHostColorSchemeService } from '../../../../../../workbench/services/themes/browser/browserHostColorSchemeService.js';
+import { WorkbenchThemeService } from '../../../../../../workbench/services/themes/browser/workbenchThemeService.js';
+import { registerTestSetiTheme } from '../../../../../../../../test/fixtures/browser/setiTheme.js';
 import { IResourceIconRenderer } from '../../../../../../workbench/browser/labels.js';
 import { getIconDefinition } from '../../../../../../platform/theme/common/iconRegistry.js';
 import '../../../../../../editor/browser/widget/diffEditor/registrations.contribution.js';
@@ -145,8 +152,25 @@ services.registerSingleton(IAccessibilityService, accessor => new AccessibilityS
 const accountChanged = resources.add(new Emitter<AccountState>());
 services.registerInstance(IAccountService, { onDidChangeAccounts: accountChanged.event } as unknown as IAccountService);
 services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
-const theme = resources.add(new TestThemeService(darkColorTheme));
-resources.add(bindTestColorTheme(theme, document.body));
+let setColorTheme: TestThemeService['setColorTheme'];
+if (fixtureParams.has('fileList')) {
+	const languages = resources.add(new LanguageService());
+	resources.add(languages.registerLanguage({ id: 'typescript', extensions: ['.ts'] }));
+	resources.add(languages.registerLanguage({ id: 'rust', extensions: ['.rs'] }));
+	services.registerInstance(ILanguageService, languages);
+	services.registerInstance(IHostColorSchemeService, resources.add(new BrowserHostColorSchemeService(window)));
+	services.registerInstance(ITelemetryService, NullTelemetryService);
+	const themes = resources.add(services.createInstance(WorkbenchThemeService, document.body));
+	themes.initialize();
+	services.registerInstance(IResourceIconRenderer, themes);
+	resources.add(await registerTestSetiTheme());
+	const preview = resources.add(themes.previewColorTheme(darkColorTheme));
+	setColorTheme = theme => preview.update(theme);
+} else {
+	const themes = resources.add(new TestThemeService(darkColorTheme));
+	resources.add(bindTestColorTheme(themes, document.body));
+	setColorTheme = theme => themes.setColorTheme(theme);
+}
 const created: unknown[] = [];
 const attached: unknown[] = [];
 const autoMergeCalls: unknown[] = [];
@@ -529,7 +553,7 @@ window.ashChangesIntegration = {
 	gitCalls: () => gitCalls,
 	created: () => created,
 	attached: () => attached,
-	theme: name => theme.setColorTheme(name === 'light' ? lightColorTheme : name === 'contrast' ? highContrastDarkColorTheme : darkColorTheme),
+	theme: name => setColorTheme(name === 'light' ? lightColorTheme : name === 'contrast' ? highContrastDarkColorTheme : darkColorTheme),
 	branch: name => { branch = name; },
 	accountChanged: () => accountChanged.fire({ revision: 2n, accounts: [] }),
 	publishedHead: head => { publishedHead = head; },
@@ -539,16 +563,10 @@ window.ashChangesIntegration = {
 if (fixtureParams.has('fileList')) {
 	await import('../../../../../browser/media/style.css');
 	document.body.classList.add('ash-sessions-window');
-	setIconResolver(document, getIconDefinition);
-	services.registerInstance(IResourceIconRenderer, {
-		onDidChangeResourceIcons: Event.None,
-		getFileIconTheme: () => ({ hasFileIcons: true, hasFolderIcons: false, hidesExplorerArrows: false }),
-		renderFileIcon: (_resource, container) => { appendIcon(Lxicon.file, container); },
-	});
 	ledger = [{ ...details, files: [
 		details.files[0]!,
-		{ path: 'new.ts', kind: 'added', binary: false, additions: 17, deletions: 0 },
-		{ path: 'old.ts', kind: 'deleted', binary: false, additions: 0, deletions: 124 },
+		{ path: 'new.rs', kind: 'added', binary: false, additions: 17, deletions: 0 },
+		{ path: 'old.test.ts', kind: 'deleted', binary: false, additions: 0, deletions: 124 },
 	] }];
 	const editorServices = resources.add(createTestEditorServices(configuration, services));
 	registerCodeEditorServices(editorServices);

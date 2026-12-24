@@ -1,6 +1,6 @@
 # 扩展适用窗口核对
 
-本表记录 2026-10-25 对全部 58 个产品扩展清单的核对：43 个 IDE、1 个 Agent Window、14 个通用。运行时的唯一声明来自各包 `package.json` 的 `ashUiTargets`，本表不参与推荐计算。测试用的旧清单保留缺省字段，以验证兼容行为。
+本表记录产品扩展适用的窗口和核对依据。运行时的唯一声明来自各包 `package.json` 的 `ashUiTargets`，本表不参与推荐计算。测试用的旧清单保留缺省字段，以验证兼容行为。
 
 按实际产品入口与消费者判断；Agent Window 中能够查看某种源码，不等于应向其推荐全部源码语言工具。Skill/MCP 在 IDE Chat 与 Agent Window 共用 Agent 能力，不能仅按技术类型标为 Agent Window 专用。窗口声明不替代平台、运行时、授权和其他功能前置条件。
 
@@ -58,7 +58,7 @@
 | [sql](../extensions/sql/package.json)                                               | IDE          | 提供 sql 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [swift](../extensions/swift/package.json)                                           | IDE          | 提供 swift 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                          |
 | [theme-defaults](../extensions/theme-defaults/package.json)                         | 通用         | 颜色主题作用于整个 Workbench，两种窗口都消费主题设置。                                                 |
-| [theme-seti](../extensions/theme-seti/package.json)                                 | IDE          | IDE 的文件图标主题。Agent Window 使用内置文件图标。                                                    |
+| [theme-seti](../extensions/theme-seti/package.json)                                 | 通用         | IDE 和 Agent Window 共用的默认文件图标主题。                                                           |
 | [toml](../extensions/toml/package.json)                                             | IDE          | 提供 toml 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
 | [typescript-basics](../extensions/typescript-basics/package.json)                   | IDE          | 提供 typescript, typescriptreact, jsonc, json 的语法、语言配置或编辑片段；主要入口是源码编辑器。       |
 | [xml](../extensions/xml/package.json)                                               | IDE          | 提供 xml, xsl, dtd 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                  |

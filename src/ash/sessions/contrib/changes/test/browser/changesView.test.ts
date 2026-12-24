@@ -58,6 +58,34 @@ suite('changes browser component', () => {
 	for (const scale of [1, 1.25, 1.5, 1.75, 2]) suite(`Changed Files at ${scale * 100}% display scaling`, () => {
 		browserTests.use({ deviceScaleFactor: scale });
 
+		test('Seti centers the same Rust glyph in the file row and the diff header', async () => {
+			const { page } = browserTests;
+			await page.goto('/changes.html?fileList');
+			await page.locator('body[data-ready="true"]').waitFor();
+			const icons = page.locator('.ash-change-icon-slot > .rust-lang-file-icon, .stanza-multi-diff-editor-header .rust-lang-file-icon');
+			await expect(icons).toHaveCount(2);
+			await page.evaluate(() => document.fonts.ready);
+			// The slot can be centered while the theme paints its text at the top left.
+			const offsets = await icons.evaluateAll(nodes => nodes.map(node => {
+				const slot = node.getBoundingClientRect();
+				const row = node.closest('.ash-tree-row, .stanza-multi-diff-editor-header')!.getBoundingClientRect();
+				const range = document.createRange();
+				range.selectNodeContents(node);
+				const glyph = range.getBoundingClientRect();
+				return {
+					width: slot.width, height: slot.height, advance: glyph.width,
+					x: glyph.x + glyph.width / 2 - (slot.x + slot.width / 2),
+					y: glyph.y + glyph.height / 2 - (row.y + row.height / 2),
+				};
+			}));
+			for (const offset of offsets) {
+				expect(offset).toMatchObject({ width: 20, height: 20 });
+				expect(offset.advance).toBeGreaterThan(offset.width);
+				expect(Math.abs(offset.x)).toBeLessThan(0.1);
+				expect(Math.abs(offset.y)).toBeLessThanOrEqual(0.5);
+			}
+		});
+
 		test('the painted review circle stays centered in the 24px hover target', async () => {
 			const { page } = browserTests;
 			await page.goto('/changes.html?fileList');
@@ -144,6 +172,71 @@ suite('changes browser component', () => {
 		await expect(page.locator('.ash-change-viewed-action').first()).toHaveAttribute('aria-pressed', 'false');
 	});
 
+	test('Changed Files uses Seti language and test file icons in the list and diff headers', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?fileList');
+		const icons = page.locator('.ash-change-icon-slot > .ash-file-icon');
+		await expect(icons).toHaveCount(3);
+		await expect(icons.nth(0)).toHaveClass(/typescript-lang-file-icon/);
+		await expect(icons.nth(1)).toHaveClass(/rust-lang-file-icon/);
+		await expect(icons.nth(2)).toHaveClass(/test\.ts-ext-file-icon/);
+		const header = page.locator('.stanza-multi-diff-editor-header .ash-file-icon').first();
+		const colors = [];
+		for (const theme of ['dark', 'light']) {
+			await page.evaluate(name => window.ashChangesIntegration.theme(name), theme);
+			const [source, rust, testFile] = await icons.evaluateAll(elements => elements.map(element => ({
+				glyph: element.textContent!, color: getComputedStyle(element).color,
+			})));
+			expect(source!.glyph).toBeTruthy();
+			expect(rust!.glyph).not.toBe(source!.glyph);
+			expect(testFile!.glyph).toBe(source!.glyph);
+			expect(testFile!.color).not.toBe(source!.color);
+			await expect(header).toHaveText(source!.glyph);
+			await expect(header).toHaveCSS('color', source!.color);
+			colors.push(source!.color);
+		}
+		expect(colors[0]).not.toBe(colors[1]);
+	});
+
+	test('Changed Files swaps the file icon in place across the whole header and on keyboard focus', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?fileList');
+		const header = page.locator('.stanza-multi-diff-editor-header').first();
+		const toggle = header.locator('.stanza-multi-diff-editor-header-toggle');
+		const icon = toggle.locator('.ash-file-icon');
+		const name = toggle.locator('.ash-icon-label-text').first();
+		const down = toggle.locator('.stanza-multi-diff-editor-chevron.expanded-icon');
+		const right = toggle.locator('.stanza-multi-diff-editor-chevron.collapsed-icon');
+		const list = page.locator('.ash-multi-diff-file-list');
+		await list.hover();
+		await expect(icon).toBeVisible();
+		await expect(down).toBeHidden();
+		await page.evaluate(() => document.fonts.ready);
+		const slot = await icon.boundingBox();
+		const label = await name.boundingBox();
+		for (const target of [name, header.locator('.ash-changes-stats'), header.getByRole('button', { name: 'More Actions' })]) {
+			await target.hover();
+			await expect(icon).toBeHidden();
+			await expect(down).toBeVisible();
+			expect(await down.boundingBox()).toEqual(slot);
+			expect(await name.boundingBox()).toEqual(label);
+		}
+		await toggle.click();
+		await expect(right).toBeVisible();
+		await expect(down).toBeHidden();
+		expect(await right.boundingBox()).toEqual(slot);
+		await list.hover();
+		await expect(right).toBeHidden();
+		await expect(icon).toBeVisible();
+		expect(await name.boundingBox()).toEqual(label);
+		await toggle.press('Enter');
+		await expect(down).toBeVisible();
+		await expect(icon).toBeHidden();
+		await page.keyboard.press('Tab');
+		await expect(icon).toBeVisible();
+		await expect(down).toBeHidden();
+	});
+
 	test('Changed Files keeps status aligned and toggles Viewed without selecting the file', async () => {
 		const { page } = browserTests;
 		await page.goto('/changes.html?fileList');
@@ -184,8 +277,7 @@ suite('changes browser component', () => {
 		const status = (await statuses.first().boundingBox())!;
 		expect(status.x + status.width).toBe(row.x + row.width - 6);
 		expect(await icon.boundingBox()).toEqual(slot);
-		expect(await icon.locator('.ash-icon-file').boundingBox()).toEqual(slot);
-		await expect(icon.locator('.ash-icon-file')).toHaveCSS('font-size', '20px');
+		await expect(icon).toHaveCSS('font-family', /ash-file-icon-/);
 		await name.hover();
 		await button.hover();
 		expect(await button.boundingBox()).toEqual(slot);

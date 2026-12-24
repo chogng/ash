@@ -304,7 +304,6 @@ import type { BrowserStorageServiceOptions } from '../../workbench/services/stor
 import { IHostService } from '../../workbench/services/host/browser/host.js';
 import { IWorkbenchHostService } from '../../workbench/services/host/common/workbenchHostService.js';
 import { WorkbenchThemeService } from '../../workbench/services/themes/browser/workbenchThemeService.js';
-import { FileIconThemeData } from '../../workbench/services/themes/browser/fileIconThemeData.js';
 import { IHostColorSchemeService } from '../../workbench/services/themes/common/hostColorSchemeService.js';
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';
@@ -576,7 +575,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(ILocalGitService, options.api.localGit);
 		const enablement = this._register(services.createInstance(GlobalExtensionEnablementService));
 		services.registerInstance(IGlobalExtensionEnablementService, enablement);
-		const enabledExtensions = withEnabledBuiltInExtensions(options.api.extensions, enablement, extensionManagementService, extension => extension.id !== 'ash.theme-seti');
+		const enabledExtensions = withEnabledBuiltInExtensions(options.api.extensions, enablement, extensionManagementService);
 		const commandService = this._register(new CommandService(services));
 		services.registerInstance(ICommandService, commandService);
 		const themeService = this.registerHostServices(services, options, configurationService, enabledExtensions, ownerWindow);
@@ -664,11 +663,8 @@ export abstract class Workbench extends Disposable {
 		const themeService = this._register(services.createInstance(WorkbenchThemeService, options.container));
 		services.registerInstance(IThemeService, themeService);
 		themeService.initialize({
-			colorOverrides: {
-				settings: [SessionsConfiguration.backgroundColor],
-				resolve: theme => getSessionsWindowColorOverrides(theme, configurationService.getValue<SessionsBackgroundColor>(SessionsConfiguration.backgroundColor)),
-			},
-			fileIconTheme: FileIconThemeData.createBuiltin(),
+			settings: [SessionsConfiguration.backgroundColor],
+			resolve: theme => getSessionsWindowColorOverrides(theme, configurationService.getValue<SessionsBackgroundColor>(SessionsConfiguration.backgroundColor)),
 		});
 		services.registerInstance(IAuxiliaryWindowService, this._register(options.createAuxiliaryWindowService ? options.createAuxiliaryWindowService(ownerWindow, options.container, services) : services.createInstance(BrowserAuxiliaryWindowService, ownerWindow, options.container)));
 		const workbenchWindow = this._register(services.createInstance(WorkbenchWindow, {
