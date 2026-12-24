@@ -418,6 +418,24 @@
 	);
 }
 
+/* A 20px glyph in a 24px button leaves 2.5 device pixels per side at 125%
+   and 3.5 at 175%. Rasterize at double density to preserve those half-pixel
+   insets without changing the button or glyph size. */
+@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) {
+	.ash-sessions-window .ash-button {
+		container-name: ash-icon-button;
+	}
+
+	@container ash-icon-button style(--ash-button-icon-size: var(--ash-spacing-size240)) {
+		.ash-icon-label-icon
+			> .ash-icon-default-font:not(.ash-icon-layered)::before {
+			font-size: 2em;
+			transform: scale(0.5);
+			will-change: transform;
+		}
+	}
+}
+
 .ash-sessions-window .ash-chat-code-reference-icon > span {
 	font-size: var(--ash-lxiconFontSize-large);
 }

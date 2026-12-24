@@ -25,6 +25,98 @@ suite('changes browser component', () => {
 		await expect(rows.last()).toHaveCSS('border-radius', '6px');
 	});
 
+	test('Changed Files centers the title, statistics and actions in the full row through folding', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?fileList');
+		const section = page.locator('.stanza-multi-diff-editor-section').first();
+		const header = section.locator('.stanza-multi-diff-editor-header');
+		const toggle = header.locator('.stanza-multi-diff-editor-header-toggle');
+		const mark = header.getByRole('button', { name: 'Mark as viewed' });
+		const checkAlignment = async () => {
+			await mark.hover();
+			await expect(mark.locator('.ash-icon-pass')).toBeVisible();
+			const bounds = (await header.boundingBox())!;
+			const body = await section.locator('.stanza-multi-diff-editor-body').boundingBox();
+			const row = (await section.boundingBox())!;
+			expect(bounds.y + bounds.height).toBe(body?.y ?? row.y + row.height);
+			const middle = bounds.y + bounds.height / 2;
+			for (const item of [header.locator('.stanza-multi-diff-editor-title'), header.locator('.ash-changes-stats'), mark, mark.locator('.ash-icon-pass')]) {
+				const rect = (await item.boundingBox())!;
+				expect(rect.y + rect.height / 2).toBeCloseTo(middle, 1);
+			}
+			return bounds;
+		};
+		const expanded = await checkAlignment();
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		expect(await checkAlignment()).toEqual(expanded);
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		expect(await checkAlignment()).toEqual(expanded);
+	});
+
+	for (const scale of [1, 1.25, 1.5, 1.75, 2]) suite(`Changed Files at ${scale * 100}% display scaling`, () => {
+		browserTests.use({ deviceScaleFactor: scale });
+
+		test('the painted review circle stays centered in the 24px hover target', async () => {
+			const { page } = browserTests;
+			await page.goto('/changes.html?fileList');
+			await page.locator('body[data-ready="true"]').waitFor();
+			await page.evaluate(() => window.ashChangesIntegration.theme('light'));
+			const header = page.locator('.stanza-multi-diff-editor-header').first();
+			const mark = header.getByRole('button', { name: 'Mark as viewed' });
+			for (const expanded of [true, false]) {
+				if (!expanded) {
+					await header.locator('.stanza-multi-diff-editor-header-toggle').click();
+					// Change the pixel alignment at 125% and 175%.
+					await page.evaluate(() => { document.body.style.padding = '2px'; });
+				}
+				await mark.hover();
+				await expect(mark.locator('.ash-icon-pass')).toBeVisible();
+				await page.evaluate(() => document.fonts.ready);
+				const { x, y, width, height } = (await mark.boundingBox())!;
+				expect(width).toBeCloseTo(24);
+				expect(height).toBeCloseTo(24);
+				expect(await mark.locator('.ash-icon-pass').boundingBox()).toMatchObject({ width: 20, height: 20 });
+				// Include the surrounding row so the screenshot clip cannot trim a rounded edge.
+				const pixels = await page.screenshot({ clip: { x: Math.round(x) - 2, y: Math.round(y) - 2, width: width + 4, height: height + 4 } });
+				const offset = await page.evaluate(async bytes => {
+					const image = await createImageBitmap(new Blob([Uint8Array.from(bytes)]));
+					const { width, height } = image;
+					const ctx = new OffscreenCanvas(width, height).getContext('2d')!;
+					ctx.drawImage(image, 0, 0);
+					image.close();
+					const { data } = ctx.getImageData(0, 0, width, height);
+					// Measure the hover surface and ring separately. Weight partially painted
+					// pixels by their coverage and exclude the asymmetric check inside the ring.
+					const row = data[0]!;
+					const hover = data[4 * (Math.floor(height / 2) * width + Math.round(4 * devicePixelRatio))]!;
+					if (hover >= row) throw new Error('Missing review button hover background');
+					const center = (ring: boolean) => {
+						let x = 0, y = 0, total = 0;
+						for (let i = 0; i < width * height; i++) {
+							const dx = i % width + 0.5 - width / 2;
+							const dy = Math.floor(i / width) + 0.5 - height / 2;
+							if (ring && Math.hypot(dx, dy) < 5 * devicePixelRatio) continue;
+							const value = data[4 * i]!;
+							const weight = ring ? Math.max(0, hover - value) : Math.min(row - hover, Math.max(0, row - value));
+							x += dx * weight;
+							y += dy * weight;
+							total += weight;
+						}
+						if (!total) throw new Error('Missing review button or circle');
+						return { x: x / total, y: y / total };
+					};
+					const background = center(false);
+					const circle = center(true);
+					return { x: circle.x - background.x, y: circle.y - background.y };
+				}, [...pixels]);
+				expect(Math.abs(offset.x)).toBeLessThan(0.25);
+				expect(Math.abs(offset.y)).toBeLessThan(0.25);
+			}
+		});
+	});
+
 	test('Changed Files centers the file toolbar and routes actions to the originating header', async () => {
 		const { page } = browserTests;
 		await page.goto('/changes.html?fileList');

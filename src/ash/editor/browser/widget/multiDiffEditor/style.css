@@ -31,6 +31,11 @@
 }
 
 .stanza-multi-diff-editor-section {
+	/* The virtual header height includes the section's outer frame. */
+	--ash-multi-diff-inner-header-height: calc(
+		var(--ash-multi-diff-header-height) - 2 *
+			var(--ash-strokeThickness, 0px)
+	);
 	position: absolute;
 	right: var(--ash-spacing-size80);
 	left: var(--ash-spacing-size80);
@@ -42,26 +47,31 @@
 }
 
 .stanza-multi-diff-editor.flat .stanza-multi-diff-editor-section {
+	--ash-multi-diff-inner-header-height: var(--ash-multi-diff-header-height);
 	right: 0;
 	left: 0;
-	border-width: 0 0 var(--ash-strokeThickness);
+	border: 0;
 	border-radius: 0;
 }
 
-.stanza-multi-diff-editor.flat .stanza-multi-diff-editor-header,
+.stanza-multi-diff-editor.flat .stanza-multi-diff-editor-header {
+	border: 0;
+	border-radius: 0;
+}
+
+/* Dividers paint over the flat rows without changing their layout or sticky offsets. */
 .stanza-multi-diff-editor.flat
-	.stanza-multi-diff-editor-section.collapsed
-	.stanza-multi-diff-editor-header {
-	height: calc(
-		var(--ash-multi-diff-header-height) - var(--ash-strokeThickness, 0px)
-	);
-	border-radius: 0;
-}
-
-.stanza-multi-diff-editor.flat .stanza-multi-diff-editor-item-editor {
-	top: calc(
-		var(--ash-multi-diff-header-height) - var(--ash-strokeThickness, 0px)
-	);
+	:is(
+		.stanza-multi-diff-editor-header,
+		.stanza-multi-diff-editor-body
+	)::after {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	bottom: 0;
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-multiDiffEditor-border);
+	pointer-events: none;
 }
 
 .stanza-multi-diff-editor-header {
@@ -73,11 +83,7 @@
 	align-items: center;
 	box-sizing: border-box;
 	width: 100%;
-	/* The virtual section height already includes both outer border strokes. */
-	height: calc(
-		var(--ash-multi-diff-header-height) - 2 *
-			var(--ash-strokeThickness, 0px)
-	);
+	height: var(--ash-multi-diff-inner-header-height);
 	min-width: 0;
 	color: inherit;
 	background: var(--ash-multiDiffEditor-headerBackground);
@@ -131,7 +137,9 @@
 	outline-offset: -1px;
 }
 
-.stanza-multi-diff-editor-section.collapsed .stanza-multi-diff-editor-header {
+.stanza-multi-diff-editor:not(.flat)
+	.stanza-multi-diff-editor-section.collapsed
+	.stanza-multi-diff-editor-header {
 	border-bottom-color: transparent;
 	border-radius: calc(
 		var(--ash-cornerRadius-medium) - var(--ash-strokeThickness)
@@ -232,10 +240,7 @@
 
 .stanza-multi-diff-editor-item-editor {
 	position: sticky;
-	top: calc(
-		var(--ash-multi-diff-header-height) - 2 *
-			var(--ash-strokeThickness, 0px)
-	);
+	top: var(--ash-multi-diff-inner-header-height);
 	min-width: 0;
 	width: 100%;
 	overflow: hidden;
