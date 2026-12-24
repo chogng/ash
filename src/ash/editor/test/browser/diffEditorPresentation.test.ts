@@ -91,7 +91,7 @@ suite('native multi-file review preview', () => {
 		}
 	});
 
-	test('preview preserves fold geometry, themes and navigation while wrapping delegates to the full editor', async () => {
+	test('preview preserves fold geometry, themes and navigation while wrapping long lines in place', async () => {
 		const { page } = browserTests;
 		await page.goto('/diff.html');
 		await page.waitForFunction(() => !!window.ashDiffIntegration);
@@ -112,12 +112,16 @@ suite('native multi-file review preview', () => {
 			expect(geometry.height).toBe(geometry.lineHeight);
 			expect(geometry.foreground).not.toBe(geometry.background);
 		}
-		await viewport.evaluate(node => { node.scrollTop = 2000; });
-		await expect(host.locator('.ash-diff-review-row')).not.toHaveCount(0);
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+		const longLine = host.locator('.modified .ash-diff-review-row').filter({ hasText: 'const longLine' }).last();
+		await expect(longLine).toBeInViewport();
+		const rowHeight = () => longLine.evaluate(node => node.getBoundingClientRect().height);
+		const singleLineHeight = await rowHeight();
 		await page.evaluate(() => window.ashDiffIntegration.updateTitleEditorConfiguration('diffEditor.wordWrap', 'on'));
-		await expect(host.locator('.ash-diff-review-preview')).toHaveCount(0);
-		await expect(host.locator('.stanza-diff-editor').first()).toBeVisible();
+		await expect.poll(rowHeight).toBeGreaterThan(singleLineHeight);
+		await expect(host.locator('.stanza-editor')).toHaveCount(0);
 		await page.evaluate(() => window.ashDiffIntegration.updateTitleEditorConfiguration('diffEditor.wordWrap', 'off'));
+		await expect.poll(rowHeight).toBe(singleLineHeight);
 		await expect(host.locator('.stanza-editor')).toHaveCount(0);
 		await expect(host.locator('.ash-diff-review-preview').first()).toBeVisible();
 		await expect(host.getByRole('button', { name: 'Open Full Editor', exact: true }).first()).toHaveAttribute('type', 'button');

@@ -230,6 +230,7 @@ suite('diff browser component', () => {
 				const innerStyle = getComputedStyle(headerNode);
 				return {
 					background: innerStyle.backgroundColor,
+					overlay: innerStyle.backgroundImage,
 					bounds: [outer.x, outer.y, outer.width, outer.height, inner.x, inner.y, inner.width, inner.height],
 					insets: [inner.top - outer.top, outer.bottom - inner.bottom, inner.left - outer.left, outer.right - inner.right],
 					borders: [outerStyle.borderTopWidth, outerStyle.borderBottomWidth, outerStyle.borderLeftWidth, outerStyle.borderRightWidth].map(Number.parseFloat),
@@ -248,7 +249,9 @@ suite('diff browser component', () => {
 			expect(resting.appearance).toBe('none');
 			await toggle.hover();
 			const hovered = await readHeader();
-			expect(hovered.background).not.toBe(resting.background);
+			expect(resting.overlay).toBe('none');
+			expect(hovered.overlay).toContain('linear-gradient(');
+			expect(hovered.background).toBe(resting.background);
 			expect(hovered.bounds).toEqual(resting.bounds);
 			expect(hovered.edges).toEqual(resting.edges);
 			expect(hovered.shadows).toEqual(['none', 'none', 'none']);
@@ -1872,15 +1875,16 @@ suite('diff browser component', () => {
 		const original = editor.locator('.stanza-diff-editor-side.original');
 		await expect(original).toBeVisible();
 		await expect(original).toHaveAttribute('aria-hidden', 'true');
-		const oldColumn = (await original.boundingBox())!;
-		expect((await original.locator('.view-lines .view-line').first().boundingBox())!.x).toBeGreaterThanOrEqual(oldColumn.x + oldColumn.width);
+		await expect(original.locator('.line-numbers').first()).toBeVisible();
+		await expect(original.locator('.view-lines .view-line')).toHaveCount(0);
 		await expect(editor.locator('.stanza-diff-editor-side.modified')).toBeVisible();
 		await expect(editor.locator('.stanza-diff-inline-original-line')).toContainText('before 😀 after');
 		await expect(editor.locator('.stanza-diff-inline-original-line').first()).toHaveAttribute('aria-label', /Removed line/);
 		await editor.locator('.stanza-diff-editor-side.modified .stanza-editor').focus();
 		await page.evaluate(() => window.ashDiffIntegration.setViewMode(true, false, 900));
 		await expect(editor).not.toHaveClass(/inline-view/);
-		await expect(editor.locator('.stanza-diff-editor-side.original')).toBeVisible();
+		await expect(original).toBeVisible();
+		await expect(original.locator('.view-lines')).toContainText('before 😀 after');
 		await expect(editor.locator('.stanza-diff-inline-original-line')).toHaveCount(0);
 		await expect.poll(() => editor.locator('.stanza-diff-editor-side.modified').evaluate(element => element.contains(document.activeElement))).toBe(true);
 		await page.evaluate(() => window.ashDiffIntegration.setViewMode(true, true, 900));
