@@ -488,7 +488,11 @@
     "cut": "E1EA",
     "memory": "E1EB",
     "collapse-files": "E1EC",
-    "expand-files": "E1ED"
+    "expand-files": "E1ED",
+    "kimi": "E1EE",
+    "meta": "E1EF",
+    "zai": "E1F0",
+    "zhipu": "E1F1"
   },
   "sources": {
     "16": {
@@ -772,7 +776,7 @@
       "circle-large": "cc0a481f90e3483e4c8634ca839c37ec009c963d760df4e3f89c40e0866e288e",
       "circle-small-filled": "96eca558ab14c4509e99500ab6f1947ce0cfcdeb859521f797472353e825a917",
       "circle": "78c9e1e8fe6dfe17dad75e33c77790c71360f1aab081649a9daf514f391815ae",
-      "claude": "c441e7a5bcd43dc3305884fb427e57075a214e57f5fe7617a6ab8981c037dd20",
+      "claude": "224b1631a5402ecc757f070c96fa198f42ec213a1f60cc90c76ed4996b55ee2b",
       "clear-all": "a0768ca9606afc7b0ef8a2c1a171ed27b189e624af6c3381bd8466fe19ec3f1a",
       "clock-pause": "63e569259e6a102c4161a0010810740f765fc19a2d38834ee339d51c1549c930",
       "clockface": "8d29928540ec02829d9a36541609cd6dda6d7b5ac4d223116f762288b266eed3",
@@ -803,7 +807,7 @@
       "debug-disconnect": "70062b958cd3b6f189ad30e7aec3199034b839f943048c1109d8e35c3e9aaaef",
       "decimal-decrease": "577fa52380e8ae5c8ceeb2d2764b3dad6873289e6e5be002d6863ddf288187de",
       "decimal-increase": "604ff6ef7e2c0fea58e094965a8a17ce2b78613b9322e253e3da1ac4f8efc4e2",
-      "deepseek": "a75d1920ef8f221852f7de972209c62a796ae0caf00f55b1bd1032f01670fc61",
+      "deepseek": "004041dffac3d02c9501b04f99f959e6d2010a2fdeae1e9015348117def712b0",
       "delete-column": "9c414ac0e9869d2f4805625caa2460833818291ed955ec85fd65aa4cdc6bb73f",
       "delete-row": "f491963a33a6da4d3946d3a7733997b62fa6698f7c0403c7ecf4b5b1078bef49",
       "design": "3a71bbcf9f5fa158c3a1656120ea20d7db4643f4419be5157be858bf0ed21d37",
@@ -850,7 +854,7 @@
       "fork": "4e2696365d6d20ba3760cf8eed32de5994b0e186d76d900100e78b592d691f31",
       "frame": "a178cec8526dc99d188ce1d686111a3c42ca55f76b7d224120907108b0fb16c6",
       "gear": "bf4925c182855b2dfabb5ada8886e943f47306a995e5ba396ec52cf51ecf59a4",
-      "gemini": "4018c3d52837fa8650a927dd3de1087b4644936a980cb6fa32b13a3252249816",
+      "gemini": "b0b3c49f453bb4c1557ee5d0e48174ad49ac887939df247fc3b8878709a64c9c",
       "git-branch": "a51e4511ee40a745a810fc6921003557866ce107326d97b03b89b265172e8149",
       "git-commit": "a8c503db73033efc04d145d2dedaa22da535bc146363740067bb2911a0167fab",
       "git-pull-request-closed": "77387b223a7dc3a3f9ca77df4f4f09dced5a763511d76cb36268e7e7f16df036",
@@ -863,7 +867,7 @@
       "github": "fba7e9e416ad27dc7a16f7c0c91ea57f1fa0895ecfd76790f69a456b54d7bf2e",
       "global": "ffc8a93204a9161bfeb4aba949043804c30ff8c7a88a6b8014a909cda96d5ee3",
       "go-to-file": "67dc5d082b133df5f75f2e96f6104e0579ebd0841e83bfc6163410221f88d91e",
-      "grok": "15f7675b8756c031245fea6cd29a43379e764e3ce2d7de4a1b215c6a35cfa9ce",
+      "grok": "e13d231923c355f503e6653116c1580cc2117bf3cc9d528a5a57941dcc9a9dd2",
       "hand": "a13151b3fbbec3edcc7dc3226bbfad7d24488911a3a22ed54a1064818c008e18",
       "heading-1": "dca76ce23915e483eae1faa0a7db42450c4b20fb72c4192013ab49abc0c89687",
       "heading-2": "2cd12a1964fa4a79f13d446b5e4dd16208a08520e905720bfdd3285bd3fe5af4",
@@ -894,6 +898,7 @@
       "kanban": "ebb8ce7700f240079aca0ada0599d56ac2eccee4393dec64f53b5c2dc4d55836",
       "key": "ab04092e4372a4872ff6b3dc7069cb3f9df941b807d10cc1242cdcde085452f4",
       "keyboard-tab": "c56ef7e196c74f0631c44c0f4b6dd98ad0736438f48571d5490f9941cbb973c5",
+      "kimi": "9931b680325724bffb32b27de13cd3b588983dc64415917b6a08400873175ece",
       "language-server": "d8ceb5c4e7fe1e76af5361ac90b44be1971e3169af1b28c8f0a38944ad67cb7f",
       "layers": "750364852033b81814651d72817c97773691e1a2885bcd39eedc70a3615d25b0",
       "layout-grid": "962e3da6849c4ba192dfd85a7d6d188f26c2664d181b3914f55dbede50632462",
@@ -921,6 +926,7 @@
       "menu-submenu": "781b0556f59fc6c56d549c17fd3361546d7ac82fbc76e05afcfabc0ea317fdbf",
       "menu": "c5c19c0e7ee9f0bbceda29504e1cbc19ef03d83c9e0334e71c6b620bac3586ee",
       "merge-cells": "dbf81ca9163297a52c71a148e9bfbe88215939b9875b26b1e25f0d36b84d44a2",
+      "meta": "2e91fd06f406f7ea19dfb95b203cb7eaa2e57295e8d6636a71476444a7fabce6",
       "mic": "71823c9f635f287e684966edfc6529af8def20645fab23bf2a842e8a645ec562",
       "minimize": "2695370df05e7f03db5339db30903ae6e9f09866e74f7df78e956f5941deeeff",
       "model": "23d25040ba11e3da6e796ea83bc1169d9f1749c77ed08d79de49b0e7915a4718",
@@ -935,7 +941,7 @@
       "open-in-product": "a61550f1eb4580ec771a593b2d0da8bc1246df6a6859fcf9a0918c4c502f24f3",
       "open-in-window": "155e63c92fff808a66f49a7d6c6789deca372a65bf444d4cdce6d52e0d922a23",
       "open-preview": "29885152257dac171ebba45796babb18dbdec51facb2237a005a0d5d333c0484",
-      "openai": "9913a8f9b83078523b51a348f200f1c40c6906081353cd30b25240fb15856ac4",
+      "openai": "d2667ceba41ce6bea9743b11c0e513f8b9aad64f6d1ccf7a32f00f93ec7db916",
       "paperclip": "9707811bbcb6ec7f6027596f194ac33149c67d482c85f74b9116d57687ae83b6",
       "pass-filled": "6c6359b81ff401710a82b76e900d96c026a0869555db57d9959d92aefc908cdc",
       "pass": "129712a8bb786db9edf886668c540e964f2aaa846e5f39f09d3f97e7aad832ca",
@@ -1033,7 +1039,9 @@
       "whitespace": "ca0f153b06e57df32aba2c349cc2ad22d057e91752ec8ba0f8af257c1f4c305f",
       "whole-word": "2e8b8eaaab3dd2afbde13ed54b9ae1e1269b0b74e8f4afe627f42d08409e038b",
       "worktree": "db134b5609ea58f916900d7d4e17e3d61d9b9618d8de64dbb68ba18e3413c6bf",
-      "xls-green": "eae32a41013c1e4335ff42a41d7424280cbd5d21ca1c44075c625302b5eba5d6"
+      "xls-green": "eae32a41013c1e4335ff42a41d7424280cbd5d21ca1c44075c625302b5eba5d6",
+      "zai": "b20280ec94b5fbb38e144af966a35b0987ef940128081ceef07d67a5a3ae812a",
+      "zhipu": "1314447ed2693d3d21347d8744efebab6a8f4877d415ff62f03296f3be86cd0b"
     },
     "32": {
       "extensions": "2ed6c254feca7bc5eb745b661189ea81c0026682215c7bd8ad0f40dd4b47ebcc",
@@ -1081,9 +1089,11 @@
       "docx-blue": "File type color",
       "gemini": "Source solid colors or opacity",
       "inspect": "Fixed white fill with black outlines",
+      "kimi": "Source solid colors or opacity",
       "pdf-red": "File type color",
       "symbol-method": "Translucent stroke overlay",
-      "xls-green": "File type color"
+      "xls-green": "File type color",
+      "zhipu": "Source solid colors or opacity"
     }
   },
   "layers": {

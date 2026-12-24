@@ -422,7 +422,8 @@ glyphs:
         brands = set(json.loads((icons / "sessions.json").read_text())["fixedBrands"])
         layers = json.loads((icons / "manifest.json").read_text())["layers"]
         fixed = brands | {part["glyph"] for name in brands for part in layers.get(name, [])}
-        self.assertTrue({"openai", "claude", "deepseek", "grok", "gemini", "github", "ash-mark"} <= brands)
+        self.assertTrue({"openai", "claude", "deepseek", "grok", "gemini", "kimi", "zhipu", "zai", "meta",
+                         "github", "ash-mark"} <= brands)
         with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
             axis = next(a for a in font["fvar"].axes if a.axisTag == "wght")
             self.assertEqual((axis.minValue, axis.defaultValue, axis.maxValue), (400, 400, 700))
@@ -457,6 +458,7 @@ glyphs:
             instance = instantiateVariableFont(font, {"wght": 400, "opsz": 20})
             glyphs = instance.getGlyphSet()
             for name, width, height in (("add", 14, 14), ("close", 12, 12), ("search", 15, 15),
+                                        ("openai", 16, 16), ("gemini", 16, 16), ("meta", 16, 16 * 2 / 3),
                                         ("copy", 15.25, 15.25), ("folder", 16, 13.25), ("mic", 14, 16),
                                         ("hourglass", 14, 15.5), ("projects", 14, 16), ("projects-filled", 14, 16),
                                         ("artifacts", 16, 16), ("artifacts-filled", 16, 16),

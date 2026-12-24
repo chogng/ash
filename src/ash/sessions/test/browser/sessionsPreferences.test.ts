@@ -213,7 +213,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const previousErrorHandler = errorHandler.getUnexpectedErrorHandler();
 	errorHandler.setUnexpectedErrorHandler(error => unexpectedErrors.push(error));
 	using restoreErrorHandler = toDisposable(() => errorHandler.setUnexpectedErrorHandler(previousErrorHandler));
-	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://sessions-preferences.test/' });
+	const browser = new JSDOM('<!doctype html><body class="ash-sessions-window"></body>', { url: 'https://sessions-preferences.test/' });
 	const { window } = browser;
 	using aria = setARIAContainer(window.document.body);
 	for (const [name, value] of Object.entries({ window, document: window.document, Node: window.Node, Element: window.Element, HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, HTMLTextAreaElement: window.HTMLTextAreaElement, Event: window.Event, MouseEvent: window.MouseEvent })) {
@@ -934,7 +934,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(categoryButton('api-keys').getAttribute('aria-current'), 'page');
 	const addProvider = () => settingsPage()!.querySelector<HTMLButtonElement>('[data-settings-tree-group-id="api-keys.providers.group"] button[aria-haspopup="menu"]')!;
-	const providerIcons = new Map([['OpenAI API', 'openai'], ['Anthropic API', 'claude'], ['Kimi', 'model'], ['BigModel', 'model'], ['Z.AI', 'model'], ['Custom', 'gear'], ['智谱 BigModel', 'model'], ['自定义', 'gear']]);
+	const providerIcons = new Map([['OpenAI API', 'openai'], ['Anthropic API', 'claude'], ['Kimi', 'kimi'], ['BigModel', 'zhipu'], ['Z.AI', 'zai'], ['Custom', 'gear'], ['智谱 BigModel', 'zhipu'], ['自定义', 'gear']]);
 	const chooseProvider = async (labels: string[], label: string) => {
 		addProvider().focus();
 		addProvider().click();

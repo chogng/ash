@@ -7,7 +7,13 @@ const providerIcons = new Map([
 	['google', Lxicon.gemini],
 	['gemini', Lxicon.gemini],
 	['xai', Lxicon.grok],
+	['kimi', Lxicon.kimi],
+	['kimi-desktop', Lxicon.kimi],
+	['kimi-cli', Lxicon.kimi],
 	['deepseek', Lxicon.deepseek],
+	['bigmodel', Lxicon.zhipu],
+	['zai', Lxicon.zai],
+	['meta', Lxicon.meta],
 ]);
 
 /** Named connections retain the catalog's provider identity, including unbranded custom endpoints. */

@@ -28,11 +28,15 @@ test('Model menu icons use the catalog provider for built-in and named connectio
 		{ model: { provider: 'google', model: 'flash' }, displayName: 'Flash', longContext: null },
 		{ model: { provider: 'xai', model: 'grok' }, displayName: 'Grok', longContext: null },
 		{ model: { provider: 'deepseek', model: 'pro' }, displayName: 'Pro', longContext: null },
+		{ model: { provider: 'kimi', model: 'k3' }, displayName: 'Kimi', longContext: null },
+		{ model: { provider: 'kimi-desktop', model: 'k3' }, displayName: 'Kimi Desktop', longContext: null },
+		{ model: { provider: 'kimi-cli', model: 'k3' }, displayName: 'Kimi CLI', longContext: null },
+		{ model: { provider: 'meta', model: 'llama' }, displayName: 'Llama', longContext: null },
 		{ model: { provider: 'custom', model: 'grok' }, displayName: 'Custom', longContext: null },
 	];
 	const selected = models[1].model;
 	assert.deepEqual(buildModelPickerItems(models, selected, true).map(item => item.group?.icon?.id), [
-		'openai', 'claude', 'gemini', 'grok', 'deepseek', undefined,
+		'openai', 'claude', 'gemini', 'grok', 'deepseek', 'kimi', 'kimi', 'kimi', 'meta', undefined,
 	]);
 	assert.ok(buildModelPickerItems(models, selected).every(item => item.group?.icon === undefined));
 });
@@ -41,8 +45,8 @@ test('GLM rows identify the provider and select only the requested route', () =>
 	const models = ['bigmodel', 'zai'].map(provider => ({
 		model: { provider, model: 'glm-5.3' }, displayName: 'GLM-5.3', longContext: null,
 	}));
-	const items = buildModelPickerItems(models, models[1].model);
-	assert.deepEqual(items.map(item => [item.description, item.checked]), [['BigModel', false], ['Z.AI', true]]);
+	const items = buildModelPickerItems(models, models[1].model, true);
+	assert.deepEqual(items.map(item => [item.description, item.group?.icon?.id, item.checked]), [['BigModel', 'zhipu', false], ['Z.AI', 'zai', true]]);
 });
 
 test('The host supplies the notice without changing model identity or selection', () => {

@@ -8,13 +8,17 @@
     "github",
     "github-alt",
     "grok",
+    "kimi",
     "linear",
     "markdown",
+    "meta",
     "openai",
     "terminal-cmd",
     "terminal-git-bash",
     "terminal-powershell",
-    "terminal-ubuntu"
+    "terminal-ubuntu",
+    "zai",
+    "zhipu"
   ],
   "opticalSizes": {
     "12": {

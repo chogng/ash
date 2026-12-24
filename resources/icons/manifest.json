@@ -2234,6 +2234,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "kimi",
+      "files": {
+        "20": "20/kimi.svg"
+      },
+      "rendering": "multicolor"
+    },
+    {
       "id": "layers",
       "files": {
         "20": "20/layers.svg"
@@ -2300,6 +2307,13 @@
       "id": "merge-cells",
       "files": {
         "20": "20/merge-cells.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "meta",
+      "files": {
+        "20": "20/meta.svg"
       },
       "rendering": "symbolic"
     },
@@ -2526,6 +2540,20 @@
         "20": "20/worktree.svg"
       },
       "rendering": "symbolic"
+    },
+    {
+      "id": "zai",
+      "files": {
+        "20": "20/zai.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "zhipu",
+      "files": {
+        "20": "20/zhipu.svg"
+      },
+      "rendering": "multicolor"
     }
   ]
 }
