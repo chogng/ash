@@ -19,7 +19,7 @@ import {
 } from '../../../../workbench/contrib/themeEditor/browser/themePreviewHost.js';
 import { BrowserHostColorSchemeService } from '../../../../workbench/services/themes/browser/browserHostColorSchemeService.js';
 import { createSessionsWorkbench } from '../../../browser/workbenchFactory.js';
-import { registerTitleService } from '../../../services/title/browser/titleService.js';
+import { registerTitleService } from '../../../browser/titleService.js';
 import {
 	IWorkingCopyBackupService,
 	InMemoryWorkingCopyBackupService,

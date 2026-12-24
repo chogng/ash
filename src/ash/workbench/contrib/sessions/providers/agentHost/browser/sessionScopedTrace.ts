@@ -1,4 +1,4 @@
-import type { ISessionProviderScope } from './sessionProviderScopeService.js';
+import type { ISessionProviderScope } from '../../../browser/sessionProviderScope.js';
 import { isRecord } from '../../../../../../base/common/types.js';
 import { parseAgentTracePage, parseAgentTraceDiagnostics, parseAgentTraceGraph, type AgentTrace, type AgentTraceDiagnostics, type AgentTraceGraph } from '../../../../chat/common/chatDebugEvents.js';
 import type { SessionTraceReadResult } from '../../../../../../platform/agentHost/common/agent.js';

@@ -29,7 +29,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { AshChatModel } from '../browser/ashChatModel.js';
 import { getChatParagraphSourcesAccessibilityHelp, registerChatParagraphSources } from '../browser/chatParagraphSources.js';
 import { AshChatComposerFooter } from '../browser/ashChatComposerFooter.js';
@@ -72,7 +72,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		private readonly pluginViewSkills: PluginViewSelectors,
 		@ISessionsService private readonly view: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
-		@ISessionPrimaryProviderServices primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices primary: ISessionProviderServices,
 		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IStorageService storage: IStorageService,

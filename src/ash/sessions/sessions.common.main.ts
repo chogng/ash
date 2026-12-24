@@ -1,3 +1,4 @@
+import './contrib/providers/agentHost/browser/agentHost.contribution.js';
 import '../workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import './contrib/splash/browser/splash.contribution.js';
 import '../workbench/contrib/remote/browser/remote.contribution.js';
@@ -105,6 +106,7 @@ import './contrib/sessions/browser/sessions.contribution.js';
 import './contrib/titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import './contrib/layout/browser/layout.contribution.js';
 import './contrib/agentWindow/browser/agentWindow.contribution.js';
+import './contrib/agentWindow/browser/windowContributions.js';
 import './contrib/pdf/browser/pdf.contribution.js';
 import '../workbench/contrib/codeEditor/browser/codeEditor.contribution.js';
 import '../workbench/contrib/documentEditor/browser/documentEditor.contribution.js';

@@ -17,3 +17,5 @@ export function sessionDraftInputId(draft: Pick<IUntitledChatSession, 'mode' | '
 	const identity = threadId ?? `untitled:${draft.untitledSessionId}`;
 	return draft.mode === 'chat' ? `ash-chat:${identity}` : identity;
 }
+
+export const SIDE_CHAT_EDITOR_INPUT_ID = 'sessions.editorInput.sideChat';

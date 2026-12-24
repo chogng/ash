@@ -1,7 +1,7 @@
-import type { Event } from '../../../../../../base/common/event.js';
-import { localize } from '../../../../../../nls.js';
-import { tunnelEndpoint } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
-import { StorageScope, StorageTarget, type IStorageService, type IStorageValueChangeEvent } from '../../../../../../platform/storage/common/storage.js';
+import type { Event } from '../../../../base/common/event.js';
+import { localize } from '../../../../nls.js';
+import { tunnelEndpoint } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
+import { StorageScope, StorageTarget, type IStorageService, type IStorageValueChangeEvent } from '../../../../platform/storage/common/storage.js';
 
 const keyPrefix = 'sessions.remoteTunnel:';
 

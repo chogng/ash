@@ -34,7 +34,7 @@ import { parseSessionIdentity, sessionIdentity, type ISession } from '../../../.
 import { GitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../workbench/browser/rendererApi.js';
-import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import type { ISessionProviderScope, ISessionProviderScopeService, ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 
 const session: ISession = { sessionId: 'session', title: 'PR work', status: 'active', workspace: { authorityId: 'local', root: '/work' }, nextApprovalMode: 'manual', chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active' }] };
@@ -89,7 +89,7 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 	};
 	const addHost = (providerId: string, api: IWorkbenchHost): ISessionProviderScope => {
 		const scope: ISessionProviderScope = {
-			providerId, services: { host: api, chat } as unknown as SessionProviderServices, thread: api.thread,
+			providerId, services: { host: api, chat } as unknown as ISessionProviderServices, thread: api.thread,
 			identity: value => sessionIdentity(providerId, value, 'primary'),
 			backendIdentity: value => { const parsed = parseSessionIdentity(value, 'primary'); if (parsed.providerId !== providerId) throw new CancellationError(); return parsed.backendSessionId; },
 			assertCurrent: () => { if (hostScopes.get(providerId) !== scope) throw new CancellationError(); },

@@ -29,7 +29,7 @@ import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../platform/codebase/common/codebaseService.js';
 import { IContentSearchConfigurationService, type ContentSearchEngine } from '../../../platform/search/common/search.js';
 import { ILanguageServerService, type LanguageServerEnablement } from '../../../platform/language/common/languageServerService.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type ISessionProviderServices } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import { IProjectService, type ProjectSummary } from '../../../platform/projects/common/projectService.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
@@ -828,7 +828,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			},
 		}
 	};
-	const settingsScope: ISessionProviderScope = { providerId: 'primary', services: { host: settingsHost, tools: services.get(ILanguageModelToolsService) } as unknown as SessionProviderServices, thread: settingsHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
+	const settingsScope: ISessionProviderScope = { providerId: 'primary', services: { host: settingsHost, tools: services.get(ILanguageModelToolsService) } as unknown as ISessionProviderServices, thread: settingsHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
 	using scopeChanged = new Emitter<void>();
 	let activeScope = settingsScope;
 	services.registerInstance(ISessionProviderScopeService, { getScope: () => activeScope, onDidChange: scopeChanged.event, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService);
@@ -1255,7 +1255,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			return { sourceGroups: [], tools: [{ name: 'remote_search', description: 'Remote search', source: 'extension', sourceDetails: ['Remote'], exposure: 'deferred', authority: 'providerDefined' }] };
 		}
 	});
-	const remoteScope = { ...settingsScope, providerId: 'remote', services: { ...settingsScope.services, tools: remoteTools } as unknown as SessionProviderServices };
+	const remoteScope = { ...settingsScope, providerId: 'remote', services: { ...settingsScope.services, tools: remoteTools } as unknown as ISessionProviderServices };
 	activeScope = remoteScope;
 	scopeChanged.fire();
 	assert.equal(tool('read_file'), null);

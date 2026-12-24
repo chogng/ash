@@ -1,5 +1,5 @@
 import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ScopedSessionConversationPane } from '../../../browser/parts/scopedSessionConversationPane.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';

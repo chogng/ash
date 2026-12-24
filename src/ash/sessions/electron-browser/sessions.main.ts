@@ -5,7 +5,7 @@ import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
 import { authorizeSessionFolders, createSessionFolderAllocator } from '../../workbench/services/sessions/browser/worktreeTrust.js';
-import { createSessionFolderTrustRequestService } from '../contrib/workspace/browser/workspace.contribution.js';
+import { createSessionFolderTrustRequestService } from '../browser/sessionFolderTrustRequest.js';
 import { removePartsSplash } from '../../workbench/contrib/splash/browser/splash.js';
 import { registerBrowserNetworkHost } from '../../platform/browserView/electron-browser/browserNetworkHost.js';
 import { IAgentHostConnectionsService } from '../../platform/agentHost/common/agentHostConnectionsService.js';
@@ -16,9 +16,6 @@ import { ILoggerService } from '../../platform/log/common/log.js';
 import '../../workbench/contrib/url/browser/url.contribution.js';
 import { IPolicyService } from '../../platform/policy/common/policy.js';
 import { PolicyChannelClient } from '../../platform/policy/common/policyIpc.js';
-import { AppToolsHost } from '../contrib/appTools/browser/appToolsHost.js';
-import { AppServerAppToolsHost } from '../services/appTools/browser/appServerAppToolsHost.js';
-import { IUpdateService } from '../../platform/update/common/updateService.js';
 import { FileUserDataProvider } from '../../platform/userData/common/fileUserDataProvider.js';
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
 import { AppServerIdeHost, confirmConversationHandoff } from '../../workbench/services/editor/browser/appServerIdeHost.js';
@@ -28,7 +25,6 @@ import { IChatEditingService } from '../../workbench/contrib/chat/common/editing
 import { BtwSlashCommandContribution } from '../../workbench/contrib/chat/browser/btwSlashCommand.js';
 import { SideChatSlashCommandContribution } from '../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
 import { FileDialogService } from '../../workbench/services/dialogs/electron-browser/fileDialogService.js';
-import { OpenAgentsWindowSystemWideKeybindingTip } from '../contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
 import { installBaseUiStyles } from '../../base/browser/ui/styles.js';
 import { URI } from '../../base/common/uri.js';
 import { IFileService } from '../../platform/files/common/files.js';
@@ -51,7 +47,7 @@ import * as nativeContextMenu from '../../base/parts/contextmenu/electron-browse
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import type { Workbench } from '../browser/workbench.js';
 import { createSessionsWorkbench } from '../browser/workbenchFactory.js';
-import { registerTitleService } from '../services/title/electron-browser/titleService.js';
+import { registerTitleService } from './titleService.js';
 import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL } from '../common/windowNavigation.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, type AgentsWindowHandoff } from '../../platform/window/common/window.js';
 import { ElectronLifecycleService } from '../../workbench/services/lifecycle/electron-browser/lifecycleService.js';
@@ -84,12 +80,9 @@ import { registerAppServerBrowserHost } from '../../platform/agentHost/electron-
 import { IAgentHostCanvasCollection } from '../../workbench/contrib/canvases/common/agentHostCanvas.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { getSingletonServiceDescriptors } from '../../platform/instantiation/common/extensions.js';
-import '../contrib/sessions/electron-browser/sessions.contribution.js';
-import { SessionsApplicationBadge } from '../contrib/sessions/electron-browser/sessionsApplicationBadge.js';
-import { SessionsWindowNotifier } from '../contrib/sessions/browser/sessionsWindowNotifier.js';
 
 /** Starts the Electron Agent Window. */
-export async function main(profile: SessionsProfile, chatContributionIds: readonly string[]): Promise<IDisposable> {
+export async function main(profile: SessionsProfile, { chatContributionIds, windowContributionIds }: { chatContributionIds: readonly string[]; windowContributionIds: readonly string[]; }): Promise<IDisposable> {
 	installBaseUiStyles();
 	const container = document.querySelector<HTMLElement>('#app');
 	if (!container) throw new Error('Sessions renderer requires an #app container');
@@ -306,17 +299,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 			await createSessionsWorkbench({
 				serviceCollection,
 				initialAgentWindowMode: initialMode,
-				createAppToolsHost: documentClient
-					? services =>
-						new AppServerAppToolsHost(
-							documentClient!,
-							services.createInstance(
-								AppToolsHost,
-								container.ownerDocument,
-								services.get(IUpdateService),
-							),
-						)
-					: undefined,
+				appToolsClient: documentClient,
 				createBrowserHost: documentClient
 					? services => {
 						const browsers = services.get(IBrowserViewWorkbenchService);
@@ -398,10 +381,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'sessions.contrib.discussions',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',
-					SessionsApplicationBadge.ID,
-					SessionsWindowNotifier.ID,
-					'workbench.contrib.nativeWindow',
-					OpenAgentsWindowSystemWideKeybindingTip.ID,
+					...windowContributionIds,
 					'workbench.contrib.screenshotTool',
 					'workbench.contrib.developmentProject',
 					'workbench.contrib.chatScreenshot',

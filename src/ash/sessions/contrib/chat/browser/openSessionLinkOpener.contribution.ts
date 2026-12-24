@@ -16,7 +16,7 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { parseSessionProviderAuthority } from '../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { getPullRequestLabel } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 

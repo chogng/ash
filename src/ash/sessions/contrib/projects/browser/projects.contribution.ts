@@ -1,3 +1,4 @@
+import { IProjectDialogService, ProjectDialogService } from './projectDialogService.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -35,6 +36,7 @@ import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/edit
 import { createProject } from './createProjectAction.js';
 import './projectsRepairActions.js';
 
+registerSingleton(IProjectDialogService, ProjectDialogService, InstantiationType.Delayed);
 registerSingleton(IProjectsViewService, ProjectsViewService, InstantiationType.Delayed);
 registerSingleton(IProjectMaterialFileService, ProjectMaterialFileService, InstantiationType.Delayed);
 

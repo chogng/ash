@@ -23,7 +23,7 @@ import { IGitHubService as IGitHubApi } from '../../../../../../platform/github/
 import { IGitHubService as ISessionGitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type ISessionProviderServices } from '../../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { constObservable, observableValue } from '../../../../../../base/common/observable.js';
 import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import type { IMenuService } from '../../../../../../platform/actions/common/actions.js';
@@ -271,7 +271,7 @@ const host: IWorkbenchHost = {
 		})))
 	},
 };
-const scope: ISessionProviderScope = { providerId: 'primary', services: { host } as unknown as SessionProviderServices, thread: host.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
+const scope: ISessionProviderScope = { providerId: 'primary', services: { host } as unknown as ISessionProviderServices, thread: host.thread, identity: value => value, backendIdentity: value => value, assertCurrent: () => { } };
 const scopes = { getScopes: () => [scope], getScope: () => scope, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService;
 const integrations = resources.add(new ArtifactIntegrationRegistry());
 const artifactIntegrations = resources.add(new ArtifactIntegrationService(integrations));

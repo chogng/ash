@@ -11,12 +11,12 @@ import type { IDialogService } from '../../../platform/dialogs/common/dialogs.js
 import type { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { ExecutionSettingsModel } from '../../contrib/preferences/browser/sessionsPreferences.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
-import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import type { ISessionProviderScope, ISessionProviderScopeService, ISessionProviderServices } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 
 function createModel(execution: IAgentExecutionSettingsService, workspaceTrust: IWorkspaceTrustApi, agentCapabilities: IAgentCapabilitiesService, _remote: IAppServerRemoteAgentService, dialogs: IDialogService, localization: ILocalizationService): ExecutionSettingsModel {
 	const base = createDisconnectedRendererApi();
 	const host = { ...base, executionSettings: execution, workspaceTrust, agentCapabilities, appServer: { ...base.appServer, getConnectionState: async () => 'ready' as const } };
-	const scope = { providerId: 'primary', services: { host } as unknown as SessionProviderServices, thread: host.thread, assertCurrent: () => { }, identity: value => value, backendIdentity: value => value } satisfies ISessionProviderScope;
+	const scope = { providerId: 'primary', services: { host } as unknown as ISessionProviderServices, thread: host.thread, assertCurrent: () => { }, identity: value => value, backendIdentity: value => value } satisfies ISessionProviderScope;
 	return new ExecutionSettingsModel({ getScope: () => scope, onDidChange: Event.None, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService, dialogs, localization);
 }
 
@@ -176,7 +176,7 @@ test('switching hosts retires an in-flight directory edit before a same-id grant
 		},
 	});
 	const scope = (name: string, pending: boolean): ISessionProviderScope => ({
-		providerId: name, services: { host: host(name, pending) } as unknown as SessionProviderServices, thread: base.thread,
+		providerId: name, services: { host: host(name, pending) } as unknown as ISessionProviderServices, thread: base.thread,
 		identity: value => value, backendIdentity: value => value, assertCurrent: () => { },
 	});
 	let selected = scope('first', true);
@@ -210,7 +210,7 @@ test('a host switch during confirmation cannot apply the old defaults to either 
 				executionSettings: { onDidChange: Event.None, read: async () => ({ revision: 1, settings: manualDefaults }), configure: async () => { writes.push(name); } },
 				agentCapabilities: { isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: false }) },
 			}
-		} as unknown as SessionProviderServices, thread: base.thread,
+		} as unknown as ISessionProviderServices, thread: base.thread,
 		identity: value => value, backendIdentity: value => value, assertCurrent: () => { },
 	});
 	let selected = scope('first');

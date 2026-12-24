@@ -7,7 +7,7 @@ import { ILogService, NullLoggerService } from '../../../../../platform/log/comm
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { SessionComparisonService } from '../../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
 import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';

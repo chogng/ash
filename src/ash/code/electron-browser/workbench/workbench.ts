@@ -31,7 +31,7 @@ try {
 		await import('../../../sessions/services/configuration/common/editorConfiguration.js');
 		await import('../../../sessions/common/theme.js');
 		await import('../../../sessions/contrib/openAgentsWindow/electron-browser/openAgentsWindow.contribution.js');
-		await import('../../../sessions/browser/workbenchChat.contribution.js');
+		await import('../../../sessions/contrib/chat/browser/workbenchChat.contribution.js');
 		await import('../../../sessions/contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js');
 		await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 		performance.mark('ash.desktop.contributions-ready');

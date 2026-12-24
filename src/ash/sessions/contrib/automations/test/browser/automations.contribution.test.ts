@@ -1,3 +1,4 @@
+import { openAutomationToolResult } from '../../browser/openAutomationToolResult.js';
 import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
@@ -61,7 +62,7 @@ import { AccessibleViewType } from '../../../../../platform/accessibility/browse
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IChatWidgetService, type IChatWidget } from '../../../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
@@ -74,7 +75,7 @@ function fixture() {
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(ISessionPrimaryProviderServices, {
 		models: { onDidChangeModels: Event.None, listModelCatalog: async () => [] },
-	} as unknown as SessionProviderServices);
+	} as unknown as ISessionProviderServices);
 	services.registerInstance(IAgentWindowService, {} as IAgentWindowService);
 	services.registerInstance(IContextMenuService, {} as IContextMenuService);
 	services.registerInstance(IMenuService, { getMenuActions: () => [] } as unknown as IMenuService);
@@ -194,6 +195,27 @@ function fixture() {
 	}
 	return { resources, services, registry, facade, host, errors };
 }
+
+test('Tool results open on the originating provider and ignore stale navigation after refresh', async () => {
+	const value = fixture();
+	try {
+		value.host('one');
+		const second = value.host('two');
+		const opened: string[] = [];
+		value.services.registerInstance(IAutomationDialogService, {
+			async showAutomationDialog({ existing }) {
+				assert.ok(existing);
+				opened.push(existing.target.providerId);
+				return undefined;
+			},
+		});
+		await openAutomationToolResult(value.services, 'two', 'same-id', () => { });
+		await assert.rejects(openAutomationToolResult(value.services, 'one', 'same-id', () => { throw new Error('Navigation changed'); }), /Navigation changed/);
+		second.registration.dispose();
+		await assert.rejects(openAutomationToolResult(value.services, 'two', 'same-id', () => { }));
+		assert.deepEqual(opened, ['two']);
+	} finally { value.resources.dispose(); }
+});
 
 test('Automations routes provider-scoped identities and never falls back after disconnect or removal', async () => {
 	const value = fixture();

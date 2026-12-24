@@ -14,7 +14,7 @@ import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/
 import { localize } from '../../../../nls.js';
 import type { AgentMergePolicy, Automation, IAutomationBackendService } from '../../../../platform/automations/common/automation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';

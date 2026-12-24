@@ -6,8 +6,6 @@ import { migrateLegacyBrowserSettings } from '../../workbench/services/userData/
 import { URI as SettingsURI } from '../../base/common/uri.js';
 import '../../workbench/contrib/url/browser/url.contribution.js';
 import '../../platform/meteredConnection/browser/meteredConnectionService.js';
-import { AppToolsHost } from '../contrib/appTools/browser/appToolsHost.js';
-import { AppServerAppToolsHost } from '../services/appTools/browser/appServerAppToolsHost.js';
 import { IndexedDBFileSystemProvider } from '../../platform/files/browser/indexedDBFileSystemProvider.js';
 import { Schemas } from '../../base/common/network.js';
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
@@ -34,7 +32,7 @@ import { workspaceFromIdentifier } from '../../platform/workspace/common/workspa
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import type { Workbench } from './workbench.js';
 import { createSessionsWorkbench } from './workbenchFactory.js';
-import { registerTitleService } from '../services/title/browser/titleService.js';
+import { registerTitleService } from './titleService.js';
 import { BrowserStorageService } from '../../workbench/services/storage/browser/storageService.js';
 import { LogService } from '../../platform/log/common/logServiceImpl.js';
 import { ConsoleLogSink } from '../../platform/log/common/consoleLogSink.js';
@@ -82,7 +80,7 @@ export class SessionsBrowserMain extends Disposable {
 						{ updateProvider: host?.updateProvider ?? createWebUpdateProvider(container.ownerDocument) },
 					]),
 				]),
-				createAppToolsHost: documentClient ? services => new AppServerAppToolsHost(documentClient!, services.createInstance(AppToolsHost, container.ownerDocument, undefined)) : undefined,
+				appToolsClient: documentClient,
 				createTextDocumentHost: documentClient ? services => {
 					const editing = services.get(IChatEditingService);
 					return services.createInstance(AppServerTextDocumentHost, documentClient!, { applyEdits: editing.applyEdits.bind(editing), finishTurn: editing.finishTurn.bind(editing) });

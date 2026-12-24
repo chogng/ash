@@ -1,22 +1,22 @@
-import { Color } from '../../../../base/common/color.js';
-import { toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
-import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { invoke } from '../../../../platform/ipc/electron-browser/rendererIpc.js';
-import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
-import { ColorScheme, isDarkColorScheme } from '../../../../platform/theme/common/theme.js';
-import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import type { TitlebarPartFactory } from '../../../../workbench/browser/parts/titlebar/titlebarPart.js';
-import { INativeHostService } from '../../../../workbench/common/services.js';
-import { titleBarBackground } from '../../../../workbench/common/theme.js';
-import { NativeMenubarControl } from '../../../../workbench/electron-browser/parts/titlebar/menubarControl.js';
-import { bindWindowControlTheme, ElectronTitleService } from '../../../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
-import { ITitleService } from '../../../../workbench/services/title/browser/titleService.js';
-import { Menus } from '../../../browser/menus.js';
-import { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
-import { sessionsConversationBackground } from '../../../common/theme.js';
-import { SessionsConfiguration } from '../../../common/configuration.js';
-import { AGENTS_WINDOW_MICA_CHANNEL } from '../../../common/windowNavigation.js';
+import { Color } from '../../base/common/color.js';
+import { toDisposable, type DisposableStore } from '../../base/common/lifecycle.js';
+import { isMacintosh, isWindows } from '../../base/common/platform.js';
+import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
+import { invoke } from '../../platform/ipc/electron-browser/rendererIpc.js';
+import type { InstantiationService } from '../../platform/instantiation/common/instantiationService.js';
+import { ColorScheme, isDarkColorScheme } from '../../platform/theme/common/theme.js';
+import { IThemeService } from '../../platform/theme/common/themeService.js';
+import type { TitlebarPartFactory } from '../../workbench/browser/parts/titlebar/titlebarPart.js';
+import { INativeHostService } from '../../workbench/common/services.js';
+import { titleBarBackground } from '../../workbench/common/theme.js';
+import { NativeMenubarControl } from '../../workbench/electron-browser/parts/titlebar/menubarControl.js';
+import { bindWindowControlTheme, ElectronTitleService } from '../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
+import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
+import { Menus } from '../browser/menus.js';
+import { TitlebarPart } from '../browser/parts/titlebarPart.js';
+import { sessionsConversationBackground } from '../common/theme.js';
+import { SessionsConfiguration } from '../common/configuration.js';
+import { AGENTS_WINDOW_MICA_CHANNEL } from '../common/windowNavigation.js';
 
 export function registerTitleService(container: HTMLElement, productName: string, services: InstantiationService, windowLifetime: DisposableStore): void {
 	if (isWindows) {

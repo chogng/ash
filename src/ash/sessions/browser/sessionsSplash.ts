@@ -1,7 +1,7 @@
 import './sessionsSplash.css';
-import { ColorScheme } from '../../../../platform/theme/common/theme.js';
-import type { IPartsSplash } from '../../../../platform/theme/common/themeService.js';
-import { showPartsSplash } from '../../../../workbench/contrib/splash/browser/splash.js';
+import { ColorScheme } from '../../platform/theme/common/theme.js';
+import type { IPartsSplash } from '../../platform/theme/common/themeService.js';
+import { showPartsSplash } from '../../workbench/contrib/splash/browser/splash.js';
 
 export function showSessionsSplash(document: Document, splash: IPartsSplash): void {
 	splash = alignLightConversationBackground(identifyLegacyChrome(splash));

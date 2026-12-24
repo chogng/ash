@@ -18,7 +18,7 @@ import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/se
 import { selectionFromResource, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { sessionWorkspaceUri, type SessionEnvironmentSelection, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
+import { tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/browser/tunnelAgentHostStorage.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionListItemKind, type IActionListItem } from '../../../../platform/actionWidget/browser/actionList.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';

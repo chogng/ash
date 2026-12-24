@@ -12,7 +12,7 @@ import type { IContextViewService } from '../../../../../platform/contextview/br
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
-import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import type { ISessionProviderScope, ISessionProviderScopeService, ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { CreatePullRequestContextView } from '../../browser/createPullRequestContextView.js';
@@ -56,7 +56,7 @@ function fixture() {
 		],
 	};
 	const scope: ISessionProviderScope = {
-		providerId: 'remote', services: { host } as unknown as SessionProviderServices, thread: base.thread,
+		providerId: 'remote', services: { host } as unknown as ISessionProviderServices, thread: base.thread,
 		identity: value => `qualified-${value}`, backendIdentity: value => { if (value === 'qualified-thread') return 'same-thread'; assert.equal(value, session.sessionId); return 'same-session'; },
 		assertCurrent: () => { if (retired) throw new CancellationError(); },
 	};

@@ -21,7 +21,7 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { chatExecutionWorkspace, sessionWorkspaceUri, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { Menus } from '../../../browser/menus.js';
-import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
+import { resolveSessionThreadSelection } from './sessionActionsService.js';
 import { AgentWindowModeContext, CanContinueInPrimaryFolderContext } from '../../../common/contextkeys.js';
 import { workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
 

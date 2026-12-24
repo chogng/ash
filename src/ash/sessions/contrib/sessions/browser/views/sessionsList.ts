@@ -1,3 +1,4 @@
+import { SessionRepositoryGroups } from '../../../../../workbench/contrib/sessions/browser/views/sessionRepositoryGroups.js';
 import { artifactBindingKey, artifactSessionBindingKeyPrefix, getThreadArtifactBindings, onDidChangeDraftArtifactBindings } from '../../../../common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../../../artifact/browser/artifactKindPresentation.js';
 import { assertDefined } from '../../../../../base/common/types.js';
@@ -24,7 +25,7 @@ import { onDidChangeLanguage, localize } from '../../../../../nls.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Event } from '../../../../../base/common/event.js';
-import { AbstractDisposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { AbstractDisposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
 import { createProjectContinuationAction, projectContinuationTarget } from '../projectContinuation.js';
 import { getSessionsListEntries, sessionSortTime } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListFilters.js';
@@ -38,7 +39,7 @@ import { IGitHubService } from '../../../../../workbench/contrib/sessions/browse
 import { getPullRequestLabel } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { getHighestPriorityPullRequestIcon } from '../../../../../workbench/common/chatPullRequest.js';
 import { sessionManagementLabel } from '../../../../browser/sessionManagementLabels.js';
-import { isInlineFollowUp, sessionExecutionWorkspace, type IChat, type ISession, type SessionManagementInfo, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, type IChat, type ISession, type SessionManagementInfo } from '../../../../../workbench/services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
@@ -67,10 +68,9 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import type { IContextMenuDelegate, ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
 import type { SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
-import { cancelOnDispose, CancellationTokenSource, CancellationToken } from '../../../../../base/common/cancellation.js';
+import { cancelOnDispose, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
-import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../../browser/agentSessionsModel.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
@@ -88,7 +88,7 @@ import { automationVisibilityActions, sessionSortActions } from '../../../../../
 import { buildSessionsListModel, createSessionListRows } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListModel.js';
 import { SessionsListTree } from '../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { collapseRenderers, SessionListRowRenderer } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
-import { attentionSection, recentRowKey, sessionKey, threadKey, type SessionGroupingContext, type SessionBucket } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
+import { attentionSection, recentRowKey, sessionKey, threadKey } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { IBlockedSessionsIndicatorService, type IBlockedSession } from '../../../../../workbench/contrib/sessions/browser/blockedSessions.js';
@@ -139,8 +139,7 @@ export class SessionsList extends DomWidget {
 	private readonly nativeRows = new WeakMap<SessionListItem, { session: ISession; projectName?: string; management?: SessionManagementInfo; }>();
 	private activeUnlistedSessionId: string | undefined;
 	private projects: readonly (ProjectSummary & { readonly sessionIds: readonly string[]; readonly description?: string; })[] = [];
-	private readonly repositoryGroups = new Map<string, SessionBucket | undefined>();
-	private readonly repositoryLookup = new MutableDisposable<CancellationTokenSource>();
+	private readonly repositoryGroups: SessionRepositoryGroups;
 	private projectLoad = 0;
 	private migratingCodeFolderProjects = false;
 	private projectsFailed = false;
@@ -204,7 +203,7 @@ export class SessionsList extends DomWidget {
 		@IProjectsViewService private readonly projectPreferences: IProjectsViewService,
 		@IContextKeyService private readonly contextKeys?: IContextKeyService,
 		@IHoverService private readonly hoverService?: IHoverService,
-		@ISessionProviderScopeService private readonly providerScopes?: ISessionProviderScopeService,
+		@ISessionProviderScopeService providerScopes?: ISessionProviderScopeService,
 		@IInstantiationService instantiation?: IInstantiationService,
 		@IConfigurationService configuration?: IConfigurationService,
 		@IAgentSessionActionsService private readonly sessionActions?: IAgentSessionActionsService,
@@ -213,6 +212,7 @@ export class SessionsList extends DomWidget {
 		super();
 		assertDefined(instantiation, 'Sessions list instantiation service');
 		this.instantiation = instantiation;
+		this.repositoryGroups = this._register(new SessionRepositoryGroups(sessionService, providerScopes));
 		const contributed = typeof presentation !== 'string' && 'catalog' in presentation ? presentation : undefined;
 		this.catalog = contributed?.catalog;
 		this.createProjectForConversation = contributed?.createProjectForConversation;
@@ -386,17 +386,11 @@ export class SessionsList extends DomWidget {
 		}));
 		this._register(listModel.onDidChange(() => {
 			if (listModel.getGrouping(this.mode) !== 'repository') {
-				this.resetRepositoryGroups();
+				this.repositoryGroups.reset();
 			}
 			this.render();
 		}));
-		if (providerScopes) {
-			this._register(providerScopes.onDidChangeScopes(() => {
-				this.resetRepositoryGroups();
-				this.render();
-			}));
-		}
-		this._register(toDisposable(() => this.resetRepositoryGroups()));
+		this._register(this.repositoryGroups.onDidChange(() => this.render()));
 		this._register(onDidChangeLanguage(() => {
 			if (this.createProjectAction) {
 				this.createProjectAction.label = this.createProjectAction.tooltip = localize('sessions.activity.createProject', 'Create project');
@@ -1074,87 +1068,6 @@ export class SessionsList extends DomWidget {
 		return `sessions.list.${this.mode}.collapsed.${key}`;
 	}
 
-	private resetRepositoryGroups(): void {
-		this.repositoryLookup.value?.cancel();
-		this.repositoryLookup.clear();
-		this.repositoryGroups.clear();
-	}
-
-	private repositoryKey(session: SessionGroupingContext): string {
-		return JSON.stringify([session.sessionId, session.workspace?.authorityId, session.workspace?.root]);
-	}
-
-	private repositoryGroupingContext(session: SessionGroupingContext, catalog: ReadonlyMap<string, ISession>): SessionGroupingContext {
-		const owner = catalog.get(session.sessionId);
-		return owner && !owner.privateWorkspace ? { ...session, workspace: sessionExecutionWorkspace(owner) } : session;
-	}
-
-	private async loadRepositoryGroups(sessions: readonly SessionGroupingContext[], catalog: ReadonlyMap<string, ISession>): Promise<void> {
-		const scopes = this.providerScopes;
-		if (!scopes || this.repositoryLookup.value) {
-			return;
-		}
-		const needsDirectory = (session: SessionGroupingContext): boolean => catalog.get(session.sessionId)?.chats.some(chat =>
-			chat.origin.type === 'root' && chat.status === 'active' && chat.workspace === undefined) ?? false;
-		const missing = sessions.filter(session => {
-			const context = this.repositoryGroupingContext(session, catalog);
-			return (context.workspace || needsDirectory(session)) && !this.repositoryGroups.has(this.repositoryKey(context));
-		});
-		if (!missing.length) {
-			return;
-		}
-		const lookup = this.repositoryLookup.value = new CancellationTokenSource();
-		const token = lookup.token;
-		await Promise.resolve();
-		const missingDirectories = missing.filter(needsDirectory).map(session => session.sessionId);
-		if (missingDirectories.length) {
-			// Catalog rows can arrive before their Thread directories. Use the hydrated
-			// checkout when it is available, even for rows supplied by a separate sidebar.
-			await raceCancellationError(this.sessionService.whenDirectoriesReady(undefined, missingDirectories), token).catch(() => undefined);
-			catalog = new Map(this.sessionService.sessions.map(session => [session.sessionId, session]));
-		}
-		for (const session of missing) {
-			if (token.isCancellationRequested || this.isDisposed) {
-				return;
-			}
-			const context = this.repositoryGroupingContext(session, catalog);
-			const workspace = context.workspace;
-			const key = this.repositoryKey(context);
-			if (this.repositoryGroups.has(key)) continue;
-			if (!workspace) {
-				this.repositoryGroups.set(key, undefined);
-				continue;
-			}
-			let bucket: SessionBucket | undefined;
-			try {
-				const scope = scopes.getScope(session.sessionId);
-				const root = sessionWorkspaceUri(workspace);
-				const repositories = await scope.services.host.localGit.readRepositoryContexts({
-					sessionId: scope.backendIdentity(session.sessionId), path: workspace.root,
-				}, token);
-				scope.assertCurrent();
-				const repository = repositories
-					.filter(repo => extUriBiasedIgnorePathCase.isEqualOrParent(root, sessionWorkspaceUri({ ...workspace, root: repo.rootPath })))
-					.sort((left, right) => right.rootPath.length - left.rootPath.length)[0];
-				if (repository) {
-					const remote = repository.remotes.find(remote => remote.name === 'origin' && remote.identity)?.identity
-						?? repository.remotes.find(remote => remote.identity)?.identity;
-					bucket = remote
-						? { id: JSON.stringify([remote.host, remote.owner, remote.repository]), label: `${remote.owner}/${remote.repository}` }
-						: { id: JSON.stringify([workspace.authorityId, repository.rootPath]), label: repository.label };
-				}
-			} catch {
-				// Some hosts cannot inspect Git metadata for a session's directory.
-			}
-			if (token.isCancellationRequested || this.isDisposed) {
-				return;
-			}
-			this.repositoryGroups.set(key, bucket);
-		}
-		this.repositoryLookup.clear();
-		this.render();
-	}
-
 	private updateSessionPreview(item: SessionListItem, chat: IChat, projectName: string | undefined): void {
 		item.preview.update(this.hoverService, {
 			kind: 'codeConversation', title: item.title, projectName, timestamp: chat.updatedAt?.getTime(),
@@ -1625,14 +1538,14 @@ export class SessionsList extends DomWidget {
 			for (const [row] of contributedRecent) orderedRecent.push(row);
 		} else {
 			const ungrouped = contributedRecent;
-			const repositoryCatalog = grouping === 'repository' ? new Map(this.sessionService.sessions.map(session => [session.sessionId, session])) : undefined;
-			if (repositoryCatalog) void this.loadRepositoryGroups(ungrouped.flatMap(([, session]) => session ? [session] : []), repositoryCatalog);
+			const repositoryFor = grouping === 'repository'
+				? this.repositoryGroups.prepare(ungrouped.flatMap(([, session]) => session ? [session] : []))
+				: undefined;
 			const buckets = new Map<string, { readonly label: string; readonly rows: HTMLElement[]; }>();
 			for (const [row, session] of ungrouped) {
-				const context = repositoryCatalog && session ? this.repositoryGroupingContext(session, repositoryCatalog) : session;
-				const { id, label } = sessionBucket(context, grouping,
-					grouping === 'repository' && context ? this.repositoryGroups.get(this.repositoryKey(context)) : undefined,
-					sessionManagementLabel(context?.management));
+				const resolved = session && repositoryFor?.(session);
+				const context = resolved?.context ?? session;
+				const { id, label } = sessionBucket(context, grouping, resolved?.repository, sessionManagementLabel(context?.management));
 				let bucket = buckets.get(id);
 				if (!bucket) {
 					bucket = { label, rows: [] };

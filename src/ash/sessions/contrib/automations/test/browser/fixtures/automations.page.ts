@@ -22,7 +22,7 @@ import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/widget/chatWidgetService.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type ISessionProviderServices } from '../../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { remoteAgentHostRoot } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { URI } from '../../../../../../base/common/uri.js';
@@ -344,7 +344,7 @@ services.registerInstance(ISessionPrimaryProviderServices, {
 			return localModels;
 		},
 	},
-} as unknown as SessionProviderServices);
+} as unknown as ISessionProviderServices);
 // The focused session belongs to a different host.
 const remoteModels = [{ model: { provider: 'remote', model: 'remote' }, displayName: 'Remote model', longContext: null }];
 services.registerInstance(ILanguageModelsService, {

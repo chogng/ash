@@ -21,11 +21,11 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
 import { IChatService, type DirectoryChatAgent, type ThreadRead, type Turn } from '../../../../workbench/services/chat/common/chatService.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { selectionFromResource } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { Menus } from '../../../browser/menus.js';
-import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
+import { resolveSessionThreadSelection } from '../../sessions/browser/sessionActionsService.js';
 import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { AgentWindowModeContext, SessionsMenuActiveConversationContext } from '../../../common/contextkeys.js';
 import { parseSessionIdentity, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';

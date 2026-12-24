@@ -1,5 +1,5 @@
 import '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
-import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { IWebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webview.js';
 import { WebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webviewService.js';

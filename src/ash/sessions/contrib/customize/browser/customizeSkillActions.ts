@@ -12,7 +12,7 @@ import { skillManifestName } from '../../../../workbench/contrib/chat/common/pro
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { ImportFile } from './customizeImportFolder.js';
 
 interface SkillFile {
@@ -27,7 +27,7 @@ export class CustomizeSkillActions extends Disposable {
 		@IDialogService private readonly dialogs: IDialogService,
 		@IPathService private readonly paths: IPathService,
 		@IWorkbenchEnvironmentService private readonly environment: IWorkbenchEnvironmentService,
-		@ISessionPrimaryProviderServices private readonly primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices private readonly primary: ISessionProviderServices,
 		@IEditorService private readonly editors: IEditorService,
 		@ISessionsService private readonly views: ISessionsService,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,

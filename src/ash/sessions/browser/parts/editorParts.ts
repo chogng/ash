@@ -1,13 +1,13 @@
+import { editorTool, serializedTool } from './editorTool.js';
 import '../../../workbench/contrib/modernUI/browser/media/tabs.css';
 import './media/editorPart.css';
 import { EditorInputCapabilities, isEditorPaneWithSelection } from '../../../workbench/common/editor.js';
 import { isEditorPaneWithViewState } from '../../../workbench/browser/parts/editor/editorWithViewState.js';
 import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { TextEditorSelectionSource } from '../../../platform/editor/common/editor.js';
-import { isArtifactEditorInput } from '../../contrib/artifact/common/artifactWorkspace.js';
-import { SessionSideChatEditorInput } from '../../contrib/chat/browser/sessionSideChatEditorInput.js';
+import { isArtifactEditorInput } from '../../common/artifactEditors.js';
 import { Emitter } from '../../../base/common/event.js';
-import { CancellationError, isCancellationError } from '../../../base/common/errors.js';
+import { isCancellationError } from '../../../base/common/errors.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import type { SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
 import type { IDimension } from '../../../base/browser/dom.js';
@@ -21,11 +21,8 @@ import { findDefaultGroup, findGroup, type IEditorGroupScope } from '../../../wo
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
 import { parseEditorWorkingSet, parseEditorWorkingSetLayout, type ApplyEditorWorkingSetOptions, type EditorWorkingSet, type EditorWorkingSetLayout, type EditorWorkingSetTarget, type EditorGroupWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { WorkbenchEditorToolsAvailable } from '../../../workbench/common/contextkeys.js';
-import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
-import { isSearchEditorInput, SearchEditorID } from '../../../workbench/contrib/searchEditor/browser/constants.js';
-import { URI } from '../../../base/common/uri.js';
-import { BrowserViewUri } from '../../../platform/browserView/common/browserViewUri.js';
+import { isSearchEditorInput } from '../../../workbench/contrib/searchEditor/browser/constants.js';
 import type { Constructor } from '../../../platform/instantiation/common/descriptors.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -51,28 +48,6 @@ export interface DesktopEditorWorkingSet extends EditorWorkingSet {
 			readonly layout?: EditorWorkingSetLayout;
 		}>>;
 	};
-}
-
-function editorTool(input: IResourceEditorInput): DesktopEditorTool {
-	if (input instanceof SessionSideChatEditorInput) { return 'chat'; }
-	if (input instanceof TerminalEditorInput) { return 'terminal'; }
-	if (input.resource.scheme === BrowserViewUri.scheme) { return 'browser'; }
-	if (isSearchEditorInput(input)) { return 'search'; }
-	if (isArtifactEditorInput(input)) { return 'artifacts'; }
-	return 'files';
-}
-
-function serializedTool(entry: EditorGroupWorkingSet['editors'][number]): DesktopEditorTool {
-	if (entry.input.typeId === SessionSideChatEditorInput.ID) { return 'chat'; }
-	if (entry.input.typeId === TerminalEditorInput.ID) { return 'terminal'; }
-	if (entry.input.typeId === 'workbench.editorInput.browser') { return 'browser'; }
-	if (entry.paneId === SearchEditorID) { return 'search'; }
-	const resourceInput = entry.input.value;
-	if (entry.input.typeId === 'workbench.editorInput.resource' && isRecord(resourceInput) && typeof resourceInput.resource === 'string'
-		&& isSearchEditorInput({ resource: URI.parse(resourceInput.resource), editorId: typeof resourceInput.editorId === 'string' ? resourceInput.editorId : undefined })) {
-		return 'search';
-	}
-	return 'files';
 }
 
 function projectLayout(layout: EditorWorkingSetLayout, ids: ReadonlySet<number>, groupIds?: ReadonlyMap<number, number>): EditorWorkingSetLayout | undefined {

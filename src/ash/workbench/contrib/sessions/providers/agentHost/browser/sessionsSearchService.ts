@@ -11,7 +11,7 @@ import type { IContentSearchService } from '../../../../../../platform/search/co
 import type { IWorkspace } from '../../../../../../platform/workspace/common/workspace.js';
 import { sessionWorkspaceUri } from '../../../../../services/sessions/common/session.js';
 import { buildAgentHostSessionWorkspace } from '../../../common/agentHostSessionWorkspace.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from './sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../browser/sessionProviderScope.js';
 import { ISessionsProvidersService } from '../../../browser/sessionsProvidersService.js';
 
 /** Host discovery captures the exact provider, independent of later navigation and equal backend IDs. */

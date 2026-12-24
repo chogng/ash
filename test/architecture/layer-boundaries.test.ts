@@ -145,7 +145,7 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 		'common/agentHostSessionsProvider.ts',
 		'common/newChatDraftState.ts',
 		'common/sessionsManagement.ts',
-		'providers/agentHost/browser/sessionProviderScopeService.ts',
+		'browser/sessionProviderScope.ts',
 	].map(entry => join(sessionContribution, entry)));
 	const sessionsViewService = join(sessionsServicesRoot, 'sessions/browser/sessionsService.ts');
 	const sessionNavigation = join(sessionContribution, 'browser/sessionNavigation.ts');
@@ -389,4 +389,21 @@ test("Artifacts host consumes mode contracts and modes do not import each other'
 		}
 	}
 	assert.deepEqual(violations, []);
+});
+
+test('Sessions core and services stay independent of contributions and only providers import provider implementations', () => {
+	const unexpected: string[] = [];
+	for (const file of productionTypeScriptFiles(join(sourceRoot, 'sessions'))) {
+		const name = sourceName(file);
+		if (/^sessions\/sessions\.(?:common|desktop|web)\.main(?:\.internal)?\.ts$/u.test(name) || name.startsWith('sessions/contrib/providers/')) continue;
+		const core = !name.startsWith('sessions/contrib/');
+		const service = name.startsWith('sessions/services/');
+		for (const target of localImports(file).map(sourceName)) {
+			const provider = target.startsWith('sessions/contrib/providers/') || target.startsWith('workbench/contrib/sessions/providers/');
+			if (provider || (core && target.startsWith('sessions/contrib/')) || (service && target.startsWith('workbench/browser/'))) {
+				unexpected.push(`${name} -> ${target}`);
+			}
+		}
+	}
+	assert.deepEqual(unexpected, []);
 });

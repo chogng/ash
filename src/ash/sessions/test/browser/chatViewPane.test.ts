@@ -193,7 +193,8 @@ import { ChatTipService, IChatTipService } from '../../../workbench/contrib/chat
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService, SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
+import { SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISCMService } from '../../../workbench/contrib/scm/common/scm.js';
 import { SCMService } from '../../../workbench/contrib/scm/common/scmService.js';
 import { QuickChatService } from '../../../workbench/contrib/chat/browser/widgetHosts/chatQuick.js';
@@ -385,7 +386,7 @@ for (const [name, value] of Object.entries({
 	});
 }
 await import(
-	'../../browser/workbenchChat.contribution.js'
+	'../../contrib/chat/browser/workbenchChat.contribution.js'
 );
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
 const { BrowserContextViewService } = await import(

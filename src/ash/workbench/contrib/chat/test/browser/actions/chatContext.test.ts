@@ -36,7 +36,7 @@ import { ILanguageModelToolsService } from '../../../common/tools/languageModelT
 import type { IChatWidget } from '../../../browser/chat.js';
 import { createToolSelectionAttachment } from '../../../browser/widget/input/chatSelectedTools.js';
 import { createTestLanguageModelToolsService } from '../../common/tools/testLanguageModelToolsService.js';
-import { ISessionProviderScopeService } from '../../../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../sessions/browser/sessionProviderScope.js';
 import { Event } from '../../../../../../base/common/event.js';
 import { ATTACH_SCREENSHOT_COMMAND_ID } from '../../../common/constants.js';
 

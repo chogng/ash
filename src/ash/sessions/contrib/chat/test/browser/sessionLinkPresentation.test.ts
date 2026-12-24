@@ -24,7 +24,7 @@ import { computePullRequestIcon } from '../../../../../workbench/common/chatPull
 import { LinkPresentationService } from '../../../../../workbench/services/dataChannel/browser/dataChannelService.js';
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { sessionProviderAuthority } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';

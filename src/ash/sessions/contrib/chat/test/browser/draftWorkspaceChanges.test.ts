@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import type { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import type { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { DraftWorkspaceChanges } from '../../browser/draftWorkspaceChanges.js';

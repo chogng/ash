@@ -4,7 +4,7 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDis
 import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
+import { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
 import { basename } from '../../../../base/common/resources.js';
 import { ProjectDetailsDialog } from './projectDetailsDialog.js';
 import { IProjectsViewService } from './projectsViewService.js';
@@ -45,11 +45,16 @@ interface ActiveProjectDialog extends IDisposable {
 export class ProjectDialogService extends Disposable implements IProjectDialogService {
 	private readonly active = this._register(new MutableDisposable<ActiveProjectDialog>());
 
+	private readonly memoryHost: { readonly readEnabled: () => Promise<boolean>; readonly records: IMemoriesService; } | undefined;
+
 	constructor(
-		private readonly memoryHost: { readonly readEnabled: () => Promise<boolean>; readonly records?: IMemoriesService; } | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IProjectService private readonly projects: IProjectService,
-	) { super(); }
+	) {
+		super();
+		const records = instantiation.getOptional(IMemoriesService);
+		if (records) this.memoryHost = { records, readEnabled: async () => (await records.readModelMemoryEnabled()).chat };
+	}
 
 	async showLocalChatProjectDialog(owner: HTMLElement, isCurrent: () => boolean): Promise<CreatedLocalProject | undefined> {
 		const result = await this.open(owner, store => this.instantiation.createInstance(ChatProjectDialog, this.memoryHost?.readEnabled, this.memoryHost?.records)

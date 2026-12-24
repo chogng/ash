@@ -17,7 +17,7 @@ import { BrowserImageEditorService } from '../../../workbench/services/imageEdit
 import { IImageEditorService } from '../../../workbench/services/imageEditor/common/imageEditorService.js';
 import { IRemoteConnectionService, RemoteConnectionService, UnavailableRemoteConnectionApi } from '../../../platform/remote/common/remoteConnectionService.js';
 import { ISessionChangesService } from '../../../workbench/services/sessions/common/sessionChangesService.js';
-import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
@@ -132,7 +132,7 @@ for (const [name, value] of Object.entries({
 Object.defineProperty(browserEnvironment.window, 'ResizeObserver', { configurable: true, value: globalThis.ResizeObserver });
 const { SessionsPart } = await import('../../../workbench/browser/parts/sessions/sessionsPart.js');
 const { SessionsGridContent } = await import('../../browser/parts/sessionsGridContent.js');
-const { registerTitleService } = await import('../../services/title/browser/titleService.js');
+const { registerTitleService } = await import('../../browser/titleService.js');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
 await import('../../../workbench/contrib/chatWindow/browser/chatWindow.contribution.js');

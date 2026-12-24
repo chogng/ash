@@ -21,7 +21,7 @@ import { ModelPickerWidget } from '../../../../workbench/contrib/chat/browser/wi
 import { findModelForChatInput, sameModel } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputModelUtils.js';
 import { isTaskModel, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { localAutomationTimeZone, type AutomationTarget, type IAutomationSchedule } from '../../../../workbench/services/automation/common/automation.js';
@@ -69,7 +69,7 @@ export class AutomationDialog extends Disposable {
 		providers: readonly IAutomationProviderDescriptor[], conversations: readonly { providerId?: string; sessionId: string; threadId: string; title: string; }[],
 		defaultDirectory: string,
 		@IContextKeyService contexts: IContextKeyService,
-		@ISessionPrimaryProviderServices primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices primary: ISessionProviderServices,
 		@IProjectService projects: IProjectService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {

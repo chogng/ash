@@ -19,7 +19,7 @@ import { browserSplashStorageKey, readBrowserPartsSplash } from '../../../../../
 import '../../../../../workbench/common/theme.js';
 import '../../../../../workbench/contrib/splash/browser/browserSplashStorageService.js';
 import '../../browser/splash.contribution.js';
-import { showSessionsSplash } from '../../browser/sessionsSplash.js';
+import { showSessionsSplash } from '../../../../browser/sessionsSplash.js';
 
 test('Agent Window hands off at the first live layout and caches only shell paint after restoration', async () => {
 	const dom = new JSDOM('<main></main>', { url: 'https://ash.test/browser/sessions/sessions.html' });

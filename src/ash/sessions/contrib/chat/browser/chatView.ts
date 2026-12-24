@@ -6,7 +6,7 @@ import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/m
 import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import { ISessionsChatViewStateService } from '../../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
 import { SessionInfoRail } from '../../../browser/parts/sessionInfoRail.js';
 import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
@@ -89,6 +89,12 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 			this.dispose();
 			throw error;
 		}
+	}
+
+	public async didHistoryFail(): Promise<boolean> {
+		if (!this.sessionId) return false;
+		await this.model.pendingHistoryBinding;
+		return !!this.model.historyStatus && this.model.items.length === 0;
 	}
 
 	public get infoVisible(): boolean { return this.info.visible; }

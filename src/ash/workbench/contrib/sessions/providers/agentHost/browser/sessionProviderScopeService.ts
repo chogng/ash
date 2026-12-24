@@ -10,7 +10,7 @@ import { createSessionThreadService } from './sessionScopedThreadService.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { canceled } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
-import { createServiceIdentifier } from '../../../../../../platform/instantiation/common/instantiation.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices, type ISessionProviderScope, type ISessionProviderScopeService } from '../../../browser/sessionProviderScope.js';
 import { IAgentExecutionSettingsService } from '../../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { IChatService } from '../../../../../services/chat/common/chatService.js';
 import { ILanguageModelsService } from '../../../../chat/common/languageModels.js';
@@ -23,7 +23,7 @@ import type { InstantiationService } from '../../../../../../platform/instantiat
 import { SessionScopedPromptsService } from './sessionScopedPromptsService.js';
 
 /** Captured at host-scope composition, before the window installs its routing facades. */
-export class SessionProviderServices extends Disposable {
+export class SessionProviderServices extends Disposable implements ISessionProviderServices {
 	constructor(
 		@IChatService readonly chat: IChatService,
 		@ILanguageModelsService readonly models: ILanguageModelsService,
@@ -33,26 +33,6 @@ export class SessionProviderServices extends Disposable {
 		@ILanguageModelToolsService readonly tools: ILanguageModelToolsService,
 	) { super(); }
 }
-export const ISessionPrimaryProviderServices = createServiceIdentifier<SessionProviderServices>('sessionPrimaryProviderServices');
-
-export interface ISessionProviderScope {
-	readonly providerId: string;
-	readonly services: SessionProviderServices;
-	readonly thread: IAgentThreadService;
-	identity(value: string): string;
-	backendIdentity(value: string): string;
-	assertCurrent(): void;
-}
-
-export interface ISessionProviderScopeService {
-	readonly onDidChange: import('../../../../../../base/common/event.js').Event<void>;
-	readonly onDidChangeScopes: import('../../../../../../base/common/event.js').Event<void>;
-	getScopes(): readonly ISessionProviderScope[];
-	createScope(sessionId?: string, providerId?: string): InstantiationService;
-	getScope(sessionId?: string): ISessionProviderScope;
-	getProviderScope(providerId: string): ISessionProviderScope;
-}
-export const ISessionProviderScopeService = createServiceIdentifier<ISessionProviderScopeService>('sessionProviderScopeService');
 
 /** Owns service bindings only; the registry and host retain provider and connection ownership. */
 export class SessionProviderScopeService extends Disposable implements ISessionProviderScopeService {
@@ -64,7 +44,7 @@ export class SessionProviderScopeService extends Disposable implements ISessionP
 	constructor(
 		private readonly defaultProviderId: string,
 		private readonly bindInputCompletions: (scope: ISessionProviderScope) => IAgentHostInputCompletionService,
-		@ISessionPrimaryProviderServices private readonly primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices private readonly primary: ISessionProviderServices,
 		@ISessionsProvidersService private readonly providers: ISessionsProvidersService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -122,9 +102,8 @@ export class SessionProviderScopeService extends Disposable implements ISessionP
 		const existing = this.bindings.get(provider);
 		if (existing) return existing.scope;
 		if (providerId !== this.defaultProviderId && !provider.instantiationService) throw canceled();
-		const services = providerId === this.defaultProviderId ? this.primary : provider.instantiationService!.createInstance(SessionProviderServices);
 		const lifetime = new DisposableStore();
-		if (providerId !== this.defaultProviderId) lifetime.add(services);
+		const services = providerId === this.defaultProviderId ? this.primary : lifetime.add(provider.instantiationService!.createInstance(SessionProviderServices));
 		let thread: IAgentThreadService | undefined;
 		const scope: ISessionProviderScope = {
 			providerId, services,

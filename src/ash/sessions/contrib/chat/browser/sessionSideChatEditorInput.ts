@@ -1,3 +1,4 @@
+import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../../common/chatWorkspace.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -14,7 +15,8 @@ type SideChatReference = { readonly draft: IUntitledChatSession; } | {
 
 /** The tab keeps its identity when its draft becomes a durable conversation. */
 export class SessionSideChatEditorInput extends DockedEditorInput {
-	static readonly ID = 'sessions.editorInput.sideChat';
+	static readonly ID = SIDE_CHAT_EDITOR_INPUT_ID;
+	readonly typeId = SessionSideChatEditorInput.ID;
 	readonly resource: URI;
 	closeHandler?: IEditorCloseHandler;
 

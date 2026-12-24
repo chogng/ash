@@ -4,7 +4,7 @@ import { Schemas } from '../../../../../../base/common/network.js';
 import { localize } from '../../../../../../nls.js';
 import { ParsedPromptFile, PromptBody, PromptHeader } from '../../../../chat/common/promptSyntax/promptFileParser.js';
 import type { IPromptsService } from '../../../../chat/common/promptSyntax/service/promptsService.js';
-import type { ISessionProviderScope } from './sessionProviderScopeService.js';
+import type { ISessionProviderScope } from '../../../browser/sessionProviderScope.js';
 
 /** A conversation borrows one host's Prompt catalog and only sends backend Session IDs. */
 export class SessionScopedPromptsService implements IPromptsService {

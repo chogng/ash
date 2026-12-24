@@ -9,13 +9,13 @@ import { ITurnChangesApi } from '../../../platform/agentHost/common/agentTurnCha
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IAgentConnection, IAgentHostInputCompletionService } from '../../../platform/agentHost/common/agentService.js';
 import type { AgentHostInputCompletionRequest, AgentSession } from '../../../platform/agentHost/common/agent.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAgentSessionActionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionActionsService } from '../../browser/sessionActionsService.js';
+import { SessionActionsService } from '../../contrib/sessions/browser/sessionActionsService.js';
 import { ISessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -71,7 +71,7 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
-await import('../../browser/workbenchChat.contribution.js');
+await import('../../contrib/chat/browser/workbenchChat.contribution.js');
 registerChatChangesActions();
 await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 const { SESSIONS_FILES_CONTAINER_ID } = await import('../../contrib/files/browser/files.contribution.js');

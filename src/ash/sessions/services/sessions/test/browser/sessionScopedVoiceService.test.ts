@@ -8,7 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import type { AgentVoiceSessionState, AgentVoiceTaskRequest } from '../../../../../platform/agentHost/common/agent.js';
 import type { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
-import type { ISessionProviderScope, SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import type { ISessionProviderScope, ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { createSessionVoiceService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionScopedVoiceService.js';
 import { parseSessionIdentity, sessionIdentity } from '../../../../../workbench/services/sessions/common/session.js';
 
@@ -34,7 +34,7 @@ function fixture() {
 	};
 	const host = { ...createDisconnectedRendererApi(), agentVoice: backend };
 	const scope: ISessionProviderScope = {
-		providerId: 'remote', services: { host } as unknown as SessionProviderServices, thread: host.thread,
+		providerId: 'remote', services: { host } as unknown as ISessionProviderServices, thread: host.thread,
 		identity: value => sessionIdentity('remote', value, 'primary'),
 		backendIdentity: value => { const parsed = parseSessionIdentity(value, 'primary'); if (parsed.providerId !== 'remote') throw canceled(); return parsed.backendSessionId; },
 		assertCurrent: () => { if (retired) throw canceled(); },
@@ -101,6 +101,6 @@ test('voice absence and foreign frontend Session identities never inherit the pr
 	const voice = createSessionVoiceService(context.scope)!;
 	await assert.rejects(voice.start({ sessionId: 'same', threadId: 'thread' }, { connectionId: 'connection' }), isCancellationError);
 	assert.deepEqual(context.calls, []);
-	const missing = { ...context.scope, services: { host: createDisconnectedRendererApi() } as unknown as SessionProviderServices };
+	const missing = { ...context.scope, services: { host: createDisconnectedRendererApi() } as unknown as ISessionProviderServices };
 	assert.equal(createSessionVoiceService(missing), undefined);
 });

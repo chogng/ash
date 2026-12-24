@@ -1,3 +1,8 @@
+import { OpenAgentsWindowSystemWideKeybindingTip } from './contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
+import { SessionsApplicationBadge } from './contrib/sessions/electron-browser/sessionsApplicationBadge.js';
+import { SessionsWindowNotifier } from './contrib/sessions/browser/sessionsWindowNotifier.js';
+
+import './contrib/sessions/electron-browser/sessions.contribution.js';
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
@@ -60,6 +65,13 @@ import { RemoteAuthorityResolverService } from '../platform/remote/electron-brow
 registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);
+
+export const windowContributionIds = [
+	SessionsApplicationBadge.ID,
+	SessionsWindowNotifier.ID,
+	'workbench.contrib.nativeWindow',
+	OpenAgentsWindowSystemWideKeybindingTip.ID,
+];
 
 export const chatContributionIds = [...registerChatWorkspace(), McpChatSessions.ID];
 registerWorkbenchContribution(McpChatSessions.ID, WorkbenchPhase.BlockRestore,

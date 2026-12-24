@@ -6,7 +6,7 @@ import { canceled, isCancellationError } from '../../../../base/common/errors.js
 import { agentHostConnectionAddress, IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IRemoteAgentHostService, isSSHAgentHost, tunnelEndpoint } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { canonicalRemoteConnectionDefinition, IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../platform/remote/common/remoteConnectionService.js';
-import { forgetTunnelEndpoint, listSavedTunnelEndpoints, onDidChangeSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
+import { forgetTunnelEndpoint, listSavedTunnelEndpoints, onDidChangeSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/browser/tunnelAgentHostStorage.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import type { Team, TeamMessage, TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
@@ -29,7 +29,7 @@ import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/brows
 import { getModelProviderIcon } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelProviderIcons.js';
 import { type CustomModelProvider, IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
 import { type ExecutionSettings, type ExecutionSettingsSnapshot } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';

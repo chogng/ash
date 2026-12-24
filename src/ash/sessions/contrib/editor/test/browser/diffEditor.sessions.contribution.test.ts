@@ -7,7 +7,7 @@ import { MenuId, SubmenuItemAction } from '../../../../../platform/actions/commo
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
+import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { SET_DIFF_VIEW_MODE_AUTOMATIC, SET_DIFF_VIEW_MODE_INLINE, SET_DIFF_VIEW_MODE_SIDE_BY_SIDE, TOGGLE_DIFF_SIDE_BY_SIDE } from '../../../../../workbench/browser/parts/editor/diffEditorCommands.js';
@@ -24,12 +24,14 @@ import { emptyEditorServiceState } from '../../../../../workbench/test/common/te
 import { SESSIONS_DIFF_VIEW_MODE } from '../../../../services/configuration/common/editorConfiguration.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import { SessionChangesEditor } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
-import { SessionsDiffEditorCommandsService } from '../../browser/diffEditor.sessions.contribution.js';
+import '../../browser/diffEditor.sessions.contribution.js';
 
 test('Changes can set the shared diff view without a mounted diff and the single-file toggle restores Automatic', async () => {
 	using configuration = new (testConfigurationService(ConfigurationService))();
 	const registrations = new ServiceCollection();
-	registrations.set(IDiffEditorCommandsService, new SyncDescriptor(SessionsDiffEditorCommandsService, [], true));
+	const registration = getSingletonServiceDescriptors().find(([id]) => id === IDiffEditorCommandsService);
+	assert.ok(registration);
+	registrations.set(...registration);
 	using services = new InstantiationService(registrations);
 	using contexts = new ContextKeyService();
 	using commands = new CommandService(services);

@@ -17,7 +17,7 @@ import { readLocalRepositories } from '../../../../workbench/services/github/com
 import { getPullRequestContext } from '../../../../workbench/contrib/sessions/browser/github/fetchers/githubPullRequestContextFetcher.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';

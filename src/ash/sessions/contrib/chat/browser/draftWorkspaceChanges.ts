@@ -10,7 +10,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { getDraftChangesTarget } from '../../../../workbench/contrib/sessionChanges/browser/gitComparisonEditorInput.js';
 

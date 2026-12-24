@@ -17,7 +17,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { toSkillSelectors } from '../../../../workbench/contrib/chat/common/skillSelectors.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { SkillSelectorDefinition } from '../../../../workbench/services/chat/common/chatService.js';
 import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
@@ -64,7 +64,7 @@ export class PluginViews extends Disposable {
 	readonly selectors = observableValue<readonly SkillSelectorDefinition[]>(this, []);
 
 	constructor(
-		@ISessionPrimaryProviderServices private readonly primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices private readonly primary: ISessionProviderServices,
 		@IPluginManagementService private readonly plugins: IPluginManagementService,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@ICustomViewService private readonly views: ICustomViewService,

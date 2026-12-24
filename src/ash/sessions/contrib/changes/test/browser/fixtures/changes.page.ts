@@ -86,7 +86,7 @@ import { IChecksOperationService } from '../../../../github/common/checksOperati
 import { ChecksOperationService } from '../../../../github/browser/checksOperationService.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type ISessionProviderServices } from '../../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { CustomViewService } from '../../../../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import { SessionInfoRail } from '../../../../../browser/parts/sessionInfoRail.js';
@@ -315,7 +315,7 @@ const host: IWorkbenchHost = {
 	events: { subscribe: listener => accountChanged.event(() => listener({ method: 'account/updated', params: { account: { revision: '2', accounts: [] } } })) },
 };
 const scope: ISessionProviderScope = {
-	providerId: 'fixture', services: { host } as unknown as SessionProviderServices, thread: host.thread,
+	providerId: 'fixture', services: { host } as unknown as ISessionProviderServices, thread: host.thread,
 	identity: value => value, backendIdentity: value => value, assertCurrent() { },
 };
 services.registerInstance(ISessionProviderScopeService, {

@@ -13,7 +13,7 @@ import type { ModelProviderCredentialStatus } from '../../../../platform/models/
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { disconnectAccount, isSubscriptionConnection } from './accountConnections.js';
 
 export const hasSubscriptionAccount = new RawContextKey<boolean>('sessions.hasSubscriptionAccount', false);
@@ -58,7 +58,7 @@ export class SubscriptionLogout extends Disposable {
 
 	constructor(
 		@IAccountService private readonly accounts: IAccountService,
-		@ISessionPrimaryProviderServices private readonly primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices private readonly primary: ISessionProviderServices,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ILayoutService private readonly layout: ILayoutService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,

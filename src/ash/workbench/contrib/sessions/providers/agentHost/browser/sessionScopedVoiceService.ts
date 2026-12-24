@@ -1,6 +1,6 @@
 import type { AgentVoiceSource } from '../../../../../../platform/agentHost/common/agent.js';
 import type { IAgentVoiceService } from '../../../../../../platform/agentHost/common/agentService.js';
-import type { ISessionProviderScope } from './sessionProviderScopeService.js';
+import type { ISessionProviderScope } from '../../../browser/sessionProviderScope.js';
 
 /** A retained conversation borrows voice from its host; media and task leases stay with that host. */
 export function createSessionVoiceService(scope: ISessionProviderScope): IAgentVoiceService | undefined {

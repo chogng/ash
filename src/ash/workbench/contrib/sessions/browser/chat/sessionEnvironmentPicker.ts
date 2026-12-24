@@ -5,7 +5,7 @@ import type { IRemoteConnectionService, RemoteConnectionDefinition } from '../..
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../common/agentHostSessionsProvider.js';
 import type { ISessionsProvider } from '../../common/sessionsProvider.js';
-import { listSavedTunnelEndpoints } from '../../providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
+import { listSavedTunnelEndpoints } from '../tunnelAgentHostStorage.js';
 
 export function isWSLEnvironmentProvider(provider: ISessionsProvider): boolean {
 	const workspace = provider.currentWorkspace();

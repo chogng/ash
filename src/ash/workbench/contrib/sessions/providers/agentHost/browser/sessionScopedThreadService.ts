@@ -1,5 +1,5 @@
 import type { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
-import type { ISessionProviderScope } from './sessionProviderScopeService.js';
+import type { ISessionProviderScope } from '../../../browser/sessionProviderScope.js';
 import { Event } from '../../../../../../base/common/event.js';
 
 /** Backend ports remain raw; scoped UI operations cannot accidentally use the ambient connection. */

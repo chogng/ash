@@ -168,7 +168,7 @@ import { IConfigurationService } from '../../../src/ash/platform/configuration/c
 import { ChatAIDisabledSettingId } from '../../../src/ash/platform/chat/common/chatSettings.js';
 import { ViewDescriptorService } from '../../../src/ash/workbench/services/views/browser/viewDescriptorService.js';
 import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID } from '../../../src/ash/workbench/contrib/chat/common/chat.js';
-import '../../../src/ash/sessions/browser/workbenchChat.contribution.js';
+import '../../../src/ash/sessions/contrib/chat/browser/workbenchChat.contribution.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import { bindTestColorTheme } from './themeFixture.js';

@@ -21,7 +21,7 @@ import {
 	type StartTurnOptions,
 	type ThreadRead,
 } from '../../../../../workbench/services/chat/common/chatService.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -146,7 +146,7 @@ class ProjectChatFixture extends Disposable {
 			}),
 			configure: async () => { },
 		};
-		this.services.registerInstance(ISessionPrimaryProviderServices, { chat, prompts, models, execution } as SessionProviderServices);
+		this.services.registerInstance(ISessionPrimaryProviderServices, { chat, prompts, models, execution } as ISessionProviderServices);
 		this.services.registerInstance(IContextKeyService, this._register(new ContextKeyService()));
 		const workspaceStorage = new Map<string, string>();
 		this.services.registerInstance(IStorageService, {

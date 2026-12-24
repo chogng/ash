@@ -2,7 +2,7 @@ import { discardUntitledArtifact, isUntitledArtifact, onDidResolveUntitledArtifa
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
-import { restoreArtifactEntry } from '../../artifact/common/artifactWorkspace.js';
+import { restoreArtifactEntry } from '../../../common/artifactEditors.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../workbench/common/views.js';

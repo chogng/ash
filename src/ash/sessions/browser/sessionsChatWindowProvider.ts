@@ -1,9 +1,9 @@
-import type { URI } from '../../../../base/common/uri.js';
-import type { IChatWindowContent, IChatWindowProvider } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
-import { sessionResource } from '../../../browser/chatHistoryModel.js';
-import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { isInlineFollowUp } from '../../../../workbench/services/sessions/common/session.js';
-import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import type { URI } from '../../base/common/uri.js';
+import type { IChatWindowContent, IChatWindowProvider } from '../../workbench/contrib/chatWindow/browser/chatWindow.js';
+import { sessionResource } from './chatHistoryModel.js';
+import type { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { isInlineFollowUp } from '../../workbench/services/sessions/common/session.js';
+import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
 
 /** Resolves resources against the host's retained views as drafts become durable chats. */
 export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {

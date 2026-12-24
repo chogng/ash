@@ -16,7 +16,7 @@ import { ILogService, NullLoggerService } from '../../../../../platform/log/comm
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, QuickInputHideReason, type IQuickPick, type IQuickPickDidAcceptEvent, type IQuickInputHideEvent, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
-import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import type { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
 import { SessionComparisonService } from '../../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
 import { ISessionComparisonService } from '../../../../../workbench/contrib/sessions/common/sessionComparison.js';

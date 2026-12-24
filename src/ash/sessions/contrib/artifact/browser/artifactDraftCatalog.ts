@@ -11,7 +11,8 @@ import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { registerArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
-import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands, registerArtifactEditorRestorer } from '../common/artifactWorkspace.js';
+import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
+import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands } from '../common/artifactWorkspace.js';
 import { IArtifactDraftService, draftCodec, type ArtifactDraft } from '../common/artifactDraftService.js';
 import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
 

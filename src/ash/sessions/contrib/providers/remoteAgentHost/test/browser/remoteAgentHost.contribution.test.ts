@@ -14,7 +14,7 @@ import { IRemoteAgentHostService } from '../../../../../../platform/agentHost/co
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
 import type { FileInvalidation } from '../../../../../../platform/files/common/fileApi.js';
 import { SessionFileSystemContribution } from '../../../agentHost/browser/sessionFileSystemContribution.js';
-import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { projectSession } from '../../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { WSLAgentHostContribution } from '../../browser/wslAgentHost.contribution.js';

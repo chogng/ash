@@ -2,7 +2,7 @@
 
 > **Specification change gate:** Do not update this document for a bug fix that restores the existing import hierarchy. Update it only when the enforced layering contract intentionally changes.
 
-This document describes the import layering rules for `src/ash/sessions/`, enforced by the `local/code-import-patterns` ESLint rule.
+This document describes the import layering rules for `src/ash/sessions/`, with dependency checks in [layer-boundaries.test.ts](../../../test/architecture/layer-boundaries.test.ts).
 
 The sessions layer sits above `ash/workbench` in the Ash source code hierarchy. For the broader Ash layer rules (base → platform → editor → workbench → sessions), see `.github/instructions/source-code-organization.instructions.md`.
 
@@ -135,6 +135,8 @@ presentations through pane factories supplied by window composition.
 ```
 contrib/*  ──✕──▶  contrib/providers/*
 ```
+
+Only provider contributions and entry points may import implementations under `ash/workbench/contrib/sessions/providers/`. Shared provider scope contracts live in `ash/workbench/contrib/sessions/browser/sessionProviderScope.ts`.
 
 Non-provider contributions **must not** import from provider code. If a provider exposes a symbol needed by non-provider code, that symbol should be extracted to a shared location (`ash/sessions/services/`, `ash/sessions/common/`, or a shared contrib module).
 

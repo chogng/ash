@@ -1,6 +1,6 @@
 import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
 import { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
-import { Emitter, type Event } from '../../../../base/common/event.js';
+import { Emitter } from '../../../../base/common/event.js';
 import { isAllInterfacesAuthority, isLocalhostAuthority } from '../../../../platform/url/common/trustedDomains.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -9,7 +9,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IAccessibleViewService, type AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { refineServiceDecorator, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -27,7 +27,7 @@ import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/
 import { ReplyChatInputFactory } from './replyChatInput.js';
 import { getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
-import type { ISessionPane } from '../../../browser/parts/sessionView.js';
+import { ISessionPaneFactory, type ISessionPane } from '../../../browser/parts/sessionView.js';
 import { NewChatView } from './chatView.js';
 import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
@@ -68,14 +68,12 @@ export interface IChatViewSource {
 type ChatViewSource = IChatViewSource | ((container: HTMLElement) => ISessionPane);
 
 /** Creates chat views with the selected model source and presentation capabilities. */
-export interface IChatViewFactory {
-	readonly onDidUnregisterSource: Event<string>;
+export interface IChatViewFactory extends ISessionPaneFactory {
 	registerSource(id: string, source: ChatViewSource): IDisposable;
 	createSessionChatView(container: HTMLElement, options: ConstructorParameters<typeof NewChatView>[1]): NewChatView;
-	createChatView(sourceId: string, container: HTMLElement): ISessionPane;
 }
 
-export const IChatViewFactory = createServiceIdentifier<IChatViewFactory>('sessionsChatViewFactory');
+export const IChatViewFactory = refineServiceDecorator<ISessionPaneFactory, IChatViewFactory>(ISessionPaneFactory);
 
 export class ChatViewFactory extends Disposable implements IChatViewFactory {
 	private readonly unregistered = this._register(new Emitter<string>());

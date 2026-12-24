@@ -14,7 +14,7 @@ import type { IAutomationRun } from '../../../../../workbench/services/automatio
 import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
 import { automationRunWithLocalProgress } from './automationRunProgress.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { matchesScheduledScope } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({

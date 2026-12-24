@@ -1,7 +1,7 @@
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
 import { CustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../../contrib/sessions/browser/customView.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type ISessionProviderServices } from '../../../../contrib/sessions/browser/sessionProviderScope.js';
 import { ISCMService, ISCMViewService } from '../../../../contrib/scm/common/scm.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';
@@ -101,7 +101,7 @@ const configuration = resources.add(new InMemoryConfigurationService());
 const notifications = resources.add(new TestNotificationService());
 const services = resources.add(new InstantiationService());
 const scopeHost = createDisconnectedRendererApi();
-const providerScope: ISessionProviderScope = { providerId: 'fixture', services: { host: scopeHost } as unknown as SessionProviderServices, thread: scopeHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent() { } };
+const providerScope: ISessionProviderScope = { providerId: 'fixture', services: { host: scopeHost } as unknown as ISessionProviderServices, thread: scopeHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent() { } };
 services.registerInstance(ISessionProviderScopeService, {
 	onDidChange: Event.None, onDidChangeScopes: Event.None, getScopes: () => [providerScope],
 	getScope: () => providerScope, getProviderScope: () => providerScope, createScope: () => services.createChild(),

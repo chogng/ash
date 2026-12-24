@@ -4,7 +4,7 @@ import { localize } from '../../../nls.js';
 import { CancellationError } from '../../../base/common/errors.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { mapAgentSession, mapAgentExecutionNode, mapAgentThreadRead } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 /** Shared Session commands and notifications use each provider's backend scope. */

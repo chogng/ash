@@ -16,7 +16,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IPathService } from '../../../../../platform/path/common/pathService.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { CustomizeSkillActions } from '../../browser/customizeSkillActions.js';
 
@@ -49,7 +49,7 @@ function fixture(profileAvailable = true) {
 				state.roots.push(root);
 			}
 		}
-	} as unknown as SessionProviderServices);
+	} as unknown as ISessionProviderServices);
 	services.registerInstance(IEditorService, { openEditor: async (input: { resource: URI; }) => { state.opened.push(input.resource.toString()); } } as unknown as IEditorService);
 	services.registerInstance(ISessionsService, { openNewSession: (title: string) => { state.sessions.push(title); } } as unknown as ISessionsService);
 	services.registerInstance(IChatSessionNavigationService, {

@@ -9,7 +9,7 @@ import { IViewsService } from '../../../../../workbench/services/views/common/vi
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
-import '../../../../browser/workbenchChat.contribution.js';
+import '../../../../contrib/chat/browser/workbenchChat.contribution.js';
 import { IAgentConnection, IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { createTestLanguageModelToolsService } from '../../../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ILanguageModelToolsService } from '../../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
@@ -41,7 +41,8 @@ import { ILanguageModelsService } from '../../../../../workbench/contrib/chat/co
 import { IPromptsService } from '../../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ISessionProviderScopeService, SessionProviderServices, SessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
+import { SessionProviderServices, SessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { SessionsChatService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import { SessionsSearchService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';

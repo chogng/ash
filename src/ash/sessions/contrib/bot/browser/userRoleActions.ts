@@ -7,7 +7,7 @@ import { AppServerRemoteError } from '../../../../platform/agentHost/common/appS
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IBotsViewState, type BotsViewState, userBotId } from './botsViewState.js';
 import { registerBotItemAction, type IBotItemActionContext } from './botActions.js';
 import { IDiscussions, type Discussions } from './discussions.js';

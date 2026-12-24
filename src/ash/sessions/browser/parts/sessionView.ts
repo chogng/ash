@@ -1,4 +1,7 @@
 import './media/sessionView.css';
+import { createServiceIdentifier } from '../../../platform/instantiation/common/instantiation.js';
+import type { Event } from '../../../base/common/event.js';
+import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { addDisposableListener, h } from '../../../base/browser/dom.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollableElement.js';
@@ -15,6 +18,10 @@ import type { SessionsConversationKind } from '../../services/sessions/common/se
 import type { ChatContentWidthController } from './chatContentWidth.js';
 
 export interface ISessionsConversationPane extends ISessionChatView {
+	didHistoryFail?(): Promise<boolean>;
+	focusDraftPicker?(picker: 'workspace' | 'environment'): void;
+	readonly infoVisible?: boolean;
+	toggleInfo?(): void;
 	readonly model: {
 		selectThread(active: IActiveSessionThread): Promise<void>;
 		selectUntitledSession(session: IUntitledChatSession): void;
@@ -24,6 +31,19 @@ export interface ISessionsConversationPane extends ISessionChatView {
 // Contributed conversations may own a composer that cannot transfer a native Chat draft.
 export type ISessionPane = IDisposable & Pick<ISessionChatView, 'element' | 'setVisible' | 'focus' | 'setSplit' | 'addContext' | 'appendToDraft' | 'startVoiceConversation'>
 	& Partial<Pick<ISessionChatView, 'input'>>;
+
+export interface ISessionPaneFactory {
+	readonly onDidUnregisterSource: Event<string>;
+	createChatView(sourceId: string, container: HTMLElement): ISessionPane;
+	createSessionChatView(container: HTMLElement, options: {
+		readonly panelId: string;
+		readonly selection: SessionsViewSelection;
+		readonly createNewSession: () => void;
+		readonly onDidChangeInfo: () => void;
+	}): ISessionsConversationPane;
+}
+
+export const ISessionPaneFactory = createServiceIdentifier<ISessionPaneFactory>('sessionsChatViewFactory');
 
 interface ISessionViewOptions<TSelection, TChat extends ISessionPane> {
 	readonly selection: TSelection;

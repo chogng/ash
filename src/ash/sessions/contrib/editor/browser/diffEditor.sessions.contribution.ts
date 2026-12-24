@@ -1,7 +1,8 @@
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import '../../../../editor/contrib/diffEditorBreadcrumbs/browser/contribution.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { registerDiffEditorCommands } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
-import { DiffEditorCommandsService, type DiffEditorViewMode } from '../../../../workbench/browser/parts/editor/diffEditorCommandsService.js';
+import { IDiffEditorCommandsService, DiffEditorCommandsService, type DiffEditorViewMode } from '../../../../workbench/browser/parts/editor/diffEditorCommandsService.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { DIFF_EDITOR_ID } from '../../../../workbench/common/editor/diffEditorInput.js';
 import { MULTI_DIFF_EDITOR_ID } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
@@ -36,4 +37,5 @@ export class SessionsDiffEditorCommandsService extends DiffEditorCommandsService
 }
 
 // The Agents renderer starts independently of the Workbench editor contribution.
+registerSingleton(IDiffEditorCommandsService, SessionsDiffEditorCommandsService, InstantiationType.Delayed);
 registerDiffEditorCommands();

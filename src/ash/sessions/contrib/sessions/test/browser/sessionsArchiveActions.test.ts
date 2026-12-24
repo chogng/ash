@@ -1,5 +1,5 @@
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -40,14 +40,14 @@ import { initializeTestLocalization } from '../../../../../workbench/services/lo
 import '../../../../../workbench/contrib/chat/browser/chat.shared.contribution.js';
 import '../../browser/sessionsActions.js';
 import '../../browser/views/sessionsViewActions.js';
-import '../../../../browser/workbenchChat.contribution.js';
+import '../../../chat/browser/workbenchChat.contribution.js';
 import '../../../../../workbench/contrib/chat/browser/chat.contribution.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { IActiveSessionThread, ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { SessionActionsService } from '../../../../browser/sessionActionsService.js';
+import { SessionActionsService } from '../../browser/sessionActionsService.js';
 import type { ChatListSnapshot, IChatListCatalog } from '../../../chat/browser/chatListModel.js';
 
 class Provider extends Disposable implements ISessionsProvider {

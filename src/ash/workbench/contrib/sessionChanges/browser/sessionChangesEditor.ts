@@ -42,7 +42,7 @@ import type { DiffEditorWidget } from '../../../../editor/browser/widget/diffEdi
 
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { GitRepositoryContext, GitSessionComparison } from '../../../../platform/git/common/localGitService.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../sessions/browser/sessionProviderScope.js';
 
 export type ChangesScope = 'all' | 'turn' | 'uncommitted' | 'branch';
 export const ChangesScopeContext = new RawContextKey<ChangesScope>('sessions.changes.scope', 'all');

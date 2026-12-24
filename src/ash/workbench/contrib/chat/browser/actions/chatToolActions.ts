@@ -11,7 +11,7 @@ import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contex
 import { IChatWidgetService } from '../chat.js';
 import { showToolsPicker } from './chatToolPicker.js';
 import { createToolSelectionAttachment, readChatSelectedTools } from '../widget/input/chatSelectedTools.js';
-import { ISessionProviderScopeService } from '../../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../sessions/browser/sessionProviderScope.js';
 
 export const AcceptToolConfirmationActionId = 'workbench.action.chat.acceptTool';
 export const SkipToolConfirmationActionId = 'workbench.action.chat.skipTool';

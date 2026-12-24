@@ -1,4 +1,4 @@
-import { showSessionsSplash } from '../contrib/splash/browser/sessionsSplash.js';
+import { showSessionsSplash } from '../browser/sessionsSplash.js';
 import { WINDOW_SPLASH_READ_CHANNEL, validatePartsSplash } from '../../platform/theme/common/themeService.js';
 import { createSessionsProfile, type SessionsProfile } from '../common/sessionsProfile.js';
 import { invoke } from '../../platform/ipc/electron-browser/rendererIpc.js';
@@ -21,11 +21,11 @@ try {
 	document.documentElement.lang = catalog.locale;
 	await invoke<void>(NLS_ACTIVATE_CHANNEL, catalog);
 	canShowSplash = false;
-	const [{ chatContributionIds }, { main }] = await Promise.all([
+	const [contributions, { main }] = await Promise.all([
 		import('../sessions.desktop.main.js'),
 		import('./sessions.main.js'),
 	]);
-	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile), chatContributionIds);
+	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile), contributions);
 } catch (error) {
 	canShowSplash = false;
 	console.error('Unable to start Ash Sessions', error);

@@ -25,7 +25,7 @@ type RepositoryIdentity = NonNullable<GitRepositoryContext['remotes'][number]['i
 import { getPullRequestResourceStatus } from '../../../github/browser/githubResourceHover.js';
 import { ISessionsService } from '../sessionsService.js';
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../sessionProviderScope.js';
 import { linkKey } from '../../common/sessionLinks.js';
 import { agentHostSessionWorkspaceKey } from '../../common/agentHostSessionWorkspace.js';
 import type { IResolvedSessionPullRequest } from './pullRequestIconStatus.js';

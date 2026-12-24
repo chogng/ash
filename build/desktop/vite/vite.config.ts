@@ -51,7 +51,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 			import { getNLSLanguage } from '${moduleUrl('nls.ts')}';
 			import { showStartupError } from '${moduleUrl('workbench/browser/startupError.ts')}';
 			import { readBrowserPartsSplash } from '${moduleUrl('workbench/contrib/splash/browser/splash.ts')}';
-			import { showSessionsSplash } from '${moduleUrl('sessions/contrib/splash/browser/sessionsSplash.ts')}';
+			import { showSessionsSplash } from '${moduleUrl('sessions/browser/sessionsSplash.ts')}';
 			const container = document.getElementById('app');
 			try {
 				showSessionsSplash(document, readBrowserPartsSplash(window));

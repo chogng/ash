@@ -4,7 +4,7 @@ import { DeferredPromise } from '../../../base/common/async.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import type { AgentTool, AgentToolManager } from '../../../platform/agentHost/common/appServerApi.js';
 import type { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
-import type { ISessionProviderScope, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import type { ISessionProviderScope, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { AgentToolsSettingsModel } from '../../contrib/preferences/browser/agentToolsSettingsModel.js';
 
 const python: AgentTool = { runtime: 'python', version: '3.13', state: 'missing', installedVersion: null, downloadBytes: 1048576, installedBytes: 0, sources: ['https://github.com/chogng/ash-agent-tools/releases/tag/v0.1.3'] };

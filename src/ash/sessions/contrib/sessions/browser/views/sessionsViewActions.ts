@@ -1,7 +1,7 @@
 import { isRecord } from '../../../../../base/common/types.js';
 import { getAgentSessionId } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { newProjectLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
-import { captureSessionActionTarget, resolveSessionThreadSelection } from '../../../../browser/sessionActionsService.js';
+import { captureSessionActionTarget, resolveSessionThreadSelection } from '../sessionActionsService.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { Menus } from '../../../../browser/menus.js';

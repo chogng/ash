@@ -7,7 +7,7 @@ import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogue
 import { automationRunWithLocalProgress } from './automationRunProgress.js';
 import { findModelForChatInput } from '../../../../../workbench/contrib/chat/browser/widget/input/chatInputModelUtils.js';
 import type { ModelCatalogEntry } from '../../../../../workbench/services/chat/common/modelCatalog.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
 import { ISessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -181,7 +181,7 @@ export class AutomationsCardsWidget extends Disposable {
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
 		@IChatWidgetService chatWidgets: IChatWidgetService,
-		@ISessionPrimaryProviderServices primary: SessionProviderServices,
+		@ISessionPrimaryProviderServices primary: ISessionProviderServices,
 		@ISessionProviderScopeService providerScopes: ISessionProviderScopeService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IMenuService menuService: IMenuService,

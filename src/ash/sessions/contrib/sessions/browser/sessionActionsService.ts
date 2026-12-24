@@ -1,24 +1,24 @@
-import { ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { ISessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
-import { isRecord } from '../../base/common/types.js';
-import { localize } from '../../nls.js';
-import { IStorageService } from '../../platform/storage/common/storage.js';
-import { IChatSessionNavigationService } from '../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { isRecord } from '../../../../base/common/types.js';
+import { localize } from '../../../../nls.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import {
 	getAgentSessionId,
 	type IAgentSessionActionsService,
 	type IAgentSessionActionItem,
 	type IAgentSessionActionTarget,
 	type IAgentSessionReviewEnvironmentTarget,
-} from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISession } from '../../workbench/services/sessions/common/session.js';
-import { readNewChatDraftState, writeNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
-import type { IWorkspace } from '../../platform/workspace/common/workspace.js';
-import { selectionFromWorkspace } from '../../workbench/services/sessions/common/workspaceSelection.js';
-import { sessionDraftInputId } from '../common/chatWorkspace.js';
-import type { IChatListCatalog } from '../contrib/chat/browser/chatListModel.js';
-import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
+} from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import type { IWorkspace } from '../../../../platform/workspace/common/workspace.js';
+import { selectionFromWorkspace } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { sessionDraftInputId } from '../../../common/chatWorkspace.js';
+import type { IChatListCatalog } from '../../chat/browser/chatListModel.js';
+import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 /** Resolve the exact saved conversation named by a sidebar command. */
 export function resolveSessionThreadSelection(sessions: ISessionsManagementService, argument: unknown): Extract<SessionsViewSelection, { kind: 'session'; }> | undefined {

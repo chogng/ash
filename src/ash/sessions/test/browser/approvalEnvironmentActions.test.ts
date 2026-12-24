@@ -22,7 +22,7 @@ import { productLanguagePackCatalogs } from '../../../workbench/services/localiz
 import { formatNlsMessage, setNlsResolver, resetNlsResolver } from '../../../nls.js';
 import '../../../workbench/contrib/chat/browser/chat.shared.contribution.js';
 import { IAgentSessionActionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionActionsService } from '../../browser/sessionActionsService.js';
+import { SessionActionsService } from '../../contrib/sessions/browser/sessionActionsService.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import '../../browser/actions/sessionsChatActions.js';

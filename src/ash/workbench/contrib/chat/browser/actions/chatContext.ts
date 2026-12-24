@@ -7,7 +7,7 @@ import type { IChatWidget } from '../chat.js';
 import { IScreenshotToolService } from '../../../screenshotTool/browser/screenshotTool.js';
 import { captureTerminalAttachment } from '../../../terminal/browser/chatTerminalCommandMirror.js';
 import { ILanguageModelToolsService, isToolSet, type ILanguageModelToolCatalog } from '../../common/tools/languageModelToolsService.js';
-import { ISessionProviderScopeService } from '../../../sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../sessions/browser/sessionProviderScope.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ITerminalService, type ITerminalView } from '../../../terminal/browser/terminal.js';
 import { TERMINAL_VIEW_ID } from '../../../terminal/common/terminal.js';

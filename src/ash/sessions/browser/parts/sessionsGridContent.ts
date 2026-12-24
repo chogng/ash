@@ -6,7 +6,6 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { Menus } from '../menus.js';
 import { localize2 } from '../../../nls.js';
-import { NewChatView } from '../../contrib/chat/browser/chatView.js';
 import { IStorageService, StorageScope } from '../../../platform/storage/common/storage.js';
 import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import './media/sessionsPart.css';
@@ -20,8 +19,8 @@ import type { SessionsViewSelection } from '../../../workbench/services/sessions
 import type { SessionRecencyEntry } from '../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { sessionViewSelectionKey } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
-import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../../contrib/chatWindow/browser/sessionsChatWindowProvider.js';
-import { SessionView, type ISessionPane, type ISessionsConversationPane } from './sessionView.js';
+import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../sessionsChatWindowProvider.js';
+import { ISessionPaneFactory, SessionView, type ISessionPane, type ISessionsConversationPane } from './sessionView.js';
 import { SessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridLayout.js';
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridState.js';
 import { Direction, type IView } from '../../../base/browser/ui/grid/grid.js';
@@ -32,7 +31,6 @@ import { localize } from '../../../nls.js';
 import { WELCOME_COMPLETE_KEY } from '../../common/welcome.js';
 import type { SessionId } from '../../../workbench/services/sessions/common/session.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { IChatViewFactory } from '../../contrib/chat/browser/chatViewFactory.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import type { IOpenAgentsWindowOptions } from '../../../platform/native/common/nativeHost.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -103,7 +101,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IChatViewFactory private readonly chatViewsFactory: IChatViewFactory,
+		@ISessionPaneFactory private readonly chatViewsFactory: ISessionPaneFactory,
 	) {
 		super();
 		this._register(chatViewsFactory.onDidUnregisterSource(id => {
@@ -118,7 +116,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			this.infoVisible.reset();
 		})));
 		this._register(
-			CommandsRegistry.register('ash.sessions.toggleInfo', () => this.activeInfoPane?.toggleInfo()),
+			CommandsRegistry.register('ash.sessions.toggleInfo', () => this.activeInfoPane?.toggleInfo?.()),
 		);
 		const infoCommand = {
 			id: 'ash.sessions.toggleInfo',
@@ -269,9 +267,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 
 	async didActiveCodeHistoryFail(): Promise<boolean> {
 		const pane = this.activeAgentView?.activeChat;
-		if (!(pane instanceof NewChatView) || !pane.sessionId) return false;
-		await pane.model.pendingHistoryBinding;
-		return this.activeAgentView?.activeChat === pane && !!pane.model.historyStatus && pane.model.items.length === 0;
+		if (!pane?.didHistoryFail) return false;
+		const failed = await pane.didHistoryFail();
+		return failed && this.activeAgentView?.activeChat === pane;
 	}
 
 	focus(): void {
@@ -397,8 +395,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	focusDraftPicker(picker: 'workspace' | 'environment'): void {
 		const view = this.activeAgentView;
 		if (!this.agentViewsVisible || !view || this.detachedViews.has(view) || view.currentSelection.kind !== 'untitled') return;
-		const pane = view.activeChat;
-		if (pane instanceof NewChatView) pane.focusDraftPicker(picker);
+		view.activeChat.focusDraftPicker?.(picker);
 	}
 
 	addContext(attachment: ChatContextAttachment): void {
@@ -621,11 +618,11 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.grid.layout(bounds.width || dimension.width, bounds.height || dimension.height);
 	}
 
-	private get activeInfoPane(): NewChatView | undefined {
+	private get activeInfoPane(): ISessionsConversationPane | undefined {
 		const view = this.activeAgentView;
 		if (!this.agentViewsVisible || !view || this.detachedViews.has(view)) return undefined;
 		const pane = view.activeChat;
-		return pane instanceof NewChatView ? pane : undefined;
+		return pane.toggleInfo ? pane : undefined;
 	}
 
 	private updateInfoContext(): void {
