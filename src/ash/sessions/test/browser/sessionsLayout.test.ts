@@ -3489,7 +3489,7 @@ suite('sessions browser component', () => {
 			await expect(language.getByRole('combobox')).toBeVisible();
 			await expect(language.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
 			await expect(settings.locator('[data-settings-item-id="sessions.diffEditor.wordWrap"], [data-settings-item-id="sessions.editor.wordWrap"]')).toHaveCount(0);
-			await expect(settings.locator('[data-settings-item-id="sessions.diffEditor.viewMode"]').getByRole('combobox')).toHaveText('Automatic');
+			await expect(settings.locator('[data-settings-item-id="sessions.diffEditor.viewMode"]')).toHaveCount(0);
 			const tips = settings.locator('[data-settings-item-id="chat.tips.enabled"]');
 			const separator = () => tips.evaluate(element => {
 				const style = getComputedStyle(element, '::before');

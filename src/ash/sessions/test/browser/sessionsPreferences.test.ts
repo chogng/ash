@@ -992,7 +992,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	}
 	const groupKeys = (id: string) => Array.from(window.document.querySelectorAll(`[data-settings-tree-group-id="sessions.category.${id}"] [data-settings-item-id]`), row => row.getAttribute('data-settings-item-id'));
 	assert.deepEqual(groupKeys('general.group.chat'), ['chat.requestQueuing.defaultAction', 'chat.tips.enabled', 'chat.autoFollowReplies', 'sessions.chatTimeline.display']);
-	assert.deepEqual(groupKeys('general.group.editor'), ['sessions.diffEditor.viewMode']);
+	assert.equal(window.document.querySelector('[data-settings-tree-group-id="sessions.category.general.group.editor"]'), null);
 	{
 		const followUpRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="chat.requestQueuing.defaultAction"]')!;
 		assert.ok(followUpRow.classList.contains('ash-configuration-segmented-setting'));
