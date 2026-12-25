@@ -21,7 +21,7 @@ import { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CH
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { showChatListConversation, type ChatListSnapshot, type ChatListSource } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
-import { IChatViewFactory, type ICompactChatModel } from '../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { IChatViewFactory, type ICompactChatModel } from '../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { ChatArchiveActions } from './chatArchiveActions.js';
 
 /** One catalog slot follows the live extension registrations without rebuilding other chat sources. */

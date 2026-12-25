@@ -24,7 +24,7 @@ import { ChatConfiguration } from '../../../chat/common/constants.js';
 import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from './chatPresentation.js';
 import { pendingChatDrafts, readNewChatDraftState, writeNewChatDraftState } from '../../common/newChatDraftState.js';
-import { getNativeChatAccessibilityHelp } from './nativeChatAccessibilityHelp.js';
+import { getNativeChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
 import './media/chatInput.css';
 import './media/chatInputCard.css';
 import './media/nativeChatInput.css';

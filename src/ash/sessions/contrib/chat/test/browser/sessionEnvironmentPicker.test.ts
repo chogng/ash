@@ -30,7 +30,7 @@ import { IWorkspacesService } from '../../../../../platform/workspaces/common/wo
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SessionEnvironmentPicker } from '../../../../../workbench/contrib/sessions/browser/chat/sessionEnvironmentPickerAction.js';
+import { SessionEnvironmentPicker } from '../../../../../workbench/contrib/sessions/browser/chat/sessionEnvironmentPicker.js';
 import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';

@@ -1,9 +1,9 @@
-import { Disposable } from '../../../../base/common/lifecycle.js';
-import { generateUuid } from '../../../../base/common/uuid.js';
-import { localize } from '../../../../nls.js';
-import type { SessionResourceStop } from '../../../../platform/agentHost/common/agent.js';
-import type { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
-import type { IChatListItem } from '../../chat/common/model/chatViewModel.js';
+import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
+import { localize } from '../../../../../nls.js';
+import type { SessionResourceStop } from '../../../../../platform/agentHost/common/agent.js';
+import type { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
+import type { IChatListItem } from '../../../chat/common/model/chatViewModel.js';
 
 /** Projects host-confirmed stops into the originating conversation only. */
 export class SessionResourceProtection extends Disposable {

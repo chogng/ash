@@ -12,7 +12,8 @@
 
 - 窗口样式限定到 `.ash-sessions-window`，仅多个页面共用的规则进入窗口层。[目录授权弹窗](contrib/workspace/browser/workspace.contribution.ts)可能先于工作台打开，通过 `.ash-sessions-directory-permission-dialog` 复用窗口外观。
 - 页面样式限定到自有组件或浮层，挂到窗口根节点的页面菜单仍归页面管理。切换页面时保持窗口外观，卸除旧页面样式。
-- 页面通过公开变体和主题值选择外观，不改共享控件默认值或窗口全局主题。Workbench 及更低层不引用 Sessions 的 class 或变量，由 stylelint 检查。
+- 页面通过公开变体和主题值选择外观，不改共享控件默认值或窗口全局主题。
+- [共享 Sessions 模块](LAYERS.md#shared-sessions-code)的组件样式跟随组件，允许使用自己的类名和主题变量。[SessionsPart](../workbench/browser/parts/sessions/media/sessionsPart.css) 管框架尺寸，[SessionsGridContent](../workbench/contrib/sessions/browser/parts/media/sessionsGridContent.css) 管对话网格。依赖 Agent Window 根节点或窗口布局变量的样式留在窗口层。其他 Workbench 模块及更低层不引用 Sessions 专属类名和变量。
 
 ## 尺寸与外观
 

@@ -23,9 +23,8 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { projectFileActions } from './projectFileActions.js';
-import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction } from '../../../../workbench/contrib/sessions/browser/projects/projectMenuActions.js';
+import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction, CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { openProjectsCommand, revealProjectsEditor } from './projectsViewActions.js';
-import { CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
 import { ProjectsViewService } from './projectsViewService.js';
 import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';

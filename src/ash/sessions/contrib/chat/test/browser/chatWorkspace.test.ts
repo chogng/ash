@@ -13,7 +13,7 @@ import { ISessionsService, type StoredChatSelection } from '../../../../../workb
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
-import { IChatViewFactory } from '../../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { IChatViewFactory } from '../../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { ChatWorkspaceContribution, registerChatWorkspace } from '../../electron-browser/chatWorkspace.contribution.js';
 
 const contributionIds = registerChatWorkspace();

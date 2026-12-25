@@ -1,4 +1,4 @@
-import { agentMergeOptions, agentMergePrompt } from './agentMerge.js';
+import { agentMergeOptions, agentMergePrompt } from '../../common/pullRequestCreation.js';
 import './media/checksWidget.css';
 import { ArtifactActivities } from '../chat/artifactActivities.js';
 import { ArtifactButtons } from '../chat/artifactButtons.js';

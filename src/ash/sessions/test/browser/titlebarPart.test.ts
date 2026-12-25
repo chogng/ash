@@ -52,7 +52,7 @@ import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blo
 import { showBlockedSessionsList } from '../../contrib/sessions/browser/blockedSessionsList.js';
 import { BlockedSessionsCIFixModel } from '../../contrib/sessions/browser/blockedSessionsCIFixModel.js';
 import type { IBlockedSession } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
-import { ChecksOperationService } from '../../contrib/github/browser/checksOperationService.js';
+import { ChecksOperationService } from '../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import type { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { URI } from '../../../base/common/uri.js';

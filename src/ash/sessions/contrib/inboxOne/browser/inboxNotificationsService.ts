@@ -7,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { compareInboxNotifications, compareInboxNotificationsByRecency, InboxNotificationActionKind, InboxNotificationKind, InboxNotificationPriority, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationAction, type IInboxNotificationItem, type IInboxNotificationsService, type IInboxSessionAttention, type IInboxSessionRow, type InboxPullRequestNotificationKind } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
-import { sessionManagementLabel } from '../../../../workbench/contrib/sessions/browser/sessionManagementLabels.js';
+import { sessionManagementLabel } from '../../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLinks.js';

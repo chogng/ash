@@ -97,8 +97,7 @@ import { IAccessibilityService } from '../../../../../../platform/accessibility/
 import { AccessibilityService } from '../../../../../../platform/accessibility/browser/accessibilityService.js';
 import { AnimatedCounterWidget, type IAnimatedCounterWidgetOptions } from '../../../../../../workbench/browser/animatedCounterWidget.js';
 import { observableValue } from '../../../../../../base/common/observable.js';
-import { IChecksOperationService } from '../../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
-import { ChecksOperationService } from '../../../../github/browser/checksOperationService.js';
+import { IChecksOperationService, ChecksOperationService } from '../../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type ISessionProviderServices } from '../../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';

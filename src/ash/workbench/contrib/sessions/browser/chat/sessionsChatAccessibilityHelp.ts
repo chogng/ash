@@ -2,6 +2,10 @@ import { localize } from '../../../../../nls.js';
 import { getChatAttachmentHelp, getSessionsChatInputLayoutHelp } from './chatPresentation.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp, getSessionsListNavigationHelp } from '../views/sessionProjectActions.js';
 
+export function getChatBrowserAccessibilityHelp(): string {
+	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Each chat keeps its own browser tabs. Close the last browser tab to return to the full chat. The browser toolbar also offers Open in External Browser.');
+}
+
 export function getAshShareAccessibilityHelp(): string {
 	return localize('sessions.chat.shareAccessibilityHelp', 'For a saved Ash chat, choose Share in the title bar to preview a read-only snapshot. Use Tab to reach Valid for and choose a duration, then choose Create Link. The same dialog shows the link. Choose Copy Link to copy it or press Escape to close the dialog. Choose Share again to copy the link or change its duration. To revoke a link, use Revoke Ash Share Link from the Command Palette.');
 }
@@ -63,4 +67,15 @@ export function getSessionsChatAccessibilityHelp({ hasContextUsageMeter = true }
 		hasContextUsageMeter && getSessionsChatInputLayoutHelp(),
 		hasContextUsageMeter && localize('sessions.chat.contextBudgetHelp', 'Use Tab to reach the context budget ring and Enter or Space to open its details. Percentages compare estimated input with the automatic compaction budget. Model capacity is shown separately. The unsent draft is excluded. Escape closes the details and returns focus to the ring.'),
 	].filter(Boolean).join('\n');
+}
+
+/** Product-specific help appended by the shared input's accessibility provider. */
+export function getNativeChatAccessibilityHelp(): string {
+	return [
+		localize({ bundle: 'ash', key: 'sessions.closeSplitHelp' }, 'When sessions are side by side, use Tab to reach Close Session in the pane you want to close. Press Enter or Space to close it and move focus to the remaining session.'),
+		localize('sessions.chat.nativeInputHelp', 'Chat input\nPress Enter to send and Shift+Enter for a new line. Attachments can be sent without text. Attachments are on the left of the input card. The model picker is on the right, before dictation and Send. Use Tab and Shift+Tab to reach each control. Use Left and Right Arrow to move within the toolbar. Press Enter or Space to open a picker and Escape to return. Type /side followed by a question to start a side chat. While a reply is running, choose Ask in Side Chat in More Send Options. The original reply keeps running. Choose Back to Source Chat to return. Use $ to choose Skills and @ or # to attach context. Approval requests list the requested actions and exact targets. Use Tab to reach Decline or Approve once, then press Enter or Space.'),
+		getChatAttachmentHelp(),
+		getSessionsChatInputLayoutHelp(),
+		localize('sessions.chat.linkHelp', 'Use Tab to reach links in Chat responses and Enter to open them. Extension providers can show a link title, status, reference and change counts. Link updates keep the opening target and keyboard focus.'),
+	].join('\n');
 }

@@ -183,6 +183,32 @@ test('Sessions CSS references exclude Workbench agent-session components and doc
 	}
 });
 
+test('Workbench Sessions components own their CSS but cannot target the Agent Window shell', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'ash-stylelint-session-components-'));
+	try {
+		const files = ['browser/parts/sessions', 'contrib/sessions/browser', 'contrib/sessionChanges/browser']
+			.map(owner => join(directory, 'src/ash/workbench', owner, 'component.css'));
+		for (const file of files) {
+			mkdirSync(join(file, '..'), { recursive: true });
+			writeFileSync(file, '.ash-workbench-sessions .ash-sessions-chat-slot { --sessions-row-background: red; }');
+		}
+		assert.deepEqual(checkStyles(files, getVariableNameValidator(known), directory), []);
+		for (const source of [
+			'.ash-sessions-window .component { color: red; }',
+			'.ash-code-sessions-window .component { color: red; }',
+			'.ash-sessions-workbench-layout .component { color: red; }',
+			'.component { top: var(--ash-sessions-titlebar-height); }',
+			'.component { left: var(--ash-sessions-sidebar-width); }',
+		]) {
+			for (const file of files) writeFileSync(file, source);
+			const errors = checkStyles(files, getVariableNameValidator(known), directory);
+			assert.equal(errors.filter(error => error.includes('Agent Window shell')).length, files.length, source);
+		}
+	} finally {
+		rmSync(directory, { recursive: true });
+	}
+});
+
 test('CSS layer checks keep Agent Window selectors and tokens in Sessions', () => {
 	const directory = mkdtempSync(join(tmpdir(), 'ash-stylelint-sessions-'));
 	try {

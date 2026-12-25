@@ -12,7 +12,7 @@ import { ChatEditorInput } from '../../../chat/browser/widgetHosts/editor/chatEd
 import { ISessionGroupsService } from '../sessionGroupsService.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { getMainChat, isInlineFollowUp, sessionResource, type ISession } from '../../../../services/sessions/common/session.js';
-import { sessionManagementLabel } from '../sessionManagementLabels.js';
+import { sessionManagementLabel } from '../views/sessionsListHelpers.js';
 
 /** Projects the existing owner once for both presentations, retaining no second catalog or selection. */
 export class ChatHistoryModel extends Disposable implements IAgentSessionsService, IAgentSessionsModel {

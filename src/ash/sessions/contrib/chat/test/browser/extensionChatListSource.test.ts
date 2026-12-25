@@ -19,7 +19,7 @@ import { IChatSessionsService } from '../../../../../workbench/contrib/chat/comm
 import { ChatSessionsService } from '../../../../../workbench/contrib/chat/browser/chatSessions/chatSessions.contribution.js';
 import { ChatSessionContentProvider, ChatSessionItemController } from '../../../../../workbench/contrib/chat/browser/chatSessions/chatSession.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
-import { IChatViewFactory, type IChatViewSource } from '../../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { IChatViewFactory, type IChatViewSource } from '../../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { ExtensionChatListSource } from '../../electron-browser/extensionChatListSource.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();

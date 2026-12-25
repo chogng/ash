@@ -5,9 +5,8 @@ import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../work
 import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import '../../contrib/projects/browser/projects.contribution.js';
 import { TestSessionsList } from './testSessionsList.js';
-import type { IProjectsViewService } from '../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { type IProjectsViewService, validateProjectName } from '../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, renameProject } from '../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
-import { validateProjectName } from '../../../workbench/contrib/sessions/browser/projects/projectName.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { KeybindingsRegistry, KeybindingRuleKind } from '../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -25,7 +24,7 @@ import { IFileDialogService, IDialogService } from '../../../platform/dialogs/co
 import { ITerminalProcessService } from '../../../platform/terminal/common/terminal.js';
 import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { SessionArtifactType } from '../../../platform/agentHost/common/sessionArtifacts.js';
-import { conversationMenuActions, createSessionWorkspaceActions } from '../../../workbench/contrib/sessions/browser/agentSessionsModel.js';
+import { conversationMenuActions, createSessionWorkspaceActions } from '../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
 import { NullLoggerService, type LogEntry } from '../../../platform/log/common/log.js';
 import { LogService } from '../../../platform/log/common/logServiceImpl.js';
 import { INotificationService, Severity } from '../../../platform/notification/common/notification.js';
@@ -36,7 +35,7 @@ import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { formatNlsMessage, setNlsMessages, setNlsResolver, resetNlsResolver } from '../../../nls.js';
-import { sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/sessionManagementLabels.js';
+import { sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';

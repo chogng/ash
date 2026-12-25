@@ -1334,3 +1334,167 @@
 	.ash-button:focus-visible {
 	outline-offset: var(--ash-spacing-size20);
 }
+
+/* Agent Window presentations for shared chat and sidebar widgets. */
+.ash-workbench[data-color-scheme="dark"]
+	.ash-sessions-window
+	.ash-sessions-chat-input-card.floating-card {
+	box-shadow:
+		var(--ash-chat-input-highlight),
+		0 2px 8px -2px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 45%, transparent),
+		0 16px 40px -12px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 65%, transparent);
+}
+
+.ash-workbench[data-color-scheme="dark"]
+	.ash-sessions-window
+	.ash-sessions-chat-input-card.floating-card:is(
+		:hover,
+		:focus-within,
+		.focused
+	) {
+	border-color: var(--ash-widget-border);
+	box-shadow:
+		var(--ash-chat-input-highlight),
+		0 4px 12px -2px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 55%, transparent),
+		0 20px 48px -12px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 75%, transparent);
+}
+
+.ash-sessions-window:is(.ash-enable-motion, .ash-enable-motion *) {
+	.ash-chat-input-mic-action.idle:enabled:hover
+		.ash-icon-mic.ash-icon-layered {
+		&::before {
+			content: none;
+		}
+
+		> .ash-icon-font-layer {
+			display: block;
+		}
+
+		[data-ash-icon-layer="part-capsule"] {
+			animation: ash-dictation-lift 600ms ease-in-out;
+		}
+
+		[data-ash-icon-layer="part-cradle"] {
+			animation: ash-dictation-expand 600ms ease-in-out;
+		}
+	}
+
+	.ash-chat-input-voice-action:enabled:hover .ash-icon-voice-mode {
+		.ash-icon-font-layer {
+			animation: ash-voice-wave 500ms ease-in-out
+				calc(var(--ash-chat-input-voice-bar-index) * 100ms);
+		}
+
+		[data-ash-icon-layer="bar-1"] {
+			--ash-chat-input-voice-bar-index: 0;
+			--ash-chat-input-voice-peak: 3.4;
+		}
+
+		[data-ash-icon-layer="bar-2"] {
+			--ash-chat-input-voice-bar-index: 1;
+			--ash-chat-input-voice-peak: 1.8;
+		}
+
+		[data-ash-icon-layer="bar-3"] {
+			--ash-chat-input-voice-bar-index: 2;
+			--ash-chat-input-voice-peak: 1.1;
+		}
+
+		[data-ash-icon-layer="bar-4"] {
+			--ash-chat-input-voice-bar-index: 3;
+			--ash-chat-input-voice-peak: 1.8;
+		}
+
+		[data-ash-icon-layer="bar-5"] {
+			--ash-chat-input-voice-bar-index: 4;
+			--ash-chat-input-voice-peak: 3.4;
+		}
+	}
+}
+
+@keyframes ash-dictation-lift {
+	40% {
+		translate: 0 -1.5px;
+	}
+
+	85% {
+		translate: 0 0;
+	}
+}
+
+@keyframes ash-dictation-expand {
+	55% {
+		scale: 1.1 1;
+	}
+}
+
+@keyframes ash-voice-wave {
+	20%,
+	80% {
+		scale: 1 0.45;
+	}
+
+	50% {
+		scale: 1 var(--ash-chat-input-voice-peak);
+	}
+}
+
+.ash-sessions-window > .ash-chat-content-width-preview {
+	inset-block-start: var(--ash-sessions-titlebar-height);
+}
+
+.ash-sessions-window
+	.ash-context-view-hover:has(> .ash-hover > .ash-sessions-list-preview) {
+	--ash-hover-background: var(--ash-editor-background);
+	--ash-hover-foreground: var(--ash-foreground);
+	--ash-hover-border: var(--ash-contrastBorder, var(--ash-widget-border));
+	box-shadow: 0 6px 20px
+		color-mix(in srgb, var(--ash-widget-shadow) 70%, transparent);
+}
+
+.ash-high-contrast
+	.ash-sessions-window
+	.ash-context-view-hover:has(> .ash-hover > .ash-sessions-list-preview) {
+	box-shadow: none;
+}
+
+/* Match the window icons and working animations to the artifact cards. */
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="docs"],
+.ash-sessions-window .ash-icon-docs {
+	color: var(--ash-sessions-artifact-docsIconForeground);
+}
+
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="slides"],
+.ash-sessions-window .ash-icon-slides {
+	color: var(--ash-sessions-artifact-slidesIconForeground);
+}
+
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="design"],
+.ash-sessions-window .ash-icon-design {
+	color: var(--ash-sessions-artifact-designIconForeground);
+}
+
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="sheet"],
+.ash-sessions-window .ash-icon-sheet {
+	color: var(--ash-sessions-artifact-sheetIconForeground);
+}
+
+.ash-sessions-window
+	.ash-chat-working-logo-atlas[data-artifact-kind="whiteboard"],
+.ash-sessions-window .ash-icon-whiteboard {
+	color: var(--ash-sessions-artifact-whiteboardIconForeground);
+}
+
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="data"],
+.ash-sessions-window .ash-icon-data {
+	color: var(--ash-sessions-artifact-dataIconForeground);
+}
+
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="motion"],
+.ash-sessions-window .ash-icon-motion {
+	color: var(--ash-sessions-artifact-motionIconForeground);
+}

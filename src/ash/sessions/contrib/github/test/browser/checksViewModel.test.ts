@@ -18,8 +18,7 @@ import { ISessionsService } from '../../../../../workbench/contrib/sessions/brow
 import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ChecksViewModel, type ChecksEntry } from '../../../../../workbench/contrib/sessions/browser/github/checksViewModel.js';
 import { getCheckStateLabel } from '../../../../../workbench/contrib/sessions/browser/fixCIChecks.js';
-import { IChecksOperationService } from '../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
-import { ChecksOperationService } from '../../browser/checksOperationService.js';
+import { IChecksOperationService, ChecksOperationService } from '../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 
 function fixture(api: Partial<IGitHubApi> = {}, chat: Partial<IChatService> = {}, registerOperations = true) {
 	const resources = new DisposableStore();

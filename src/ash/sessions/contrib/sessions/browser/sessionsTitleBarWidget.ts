@@ -34,7 +34,7 @@ import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { sessionListProjectActions, sessionProjectOrganization } from '../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
-import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../../workbench/contrib/sessions/browser/agentSessionsModel.js';
+import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
 import { renderInlineRenameInput, setupRenameTitleHover, showInlineRenameInput } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';

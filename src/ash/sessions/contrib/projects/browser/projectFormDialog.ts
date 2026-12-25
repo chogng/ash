@@ -4,7 +4,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchFormDialog, type WorkbenchDialogHost, type WorkbenchFormDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { maxProjectNameLength } from '../../../../workbench/contrib/sessions/browser/projects/projectName.js';
+import { maxProjectNameLength } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import './media/projectForm.css';
 
 export function createProjectNameInput(parent: HTMLElement, label: HTMLLabelElement | string, value: string, readOnly = false): InputBox {

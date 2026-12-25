@@ -1,32 +1,21 @@
-/* Cards, progress animations and icons share each artifact's foreground color. */
-.ash-artifact-type[data-artifact-kind="docs"],
-.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="docs"],
-.ash-sessions-window .ash-icon-docs {
+/* Shared artifact cards use the registered artifact colors. */
+.ash-artifact-type[data-artifact-kind="docs"] {
 	color: var(--ash-sessions-artifact-docsIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="slides"],
-.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="slides"],
-.ash-sessions-window .ash-icon-slides {
+.ash-artifact-type[data-artifact-kind="slides"] {
 	color: var(--ash-sessions-artifact-slidesIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="design"],
-.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="design"],
-.ash-sessions-window .ash-icon-design {
+.ash-artifact-type[data-artifact-kind="design"] {
 	color: var(--ash-sessions-artifact-designIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="sheet"],
-.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="sheet"],
-.ash-sessions-window .ash-icon-sheet {
+.ash-artifact-type[data-artifact-kind="sheet"] {
 	color: var(--ash-sessions-artifact-sheetIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="whiteboard"],
-.ash-sessions-window
-	.ash-chat-working-logo-atlas[data-artifact-kind="whiteboard"],
-.ash-sessions-window .ash-icon-whiteboard {
+.ash-artifact-type[data-artifact-kind="whiteboard"] {
 	color: var(--ash-sessions-artifact-whiteboardIconForeground);
 }
 
@@ -34,15 +23,11 @@
 	background-color: var(--ash-sessions-artifact-whiteboardIconBackground);
 }
 
-.ash-artifact-type[data-artifact-kind="data"],
-.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="data"],
-.ash-sessions-window .ash-icon-data {
+.ash-artifact-type[data-artifact-kind="data"] {
 	color: var(--ash-sessions-artifact-dataIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="motion"],
-.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="motion"],
-.ash-sessions-window .ash-icon-motion {
+.ash-artifact-type[data-artifact-kind="motion"] {
 	color: var(--ash-sessions-artifact-motionIconForeground);
 }
 

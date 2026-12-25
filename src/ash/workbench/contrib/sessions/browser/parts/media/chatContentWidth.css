@@ -3,10 +3,6 @@
 	position: relative;
 }
 
-.ash-sessions-window > .ash-chat-content-width-preview {
-	inset-block-start: var(--ash-sessions-titlebar-height);
-}
-
 .ash-chat-content-width-preview {
 	position: absolute;
 	z-index: 21;

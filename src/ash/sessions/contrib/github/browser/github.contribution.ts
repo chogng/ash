@@ -7,9 +7,8 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { IChecksOperationService } from '../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
+import { IChecksOperationService, ChecksOperationService } from '../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import { CreatePullRequestFocusedContext } from '../../../../workbench/contrib/sessions/common/changes.js';
-import { ChecksOperationService } from './checksOperationService.js';
 
 registerSingleton(IChangesPullRequestService, ChangesPullRequestService, InstantiationType.Delayed);
 registerSingleton(IChecksOperationService, ChecksOperationService, InstantiationType.Delayed);

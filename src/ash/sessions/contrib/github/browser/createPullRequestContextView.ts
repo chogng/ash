@@ -7,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { AgentMergePolicy, AutomationDefinition } from '../../../../platform/automations/common/automation.js';
-import { agentMergePrompt } from '../../../../workbench/contrib/sessions/browser/github/agentMerge.js';
+import { agentMergePrompt, type ISessionPullRequestCreation, type ISessionPullRequestOptions, type SessionPullRequestMergeMethod } from '../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 import { GitHubError, GitHubIssueState, GitHubMergeMethod, type GitHubRepository } from '../../../../platform/github/common/githubService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -16,7 +16,6 @@ import { sessionWorkspaceUri, chatExecutionWorkspace } from '../../../../workben
 import { URI } from '../../../../base/common/uri.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import type { ISessionPullRequestCreation, ISessionPullRequestOptions, SessionPullRequestMergeMethod } from '../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 import { CreatePullRequestChatRequest } from './createPullRequestChatRequest.js';
 import { CreatePullRequestWidget, type ICreatePullRequestWidgetOptions } from './createPullRequestWidget.js';
 

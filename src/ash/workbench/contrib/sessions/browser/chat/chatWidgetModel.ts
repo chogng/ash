@@ -12,9 +12,9 @@ import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, 
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { commitSessionRequest, prepareSessionRequest, sendNewSessionRequest } from '../sessionRequests.js';
+import { commitSessionRequest, prepareSessionRequest, sendNewSessionRequest } from './sessionRequests.js';
 import type { ChatContextUsage } from '../../../../services/chat/common/chatService.js';
-import { SessionResourceProtection } from '../sessionResourceProtection.js';
+import { SessionResourceProtection } from './sessionResourceProtection.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { IAgentExecutionSettingsService } from '../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
@@ -65,8 +65,7 @@ import type { ArtifactIntent } from '../../../../../platform/agentHost/common/ag
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../common/newChatDraftState.js';
 import { SessionArtifactType } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
-import type { AgentBot } from '../../common/agentBot.js';
-import { agentDelegationContext, resolveAgentBotMention } from '../agentBotRequest.js';
+import { type AgentBot, agentDelegationContext, resolveAgentBotMention } from '../../common/agentBot.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { CHAT_HISTORY_PAGE_TURNS } from './chatPresentation.js';
 

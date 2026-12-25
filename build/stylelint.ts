@@ -58,8 +58,13 @@ export function checkStyles(files: readonly string[], validator: IValidator = ge
 			if (workbenchRoot !== undefined) { report(workbenchRoot, 'Lower-layer CSS must not depend on the .ash-workbench root owned by Workbench.'); }
 		}
 		if (/^src\/ash\/(?:base|platform|editor|workbench)\//.test(name)) {
-			const sessionsReference = findSessionsReference(content);
-			if (sessionsReference !== undefined) { report(sessionsReference, 'Shared CSS must not depend on Sessions classes or variables; put Agent Window presentations in src/ash/sessions.'); }
+			const sessionsOwner = /^src\/ash\/workbench\/(?:browser\/parts\/sessions|contrib\/(?:sessions|sessionChanges))\//.test(name);
+			const sessionsReference = findSessionsReference(content, sessionsOwner ? 'sessions' : 'shared');
+			if (sessionsReference !== undefined) {
+				report(sessionsReference, sessionsOwner
+					? 'Move Agent Window shell selectors and layout variable references to src/ash/sessions.'
+					: 'Shared CSS must not depend on Sessions classes or variables. Put Sessions component styles with their owner.');
+			}
 		}
 	}
 	return errors;

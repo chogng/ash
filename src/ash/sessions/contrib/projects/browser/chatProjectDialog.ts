@@ -25,8 +25,7 @@ import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../../.
 import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import type { ChatProjectEdit, CreatedLocalProject } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
-import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
-import { projectNameLabel } from '../../../../workbench/contrib/sessions/browser/projects/projectName.js';
+import { IProjectsViewService, projectNameLabel } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
 

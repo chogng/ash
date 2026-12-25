@@ -43,13 +43,16 @@ export function findWorkbenchSelector(contents: string): number | undefined {
 	return undefined;
 }
 
-/** CSS dependencies obey the same direction as imports: shared layers cannot name Sessions UI. */
-export function findSessionsReference(contents: string): number | undefined {
+/** Shared Sessions components own their selectors and tokens. Only the Agent Window owns its shell. */
+export function findSessionsReference(contents: string, owner: 'shared' | 'sessions' = 'shared'): number | undefined {
 	for (const selector of selectors(contents)) {
-		const match = /\.ash-(?:sessions-[\w-]+|code-sessions-window|workbench-sessions)(?![\w-])/.exec(selector.text);
+		const match = owner === 'sessions'
+			? /\.ash-(?:sessions-window|code-sessions-window|sessions-workbench-layout)(?![\w-])/.exec(selector.text)
+			: /\.ash-(?:sessions-[\w-]+|code-sessions-window|workbench-sessions)(?![\w-])/.exec(selector.text);
 		if (match) { return selector.offset + match.index; }
 	}
 	const source = contents.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\([^)]*\)/gi, text => ' '.repeat(text.length));
+	if (owner === 'sessions') return /--ash-sessions-(?:titlebar-height|sidebar-width)(?![\w-])/.exec(source)?.index;
 	const variable = /--(?:ash-)?sessions-[\w-]+/.exec(source);
 	return variable?.index;
 }

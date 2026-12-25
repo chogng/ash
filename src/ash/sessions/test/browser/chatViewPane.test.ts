@@ -120,7 +120,7 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsService, SessionsService, type SessionsChatModelPreference, type StoredChatSelection } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
-import type { IChatViewFactory, IChatViewSource } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import type { IChatViewFactory, IChatViewSource } from '../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import type { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
@@ -410,7 +410,8 @@ const { ChatWidget, openChatMarkdownLink } = await import('../../../workbench/co
 const { NativeChatWidget } = await import('../../contrib/chat/browser/widget/nativeChatWidget.js');
 const { SharedChatInputComposer } = await import('../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.js');
 const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
-const { SharedChatInputComposerContribution } = await import('../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.contribution.js');
+await import('../../contrib/chat/browser/sharedChatInputComposer.contribution.js');
+const { SharedChatInputComposerContribution } = await import('../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposerToolbar.js');
 const { NewChatView } = await import('../../../workbench/contrib/sessions/browser/chat/newChatView.js');
 const { ISessionsChatViewStateService, SessionsChatViewStateService } = await import('../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js');
 const { ReplyChatInputFactory } = await import('../../../workbench/contrib/sessions/browser/chat/replyChatInput.js');

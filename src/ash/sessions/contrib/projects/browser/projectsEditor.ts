@@ -22,7 +22,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { CatalogProjectMemoryMode } from '../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { IProjectsViewService, type ProjectsState } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { IProjectsViewService, type ProjectsState, projectNameLabel, validateProjectName } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService } from './projectDialogService.js';
@@ -32,7 +32,6 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { projectBreadcrumbs } from './projectBreadcrumbs.js';
-import { projectNameLabel, validateProjectName } from '../../../../workbench/contrib/sessions/browser/projects/projectName.js';
 import { ProjectsActions, bindProjectMenuContext, renameProject, type ChatProjectEdit, type ProjectRenameTarget } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { resolveProjectAppearance } from './projectAppearance.js';
 import { ProjectsList } from './views/projectsList.js';

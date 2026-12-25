@@ -1,7 +1,7 @@
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import { sessionManagementLabel } from './sessionManagementLabels.js';
+import { sessionManagementLabel } from './views/sessionsListHelpers.js';
 import { getRecencyEntryKey, type SessionRecencyEntry } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
 import { SessionStatus, getMainChat, isInlineFollowUp, type ISession, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
 

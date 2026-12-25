@@ -1,9 +1,10 @@
 import { createDraftSession, copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ASH_CHAT_SOURCE } from '../../../workbench/services/sessions/common/chatWorkspace.js';
-import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
-import { SharedChatInputComposerContribution } from '../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.contribution.js';
+import '../../contrib/chat/browser/sharedChatInputComposer.contribution.js';
+import { SharedChatInputComposerContribution } from '../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposerToolbar.js';
 import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { createDisconnectedAgentHostInputCompletionService } from '../../../platform/agentHost/browser/appServerAgentService.js';
 

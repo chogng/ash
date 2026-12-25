@@ -16,10 +16,10 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { getChatCodeBlockCardAccessibilityHelp, getChatRequestAccessibilityHelp, getChatTableAccessibilityHelp } from '../../../../workbench/contrib/chat/browser/actions/chatAccessibilityHelp.js';
-import { getAshShareAccessibilityHelp } from '../../../../workbench/contrib/sessions/browser/chat/sessionsChatAccessibilityHelp.js';
+import { getAshShareAccessibilityHelp, getChatBrowserAccessibilityHelp } from '../../../../workbench/contrib/sessions/browser/chat/sessionsChatAccessibilityHelp.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp, getSessionsListNavigationHelp } from '../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import { IChatViewFactory, getChatBrowserAccessibilityHelp, type ICompactChatModel, type IChatViewSource } from '../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { IChatViewFactory, type ICompactChatModel, type IChatViewSource } from '../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { Disposable, DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';

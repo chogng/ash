@@ -1,3 +1,4 @@
+import './media/sessionsPart.css';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';

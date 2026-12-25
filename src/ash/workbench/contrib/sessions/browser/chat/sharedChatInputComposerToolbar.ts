@@ -11,7 +11,6 @@ import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/to
 import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import { IChatWidgetService } from '../../../chat/browser/chat.js';
 import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
@@ -21,47 +20,8 @@ import {
 	FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_KEYBINDING, FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_WHEN,
 	FOCUS_NEW_SESSION_WORKSPACE_PICKER_KEYBINDING, FOCUS_NEW_SESSION_WORKSPACE_PICKER_WHEN,
 } from './newChatPickerKeybinding.js';
-import { SessionEnvironmentPicker } from './sessionEnvironmentPickerAction.js';
-import { SessionWorkspacePicker } from './sessionWorkspacePickerAction.js';
-
-registerAction2(class extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.chat.selectContextSource',
-			title: localize2('chat.context.selectSource', 'Select context source'),
-			f1: true,
-			precondition: ChatContextKeys.inChatInput.isEqualTo(true),
-		});
-	}
-
-	override run(accessor: ServicesAccessor): void {
-		const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
-		if (widget?.visible) widget.input.openContextPicker();
-	}
-});
-
-registerAction2(class extends Action2 {
-	constructor() {
-		super({
-			id: SEND_IN_BACKGROUND_COMMAND_ID,
-			title: localize2('sessions.chat.backgroundSend.action', 'Send in Background'),
-			f1: true,
-			precondition: ChatInputSupportsBackgroundContext.isEqualTo(true),
-			keybinding: {
-				primary: KeyMod.CtrlCmd | KeyCode.Enter,
-				when: ChatContextKeys.inChatInput.isEqualTo(true),
-				weight: KeybindingWeight.SessionsContrib,
-			},
-		});
-	}
-
-	override async run(accessor: ServicesAccessor): Promise<void> {
-		const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
-		if (!widget?.visible) return;
-		widget.input.focus();
-		await widget.acceptInput(undefined, { background: true });
-	}
-});
+import { SessionEnvironmentPicker } from './sessionEnvironmentPicker.js';
+import { SessionWorkspacePicker } from './sessionWorkspacePicker.js';
 
 const pickers = [
 	{
@@ -81,26 +41,6 @@ const pickers = [
 ] as const;
 
 type ComposerPicker = typeof pickers[number]['kind'];
-
-for (const [order, { kind, id, title, keybinding, when }] of pickers.entries()) {
-	registerAction2(class extends Action2 {
-		constructor() {
-			super({
-				id, title, f1: true, precondition: when,
-				keybinding: { weight: KeybindingWeight.SessionsContrib, primary: keybinding },
-			});
-		}
-
-		override run(accessor: ServicesAccessor): void {
-			accessor.get(ISessionsConversationService).focusDraftPicker(kind);
-		}
-	});
-
-	// The keyboard command requires editor focus. The toolbar's native triggers own their enablement.
-	MenusRegistry.appendMenuItem(Menus.NewSessionChatInputToolbar, {
-		command: { id, title }, group: 'navigation', order,
-	});
-}
 
 class ComposerPickerActionViewItem extends ActionViewItem {
 	private picker: SessionWorkspacePicker | SessionEnvironmentPicker | undefined;
@@ -208,5 +148,63 @@ export class SharedChatInputComposerContribution extends Disposable {
 	}
 }
 
-registerWorkbenchContribution(SharedChatInputComposerContribution.ID, WorkbenchPhase.BlockRestore,
-	accessor => accessor.get(IInstantiationService).createInstance(SharedChatInputComposerContribution));
+export function registerSharedChatInputComposerToolbar(): void {
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: 'sessions.chat.selectContextSource',
+				title: localize2('chat.context.selectSource', 'Select context source'),
+				f1: true,
+				precondition: ChatContextKeys.inChatInput.isEqualTo(true),
+			});
+		}
+
+		override run(accessor: ServicesAccessor): void {
+			const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
+			if (widget?.visible) widget.input.openContextPicker();
+		}
+	});
+
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: SEND_IN_BACKGROUND_COMMAND_ID,
+				title: localize2('sessions.chat.backgroundSend.action', 'Send in Background'),
+				f1: true,
+				precondition: ChatInputSupportsBackgroundContext.isEqualTo(true),
+				keybinding: {
+					primary: KeyMod.CtrlCmd | KeyCode.Enter,
+					when: ChatContextKeys.inChatInput.isEqualTo(true),
+					weight: KeybindingWeight.SessionsContrib,
+				},
+			});
+		}
+
+		override async run(accessor: ServicesAccessor): Promise<void> {
+			const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
+			if (!widget?.visible) return;
+			widget.input.focus();
+			await widget.acceptInput(undefined, { background: true });
+		}
+	});
+
+	for (const [order, { kind, id, title, keybinding, when }] of pickers.entries()) {
+		registerAction2(class extends Action2 {
+			constructor() {
+				super({
+					id, title, f1: true, precondition: when,
+					keybinding: { weight: KeybindingWeight.SessionsContrib, primary: keybinding },
+				});
+			}
+
+			override run(accessor: ServicesAccessor): void {
+				accessor.get(ISessionsConversationService).focusDraftPicker(kind);
+			}
+		});
+
+		// The keyboard command requires editor focus. The toolbar's native triggers own their enablement.
+		MenusRegistry.appendMenuItem(Menus.NewSessionChatInputToolbar, {
+			command: { id, title }, group: 'navigation', order,
+		});
+	}
+}

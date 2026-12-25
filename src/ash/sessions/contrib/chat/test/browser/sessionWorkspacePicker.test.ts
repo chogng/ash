@@ -45,7 +45,7 @@ import type { ISession, ISessionComposerState } from '../../../../../workbench/s
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { ISessionWorktreeQueryOptions } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { getSessionsChatAccessibilityHelp } from '../../../../../workbench/contrib/sessions/browser/chat/sessionsChatAccessibilityHelp.js';
-import { SessionWorkspacePicker } from '../../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePickerAction.js';
+import { SessionWorkspacePicker } from '../../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 
 function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.file('/project').fsPath }, catalog: readonly ISession[] = [], additionalRecents: readonly IRecent[] = [], worktrees?: readonly { readonly label: string; readonly target: SessionExecutionTarget; readonly repository: SessionExecutionTarget; }[], windowFolder?: { readonly name: string; readonly uri: URI; }, gates?: { readonly worktrees: Promise<void>; readonly sourceWorktrees?: Promise<void>; readonly container: Promise<boolean>; readonly history: Promise<void>; }, authorize: ISessionFolderAuthorizationService['authorize'] = async () => true, isTrusted: ISessionFolderAuthorizationService['isTrusted'] = async () => true, project?: Project, watcher?: Emitter<GitWorktreeWatchEvent>, initialWorkspace: SessionWorkspaceSelection = target) {
 	const lifetime = new DisposableStore();

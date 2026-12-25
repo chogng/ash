@@ -31,7 +31,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { CodeConversationPageContext, DiscussionsPageContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import { contactsTitle, discussionsTitle } from './bot.js';

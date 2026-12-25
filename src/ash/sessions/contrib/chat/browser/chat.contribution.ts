@@ -10,7 +10,7 @@ import './agentHostDelegation.js';
 import './chatRunAnotherVersionActions.js';
 import './chatCompareResultsActions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { ChatViewFactory, IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
+import { ChatViewFactory, IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from '../../../../workbench/contrib/sessions/browser/chat/sessionsChatHistory.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';

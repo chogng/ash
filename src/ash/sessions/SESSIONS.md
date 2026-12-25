@@ -349,7 +349,7 @@ Registration does not imply backend readiness. Providers publish usable types an
 `mainChat`. Its `ISessionComposerState` stores workspace, project, agent and
 reasoning choices for persistence. Drafts stay outside the durable catalog.
 
-The [first request](../workbench/contrib/sessions/browser/sessionRequests.ts)
+The [first request](../workbench/contrib/sessions/browser/chat/sessionRequests.ts)
 prepares the native Session and its root Thread together. Concurrent preparations
 share the creation command. A retry checks the prepared Thread for an accepted
 Turn before sending again. If a catalog notification published the same root

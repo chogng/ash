@@ -23,7 +23,7 @@ import { ChatInputTipPresenter } from '../../../chat/browser/widget/input/chatIn
 import { IVoiceModeOnboardingService } from '../../../agentsVoice/browser/voiceModeOnboarding.js';
 import type { ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
 import type { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
-import { ComposerSessionControls } from './sharedChatInputComposer.contribution.js';
+import { ComposerSessionControls } from './sharedChatInputComposerToolbar.js';
 import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedChatInputComposer.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from './chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';

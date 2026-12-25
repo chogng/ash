@@ -149,6 +149,15 @@ test('Workbench Sessions provider implementations load only through provider mod
 	assert.deepEqual(violations, []);
 });
 
+test('Shared Sessions widgets do not pull window registrations into other hosts', () => {
+	const browser = join(sourceRoot, 'workbench/contrib/sessions/browser');
+	const isEntryPoint = (file: string) => /\.(?:contribution|registration)\.ts$/u.test(file);
+	const violations = productionTypeScriptFiles(browser).filter(file => !isEntryPoint(file))
+		.flatMap(file => localImports(file).filter(isEntryPoint)
+			.map(target => sourceName(file) + ' -> ' + sourceName(target)));
+	assert.deepEqual(violations, []);
+});
+
 test('Shared Sessions can load without the Changes editor and view', () => {
 	const contrib = join(sourceRoot, 'workbench/contrib');
 	const violations = productionTypeScriptFiles(join(contrib, 'sessions')).flatMap(file =>

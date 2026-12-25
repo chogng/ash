@@ -1,4 +1,4 @@
-import type { ChatMenuEntry } from '../agentSessionsModel.js';
+import type { ChatMenuEntry } from './sessionsListActions.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import type { IObservable } from '../../../../../base/common/observable.js';
 import type { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';

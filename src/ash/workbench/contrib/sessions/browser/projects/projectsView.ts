@@ -1,6 +1,7 @@
 import type { IObservable } from '../../../../../base/common/observable.js';
 import type { Project, ProjectAppearance, ProjectMaterial, ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
+import { localize } from '../../../../../nls.js';
 
 export type ProjectSortOrder = 'updated' | 'created' | 'name';
 
@@ -46,3 +47,15 @@ export interface IProjectsViewService {
 }
 
 export const IProjectsViewService = createServiceIdentifier<IProjectsViewService>('projectsService');
+
+export const maxProjectNameLength = 200;
+
+export function projectNameLabel(): string {
+	return localize('projects.appearanceProject', 'Project name');
+}
+
+export function validateProjectName(name: string): string | undefined {
+	return name && name.length <= maxProjectNameLength
+		? undefined
+		: localize('projects.invalidName', 'Enter a name with 1 to {0} characters.', maxProjectNameLength);
+}

@@ -11,7 +11,7 @@ import { Menus } from '../menus.js';
 import { localize2 } from '../../../../../nls.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
-import './media/sessionsPart.css';
+import './media/sessionsGridContent.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';

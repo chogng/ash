@@ -18,9 +18,8 @@ import { SessionsListModelService } from '../../../../../../workbench/contrib/se
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { AppServerAutomationService } from '../../../../../../platform/automations/browser/appServerAutomationService.js';
 import type { Automation } from '../../../../../../platform/automations/common/automation.js';
-import { ChecksOperationService } from '../../../browser/checksOperationService.js';
+import { ChecksOperationService, IChecksOperationService } from '../../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import { setARIAContainer } from '../../../../../../base/browser/ui/aria/aria.js';
-import { IChecksOperationService } from '../../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ArtifactIntegrationRegistry } from '../../../../../../platform/artifactIntegrations/common/artifactIntegrationRegistry.js';
 import { ArtifactIntegrationService } from '../../../../../../platform/artifactIntegrations/common/artifactIntegrationService.js';

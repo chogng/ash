@@ -1,7 +1,7 @@
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { localize } from '../../../../../nls.js';
+import { localize, localize2 } from '../../../../../nls.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { SessionWorkspaceSelection } from '../../../../services/sessions/common/workspaceSelection.js';
 import type { AgentWindowMode } from '../../../../services/sessions/common/agentWindowService.js';
@@ -11,13 +11,13 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IProjectService, type Project, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { groupChatList, IChatListCatalog } from '../chat/chatListModel.js';
 import type { ConversationProjectEditor, SessionsCatalogProject } from '../views/sessionsCatalogList.js';
-import { sidebarProjectActions, type SidebarProjectAction } from './projectMenuActions.js';
 import { IProjectsViewService, type ProjectSortOrder, type CatalogProjectAppearance } from './projectsView.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { menuDeleteKey } from '../menus.js';
 import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
 
@@ -72,6 +72,29 @@ export const ProjectCatalogCommands = {
 export const ProjectCatalogCanCreateContext = new RawContextKey<boolean>('projects.catalog.canCreate', true);
 export const ProjectSortContext = new RawContextKey<ProjectSortOrder>('projects.sortOrder', 'updated');
 export const projectSortOrders = ['updated', 'created', 'name'] as const;
+
+export const unpinProjectAction = {
+	key: 'unpin', group: '2_organize', order: 0, icon: Lxicon.pinFilled, title: localize2('sessions.list.unpinProject', 'Unpin'),
+} as const;
+
+export const sidebarProjectActions = [
+	{ key: 'pin', group: '2_organize', order: 0, icon: Lxicon.pin, title: localize2('sessions.list.pinProject', 'Pin') },
+	unpinProjectAction,
+	{ key: 'rename', group: '2_organize', order: 1, icon: Lxicon.edit, title: localize2('sessions.list.rename', 'Rename') },
+	{ key: 'copy', group: '2_organize', order: 2, icon: Lxicon.copy, title: localize2('projects.copy', 'Duplicate') },
+	{ key: 'edit', group: '2_organize', order: 3, icon: Lxicon.gear, title: localize2({ bundle: 'ash.menu', key: 'edit' }, 'Edit') },
+	{ key: 'manageBots', group: '2_organize', order: 4, icon: Lxicon.bot, title: localize2('sessions.projectBots.manage', 'Manage Bots') },
+	{ key: 'schedule', group: '3_schedule', order: 1, icon: Lxicon.kanban, title: localize2('projects.addToSymphony', 'Add to Symphony') },
+	{ key: 'unschedule', group: '3_schedule', order: 1, icon: Lxicon.kanban, title: localize2('projects.removeFromSymphony', 'Remove from Symphony') },
+	{ key: 'archive', group: '4_manage', order: 1, icon: Lxicon.archive, title: localize2('projects.archive', 'Archive') },
+	{ key: 'remove', group: '4_manage', order: 2, icon: Lxicon.trash, title: localize2('projects.delete', 'Delete'), destructive: true },
+] as const;
+
+export type SidebarProjectAction = typeof sidebarProjectActions[number]['key'];
+
+export const projectMenuKeys: Record<SidebarProjectAction, string> = {
+	pin: 'P', unpin: 'P', rename: 'R', copy: 'D', edit: 'E', manageBots: 'B', schedule: 'S', unschedule: 'S', archive: 'A', remove: menuDeleteKey,
+};
 
 export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
 

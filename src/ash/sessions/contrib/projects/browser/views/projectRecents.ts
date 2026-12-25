@@ -22,7 +22,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { SessionStatusIcon } from '../../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { conversationMenuActions } from '../../../../../workbench/contrib/sessions/browser/agentSessionsModel.js';
+import { conversationMenuActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
 import { IChatWorkspaceListModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { SessionsCatalogRow } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { startRowRename } from '../../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';

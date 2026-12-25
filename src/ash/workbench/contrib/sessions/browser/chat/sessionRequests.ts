@@ -1,10 +1,10 @@
-import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import type { SessionRequestOptions } from '../common/sessionsProvider.js';
-import { localize } from '../../../../nls.js';
-import { ChatThreadNotFoundError, type IChatService } from '../../../services/chat/common/chatService.js';
-import type { IActiveSessionThread } from '../../../services/sessions/common/session.js';
-import { commitChatSession, type IChatSessionCommitDelegate } from '../../chat/browser/chatSessions/chatSessionCommit.js';
-import type { ISessionsManagementService } from '../common/sessionsManagement.js';
+import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
+import type { SessionRequestOptions } from '../../common/sessionsProvider.js';
+import { localize } from '../../../../../nls.js';
+import { ChatThreadNotFoundError, type IChatService } from '../../../../services/chat/common/chatService.js';
+import type { IActiveSessionThread } from '../../../../services/sessions/common/session.js';
+import { commitChatSession, type IChatSessionCommitDelegate } from '../../../chat/browser/chatSessions/chatSessionCommit.js';
+import type { ISessionsManagementService } from '../../common/sessionsManagement.js';
 
 /** Preserve the creation command across uncertain sends. Only a missing thread permits re-creation. */
 export async function prepareSessionRequest(

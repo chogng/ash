@@ -37,7 +37,7 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { URI } from '../../../../../base/common/uri.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { createSessionItemActions, createSessionWorkspaceActions } from '../agentSessionsModel.js';
+import { createSessionItemActions, createSessionWorkspaceActions } from '../views/sessionsListActions.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../common/newChatDraftState.js';
 import { localize } from '../../../../../nls.js';
