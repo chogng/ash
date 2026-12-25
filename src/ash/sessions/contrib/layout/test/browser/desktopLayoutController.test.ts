@@ -31,8 +31,7 @@ import { IUserDataProfileService } from '../../../../../workbench/services/userD
 import { ILifecycleService, LifecyclePhase } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
 import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../workbench/services/editor/common/editorWorkingSet.js';
-import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService, SessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../../workbench/contrib/files/common/files.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
@@ -566,7 +565,9 @@ class TestCatalog extends Disposable {
 	private readonly targets = new Map<string, { sessionId: string; threadId: string }>();
 	getSessionReplacement(id: string) { return this.targets.get(id); }
 	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
+	private readonly draftModels = new Map<string, ISession>();
 	public untitledSessions: readonly ISessionComposerState[] = [];
+	public getDraftSession(id: string): ISession | undefined { return this.draftModels.get(id); }
 	public active: IActiveSessionThread | undefined = { session: this.sessions[0]!, threadId: 'a-thread' };
 	public activeUntitledSession: ISessionComposerState | undefined;
 	public readonly state = 'ready';
@@ -591,7 +592,9 @@ class TestCatalog extends Disposable {
 	public createNewSession(title: string, workspace: SessionWorkspaceSelection = { type: 'current' }) {
 		const draft: ISessionComposerState = { untitledSessionId: `draft-${this.untitledSessions.length}`, title, workspace, model: undefined, agent: undefined };
 		this.untitledSessions = [...this.untitledSessions, draft];
-		return createDraftSession(draft);
+		const session = createDraftSession(draft);
+		this.draftModels.set(draft.untitledSessionId, session);
+		return session;
 	}
 	public selectUntitledSession(id: string): void {
 		this.activeUntitledSession = this.untitledSessions.find(draft => draft.untitledSessionId === id);
@@ -600,6 +603,7 @@ class TestCatalog extends Disposable {
 	public promoteUntitledSession(id: string, active: IActiveSessionThread): void {
 		this.targets.set(id, { sessionId: active.session.sessionId, threadId: active.threadId });
 		this.replaced.fire({ from: { sessionId: id }, to: active.session, chat: active });
+		this.draftModels.delete(id);
 		this.untitledSessions = this.untitledSessions.filter(draft => draft.untitledSessionId !== id);
 		this.activeUntitledSession = undefined;
 		this.active = active;

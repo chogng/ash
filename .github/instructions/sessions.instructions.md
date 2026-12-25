@@ -1,13 +1,13 @@
 ---
-description: Routes Agents Window work to its on-demand development skill.
-applyTo: "**/src/ash/sessions/**"
+description: Routes Agents Window and shared Workbench Sessions work to its on-demand development skill.
+applyTo: "**/src/ash/sessions/**,**/src/ash/workbench/{services/sessions,browser/parts/sessions,contrib/sessions,contrib/sessionChanges}/**"
 ---
 
 # Agents Window
 
 For implementation, review or design in this area, use the [sessions skill](../../.agents/skills/sessions/SKILL.md).
 
-For design decisions, use [Agent Window design](../../.agents/skills/agent-window-design/SKILL.md). Shared token registration and CSS variable naming follow [design-tokens.instructions.md](design-tokens.instructions.md).
+For Agent Window design decisions, use [Agent Window design](../../.agents/skills/agent-window-design/SKILL.md). Shared token registration and CSS variable naming follow [design-tokens.instructions.md](design-tokens.instructions.md).
 
 ## Sidebar context menus
 

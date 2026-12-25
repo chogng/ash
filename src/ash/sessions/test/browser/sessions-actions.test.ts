@@ -55,7 +55,7 @@ import { IAgentWindowService } from '../../../workbench/services/sessions/common
 import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
-import '../../../workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker.js';
+import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 
 registerNewChatActions();
 registerChatActions();

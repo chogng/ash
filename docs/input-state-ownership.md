@@ -206,7 +206,7 @@ Ash 的 SCM 目前仍在 `workbench/contrib/scm/browser/scmViewPane.ts` 中使�
 
 ### Sessions 的修改入口与已有覆盖
 
-会话选择和导航改在 `services/sessions/browser/sessionsService.ts`；
+会话选择和导航改在 `src/ash/workbench/contrib/sessions/browser/sessionsService.ts`；
 会话身份变更改在 `services/sessions/browser/sessionsManagementService.ts`；
 输入操作、文件读取和存储策略改在 `contrib/chat/`。
 基础编辑能力和共用 Chat 操作留在 `editor/` 与 `workbench/contrib/chat/`。

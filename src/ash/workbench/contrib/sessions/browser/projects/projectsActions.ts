@@ -68,23 +68,10 @@ export const ProjectCatalogCommands = {
 	search: 'projects.search',
 	create: 'projects.catalog.create',
 } as const;
-for (const key of ['search', 'create'] as const) {
-	CommandsRegistry.register(ProjectCatalogCommands[key], (_accessor, target) => {
-		const run = (target as ProjectCatalogTarget | undefined)?.[key];
-		if (typeof run === 'function') return run();
-	});
-}
 
 export const ProjectCatalogCanCreateContext = new RawContextKey<boolean>('projects.catalog.canCreate', true);
 export const ProjectSortContext = new RawContextKey<ProjectSortOrder>('projects.sortOrder', 'updated');
 export const projectSortOrders = ['updated', 'created', 'name'] as const;
-CommandsRegistry.registerMany(projectSortOrders.map(order => ({
-	id: `projects.sort.${order}`,
-	handler: (_accessor, target) => {
-		const sort = (target as ProjectCatalogTarget | undefined)?.sort;
-		if (typeof sort === 'function') return sort(order);
-	},
-})));
 
 export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
 
@@ -97,41 +84,11 @@ export interface SidebarProjectMenuTarget {
 	readonly actions: Partial<Record<SidebarProjectAction, () => void | Promise<void>>>;
 }
 
-CommandsRegistry.registerMany(sidebarProjectActions.map(({ key }) => ({
-	id: `sessions.sidebarProject.${key}`,
-	handler: (_accessor, target) => {
-		const run = (target as SidebarProjectMenuTarget | undefined)?.actions?.[key];
-		if (typeof run === 'function') return run();
-	},
-})));
-
 export function bindProjectMenuContext(context: IContextKeyService, target: SidebarProjectMenuTarget): void {
 	context.bufferChangeEvents(() => {
 		for (const { key } of sidebarProjectActions) context.setContext(`sidebarProject.${key}`, !!target.actions[key]);
 	});
 }
-
-CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown, scope: unknown): Promise<boolean> => {
-	if (typeof id !== 'string' || !id || scope !== 'chat' && scope !== 'local' && scope !== 'catalog') {
-		throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
-	}
-	if (scope === 'catalog') {
-		const dialogs = accessor.get(IDialogService);
-		const catalog = accessor.get(IChatListCatalog);
-		const project = groupChatList(catalog.sources.map(source => source.snapshot.get()), 'projects').find(group => group.key === id)?.project;
-		if (!project?.archive || !await confirmProjectAction(dialogs, project.title, 'archive')) return false;
-		return finishProjectAction(project.title, 'archive', project.archive);
-	}
-	return changeLocalProjectLifecycle(accessor, id, 'archive');
-});
-
-// Compatibility for existing Code keybindings. Both project menus use Archive and Delete.
-CommandsRegistry.register(REMOVE_CODE_PROJECT_COMMAND, async (accessor, id: unknown): Promise<boolean> => {
-	if (typeof id !== 'string' || !id) {
-		throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
-	}
-	return changeLocalProjectLifecycle(accessor, id, 'remove');
-});
 
 async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: string, action: 'archive' | 'remove'): Promise<boolean> {
 	const codeContext = action === 'remove' ? accessor.get(IContextKeyService) : undefined;
@@ -317,4 +274,51 @@ export async function confirmProjectDelete(dialogs: IDialogService, title: strin
 		destructive: true,
 	});
 	return result.confirmed;
+}
+
+export function registerProjectActions(): void {
+	for (const key of ['search', 'create'] as const) {
+		CommandsRegistry.register(ProjectCatalogCommands[key], (_accessor, target) => {
+			const run = (target as ProjectCatalogTarget | undefined)?.[key];
+			if (typeof run === 'function') return run();
+		});
+	}
+
+	CommandsRegistry.registerMany(projectSortOrders.map(order => ({
+		id: `projects.sort.${order}`,
+		handler: (_accessor, target) => {
+			const sort = (target as ProjectCatalogTarget | undefined)?.sort;
+			if (typeof sort === 'function') return sort(order);
+		},
+	})));
+
+	CommandsRegistry.registerMany(sidebarProjectActions.map(({ key }) => ({
+		id: `sessions.sidebarProject.${key}`,
+		handler: (_accessor, target) => {
+			const run = (target as SidebarProjectMenuTarget | undefined)?.actions?.[key];
+			if (typeof run === 'function') return run();
+		},
+	})));
+
+	CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown, scope: unknown): Promise<boolean> => {
+		if (typeof id !== 'string' || !id || scope !== 'chat' && scope !== 'local' && scope !== 'catalog') {
+			throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
+		}
+		if (scope === 'catalog') {
+			const dialogs = accessor.get(IDialogService);
+			const catalog = accessor.get(IChatListCatalog);
+			const project = groupChatList(catalog.sources.map(source => source.snapshot.get()), 'projects').find(group => group.key === id)?.project;
+			if (!project?.archive || !await confirmProjectAction(dialogs, project.title, 'archive')) return false;
+			return finishProjectAction(project.title, 'archive', project.archive);
+		}
+		return changeLocalProjectLifecycle(accessor, id, 'archive');
+	});
+
+	// Compatibility for existing Code keybindings. Both project menus use Archive and Delete.
+	CommandsRegistry.register(REMOVE_CODE_PROJECT_COMMAND, async (accessor, id: unknown): Promise<boolean> => {
+		if (typeof id !== 'string' || !id) {
+			throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
+		}
+		return changeLocalProjectLifecycle(accessor, id, 'remove');
+	});
 }

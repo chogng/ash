@@ -54,7 +54,7 @@ import { IEditorService } from '../../../workbench/services/editor/common/editor
 import { EditorInputSerializers } from '../../../workbench/services/editor/common/editorInputSerializer.js';
 import { TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
-import { createTurnMultiDiffEditorInput, readTurnChangesComparison } from '../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
+import { createTurnMultiDiffEditorInput, readTurnChangesComparison } from '../../../workbench/contrib/sessions/browser/turnMultiDiffSource.js';
 import { createThreadMultiDiffEditorInput, registerChatChangesActions } from '../../../workbench/contrib/chat/browser/chatEditing/chatEditingActions.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
@@ -73,6 +73,7 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
+await import('../../../workbench/contrib/sessions/providers/agentHost/browser/editorWindowAgentHost.contribution.js');
 await import('../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js');
 registerChatChangesActions();
 await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');

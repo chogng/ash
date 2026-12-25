@@ -83,7 +83,7 @@ ISessionsProvidersService ----------- provider registry
         +--> ISessionsProvider (Remote Agent Host)
 ```
 
-The implementation follows [LAYERS.md](LAYERS.md). The [Workbench Sessions contract](../workbench/contrib/sessions/browser/sessionsService.ts) exposes window selection to shared consumers. The Agents Window implements it and owns selection and navigation.
+The implementation follows [LAYERS.md](LAYERS.md). Workbench [SessionsService](../workbench/contrib/sessions/browser/sessionsService.ts) implements `ISessionsService` and owns selection, visible panes and navigation history per instance. The [Agent Window](services/sessions/browser/sessionsServices.registration.ts) binds that instance and its grid host to the window. The editor window uses its own Chat selection.
 
 ## Service ownership
 
@@ -98,7 +98,7 @@ The registry:
 
 It does not aggregate sessions, choose a provider for an operation, or own UI state.
 
-The [editor contribution](../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.ts)
+The [editor provider contribution](../workbench/contrib/sessions/providers/agentHost/browser/editorWindowAgentHost.contribution.ts)
 owns the regular Workbench registration and unregisters the provider before
 disposing it. Agent Window composition owns its own provider instance. Session
 management resolves providers through the registry, including the default
@@ -374,7 +374,7 @@ sessions. The existing main Chat and siblings retain their
 identities. Branching from a specific Thread still uses the fork operation.
 
 Both window entry points register [side chat submission](../workbench/contrib/sessions/browser/chat/sideChatProvider.contribution.ts).
-After branch creation, [orchestration](../workbench/contrib/sessions/browser/chat/sideChatOrchestration.ts)
+After branch creation, [orchestration](../workbench/contrib/sessions/common/sessionsManagement.ts)
 prepares the new thread, checks the source again and sends to the live pair
 before navigation. A side thread's first turn belongs to its existing session.
 Inline follow-ups use the atomic `askInline` operation.

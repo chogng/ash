@@ -70,8 +70,7 @@ import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../b
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { createSessionPreviewHover, getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import '../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
-import '../../../workbench/contrib/sessions/browser/sessionsActions.js';
+import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 
 
 const projectStatus = (button: HTMLButtonElement) => button.ownerDocument.getElementById(button.getAttribute('aria-describedby')!)?.textContent;

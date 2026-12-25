@@ -21,7 +21,7 @@ import { multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditor
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { readTurnChangesComparison } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
+import { readTurnChangesComparison } from '../../../../workbench/contrib/sessions/browser/turnMultiDiffSource.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ICodeReviewService, type CodeReviewComment, type CodeReviewTarget, type CodeReviewService } from './codeReviewService.js';
 import { readReviewComparisonTarget, reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';

@@ -1,3 +1,4 @@
+import '../../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
 import assert from 'node:assert/strict';

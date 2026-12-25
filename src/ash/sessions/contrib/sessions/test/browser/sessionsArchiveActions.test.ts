@@ -40,8 +40,7 @@ import { CommandService } from '../../../../../workbench/services/commands/commo
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { initializeTestLocalization } from '../../../../../workbench/services/localization/test/common/localizationTestUtils.js';
 import '../../../../../workbench/contrib/chat/browser/chat.shared.contribution.js';
-import '../../../../../workbench/contrib/sessions/browser/sessionsActions.js';
-import '../../../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
+import '../../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import '../../../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js';
 import '../../../../../workbench/contrib/chat/browser/chat.contribution.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../../../services/sessions/test/browser/testSessionsManagementService.js';

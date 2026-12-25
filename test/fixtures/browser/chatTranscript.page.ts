@@ -1635,7 +1635,7 @@ window.ashChatTranscriptIntegration = {
 		await chatWindows.open(chat);
 	},
 	prepareSessionLifecycle: async wording => {
-		await import('../../../src/ash/workbench/contrib/sessions/browser/views/sessionsViewActions.js');
+		await import('../../../src/ash/workbench/contrib/sessions/browser/sessionsActions.contribution.js');
 		await services.get(IConfigurationService).updateValue(ChatSessionArchiveActionWordingSettingId, wording);
 		const lifecycleServices = resources.add(services.createChild());
 		lifecycleServices.registerInstance(IUserDataProfileService, new UserDataProfileService());

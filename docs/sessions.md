@@ -2,7 +2,7 @@
 
 Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifacts 聚合各贡献的创作入口；Library 是统一的分类文件和素材仓库，其分类、收藏、集合和搜索属于库内浏览状态。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。BaseLayoutController 协调 Chat 和 Code 的工作集恢复，EditorParts 提供可用组，EditorService 通过 findGroup 选择打开目标，DesktopMainEditorPart 持有共享的 DesktopAuxiliaryBarPart。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
 
-本文概括边界。完整契约见 [LAYOUT.md](../src/ash/sessions/LAYOUT.md)，会话工作集和入口存储见 [EDITOR_WORKING_SETS.md](../src/ash/sessions/EDITOR_WORKING_SETS.md)。
+共享模块的归属和依赖方向见 [LAYERS.md](../src/ash/sessions/LAYERS.md)，会话服务契约见 [SESSIONS.md](../src/ash/sessions/SESSIONS.md)，布局见 [LAYOUT.md](../src/ash/sessions/LAYOUT.md)，会话工作集和入口存储见 [EDITOR_WORKING_SETS.md](../src/ash/sessions/EDITOR_WORKING_SETS.md)。
 
 ## 职责与目录
 
@@ -13,11 +13,11 @@ Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifac
 | 窗口内容       | [agentWindowService.ts](../src/ash/sessions/contrib/agentWindow/browser/agentWindowService.ts)                                                                 | 在当前窗口打开 Chat 或 Code，应用并恢复功能页面                                                                |
 | 工作集恢复     | [BaseLayoutController](../src/ash/sessions/contrib/layout/browser/baseSessionLayoutController.ts)                                                              | Code 按会话和线程、Chat 按对话保存和恢复文档与面板显隐                                                         |
 | 编辑器组与详情 | [EditorParts](../src/ash/sessions/browser/parts/editorParts.ts) 和 [DesktopMainEditorPart](../src/ash/sessions/browser/parts/desktopEditorPart.ts)             | 保留编辑器组及几何，显示 Code 内容与 Files Details                                                             |
-| 对话区域       | [SessionsPart](../src/ash/workbench/browser/parts/sessions/sessionsPart.ts) 和 [SessionsGridContent](../src/ash/sessions/browser/parts/sessionsGridContent.ts) | Part 管理内容生命周期。SessionsGridContent 管理保留的会话视图，使用 Workbench SessionGridLayout 管理分屏几何。 |
+| 对话区域       | [SessionsPart](../src/ash/workbench/browser/parts/sessions/sessionsPart.ts) 和 [SessionsGridContent](../src/ash/workbench/contrib/sessions/browser/parts/sessionsGridContent.ts) | Part 管理内容生命周期。SessionsGridContent 管理保留的会话视图，使用 Workbench SessionGridLayout 管理分屏几何。 |
 | 编辑区域       | [EditorArea 和 MainEditorPart](../src/ash/sessions/browser/parts/editorPart.ts)                                                                                | EditorArea 排列工具区域。MainEditorPart 保留产品页面编辑组，支持独立恢复会话文档组。                           |
 | 底部工具       | [Workbench PanelPart](../src/ash/workbench/browser/parts/panel/panelPart.ts)                                                                                   | 使用共享 PanelPart 和工具 ViewContainer                                                                        |
 | 左侧区域       | [Sessions SidebarPart](../src/ash/sessions/browser/parts/sidebarPart.ts)                                                                                       | 使用共享 SidebarPart，挂载会话、团队、Library、Artifacts 的 ViewContainer                                      |
-| 会话身份       | [sessionsService.ts](../src/ash/sessions/services/sessions/browser/sessionsService.ts)                                                                         | 窗口唯一的活动会话、可见排列和导航历史                                                                         |
+| 会话身份       | [sessionsService.ts](../src/ash/workbench/contrib/sessions/browser/sessionsService.ts)                                                                         | 窗口唯一的活动会话、可见排列和导航历史                                                                         |
 
 组件和样式跟随各自的所属模块。模式页面放在 contrib，由 EditorInput / EditorPane 或 ViewPane 注册内容并挂入已有的窗口 Part。Workbench 和更低层不依赖 Sessions。
 
@@ -154,7 +154,7 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 | `workbench/contrib/sessionChanges/browser/sessionsChangesAccessibilityHelp.ts` | 提供编辑器的 Help 和 Accessible View                                                                | 从活动编辑器读取内容并恢复焦点                                       |
 | `workbench/contrib/sessionChanges/browser/media/sessionChangesEditor.css`      | Changes 比较宿主的尺寸及溢出边界                                                                    | 保留                                                                 |
 
-账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。Agent Window 和 IDE 共用 `workbench/contrib/sessionChanges/browser/turnMultiDiffSource.ts` 读取和校验回合变更，通过同一个 `changesMultiDiffSource.contribution.ts` 注册比较源。
+账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。Agent Window 和 IDE 共用 `workbench/contrib/sessions/browser/turnMultiDiffSource.ts` 读取和校验回合变更，通过同一个 `changesMultiDiffSource.contribution.ts` 注册比较源。
 
 ### 已接通的 Changes 能力
 

@@ -8,7 +8,7 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 ## 设计流程
 
 1. 从 Ash 的真实入口追到执行位置。确认谁注册并创建对象、谁持有状态或 DOM、谁在窗口、编辑器、会话或组件关闭时释放资源。
-2. 按职责归属和运行环境确定模块落位。先找现有实现和调用方，再决定是否需要抽取共享契约或引入新模块。核对新增依赖能否沿现有层级从调用方到达契约。
+2. 按职责归属和运行环境确定模块落位。先找调用方和已有的职责模块。修正反向依赖时，先核对允许依赖的模块能否承接这段逻辑。多个调用方共享一个函数，不能单独作为新建文件的理由。
 3. 在 `../vscode/src/vs` 找同层、同运行环境的对应职责，沿注册、创建和调用链核对分工。对应职责沿用其目录层级和公开名称。Ash 专属功能借鉴最接近的分工，用本功能的术语命名。
 4. 从生产入口验证注册、创建和调用。移动文件时更新静态和动态 import、注册入口、fixture 和相关测试引用。用 `rg` 查旧路径和旧符号，再运行类型检查和定向测试。
 
@@ -47,7 +47,7 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 ## 用名称表达边界
 
 - `Part` 表达真实的 Part 宿主。用户要求复用现有 Part 时，沿调用链确认创建的是原类。左右位置由宿主传入，业务内容挂进各自的内容区。
-- `Pane`、`Control`、`Viewer`、`Widget` 从相邻实现和实际契约选用。单独的内容文件应当有独立的输入、行为或生命周期。局部辅助类留在拥有它的模块里。
+- `Pane`、`Control`、`Viewer`、`Widget` 从相邻实现和实际契约选用。单独的内容文件应当有独立的输入、行为或生命周期。局部辅助逻辑留在拥有它的模块里。
 - 借鉴 Chat 的宿主与内容分工时，各内容模块分别按自己的职责命名。专门承载虚拟行、选中和滚动的组件可参照 `TerminalTabList` 或 `MultiDiffEditorFileList`。
 - `layout.ts`、`actions.ts` 等职责文件从实际内容判断。布局模块负责尺寸、位置或布局状态。动作模块负责命令、菜单或动作定义。工具栏文件负责组装和渲染操作控件。
 - 同时检查目录、文件、公开符号和 CSS 归属。目录已提供功能上下文时，参照相邻实现决定文件是否还需要功能前缀。
@@ -63,7 +63,7 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 
 按动作直接作用的对象命名。按钮在标题栏、工具栏还是行菜单，不决定文件归属。两类文件按需建立。
 
-- `<feature>ViewActions.ts` 放控制视图本身的动作，例如显示或聚焦视图、切换布局、筛选列表。Changes 的列表／树形切换放在 `changesViewActions.ts`。Projects 的显示／隐藏已归档项目只改变列表筛选，放在 `projectsViewActions.ts`。
+- `<feature>ViewActions.ts` 放控制视图本身的动作，例如显示或聚焦视图、切换布局、筛选列表。VS Code 的 Changes 列表／树形切换放在 `changesViewActions.ts`。Projects 的显示／隐藏已归档项目只改变列表筛选，放在 `projectsViewActions.ts`。
 - `<feature>Actions.ts` 放功能操作，例如创建、编辑或归档项目，以及打开变更文件、展开单文件 diff 或预览提交。归档项目改变项目状态，即使从侧栏触发也归 `projectsActions.ts`。创建命令若需要先打开视图以定位表单或恢复焦点，视图入口只转发，共享的创建流程留在功能动作模块。
 
 ## 注册入口
@@ -77,7 +77,7 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 
 - `changes.contribution.ts` 注册 Changes 容器、View Pane、编辑器、服务和配置，并导入子入口 `changesView.contribution.ts`。
 - `changesView.contribution.ts` 注册会话标题栏操作栏、变更集下拉框、列表／树形命令和空态菜单。`changesView.fixture.ts` 直接导入它来加载这些界面注册。
-- Ash 的 `changes.contribution.ts` 集中注册容器、View Pane、编辑器和服务，并导入 `changesViewActions.ts` 注册列表／树形命令。这些注册随功能一起加载，保留一个功能入口即可。
+- Ash 的 [Changes 窗口入口](../../../src/ash/sessions/contrib/changes/browser/changes.contribution.ts) 加载窗口命令和 [Workbench 注册入口](../../../src/ash/workbench/contrib/sessionChanges/browser/sessionChanges.contribution.ts)。后者注册编辑器和服务。共享逻辑的归属见 [Sessions 分层](../../../src/ash/sessions/LAYERS.md#shared-sessions-code)。
 
 ## 公开标识
 

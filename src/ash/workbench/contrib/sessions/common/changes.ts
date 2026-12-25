@@ -1,4 +1,7 @@
-import type { ISessionFileChange } from '../../../services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace } from './agentHostSessionWorkspace.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
+import { hasSelectedCodeWorkspace } from './sessionsManagement.js';
+import type { ISessionComposerState, ISessionFileChange } from '../../../services/sessions/common/session.js';
 import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { StorageScope, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -15,6 +18,13 @@ export function migrateChangesViewMode(storage: IStorageService): void {
 	if (shared !== undefined) return;
 	const previous = storage.get('sessions.changes.viewMode', StorageScope.PROFILE);
 	if (previous === 'list' || previous === 'tree') setMultiDiffEditorFileListViewMode(storage, previous);
+}
+
+export function getDraftChangesTarget(draft: ISessionComposerState | undefined) {
+	const source = draft?.workspace;
+	if (!draft || !hasSelectedCodeWorkspace(draft) || !source || (source.type !== 'local' && source.type !== 'ssh' && source.type !== 'remote')) return undefined;
+	const workspace = buildAgentHostSessionWorkspace(source);
+	return workspace ? { draftId: draft.untitledSessionId, providerId: draft.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID, workspace } : undefined;
 }
 
 /** A Turn can have a separate capture for each repository it changed. */

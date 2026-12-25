@@ -2,7 +2,7 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
-import { canChangeChatContext } from '../../../../workbench/contrib/sessions/browser/chat/chatInputState.js';
+import { canChangeChatContext } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';

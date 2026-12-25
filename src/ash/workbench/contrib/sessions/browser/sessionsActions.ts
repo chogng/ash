@@ -155,145 +155,147 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 	picker.show();
 }
 
-registerAction2(class ShowSessionsPickerAction extends Action2 {
-	constructor() {
-		super({
-			id: SHOW_SESSIONS_PICKER_COMMAND_ID,
-			keybinding: {
-				primary: KeyMod.CtrlCmd | KeyCode.KeyR,
-				mac: { primary: KeyMod.WinCtrl | KeyMod.Alt | KeyCode.KeyR },
-				weight: KeybindingWeight.SessionsContrib,
-				when: ContextKeyExpr.and(ContextKeyExpr.not(TerminalContextKeys.focus.key), ContextKeyExpr.not(inQuickInputContext.key)),
-			},
-			f1: true,
-			title: localize2({ bundle: 'ash.sessions', key: 'command.ShowSessionsChatHistoryAction' }, 'Show Session History'),
-			precondition: IsSessionsWindowContext.isEqualTo(true),
-		});
-	}
-
-	override run(accessor: ServicesAccessor): void { showSessionsPicker(accessor); }
-});
-
-CommandsRegistry.register('sessions.chat.history', showSessionsPicker);
-
-registerAction2(class ReopenLastClosedItemAction extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.reopenLastClosedItem',
-			title: localize2('reopenLastClosedItem', 'Reopen Closed Chat or Session'),
-			f1: true,
-			precondition: IsSessionsWindowContext.isEqualTo(true),
-			keybinding: {
-				weight: KeybindingWeight.SessionsContrib,
-				when: ContextKeyExpr.not(SessionsEditorToolContext.key),
-				primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyT,
-			},
-		});
-	}
-
-	override async run(accessor: ServicesAccessor): Promise<void> {
-		await accessor.get(ISessionsService).reopenLastClosedItem();
-	}
-});
-
 export const MOVE_CHAT_TO_SESSION_ACTION_ID = 'sessions.list.moveChatToSession';
 
-registerAction2(class MoveChatToSessionAction extends Action2 {
-	constructor() {
-		super({
-			id: MOVE_CHAT_TO_SESSION_ACTION_ID, title: localize2({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
-			menu: { id: Menus.SidebarCodeSessionContext, group: '2_organize', order: 5, when: SessionsMenuCanMoveConversationContext.isEqualTo(true) },
-		});
-	}
-
-	override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
-		if (!isRecord(argument) || typeof argument.sessionId !== 'string' || typeof argument.threadId !== 'string') return;
-		const { sessionId, threadId } = argument;
-		const sessions = accessor.get(ISessionsManagementService);
-		const view = accessor.get(ISessionsService);
-		const input = accessor.get(IQuickInputService);
-		const destinations = sessions.getChatMoveDestinations?.(sessionId, threadId);
-		const moveChat = sessions.moveChat?.bind(sessions);
-		if (!destinations?.length || !moveChat) return;
-		const selected = await pickSessionDestination(input, localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
-			destinations.map(session => ({ label: session.title.get(), id: session.sessionId, description: session.workspace.get()?.root })));
-		if (!selected) return;
-		await runSessionsListMove(view, sessionId, threadId, selected.id, moveChat);
-	}
-});
-
 const CanCreateChat = new RawContextKey<boolean>('sessions.canCreateChatInSession', false);
-
-registerAction2(class CreateChatInSessionAction extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.createNewChatInSession',
-			title: localize2({ bundle: 'ash.sessions', key: 'sessions.newChatInSession' }, 'New Chat in Current Session'),
-			f1: true,
-			precondition: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), CanCreateChat.isEqualTo(true)),
-		});
-	}
-
-	override async run(accessor: ServicesAccessor): Promise<void> {
-		const view = accessor.get(ISessionsService);
-		const host = accessor.getOptional(ISessionHostService)?.getFocusedHost();
-		if (host && host.chat.get() !== view.gridHost.chat.get()) return;
-		await view.openNewChatInSession();
-	}
-});
 
 const CanPinPane = new RawContextKey<boolean>('sessions.canPinPane', false);
 const CanCloseTab = new RawContextKey<boolean>('sessions.canCloseChatTab', false);
 const CanReopenTab = new RawContextKey<boolean>('sessions.canReopenChatTab', false);
 
-registerAction2(class extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.toggleStickyPane', title: localize2('sessions.toggleStickyPane', 'Toggle Session Pin'),
-			f1: true, precondition: CanPinPane.isEqualTo(true)
-		});
-	}
+export function registerSessionsActions(): void {
+	registerAction2(class ShowSessionsPickerAction extends Action2 {
+		constructor() {
+			super({
+				id: SHOW_SESSIONS_PICKER_COMMAND_ID,
+				keybinding: {
+					primary: KeyMod.CtrlCmd | KeyCode.KeyR,
+					mac: { primary: KeyMod.WinCtrl | KeyMod.Alt | KeyCode.KeyR },
+					weight: KeybindingWeight.SessionsContrib,
+					when: ContextKeyExpr.and(ContextKeyExpr.not(TerminalContextKeys.focus.key), ContextKeyExpr.not(inQuickInputContext.key)),
+				},
+				f1: true,
+				title: localize2({ bundle: 'ash.sessions', key: 'command.ShowSessionsChatHistoryAction' }, 'Show Session History'),
+				precondition: IsSessionsWindowContext.isEqualTo(true),
+			});
+		}
 
-	override run(accessor: ServicesAccessor): void {
-		accessor.get(ISessionsService).activePane.get()?.toggleSticky();
-	}
-});
+		override run(accessor: ServicesAccessor): void { showSessionsPicker(accessor); }
+	});
 
-registerAction2(class extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.closeChatTab', title: localize2('sessions.closeChatTab', 'Close Chat Tab'),
-			f1: true, precondition: CanCloseTab.isEqualTo(true)
-		});
-	}
+	CommandsRegistry.register('sessions.chat.history', showSessionsPicker);
 
-	override async run(accessor: ServicesAccessor): Promise<void> {
-		const view = accessor.get(ISessionsService);
-		const pane = view.activePane.get();
-		const content = pane?.content.get();
-		if (!pane || content?.kind !== 'chat') return;
-		const tabs = pane.tabs.visibleChatTabs.get();
-		const index = tabs.indexOf(content.chat);
-		const next = tabs[index + 1] ?? tabs[index - 1];
-		if (!next) return;
-		await view.openThread(content.session.sessionId, next.threadId);
-		if (pane === view.activePane.get() && pane.chat.get() === next) pane.tabs.close(content.chat);
-	}
-});
+	registerAction2(class ReopenLastClosedItemAction extends Action2 {
+		constructor() {
+			super({
+				id: 'sessions.reopenLastClosedItem',
+				title: localize2('reopenLastClosedItem', 'Reopen Closed Chat or Session'),
+				f1: true,
+				precondition: IsSessionsWindowContext.isEqualTo(true),
+				keybinding: {
+					weight: KeybindingWeight.SessionsContrib,
+					when: ContextKeyExpr.not(SessionsEditorToolContext.key),
+					primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyT,
+				},
+			});
+		}
 
-registerAction2(class extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.reopenChatTab', title: localize2('sessions.reopenChatTab', 'Reopen Closed Chat Tab'),
-			f1: true, precondition: CanReopenTab.isEqualTo(true)
-		});
-	}
+		override async run(accessor: ServicesAccessor): Promise<void> {
+			await accessor.get(ISessionsService).reopenLastClosedItem();
+		}
+	});
 
-	override async run(accessor: ServicesAccessor): Promise<void> {
-		const view = accessor.get(ISessionsService);
-		const pane = view.activePane.get();
-		const chat = pane?.tabs.lastClosedChat;
-		const session = pane?.session.get();
-		if (chat && session) await view.openThread(session.sessionId, chat.threadId);
-	}
-});
+	registerAction2(class MoveChatToSessionAction extends Action2 {
+		constructor() {
+			super({
+				id: MOVE_CHAT_TO_SESSION_ACTION_ID, title: localize2({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
+				menu: { id: Menus.SidebarCodeSessionContext, group: '2_organize', order: 5, when: SessionsMenuCanMoveConversationContext.isEqualTo(true) },
+			});
+		}
+
+		override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
+			if (!isRecord(argument) || typeof argument.sessionId !== 'string' || typeof argument.threadId !== 'string') return;
+			const { sessionId, threadId } = argument;
+			const sessions = accessor.get(ISessionsManagementService);
+			const view = accessor.get(ISessionsService);
+			const input = accessor.get(IQuickInputService);
+			const destinations = sessions.getChatMoveDestinations?.(sessionId, threadId);
+			const moveChat = sessions.moveChat?.bind(sessions);
+			if (!destinations?.length || !moveChat) return;
+			const selected = await pickSessionDestination(input, localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
+				destinations.map(session => ({ label: session.title.get(), id: session.sessionId, description: session.workspace.get()?.root })));
+			if (!selected) return;
+			await runSessionsListMove(view, sessionId, threadId, selected.id, moveChat);
+		}
+	});
+
+	registerAction2(class CreateChatInSessionAction extends Action2 {
+		constructor() {
+			super({
+				id: 'sessions.createNewChatInSession',
+				title: localize2({ bundle: 'ash.sessions', key: 'sessions.newChatInSession' }, 'New Chat in Current Session'),
+				f1: true,
+				precondition: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), CanCreateChat.isEqualTo(true)),
+			});
+		}
+
+		override async run(accessor: ServicesAccessor): Promise<void> {
+			const view = accessor.get(ISessionsService);
+			const host = accessor.getOptional(ISessionHostService)?.getFocusedHost();
+			if (host && host.chat.get() !== view.gridHost.chat.get()) return;
+			await view.openNewChatInSession();
+		}
+	});
+
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: 'sessions.toggleStickyPane', title: localize2('sessions.toggleStickyPane', 'Toggle Session Pin'),
+				f1: true, precondition: CanPinPane.isEqualTo(true)
+			});
+		}
+
+		override run(accessor: ServicesAccessor): void {
+			accessor.get(ISessionsService).activePane.get()?.toggleSticky();
+		}
+	});
+
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: 'sessions.closeChatTab', title: localize2('sessions.closeChatTab', 'Close Chat Tab'),
+				f1: true, precondition: CanCloseTab.isEqualTo(true)
+			});
+		}
+
+		override async run(accessor: ServicesAccessor): Promise<void> {
+			const view = accessor.get(ISessionsService);
+			const pane = view.activePane.get();
+			const content = pane?.content.get();
+			if (!pane || content?.kind !== 'chat') return;
+			const tabs = pane.tabs.visibleChatTabs.get();
+			const index = tabs.indexOf(content.chat);
+			const next = tabs[index + 1] ?? tabs[index - 1];
+			if (!next) return;
+			await view.openThread(content.session.sessionId, next.threadId);
+			if (pane === view.activePane.get() && pane.chat.get() === next) pane.tabs.close(content.chat);
+		}
+	});
+
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: 'sessions.reopenChatTab', title: localize2('sessions.reopenChatTab', 'Reopen Closed Chat Tab'),
+				f1: true, precondition: CanReopenTab.isEqualTo(true)
+			});
+		}
+
+		override async run(accessor: ServicesAccessor): Promise<void> {
+			const view = accessor.get(ISessionsService);
+			const pane = view.activePane.get();
+			const chat = pane?.tabs.lastClosedChat;
+			const session = pane?.session.get();
+			if (chat && session) await view.openThread(session.sessionId, chat.threadId);
+		}
+	});
+}

@@ -34,8 +34,7 @@ import { registerAction2 } from '../../../../../platform/actions/common/actions.
 import { ForkConversationAction } from '../../../chat/browser/actions/chatForkActions.js';
 import '../artifactAutoSave.contribution.js';
 import '../../../chatWindow/browser/chatWindow.contribution.js';
-import '../sessionsActions.js';
-import '../views/sessionsViewActions.js';
+import '../sessionsActions.contribution.js';
 import { IChatService, type ChatAgent } from '../../../../services/chat/common/chatService.js';
 import type { ToolResultPresentation } from '../../../../../platform/agentHost/common/agent.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';

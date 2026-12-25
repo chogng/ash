@@ -1,5 +1,5 @@
 import { copyChat, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
-import '../../../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
+import '../../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';

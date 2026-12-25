@@ -8,7 +8,7 @@ import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actio
 import { isChatResponseFeedbackTarget } from '../../../../workbench/contrib/chat/common/chatResponseFeedback.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { completedTurnChangeSets } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
+import { completedTurnChangeSets } from '../../../../workbench/contrib/sessions/browser/turnMultiDiffSource.js';
 
 const code = ChatContextKeys.messageActionSurface.isEqualTo('code');
 

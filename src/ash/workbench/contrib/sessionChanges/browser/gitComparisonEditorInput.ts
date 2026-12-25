@@ -3,17 +3,6 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import type { GitComparisonFile } from '../../../../platform/git/common/localGitService.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
-import { buildAgentHostSessionWorkspace } from '../../sessions/common/agentHostSessionWorkspace.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../sessions/common/agentHostSessionsProvider.js';
-import { hasSelectedCodeWorkspace } from '../../sessions/common/sessionsManagement.js';
-import type { ISessionComposerState } from '../../../services/sessions/common/session.js';
-
-export function getDraftChangesTarget(draft: ISessionComposerState | undefined) {
-	const source = draft?.workspace;
-	if (!draft || !hasSelectedCodeWorkspace(draft) || !source || (source.type !== 'local' && source.type !== 'ssh' && source.type !== 'remote')) return undefined;
-	const workspace = buildAgentHostSessionWorkspace(source);
-	return workspace ? { draftId: draft.untitledSessionId, providerId: draft.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID, workspace } : undefined;
-}
 
 function gitFileStatus(file: GitComparisonFile) {
 	if (file.originalPath && file.originalPath !== file.path) return 'renamed';

@@ -119,10 +119,9 @@ import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js'
 import { Emitter, Event } from '../../../base/common/event.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { ISessionsService, type SessionsChatModelPreference, type StoredChatSelection } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionsService, SessionsService, type SessionsChatModelPreference, type StoredChatSelection } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { IChatViewFactory, IChatViewSource } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import type { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
-import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { Disposable, DisposableStore, DisposableTracker, installDisposableTracker, toDisposable } from '../../../base/common/lifecycle.js';

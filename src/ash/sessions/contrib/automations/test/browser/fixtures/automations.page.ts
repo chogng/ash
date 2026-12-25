@@ -90,8 +90,7 @@ import { IAutomationDialogService } from '../../../../../../workbench/contrib/ch
 import { IAutomationRunner } from '../../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { ViewsRegistry } from '../../../../../../workbench/common/views.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../../workbench/common/contributions.js';
-import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService, SessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IActiveSessionThread, ISession, ISessionComposerState } from '../../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';

@@ -1,7 +1,7 @@
 import { equals } from '../../../../../base/common/objects.js';
 import { getAcceptedChatRequest, type IChatService, type Thread } from '../../../../services/chat/common/chatService.js';
 import type { ISession } from '../../../../services/sessions/common/session.js';
-import { readComparableTurnChanges, type TurnCaptureTarget } from '../../../sessionChanges/browser/turnMultiDiffSource.js';
+import { readComparableTurnChanges, type TurnCaptureTarget } from '../turnMultiDiffSource.js';
 
 export interface ChatRequestVersionPair {
 	readonly original: TurnCaptureTarget;

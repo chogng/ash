@@ -1,3 +1,4 @@
+import './browser/parts/sessionsPartContent.registration.js';
 import './contrib/providers/agentHost/browser/agentHost.contribution.js';
 import '../workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import './contrib/splash/browser/splash.contribution.js';
@@ -56,8 +57,6 @@ import '../workbench/contrib/chat/browser/chat.shared.contribution.js';
 import '../workbench/contrib/sessions/browser/chat/sideChatProvider.contribution.js';
 import '../workbench/contrib/webview/browser/webview.contribution.js';
 import '../workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
-import '../workbench/contrib/sessions/browser/sessionsActions.js';
-import '../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
 import '../workbench/contrib/speech/browser/speech.contribution.js';
 import '../workbench/contrib/accessibilitySignals/browser/accessibilitySignal.contribution.js';
 import '../workbench/services/dialogs/common/dialogService.js';

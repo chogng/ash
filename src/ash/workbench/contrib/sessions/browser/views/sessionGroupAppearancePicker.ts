@@ -17,46 +17,6 @@ import { pickSessionDestination } from '../sessionsPicker.js';
 export const CHANGE_SESSION_GROUP_APPEARANCE = 'sessions.list.changeGroupAppearance';
 export const CHANGE_PROJECT_APPEARANCE = 'sessions.list.changeProjectAppearance';
 
-registerAction2(class ChangeSessionGroupAppearanceAction extends Action2 {
-	constructor() {
-		super({ id: CHANGE_SESSION_GROUP_APPEARANCE, title: localize2('sessions.list.changeGroupAppearance', 'Change group appearance') });
-	}
-
-	override async run(accessor: ServicesAccessor, sectionId?: unknown, property?: unknown): Promise<void> {
-		if (typeof sectionId !== 'string' || property !== 'icon' && property !== 'color') return;
-		const groups = accessor.get(ISessionGroupsService);
-		const group = groups.getGroups().find(group => group.sectionId === sectionId && group.kind !== 'comparison');
-		if (!group) return;
-		const input = accessor.get(IQuickInputService);
-		const apply = (value: string | undefined) => groups.setGroupAppearance(sectionId, { [property]: value });
-		if (property === 'icon') {
-			await pickIcon(input, group.icon, localize('sessions.list.changeGroupIcon', 'Change group icon'), apply);
-		} else {
-			await pickColor(input, group.color, localize('sessions.list.changeGroupColor', 'Change group color'), apply);
-		}
-	}
-});
-
-registerAction2(class ChangeProjectAppearanceAction extends Action2 {
-	constructor() {
-		super({ id: CHANGE_PROJECT_APPEARANCE, title: localize2('sessions.list.changeProjectAppearance', 'Change project appearance') });
-	}
-
-	override async run(accessor: ServicesAccessor, projectId?: unknown, field?: unknown): Promise<void> {
-		if (typeof projectId !== 'string' || !projectId || field !== 'icon' && field !== 'color') return;
-		const projects = accessor.get(IProjectService);
-		const input = accessor.get(IQuickInputService);
-		const project = await projects.read(projectId);
-		if (project.archived) return;
-		const apply = async (value: string | undefined): Promise<void> => {
-			if (value !== project[field]) {
-				await projects.setAppearance(project, field, value);
-			}
-		};
-		await pickProjectAppearance(input, field, project[field], apply);
-	}
-});
-
 function pickProjectAppearance(input: IQuickInputService, field: 'icon' | 'color', current: string | undefined,
 	apply: (value: string | undefined) => void | Promise<void>): Promise<void> {
 	return field === 'icon'
@@ -119,4 +79,46 @@ async function pickColor(input: IQuickInputService, currentColor: string | undef
 		})),
 	], currentColor ?? '');
 	if (selected) await setColor(selected.id || undefined);
+}
+
+export function registerSessionAppearanceActions(): void {
+	registerAction2(class ChangeSessionGroupAppearanceAction extends Action2 {
+		constructor() {
+			super({ id: CHANGE_SESSION_GROUP_APPEARANCE, title: localize2('sessions.list.changeGroupAppearance', 'Change group appearance') });
+		}
+
+		override async run(accessor: ServicesAccessor, sectionId?: unknown, property?: unknown): Promise<void> {
+			if (typeof sectionId !== 'string' || property !== 'icon' && property !== 'color') return;
+			const groups = accessor.get(ISessionGroupsService);
+			const group = groups.getGroups().find(group => group.sectionId === sectionId && group.kind !== 'comparison');
+			if (!group) return;
+			const input = accessor.get(IQuickInputService);
+			const apply = (value: string | undefined) => groups.setGroupAppearance(sectionId, { [property]: value });
+			if (property === 'icon') {
+				await pickIcon(input, group.icon, localize('sessions.list.changeGroupIcon', 'Change group icon'), apply);
+			} else {
+				await pickColor(input, group.color, localize('sessions.list.changeGroupColor', 'Change group color'), apply);
+			}
+		}
+	});
+
+	registerAction2(class ChangeProjectAppearanceAction extends Action2 {
+		constructor() {
+			super({ id: CHANGE_PROJECT_APPEARANCE, title: localize2('sessions.list.changeProjectAppearance', 'Change project appearance') });
+		}
+
+		override async run(accessor: ServicesAccessor, projectId?: unknown, field?: unknown): Promise<void> {
+			if (typeof projectId !== 'string' || !projectId || field !== 'icon' && field !== 'color') return;
+			const projects = accessor.get(IProjectService);
+			const input = accessor.get(IQuickInputService);
+			const project = await projects.read(projectId);
+			if (project.archived) return;
+			const apply = async (value: string | undefined): Promise<void> => {
+				if (value !== project[field]) {
+					await projects.setAppearance(project, field, value);
+				}
+			};
+			await pickProjectAppearance(input, field, project[field], apply);
+		}
+	});
 }

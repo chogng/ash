@@ -1,7 +1,7 @@
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { AgentSessionsControl, type IAgentSessionsControlOptions } from '../../../chat/browser/agentSessions/agentSessionsControl.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
-import { logSessionHistoryBinding } from '../../../../services/sessions/browser/sessionOpenTelemetryService.js';
+import { logSessionHistoryBinding } from '../sessionOpenTelemetryService.js';
 import { ISessionsListModelService } from '../sessionsListModelService.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../common/agentHostSessionsProvider.js';
@@ -51,7 +51,7 @@ import { IEditorGroupsService } from '../../../../services/editor/common/editorG
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { CHAT_VIEW_CONTAINER_ID } from '../../../chat/common/chat.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
-import { createTurnMultiDiffEditorInput } from '../../../sessionChanges/browser/turnMultiDiffSource.js';
+import { createTurnMultiDiffEditorInput } from '../turnMultiDiffSource.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../chat/chatPresentation.js';
 import { SessionArtifacts } from '../chat/sessionArtifacts.js';
 

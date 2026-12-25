@@ -70,9 +70,6 @@ function registerSessionActions(menuId: MenuId): void {
 	]);
 }
 
-registerSessionActions(Menus.SidebarChatSessionContext);
-registerSessionActions(Menus.SidebarCodeSessionContext);
-
 export interface ChatMenuEntry {
 	/** Workspace changes apply to the root thread even when a different version is selected. */
 	readonly rootThreadId?: string;
@@ -227,4 +224,9 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 			run: () => commands.executeCommand(deleteCommand.id, id ?? selection).catch(error => notifications.error(String(error))),
 		},
 	];
+}
+
+export function registerSessionContextMenus(): void {
+	registerSessionActions(Menus.SidebarChatSessionContext);
+	registerSessionActions(Menus.SidebarCodeSessionContext);
 }

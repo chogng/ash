@@ -8,8 +8,7 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { AutomationsCustomViewContribution } from './views/automationsView.js';
 import { SessionsTitleBarWidget } from './sessionsTitleBarWidget.js';
 import { BlockedSessions, IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
-import '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
-import '../../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
+import '../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import './sessionDetailsAction.js';
 import { MOUSE_BACK_FORWARD_NAVIGATION_SETTING, SessionsMouseNavigationContribution } from './sessionsMouseNavigation.js';
 import { SESSION_SWIPE_SETTING } from '../../../../workbench/contrib/sessions/browser/parts/sessionSwipeNavigation.js';

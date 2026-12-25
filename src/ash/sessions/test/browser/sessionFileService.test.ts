@@ -23,8 +23,7 @@ import { IWorkspaceContextService } from '../../../platform/workspace/common/wor
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../workbench/browser/rendererApi.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
-import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService, SessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { ISessionsProvider } from '../../../workbench/contrib/sessions/common/sessionsProvider.js';

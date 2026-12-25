@@ -9,7 +9,7 @@ import { IChatService as ChatServiceId, canPreviewTurnChange, type IChatService 
 import type { TurnCommitSelection } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IEditorService, type IEditorService as IEditorServiceContract } from '../../../services/editor/common/editorService.js';
 import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
-import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from './turnMultiDiffSource.js';
+import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from '../../sessions/browser/turnMultiDiffSource.js';
 
 export class ChangesMultiDiffSourceResolver implements IMultiDiffSourceResolver {
 

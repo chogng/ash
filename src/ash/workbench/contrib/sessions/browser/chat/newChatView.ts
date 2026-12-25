@@ -1,6 +1,6 @@
 import { ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
-import { logSessionHistoryBinding } from '../../../../services/sessions/browser/sessionOpenTelemetryService.js';
+import { logSessionHistoryBinding } from '../sessionOpenTelemetryService.js';
 import './media/chatView.css';
 import type { URI } from '../../../../../base/common/uri.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';

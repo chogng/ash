@@ -1,5 +1,3 @@
-import { ISessionHostService as ISessionUIHostService } from '../../workbench/services/sessions/browser/sessionHost.js';
-import { SessionHostService as SessionUIHostService } from '../../workbench/contrib/sessions/browser/sessionHostService.js';
 import { agentEditorContributionIds } from '../../../../.build/builtin/agentEditors.js';
 import { IWindowContributions, type IConversationHost, type IWindowPreferences, type RestoreToolTabs } from './windowContributions.js';
 import { ISessionHost, type IPrimarySessionHost } from './sessionHost.js';
@@ -14,13 +12,9 @@ import { BufferCollabService } from '../../workbench/services/collab/browser/buf
 import { ICollabService } from '../../workbench/services/collab/common/collabService.js';
 import { CollabService } from '../../workbench/services/collab/browser/collabService.js';
 import { AppServerCollabService } from '../../workbench/services/collab/browser/appServerCollabService.js';
-import { ISessionSectionOrderService, SessionSectionOrderService } from '../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
 import { bindSashFeedbackPresentation } from '../../base/browser/ui/sash/sash.js';
-import { IAgentSessionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { ChatHistoryModel } from '../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
 import { StatusbarService } from '../../workbench/browser/parts/statusbar/statusbarPart.js';
 import { ILanguageServerStatusService } from '../../workbench/services/language/common/languageServerStatusService.js';
 import { IProjectService } from '../../platform/projects/common/projectService.js';
@@ -82,7 +76,6 @@ import { IMemoriesService } from '../../platform/memories/common/memoriesService
 import { IConnectorService } from '../../platform/connectors/common/connectorService.js';
 import { AppServerConnectorService } from '../../workbench/services/connectors/browser/appServerConnectorService.js';
 import { SessionsWindowUsageService } from '../services/sessions/browser/sessionsWindowUsageService.js';
-import { ISessionGroupsService, SessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IFileSearchService } from '../../platform/search/common/fileSearch.js';
 import { BrowserFileSearchService } from '../../platform/search/browser/browserFileSearchService.js';
 import { Schemas } from '../../base/common/network.js';
@@ -134,7 +127,8 @@ import { CustomViewGridPart } from './parts/customViewGridPart.js';
 import { CustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../workbench/contrib/sessions/browser/customView.js';
 import { ICustomViewGridPartService } from '../services/customView/browser/customViewGridPartService.js';
-import '../../workbench/contrib/sessions/browser/sessionsCoreServices.registration.js';
+import { SessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
+import { registerSessionsServices } from '../services/sessions/browser/sessionsServices.registration.js';
 import '../../workbench/contrib/quickaccess/browser/quickAccess.contribution.js';
 import { IVoiceCodeTranscriptionBackendService } from '../../platform/dictation/common/dictation.js';
 import '../../workbench/browser/style.js';
@@ -316,8 +310,6 @@ import { SessionsConfiguration, type SessionsBackgroundColor } from '../../workb
 import { getSessionsWindowColorOverrides } from '../../workbench/contrib/sessions/common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionsService } from '../services/sessions/browser/sessionsService.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../../workbench/services/sessions/common/agentWindowService.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../workbench/services/sessions/common/chatWorkspace.js';
 import { isArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
@@ -335,7 +327,6 @@ import type { PaneCompositePart } from '../../workbench/browser/parts/paneCompos
 import { PaneCompositePartService } from '../../workbench/browser/parts/paneCompositePartService.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
 import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
-import type { ISessionsPartContentHost } from '../../workbench/browser/parts/sessions/sessionsPartContent.js';
 import { SessionsGridContent, type SessionsGridContentOptions } from '../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { SidebarPart } from './parts/sidebarPart.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
@@ -715,17 +706,7 @@ export abstract class Workbench extends Disposable {
 		this.logService.trace('sessions.navigation', 'Sessions window started', { count: windowUsage.windowOpenCount, hadPriorWindowOpen: windowUsage.hadPriorWindowOpen });
 		this._register(view.onDidFinishThreadOpen(result => this.logService.trace('sessions.navigation', 'Thread open finished', result)));
 		const chat = this._register(primaryHostServices.createInstance(ChatService));
-		services.registerInstance(ISessionsService, view);
-		const hosts = new SessionUIHostService();
-		services.registerInstance(ISessionUIHostService, hosts);
-		this._register(hosts.registerHost(view.gridHost));
-		services.registerInstance(ISessionGroupsService, this._register(services.createInstance(SessionGroupsService)));
-		services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
-		services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-		services.registerSingleton(IAgentSessionsService, () => services.createInstance(ChatHistoryModel, {
-			savedDrafts: view.savedDrafts,
-			openUntitledSession: (id: string) => view.openUntitledSession(id, { reveal: 'code' }),
-		}));
+		registerSessionsServices(services, view, this._store);
 		services.registerInstance(ISessionsWorkspaceContextService, {
 			getHostWorkspace: options.workspace,
 			bindLocalWorkspaceFolder: options.bindLocalWorkspaceFolder,
@@ -1134,7 +1115,8 @@ export abstract class Workbench extends Disposable {
 		const sessionsPart = this._register(services.createInstance(
 			SessionsPart<SessionsGridContent>,
 			this.domNode,
-			(host: ISessionsPartContentHost) => services.createInstance(SessionsGridContent, host, contentOptions),
+			SessionsGridContent.ID,
+			contentOptions,
 		));
 		services.registerInstance(ISessionsConversationService, sessionsPart.content);
 		services.registerInstance(ISessionsPartService, sessionsPart.content);

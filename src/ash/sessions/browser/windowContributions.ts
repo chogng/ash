@@ -6,7 +6,7 @@ import type { SessionsPart } from '../../workbench/browser/parts/sessions/sessio
 import type { IBrowserViewWorkbenchService } from '../../workbench/contrib/browserView/common/browserView.js';
 import type { IOpenSettingsOptions } from '../../workbench/services/preferences/common/preferences.js';
 import type { AgentWindowMode } from '../../workbench/services/sessions/common/agentWindowService.js';
-import type { SessionsService } from '../services/sessions/browser/sessionsService.js';
+import type { SessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { EditorParts } from './parts/editorParts.js';
 import type { SessionsGridContent, SessionsGridContentOptions } from '../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import type { IAgentWorkbenchLayoutService, IWorkbenchOptions } from './workbench.js';

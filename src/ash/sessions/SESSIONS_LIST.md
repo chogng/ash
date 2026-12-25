@@ -192,4 +192,3 @@ Update this specification only when placement precedence, state ownership, or a 
 
 - [Sessions architecture](SESSIONS.md)
 - [Layout](LAYOUT.md)
-- [Mobile](MOBILE.md)

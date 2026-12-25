@@ -17,12 +17,11 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import type { ApprovalMode, IActiveSessionThread, ISession, ISessionComposerState, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionsService, SessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionActionsService } from '../../../workbench/contrib/sessions/browser/sessionActionsService.js';
 import type { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import type { ISessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import type { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
-import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { WELCOME_COMPLETE_KEY } from '../../../workbench/services/sessions/common/welcome.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
@@ -33,9 +32,8 @@ import { CommandService } from '../../../workbench/services/commands/common/comm
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import { KeybindingRuleKind, KeybindingWeight, KeybindingsRegistry } from '../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
-import '../../../workbench/contrib/sessions/browser/sessionsActions.js';
+import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import { groupSessionsForPicker } from '../../../workbench/contrib/sessions/browser/sessionsPicker.js';
-import '../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
 import { AbstractCustomView } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { loadSessionGridState, readUntitledSession, saveSessionGridState, storedReference } from '../../../workbench/services/sessions/browser/sessionGridState.js';
 

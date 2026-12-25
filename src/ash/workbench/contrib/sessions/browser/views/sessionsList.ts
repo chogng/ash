@@ -26,7 +26,7 @@ import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Event } from '../../../../../base/common/event.js';
 import { AbstractDisposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { SessionActionFeedback } from '../sessionActionFeedback.js';
+import { captureAnimationTarget, triggerConfettiAnimation } from '../../../../../base/browser/ui/animations/animations.js';
 import { createProjectContinuationAction, projectContinuationTarget } from '../projectContinuation.js';
 import { getSessionsListEntries, sessionSortTime } from './sessionsListFilters.js';
 import { startRowRename } from '../parts/titlebar/inlineRenameInput.js';
@@ -123,7 +123,7 @@ export class SessionsList extends DomWidget {
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
 	private readonly navigation: WorkbenchList<SessionShortcut> | undefined;
 	private readonly tree: SessionsListTree;
-	private readonly feedback = this._register(new SessionActionFeedback());
+	private readonly archiveAnimation = this._register(new MutableDisposable());
 	private readonly rowMenu = this._register(new MutableDisposable<DisposableStore>());
 	readonly domNode: HTMLElement;
 	readonly loading: IObservable<boolean>;
@@ -1016,7 +1016,15 @@ export class SessionsList extends DomWidget {
 		const { target, catalog: row } = options;
 		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.configuration, options).map(action => {
 			if (action.id === 'agentSession.archive') return {
-				...action, run: () => this.feedback.archive(item.domNode, () => action.run()),
+				...action, run: async () => {
+					// Capture the row before archiving removes it from the list.
+					const target = captureAnimationTarget(item.domNode);
+					const archived = await action.run();
+					if (archived === true && !this.isDisposed) {
+						this.archiveAnimation.value = triggerConfettiAnimation(target);
+					}
+					return archived;
+				},
 			};
 			if (action.id === 'agentSession.rename' && row?.rename && 'catalogId' in target) {
 				const rename = row.rename;

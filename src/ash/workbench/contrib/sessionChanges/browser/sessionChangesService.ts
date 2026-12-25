@@ -19,7 +19,7 @@ import {
 	createSessionFileChange, matchesSessionFileChange, SessionChangesetOperationScope, SessionChangesetOperationStatus,
 	type ISessionChangeset, type ISessionFileChange,
 } from '../../../services/sessions/common/session.js';
-import { createTurnCommitPreviewInput } from './turnMultiDiffSource.js';
+import { createTurnCommitPreviewInput } from '../../sessions/browser/turnMultiDiffSource.js';
 import { getCapturedTurnIds } from '../../sessions/common/changes.js';
 import type { ISessionChangesEditorOptions, ISessionChangesService, SessionCommitCandidate } from '../../../services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';

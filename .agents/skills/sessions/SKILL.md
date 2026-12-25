@@ -1,19 +1,19 @@
 ---
 name: sessions
-description: Core principles and workflow router for changes to the Agents Window under src/ash/sessions.
+description: Architecture and development workflow for the Agents Window and shared Workbench Sessions, session providers, grid and Changes.
 ---
 
 # Agents Window development
 
-Use this skill for implementation, review, or design work under `src/ash/sessions/**`.
+Use this skill for implementation, review, or design work under `src/ash/sessions/**` and shared Workbench Sessions code described in [LAYERS.md](../../../src/ash/sessions/LAYERS.md).
 
 ## 1. Apply the core principles
 
 - Preserve the layer direction: `ash/sessions` may import `ash/workbench` and lower layers; `ash/workbench` must never import `ash/sessions`.
 - Keep shared Sessions code provider-neutral. Non-provider contributions must not import provider implementations.
 - Model mutable session and chat state with observables. Use events for notifications, not as a parallel state model or for control flow.
-- Register Sessions menu IDs in `browser/menus.ts` and consume `Menus.*`.
-- Import contributions from the appropriate `sessions.*.main.ts` entry point.
+- Register Sessions menu IDs in `src/ash/workbench/contrib/sessions/browser/menus.ts` and consume `Menus.*`.
+- Load contributions from the owning window entry point. See [shared Sessions code](../../../src/ash/sessions/LAYERS.md#shared-sessions-code) for the editor and Agent Window hosts.
 - Keep Agent Window-specific UI composition and policy in Sessions. Choose shared UI ownership from the component's responsibility, existing contract and real production use; neither absence of business dependencies, hypothetical reuse nor caller count alone justifies moving it between Sessions and lower layers.
 - Put stable architecture in the owning specification and concrete behavior in tests. Do not preserve implementation chronology as development guidance.
 
@@ -26,17 +26,9 @@ Start with `src/ash/sessions/README.md`, then read only the specifications relev
 | Layering, folder ownership, cross-module imports | `src/ash/sessions/LAYERS.md` |
 | UI implementation, interaction, and style boundaries | `src/ash/sessions/STYLE.md` |
 | Session/chat model, services, provider contract, core data flow | `src/ash/sessions/SESSIONS.md` |
-| Automations ownership, routing, migration, persistence, and run lifecycle | `src/ash/sessions/AUTOMATIONS.md` |
 | Workbench parts, grid, title bar, editor presentation | `src/ash/sessions/LAYOUT.md` |
 | Code editor working-set state and restoration | `src/ash/sessions/EDITOR_WORKING_SETS.md` |
-| Single-pane behavior and expected compositions | `src/ash/sessions/SINGLE_PANE_SCENARIOS.md` |
 | Sessions sidebar list, grouping, filtering, and persistence | `src/ash/sessions/SESSIONS_LIST.md` |
-| Phone layout and mobile components | `src/ash/sessions/MOBILE.md` |
-| AI customizations | `src/ash/sessions/AI_CUSTOMIZATIONS.md` |
-| Copilot customizations | `src/ash/sessions/copilot-customizations-spec.md` |
-| Copilot Chat provider | `src/ash/sessions/contrib/providers/copilotChatSessions/COPILOT_CHAT_SESSIONS_PROVIDER.md` |
-| Agent Host provider | `src/ash/sessions/contrib/providers/agentHost/AGENT_HOST_SESSIONS_PROVIDER.md` |
-| Remote Agent Host provider | `src/ash/sessions/contrib/providers/remoteAgentHost/REMOTE_AGENT_HOST_SESSIONS_PROVIDER.md` |
 
 Do not load the learning inbox by default. Search its headings and scopes, then read only matching entries after the authoritative specification.
 
@@ -44,7 +36,7 @@ Do not load the learning inbox by default. Search its headings and scopes, then 
 
 - Trace the current implementation and its existing tests.
 - Search for shared helpers, context keys, menu IDs, entry-point imports, and provider abstractions before adding new ones.
-- Confirm which layer owns the behavior. Keep provider-specific decisions in the provider and view/layout decisions in Sessions-owned browser code.
+- For module placement and file boundaries, follow [VS Code architecture](../vscode-architecture/SKILL.md#设计流程). Confirm which layer owns the behavior. Keep provider-specific decisions in the provider and view/layout decisions in Sessions-owned browser code.
 - For actions that may cross between Chat and Code, use the [Chat and Code boundary audit](../agent-window-chat-code-boundaries/SKILL.md).
 - For visible UI components, use the [Agent Window component workflow](../agent-window-components/SKILL.md).
 - For agent, LLM, policy, permissions, telemetry, or managed-setting changes, invoke the applicable specialist skill before implementation.
@@ -56,10 +48,6 @@ Apply the core principles and the focused specification. Prefer small changes th
 - `ISessionsManagementService` owns model orchestration and provider routing.
 - `ISessionsService` owns visible and active session behavior.
 - Providers expose provider-neutral state through `ISession` and `IChat`.
-- Session state is observable; consumers derive UI state reactively.
-- Contributions load through the appropriate `sessions.*.main.ts` entry point.
-- Sessions menus use the shared `Menus` registry.
-- Shared workbench changes represent shared capability, not Sessions-specific policy.
 
 ### Specification edit gate
 

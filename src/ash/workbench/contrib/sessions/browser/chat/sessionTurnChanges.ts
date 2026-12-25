@@ -10,7 +10,7 @@ import { IChatService } from '../../../../services/chat/common/chatService.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { chatTurnChanges } from '../../common/sessionModel.js';
 import type { ChatWidgetModel } from './chatWidgetModel.js';
-import { readCapturedTurnFile } from '../../../sessionChanges/browser/turnMultiDiffSource.js';
+import { readCapturedTurnFile } from '../turnMultiDiffSource.js';
 import { getTurnChangesSummary } from '../../common/changes.js';
 import { createSessionFileChange } from '../../../../services/sessions/common/session.js';
 import { ISessionChangesService, type ISessionChangesEditorOptions } from '../../../../services/sessions/common/sessionChangesService.js';

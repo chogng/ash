@@ -138,6 +138,25 @@ test('Workbench and editor window entry points are independent of the Agent Wind
 	assert.deepEqual(violations, []);
 });
 
+test('Workbench Sessions provider implementations load only through provider modules or the window entry point', () => {
+	const root = join(sourceRoot, 'workbench');
+	const providers = join(root, 'contrib/sessions/providers') + sep;
+	const main = join(root, 'workbench.common.main.ts');
+	assert.ok(localImports(main).includes(join(providers, 'agentHost/browser/editorWindowAgentHost.contribution.ts')));
+	const violations = productionTypeScriptFiles(root).filter(file => file !== main && !file.startsWith(providers))
+		.flatMap(file => localImports(file).filter(target => target.startsWith(providers))
+			.map(target => sourceName(file) + ' -> ' + sourceName(target)));
+	assert.deepEqual(violations, []);
+});
+
+test('Shared Sessions can load without the Changes editor and view', () => {
+	const contrib = join(sourceRoot, 'workbench/contrib');
+	const violations = productionTypeScriptFiles(join(contrib, 'sessions')).flatMap(file =>
+		localImports(file).filter(target => target.startsWith(join(contrib, 'sessionChanges') + sep))
+			.map(target => sourceName(file) + ' -> ' + sourceName(target)));
+	assert.deepEqual(violations, []);
+});
+
 test('Both window hosts use one Workbench Sessions management chain', () => {
 	const sessionsServicesRoot = join(sourceRoot, 'sessions/services');
 	const contributionRoot = join(sourceRoot, 'workbench/contrib');
@@ -151,26 +170,35 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 		'common/sessionsManagement.ts',
 		'browser/sessionProviderScope.ts',
 	].map(entry => join(sessionContribution, entry)));
-	const sessionsViewService = join(sessionsServicesRoot, 'sessions/browser/sessionsService.ts');
+	const sessionsViewService = join(sessionContribution, 'browser/sessionsService.ts');
 	const sessionNavigation = join(sessionContribution, 'browser/sessionNavigation.ts');
 	const closedItemHistory = join(sessionContribution, 'browser/closedItemHistory.ts');
 	const appToolsContract = join(sessionsServicesRoot, 'appTools/browser/appTools.ts');
 	const taskModels = join(contributionRoot, 'tasks/common/tasks.ts');
 	const sessionGroups = join(sessionContribution, 'browser/sessionGroupsService.ts');
 	const sessionsListModel = join(sessionContribution, 'browser/sessionsListModelService.ts');
+	const registration = join(sessionsServicesRoot, 'sessions/browser/sessionsServices.registration.ts');
+	const registrationModules = new Set([
+		sessionGroups, sessionsListModel,
+		join(sessionContribution, 'browser/sessionHostService.ts'),
+		join(sessionContribution, 'browser/sessionsCoreServices.registration.ts'),
+		join(sessionContribution, 'browser/chatView/chatHistoryModel.ts'),
+		join(contributionRoot, 'chat/browser/agentSessions/agentSessionsService.ts'),
+	]);
 	const violations = productionTypeScriptFiles(sessionsServicesRoot).flatMap(file => localImportEdges(file)
 		.filter(({ target, typeOnly }) => target.startsWith(contributionRoot)
 			&& !publicSessionModules.has(target)
-			&& !(file === sessionsViewService && (target === sessionNavigation || target === closedItemHistory))
+			&& !(file === registration && registrationModules.has(target))
 			// App Tools shares data types without loading either contribution.
 			&& !(file === appToolsContract && typeOnly && (target === taskModels || target === sessionGroups || target === sessionsListModel)))
 		.map(({ target }) => `${sourceName(file)} -> ${sourceName(target)}`));
 	const editorRegistration = join(sessionContribution, 'browser/editorWindow/editorWindowSessions.contribution.ts');
 	assert.ok(localImports(join(sourceRoot, 'workbench/workbench.common.main.ts')).includes(editorRegistration));
 	assert.ok(localImports(sessionsViewService).includes(sessionNavigation));
+	assert.ok(localImports(sessionsViewService).includes(closedItemHistory));
 	assert.equal(existsSync(join(sourceRoot, 'workbench/services/sessions/common/session.ts')), true);
 	assert.equal(existsSync(join(sessionsServicesRoot, 'sessions/common/session.ts')), false);
-	for (const entry of ['common/sessionsManagement.ts', 'browser/sessionsManagementService.ts', 'browser/sessionsProvidersService.ts', 'browser/sessionsRecentWorkspacesService.ts']) {
+	for (const entry of ['browser/sessionsService.ts', 'common/sessionsManagement.ts', 'browser/sessionsManagementService.ts', 'browser/sessionsProvidersService.ts', 'browser/sessionsRecentWorkspacesService.ts']) {
 		assert.equal(existsSync(join(sessionContribution, entry)), true, entry);
 		assert.equal(existsSync(join(sessionsServicesRoot, 'sessions', entry)), false, entry);
 	}

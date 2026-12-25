@@ -30,7 +30,7 @@ import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } fr
 import { localize } from '../../../../../nls.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { ResolvedChatContext } from '../../../../services/chat/common/chatContextService.js';
-import type { SessionHistoryBindingDiagnostic } from '../../../../services/sessions/browser/sessionOpenTelemetryService.js';
+import type { SessionHistoryBindingDiagnostic } from '../sessionOpenTelemetryService.js';
 import {
 	chatExecutionWorkspace, findAgentNode, getChatSessionArtifacts, type ChatCreationKind,
 	type IActiveSessionThread, type ISession, type ISessionWorkspace, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId,

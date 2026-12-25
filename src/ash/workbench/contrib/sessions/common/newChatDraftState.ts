@@ -5,9 +5,28 @@ import { StorageScope, StorageTarget, type IStorageService } from '../../../../p
 import { isChatCreationKind, type ChatCreationKind, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
 import type { IChatComposerDraft } from '../../../services/chat/common/chatContextService.js';
 import { isTaskSlashCommandName, type TaskSlashCommandName } from '../../../services/chat/common/chatService.js';
-import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from './chatInputStatePersistence.js';
 
 type ChatDraft = NonNullable<IOpenAgentsWindowOptions['draft']>;
+
+type InputAttachments = ChatDraft['contexts'];
+
+/** Attachment snapshots have their own storage lifetime, independent of edits to text. */
+export function serializeUntitledInputState(value: ChatDraft | undefined): string {
+	return JSON.stringify(value ? { text: value.text, contexts: [] } : null);
+}
+
+/** The owning draft store validates the complete state after joining its attachment payload. */
+export function deserializeUntitledInputState(value: string): ChatDraft | undefined {
+	return JSON.parse(value) ?? undefined;
+}
+
+export function serializeUntitledInputAttachments(attachments: InputAttachments): string {
+	return JSON.stringify(attachments);
+}
+
+export function deserializeUntitledInputAttachments(value: string): InputAttachments {
+	return JSON.parse(value);
+}
 
 interface StoredInput {
 	readonly state: string;

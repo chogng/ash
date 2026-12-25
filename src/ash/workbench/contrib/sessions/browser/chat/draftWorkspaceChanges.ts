@@ -12,7 +12,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { ISessionChangesService } from '../../../../services/sessions/common/sessionChangesService.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import type { ISessionComposerState } from '../../../../services/sessions/common/session.js';
-import { getDraftChangesTarget } from '../../../sessionChanges/browser/gitComparisonEditorInput.js';
+import { getDraftChangesTarget } from '../../common/changes.js';
 
 /** The environment card presents the uncommitted files in this draft's selected checkout. */
 export class DraftWorkspaceChanges extends Disposable {

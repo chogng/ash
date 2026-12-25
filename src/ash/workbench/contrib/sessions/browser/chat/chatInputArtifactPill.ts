@@ -12,7 +12,7 @@ import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.j
 import type { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
 import { chatCreationKinds, type ChatCreationKind } from '../../../../services/sessions/common/session.js';
 import { creationIcons, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
-import { canChangeChatContext } from './chatInputState.js';
+import { canChangeChatContext } from '../../../chat/browser/widget/input/chatInput.js';
 import './media/chatInputArtifactPill.css';
 
 export interface ChatCreationModel {
@@ -27,10 +27,6 @@ export function getChatCreationHelp(): string {
 
 const removeId = 'sessions.chat.removeCreationType';
 const creationVisible = new RawContextKey<boolean>('chatDraftCreationVisible', false);
-MenusRegistry.appendMenuItem(MenuId.ChatInput, {
-	command: { id: removeId, title: localize2('sessions.artifacts.creationType', 'Artifact type') },
-	when: creationVisible.isEqualTo(true), group: 'navigation', order: 3,
-});
 
 class CreationActionItem extends ButtonActionViewItem {
 	constructor(private readonly kind: ChatCreationKind, run: () => void) {
@@ -132,4 +128,11 @@ function getChatCreationPlaceholder(kind: ChatCreationKind): string {
 		case 'data': return localize('sessions.artifacts.promptData', 'What do you want to learn from your data?');
 		case 'motion': return localize('sessions.artifacts.promptMotion', 'What would you like to animate?');
 	}
+}
+
+export function registerChatCreationMenu(): void {
+	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+		command: { id: removeId, title: localize2('sessions.artifacts.creationType', 'Artifact type') },
+		when: creationVisible.isEqualTo(true), group: 'navigation', order: 3,
+	});
 }

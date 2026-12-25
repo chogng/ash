@@ -151,3 +151,12 @@ export function sendThreadRequest(management: ISessionsManagementService, sessio
 	if (!target) throw canceled();
 	return management.sendRequest(target.session, target.chat, options);
 }
+
+/** The thread creation reply may arrive before the provider lists the new branch. */
+export async function sendSideChatRequest(
+	sessions: ISessionsManagementService, { sessionId, threadId, ...request }: StartTurnOptions, checkCurrent: () => void,
+): Promise<void> {
+	await sessions.prepareThread(sessionId, threadId);
+	checkCurrent();
+	await sendThreadRequest(sessions, sessionId, threadId, { ...request, isNewSession: false });
+}

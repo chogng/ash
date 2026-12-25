@@ -7,7 +7,7 @@ import { InstantiationService } from '../../../platform/instantiation/common/ins
 import type { TurnChangesReadResult } from '../../../../../.build/protocol/typescript/index.js';
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
-import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
+import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '../../../workbench/contrib/sessions/browser/turnMultiDiffSource.js';
 import { AnimatedCounterWidget } from '../../../workbench/browser/animatedCounterWidget.js';
 import { observableValue } from '../../../base/common/observable.js';
 

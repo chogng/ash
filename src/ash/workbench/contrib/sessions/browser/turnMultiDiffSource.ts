@@ -8,7 +8,7 @@ import { canPreviewTurnChange, type IChatService } from '../../../services/chat/
 import type { TurnChangeFile, TurnChangeFileContents, TurnChangeSetSummary, TurnCommitPreview } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { type IActiveSessionThread, type ISessionFileChange, createSessionFileChange } from '../../../services/sessions/common/session.js';
-import { getTurnChangesSummary } from '../../sessions/common/changes.js';
+import { getTurnChangesSummary } from '../common/changes.js';
 
 export type TurnMultiDiffScope = 'currentTurn' | 'throughCurrentTurn' | 'previousTurn';
 

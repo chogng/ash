@@ -92,10 +92,9 @@ import { ISessionsPartService } from '../../../workbench/services/sessions/brows
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { ISessionsConversationService } from '../../../workbench/services/sessions/common/sessionsConversation.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionsService, SessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
-import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';
@@ -104,7 +103,6 @@ import { ChatTipService, IChatTipService } from '../../../workbench/contrib/chat
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import type { ISessionsPartContentHost } from '../../../workbench/browser/parts/sessions/sessionsPartContent.js';
 import type { SessionsGridContentOptions } from '../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
 import { ChatConfiguration } from '../../../workbench/contrib/chat/common/constants.js';
@@ -135,13 +133,15 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 Object.defineProperty(browserEnvironment.window, 'ResizeObserver', { configurable: true, value: globalThis.ResizeObserver });
+const { SessionsPartContentRegistry } = await import('../../../workbench/browser/parts/sessions/sessionsPartContent.js');
+await import('../../browser/parts/sessionsPartContent.registration.js');
 const { SessionsPart } = await import('../../../workbench/browser/parts/sessions/sessionsPart.js');
 const { SessionsGridContent } = await import('../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js');
 const { registerTitleService } = await import('../../browser/titleService.js');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
 await import('../../../workbench/contrib/chatWindow/browser/chatWindow.contribution.js');
-await import('../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js');
+await import('../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js');
 const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
 const { NativeChatPaneFactory } = await import('../../contrib/chat/browser/nativeChatPaneFactory.js');
 const { INativeChatModelPreferencesService, NativeChatModelPreferencesService } = await import('../../contrib/chat/browser/nativeChatModelPreferencesService.js');
@@ -179,6 +179,16 @@ test('custom views use the initial chat content width unless explicitly sized or
 			assert.equal(host.querySelector<HTMLElement>(selector)!.style.maxWidth, expected);
 		}
 	}
+});
+
+test('Sessions part content registrations reject duplicate kinds and release only their own kind', () => {
+	const id = 'test.sessions.grid';
+	using registration = SessionsPartContentRegistry.register({ id, ctor: SessionsGridContent });
+	assert.equal(SessionsPartContentRegistry.get(id), SessionsGridContent);
+	assert.throws(() => SessionsPartContentRegistry.register({ id, ctor: SessionsGridContent }), /already registered/);
+	registration.dispose();
+	assert.equal(SessionsPartContentRegistry.get(id), undefined);
+	assert.equal(SessionsPartContentRegistry.get(SessionsGridContent.ID), SessionsGridContent);
 });
 
 test('SessionsPart hosts and disposes retained Chat and Code content', async () => {
@@ -566,7 +576,8 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	using part = paneServices.createInstance(
 		SessionsPart<InstanceType<typeof SessionsGridContent>>,
 		dom.window.document.body,
-		(host: ISessionsPartContentHost) => paneServices.createInstance(SessionsGridContent, host, contentOptions),
+		SessionsGridContent.ID,
+		contentOptions,
 	);
 	const { content } = part;
 	paneServices.registerInstance(ISessionsConversationService, content);

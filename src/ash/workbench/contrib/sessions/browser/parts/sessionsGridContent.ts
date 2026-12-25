@@ -66,6 +66,7 @@ const sessionInfoVisible = new RawContextKey<boolean>('sessions.infoVisible', fa
 
 /** Hosts the shared session grid and its visible SessionViews. */
 export class SessionsGridContent extends Disposable implements ISessionsPartContent, ISessionsPartService, ISessionsConversationService {
+	static readonly ID = 'workbench.sessions.grid';
 	private readonly content: HTMLElement;
 	private readonly chatViews = this._register(new DisposableMap<string, SessionView<string, ISessionPane>>());
 	private readonly renderedSource = observableValue<ISessionGridPane | undefined>(this, undefined);

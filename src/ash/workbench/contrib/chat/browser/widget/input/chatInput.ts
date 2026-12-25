@@ -134,3 +134,7 @@ export interface ChatInputDelegate {
 	openModelSettings(category?: 'models' | 'dictation'): Promise<void>;
 	resolveInteraction(response: AgentInteractionDecision, expectedRequestId?: string): Promise<void>;
 }
+
+export function canChangeChatContext(state: ChatInputState): boolean {
+	return !state.aiDisabled && state.phase !== 'submitting';
+}

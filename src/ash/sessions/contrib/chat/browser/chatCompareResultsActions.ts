@@ -11,7 +11,7 @@ import { getCompletedChatResponseSource } from '../../../../workbench/contrib/ch
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { readChatRequestVersions, type ChatRequestVersionPair } from '../../../../workbench/contrib/sessions/browser/chat/chatRequestVersions.js';
-import { createTurnResultComparisonInput } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
+import { createTurnResultComparisonInput } from '../../../../workbench/contrib/sessions/browser/turnMultiDiffSource.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 

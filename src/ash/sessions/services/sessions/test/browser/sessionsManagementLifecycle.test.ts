@@ -1,4 +1,4 @@
-import { sendSideChatRequest } from '../../../../../workbench/contrib/sessions/browser/chat/sideChatOrchestration.js';
+import { sendSideChatRequest } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionHostService } from '../../../../../workbench/contrib/sessions/browser/sessionHostService.js';
 import { SessionEditorHost } from '../../../../../workbench/services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from '../../../../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
@@ -13,7 +13,7 @@ import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { SessionsService } from '../../browser/sessionsService.js';
+import { SessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { CustomViewService } from '../../../customView/browser/customViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
