@@ -1,17 +1,17 @@
 use super::CatalogEntry;
 use super::ReasoningLevel;
-use std::io::BufRead;
-use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 use std::process::Stdio;
-use std::sync::mpsc;
 use std::time::Duration;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
+use tokio::process::Command;
 
 // Codex checks its cache identity against the current login before returning model/list.
 // Reading that API avoids treating a previous account's models_cache.json as current.
-pub(super) fn local_models(cache_path: &Path) -> Option<Vec<CatalogEntry>> {
+pub(super) async fn local_models(cache_path: &Path) -> Option<Vec<CatalogEntry>> {
     if !cache_path.is_file() {
         return None;
     }
@@ -23,52 +23,48 @@ pub(super) fn local_models(cache_path: &Path) -> Option<Vec<CatalogEntry>> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .kill_on_drop(true)
         .spawn()
         .ok()?;
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
-    let (sender, receiver) = mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        for line in std::io::BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-        {
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
-                continue;
-            };
-            if value.get("id") == Some(&serde_json::json!(2)) {
-                let models: Option<Vec<CatalogEntry>> = value
-                    .get("result")
-                    .and_then(|result| result.get("data"))
-                    .and_then(|data| serde_json::from_value::<Vec<CodexModel>>(data.clone()).ok())
-                    .map(|models| {
-                        models
-                            .into_iter()
-                            .map(CodexModel::into_catalog_entry)
-                            .collect()
-                    });
-                let _ = sender.send(models);
-                return;
-            }
-        }
-        let _ = sender.send(None);
-    });
     let requests = concat!(
         "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"ash-catalog-import\",\"version\":\"1\"},\"capabilities\":{}}}\n",
         "{\"method\":\"initialized\",\"params\":{}}\n",
         "{\"id\":2,\"method\":\"model/list\",\"params\":{}}\n"
     );
-    let models = if stdin.write_all(requests.as_bytes()).is_ok() && stdin.flush().is_ok() {
-        receiver
-            .recv_timeout(Duration::from_secs(10))
-            .ok()
-            .flatten()
-    } else {
-        None
-    };
-    let _ = child.kill();
-    let _ = child.wait();
+    let models = tokio::time::timeout(Duration::from_secs(10), async {
+        stdin.write_all(requests.as_bytes()).await.ok()?;
+        stdin.flush().await.ok()?;
+        read_models(BufReader::new(stdout)).await
+    })
+    .await
+    .ok()
+    .flatten();
+    let _ = child.kill().await;
     models.filter(|models| !models.is_empty())
+}
+
+async fn read_models(reader: impl tokio::io::AsyncBufRead + Unpin) -> Option<Vec<CatalogEntry>> {
+    let mut lines = reader.lines();
+    while let Some(line) = lines.next_line().await.ok()? {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        if value.get("id") == Some(&serde_json::json!(2)) {
+            let models = serde_json::from_value::<Vec<CodexModel>>(
+                value.get("result")?.get("data")?.clone(),
+            )
+            .ok()?;
+            return Some(
+                models
+                    .into_iter()
+                    .map(CodexModel::into_catalog_entry)
+                    .collect(),
+            );
+        }
+    }
+    None
 }
 
 fn codex_binary() -> PathBuf {

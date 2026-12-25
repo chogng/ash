@@ -29,8 +29,8 @@ fn runtime_intents_publish_process_local_changes() {
     );
 }
 
-#[test]
-fn disconnect_wait_observes_installed_catalog_even_after_intent_changes() {
+#[tokio::test]
+async fn disconnect_wait_observes_installed_catalog_even_after_intent_changes() {
     use crate::McpRuntimeStatusSnapshot;
     use crate::McpServerRuntimeState;
     use crate::McpServerRuntimeStatus;
@@ -61,12 +61,17 @@ fn disconnect_wait_observes_installed_catalog_even_after_intent_changes() {
         control.status(&config).servers[0].state,
         McpServerRuntimeState::Stale
     );
-    assert!(!control.wait_for_disconnect(&server, Duration::ZERO));
-    std::thread::scope(|scope| {
-        let waiter = scope.spawn(|| control.wait_for_disconnect(&server, Duration::from_secs(5)));
-        control.publish_status(McpRuntimeStatusSnapshot::empty(3));
-        assert!(waiter.join().unwrap());
-    });
+    assert!(!control.wait_for_disconnect(&server, Duration::ZERO).await);
+    let wait = control.wait_for_disconnect(&server, Duration::from_secs(5));
+    tokio::pin!(wait);
+    tokio::select! {
+        biased;
+        _ = &mut wait => panic!("the stale catalog is still installed"),
+        _ = tokio::task::yield_now() => {}
+    }
+    control.publish_status(McpRuntimeStatusSnapshot::empty(3));
+    assert!(wait.await);
+    assert!(control.wait_for_disconnect(&server, Duration::ZERO).await);
     let snapshot = control.status(&config);
     assert_eq!(snapshot.catalog_generation, 3);
     assert_eq!(

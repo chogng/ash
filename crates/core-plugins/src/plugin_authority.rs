@@ -749,10 +749,7 @@ impl PluginActivationAuthority {
             .iter()
             .any(|key| state.in_flight.get(key).copied().unwrap_or(0) != 0)
         {
-            state = self
-                .inner
-                .drained
-                .wait(state)
+            state = ash_async_utils::runtime::blocking(|| self.inner.drained.wait(state))
                 .map_err(|_| authority_unavailable("Plugin invocation drain is unavailable"))?;
         }
         Ok(())

@@ -399,6 +399,15 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         self
     }
 
+    async fn config_snapshot(
+        &self,
+    ) -> Result<Option<ash_config::ResolvedConfigSnapshot>, ash_config::ConfigError> {
+        match self.config.as_ref() {
+            Some(config) => config.read_snapshot_async().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
     pub(super) fn default_approval_mode(&self) -> Result<ash_protocol::ApprovalMode, RpcError> {
         self.config
             .as_ref()
@@ -491,10 +500,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .agent_runtime()
             .inspect_context(core_api::ContextInspectionRequest {
                 context_policy: self
-                    .config
-                    .as_ref()
-                    .map(|config| config.read_snapshot())
-                    .transpose()
+                    .config_snapshot()
+                    .await
                     .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                     .map(|snapshot| snapshot.values.context)
                     .unwrap_or_default(),
@@ -1288,14 +1295,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         .validate()
                         .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
                     if let Some(model) = &config.model {
-                        let saved = self
-                            .config
-                            .as_ref()
-                            .map(|store| store.read_snapshot())
-                            .transpose()
-                            .map_err(|_| {
-                                RpcError::new(-32603, AppServerErrorName::InternalError)
-                            })?;
+                        let saved = self.config_snapshot().await.map_err(|_| {
+                            RpcError::new(-32603, AppServerErrorName::InternalError)
+                        })?;
                         if !self
                             .model_catalog
                             .list()
@@ -2684,10 +2686,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let prompt = ash_prompts::review_target_prompt(&target)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
         let selection = self
-            .config
-            .as_ref()
-            .map(|config| config.read_snapshot())
-            .transpose()
+            .config_snapshot()
+            .await
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
             .and_then(|snapshot| snapshot.values.code_review_model);
         let (model, effort) = selection.map_or((TurnModelSelection::Current, None), |selection| {
@@ -2843,7 +2843,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             TurnToolModeSelection::ConfiguredDefault => match self.config.as_ref() {
                 Some(config) => {
                     config
-                        .read_snapshot()
+                        .read_snapshot_async()
+                        .await
                         .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                         .values
                         .tool_mode
@@ -2932,7 +2933,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             && let Some(config) = &self.config
             && !features::Feature::CodeMode.enabled(
                 &config
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                     .values
                     .features,
@@ -3013,10 +3015,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .with_task_instructions(&task_command_templates::instructions(mode))
             .with_model_guidance(guidance);
         let advisor_default = self
-            .config
-            .as_ref()
-            .map(|config| config.read_snapshot())
-            .transpose()
+            .config_snapshot()
+            .await
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
             .and_then(|snapshot| snapshot.values.advisor);
         let advisor = if advisor_default
@@ -3051,10 +3051,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let document_mode = crate::client_host::TextDocumentMode::Client;
         let request = core_api::SubmitTurnRequest {
             context_policy: self
-                .config
-                .as_ref()
-                .map(|config| config.read_snapshot())
-                .transpose()
+                .config_snapshot()
+                .await
                 .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                 .map(|snapshot| snapshot.values.context)
                 .unwrap_or_default(),

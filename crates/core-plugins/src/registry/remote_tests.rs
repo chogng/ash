@@ -399,3 +399,30 @@ fn signed_registry_verifies_archives_before_install_and_update() {
             .is_file()
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn registry_uses_the_host_runtime_without_blocking_its_only_worker() {
+    let host = tokio::runtime::Handle::current().id();
+    tokio::spawn(async move {
+        super::run_remote(async {
+            assert_eq!(tokio::runtime::Handle::current().id(), host);
+            tokio::time::timeout(Duration::from_secs(2), tokio::spawn(async {}))
+                .await
+                .unwrap()
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn registry_does_not_nest_a_runtime_in_a_single_threaded_caller() {
+    super::run_remote(async {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        Ok(())
+    })
+    .unwrap();
+}

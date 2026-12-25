@@ -15,7 +15,6 @@ use model_provider_info::ModelProviderConfig;
 use model_provider_info::ProviderConfigRegistry;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::Duration;
 
 use crate::ProviderCredentialService;
 
@@ -65,14 +64,10 @@ async fn catalog_diagnostics_retain_response_evidence_after_error_mapping() {
         .await
         .unwrap()
         .unwrap();
-    let result = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(
-            runtime
-                .models_manager()
-                .refresh(binding.scope().clone(), binding.source()),
-        );
+    let result = runtime
+        .models_manager()
+        .refresh(binding.scope().clone(), binding.source())
+        .await;
     assert!(matches!(
         result,
         Err(ash_models_manager::ModelsManagerError::Source { .. })
@@ -132,14 +127,10 @@ async fn cancelled_catalog_operation_retains_its_sanitized_failure() {
         .await
         .unwrap()
         .unwrap();
-    let result = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(
-            runtime
-                .models_manager()
-                .refresh(binding.scope().clone(), binding.source()),
-        );
+    let result = runtime
+        .models_manager()
+        .refresh(binding.scope().clone(), binding.source())
+        .await;
     assert!(result.is_err());
     let records = diagnostics.0.lock().unwrap();
     assert_eq!(records.len(), 1);
@@ -183,16 +174,10 @@ async fn dropping_catalog_future_records_abandonment_once() {
         .unwrap()
         .unwrap();
     let manager = provider.models_manager();
-    let executor = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
-    let entered = executor.enter();
     let mut future = Box::pin(manager.refresh(binding.scope().clone(), binding.source()));
     let mut context = std::task::Context::from_waker(std::task::Waker::noop());
     assert!(future.as_mut().poll(&mut context).is_pending());
     drop(future);
-    drop(entered);
-    executor.shutdown_timeout(Duration::from_secs(2));
     let reports = diagnostics.0.lock().unwrap();
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].attempts, 1);
@@ -246,14 +231,14 @@ async fn ollama_catalog_uses_shared_client_and_adds_installed_models() {
     let config = ModelProviderConfig::new(ProviderId::new("ollama").unwrap());
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
 
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(runtime.models_manager().read(
+    runtime
+        .models_manager()
+        .read(
             binding.scope().clone(),
             CatalogReadPolicy::RequireFresh,
             CatalogReadSource::dynamic(binding.source()),
-        ))
+        )
+        .await
         .unwrap();
 
     let models = runtime
@@ -369,10 +354,9 @@ async fn api_and_coding_plan_connections_have_separate_credentials() {
         .unwrap();
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager();
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     assert!(
         manager
@@ -439,12 +423,10 @@ async fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
         .await
         .unwrap()
         .unwrap();
-    let executor = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     let manager = runtime.models_manager();
-    let first = executor
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    let first = manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     assert_eq!(
         first
@@ -454,8 +436,9 @@ async fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
             .count(),
         1
     );
-    let empty = executor
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    let empty = manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     assert!(
         empty
@@ -464,12 +447,14 @@ async fn openai_catalog_handles_empty_lists_invalid_payloads_and_http_errors() {
             .all(|entry| entry.availability() != ash_protocol::ModelAvailability::Available)
     );
     assert!(
-        executor
-            .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+        manager
+            .refresh(binding.scope().clone(), binding.source())
+            .await
             .is_err()
     );
-    let error = executor
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    let error = manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap_err()
         .to_string();
     assert!(error.contains("401"));
@@ -536,10 +521,9 @@ async fn custom_catalog_fetches_models_with_its_own_key_and_invalidates_scope() 
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     assert!(client.requests.lock().unwrap().is_empty());
     let manager = runtime.models_manager().with_registry(registry);
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     let entries = manager
         .list(&[binding.scope().clone()], &CatalogQuery::all())
@@ -623,9 +607,6 @@ async fn model_discovery_classifies_http_failures_without_exposing_response_bodi
             })
         }
     }
-    let executor = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     for (status, expected) in [
         (401, CatalogSourceErrorKind::Authentication),
         (403, CatalogSourceErrorKind::Permission),
@@ -646,12 +627,10 @@ async fn model_discovery_classifies_http_failures_without_exposing_response_bodi
                 .await
                 .unwrap()
                 .unwrap();
-            let error = executor
-                .block_on(
-                    runtime
-                        .models_manager()
-                        .refresh(binding.scope().clone(), binding.source()),
-                )
+            let error = runtime
+                .models_manager()
+                .refresh(binding.scope().clone(), binding.source())
+                .await
                 .unwrap_err();
             assert!(!error.to_string().contains("secret-response"));
             let ash_models_manager::ModelsManagerError::Source { error, .. } = error else {
@@ -682,9 +661,6 @@ async fn model_discovery_classifies_client_failures_without_exposing_details() {
             })
         }
     }
-    let executor = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     for (error, expected) in [
         (
             ClientError::Transport("secret".into()),
@@ -715,12 +691,10 @@ async fn model_discovery_classifies_client_failures_without_exposing_details() {
             .await
             .unwrap()
             .unwrap();
-        let error = executor
-            .block_on(
-                runtime
-                    .models_manager()
-                    .refresh(binding.scope().clone(), binding.source()),
-            )
+        let error = runtime
+            .models_manager()
+            .refresh(binding.scope().clone(), binding.source())
+            .await
             .unwrap_err();
         assert!(!error.to_string().contains("secret"));
         let ash_models_manager::ModelsManagerError::Source { error, .. } = error else {
@@ -787,9 +761,9 @@ async fn anthropic_catalog_reads_all_pages_and_retains_the_last_complete_observa
     config.base_url = Some("https://example.test".into());
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager();
-    let executor = tokio::runtime::Runtime::new().unwrap();
-    executor
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     let catalog = manager
         .list_discovered(&[binding.scope().clone()], &CatalogQuery::all())
@@ -806,8 +780,9 @@ async fn anthropic_catalog_reads_all_pages_and_retains_the_last_complete_observa
         "First model"
     );
     assert!(
-        executor
-            .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+        manager
+            .refresh(binding.scope().clone(), binding.source())
+            .await
             .is_err()
     );
     assert_eq!(
@@ -860,10 +835,10 @@ async fn openai_catalog_consumes_and_withdraws_connection_scoped_shutdown_dates(
     let config = ModelProviderConfig::new(ProviderId::new("openai").unwrap());
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager();
-    let executor = tokio::runtime::Runtime::new().unwrap();
     for expected in [Some("2027-01-31"), Some("2027-01-31"), None] {
-        executor
-            .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+        manager
+            .refresh(binding.scope().clone(), binding.source())
+            .await
             .unwrap();
         let catalog = manager
             .list_discovered(&[binding.scope().clone()], &CatalogQuery::all())
@@ -882,8 +857,9 @@ async fn openai_catalog_consumes_and_withdraws_connection_scoped_shutdown_dates(
         );
     }
     assert!(
-        executor
-            .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+        manager
+            .refresh(binding.scope().clone(), binding.source())
+            .await
             .is_err()
     );
 }

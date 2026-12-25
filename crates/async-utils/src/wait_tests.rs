@@ -118,3 +118,38 @@ async fn timer_wakes_at_deadline() {
     );
     assert!(start.elapsed() >= duration);
 }
+
+#[cfg(feature = "runtime")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn synchronous_adapter_leaves_the_only_worker_available() {
+    let received = tokio::spawn(async {
+        let (send, receive) = std::sync::mpsc::channel();
+        tokio::spawn(async move {
+            let _ = send.send(());
+        });
+        crate::block_on(async { receive.recv_timeout(Duration::from_secs(2)) })
+    })
+    .await
+    .unwrap();
+    received.expect("the sibling task must run while the adapter is blocked");
+}
+
+#[cfg(feature = "runtime")]
+#[tokio::test]
+async fn adapter_io_uses_its_own_driver_inside_a_current_thread_host() {
+    let adapter = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let host = tokio::runtime::Handle::current().id();
+    let driver = crate::runtime::wait_for_io(&adapter, async {
+        tokio::spawn(async { tokio::runtime::Handle::current().id() })
+            .await
+            .unwrap()
+    });
+    let expected = adapter.handle().id();
+    adapter.shutdown_background();
+    assert_eq!(driver, expected);
+    assert_ne!(driver, host);
+    assert_eq!(tokio::runtime::Handle::current().id(), host);
+}

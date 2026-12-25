@@ -624,16 +624,23 @@ fn managed_siblings_receive_only_their_own_changes_after_a_peer_drops() {
     #[cfg(target_os = "macos")]
     let baseline = |watch: &mut ActiveWatch, name: &str| {
         runtime.block_on(async {
-            let event = tokio::time::timeout(Duration::from_secs(5), watch.receiver.recv())
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                event,
-                FileWatcherEvent::RescanRequired {
-                    watched_paths: vec![base.join(name)]
+            let root = base.join(name);
+            // A queued path update from the previous scan can precede the new baseline.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match watch.receiver.recv().await.unwrap() {
+                        FileWatcherEvent::PathsChanged { paths } => {
+                            assert!(paths.iter().all(|path| path.starts_with(&root)));
+                        }
+                        FileWatcherEvent::RescanRequired { watched_paths } => {
+                            assert_eq!(watched_paths, vec![root]);
+                            break;
+                        }
+                    }
                 }
-            );
+            })
+            .await
+            .unwrap();
         });
     };
     let mut a = watch("a");

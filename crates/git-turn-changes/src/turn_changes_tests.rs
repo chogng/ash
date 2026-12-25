@@ -853,3 +853,32 @@ async fn checkpoint_summary_nets_renames_reversals_and_isolates_repository_paths
     let aba = crate::CheckpointComparisonSet::new(6, vec![comparison("a", &before)]);
     assert_ne!(reversed.revision, aba.revision());
 }
+
+#[tokio::test]
+async fn watcher_rechecks_writes_started_during_git_refresh() {
+    use crate::TurnChangeStore;
+    let tracker = crate::WriteLifecycleTracker::default();
+    let store = MemoryStore::default();
+    let mut snapshot = open_change_set();
+    snapshot.files.push(file());
+    store.insert(&snapshot).await.unwrap();
+    let check = |record| crate::watcher::has_unexplained_write(record, &store, &tracker);
+    let observed = std::slice::from_ref(&snapshot);
+    assert!(check(observed).await);
+    tracker
+        .begin(&snapshot.thread_id, &snapshot.turn_id)
+        .await
+        .unwrap();
+    assert!(!check(observed).await);
+    let mut current = snapshot.clone();
+    current.record_tool_scope([], [file().path], false).unwrap();
+    store
+        .compare_and_swap(snapshot.revision, &current)
+        .await
+        .unwrap();
+    tracker.end(&snapshot.thread_id, &snapshot.turn_id);
+    assert!(!check(observed).await);
+    let mut external = snapshot.clone();
+    external.files[0].previous_path = Some("unowned.rs".into());
+    assert!(crate::watcher::has_unexplained_write(&[external], &store, &tracker).await);
+}

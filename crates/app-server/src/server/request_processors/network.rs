@@ -174,7 +174,7 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
         Ok(targets)
     }
 
-    pub(super) fn network_http_configure(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn network_http_configure(&self, value: &Value) -> Result<Value, RpcError> {
         let params: NetworkHttpConfigureParams = decode(value)?;
         let diagnostics = self.network_diagnostics.as_ref().ok_or_else(unavailable)?;
         let mode = match params.http_mode {
@@ -182,13 +182,18 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             HttpCompatibilityModeDto::Http1 => ash_config::HttpCompatibilityMode::Http1,
         };
         let store = self.config.as_ref().ok_or_else(unavailable)?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::SetHttpCompatibilityMode { mode },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::SetHttpCompatibilityMode { mode },
+            })
+            .await?;
         // Read the authority after persistence: an idempotent replay must not reapply an older mode.
-        let current = store.read_snapshot().map_err(|_| unavailable())?;
+        let current = store
+            .read_snapshot_async()
+            .await
+            .map_err(|_| unavailable())?;
         diagnostics.network.set_http_compatibility_mode(
             http_transport_mode(current.values.network.http_mode),
             current.revision.get(),
@@ -201,7 +206,8 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             .config
             .as_ref()
             .ok_or_else(unavailable)?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| unavailable())?;
         result(&NetworkReadResult {
             revision: config.revision.get(),
@@ -224,7 +230,8 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             .config
             .as_ref()
             .ok_or_else(unavailable)?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| unavailable())?;
         let targets = self.network_targets(&config).await?;
         let mut checks = Vec::new();

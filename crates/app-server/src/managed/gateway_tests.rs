@@ -1573,12 +1573,9 @@ async fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentM
 
     // A scripted provider selects real tools; the client below supplies only the
     // editor callbacks. There is no observer connection or direct tool invocation.
-    let model_runtime = tokio::runtime::Runtime::new().unwrap();
-    let listener = model_runtime
-        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = listener.local_addr().unwrap();
-    let model = model_runtime.spawn(async move {
+    let model = tokio::spawn(async move {
         for (index, (name, arguments)) in [
             ("read_file", json!({"path":"file.txt","offset":null,"limit":null})),
             ("apply_patch", json!({"patch":"*** Begin Patch\n*** Update File: file.txt\n@@\n-baseline\n+patched\n*** End Patch\n"})),
@@ -1819,12 +1816,10 @@ async fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentM
     }
     drop(client);
     served.await.unwrap();
-    model_runtime.block_on(async {
-        tokio::time::timeout(Duration::from_secs(5), model)
-            .await
-            .unwrap()
-            .unwrap();
-    });
+    tokio::time::timeout(Duration::from_secs(5), model)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         read_errors.is_empty(),
         "document read callbacks reached the wrong runtime: {read_errors:?}"

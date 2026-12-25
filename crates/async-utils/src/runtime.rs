@@ -20,6 +20,17 @@ pub fn blocking<T>(operation: impl FnOnce() -> T) -> T {
     }
 }
 
+/// Polls a synchronous adapter's I/O with its dedicated multithreaded runtime.
+/// Enter the adapter only after releasing the calling host worker. The adapter's
+/// own workers drive timers and I/O without nesting Tokio executors.
+#[cfg(feature = "wait")]
+pub fn wait_for_io<F: Future>(runtime: &tokio::runtime::Runtime, operation: F) -> F::Output {
+    blocking(|| {
+        let _guard = runtime.enter();
+        async_io::block_on(operation)
+    })
+}
+
 /// Services explicitly await shutdown. Dropping the owner only signals cancellation.
 #[derive(Debug)]
 pub struct Worker {

@@ -27,7 +27,7 @@ impl AppServer {
                 else {
                     return;
                 };
-                let Ok(snapshot) = config.read_snapshot() else {
+                let Ok(snapshot) = config.read_snapshot_async().await else {
                     return;
                 };
                 let Some(selected) = LightweightTask::ThreadTitle

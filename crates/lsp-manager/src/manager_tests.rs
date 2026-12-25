@@ -880,8 +880,8 @@ async fn retiring_and_readding_a_name_rejects_old_launches_without_losing_the_ne
     supervisor.disable().await;
 }
 
-#[test]
-fn user_stop_cancels_backoff_and_explicit_restart_reuses_the_definition() {
+#[tokio::test]
+async fn user_stop_cancels_backoff_and_explicit_restart_reuses_the_definition() {
     let workspace = tempfile::tempdir().unwrap();
     let definition = LanguageServerDefinition::new(
         "missing-rust",
@@ -914,6 +914,7 @@ fn user_stop_cancels_backoff_and_explicit_restart_reuses_the_definition() {
     let name = LanguageServerName::new("missing-rust").unwrap();
     service
         .control_servers(LanguageServerControl::Stop, vec![name.clone()])
+        .await
         .unwrap();
     sink.wait_for(|event| {
         matches!(
@@ -942,6 +943,7 @@ fn user_stop_cancels_backoff_and_explicit_restart_reuses_the_definition() {
     assert_eq!(starts(), 1, "the cancelled retry never launches");
     service
         .control_servers(LanguageServerControl::Restart, vec![name.clone()])
+        .await
         .unwrap();
     assert_eq!(
         starts(),
@@ -950,6 +952,7 @@ fn user_stop_cancels_backoff_and_explicit_restart_reuses_the_definition() {
     );
     service
         .control_servers(LanguageServerControl::Stop, vec![name])
+        .await
         .unwrap();
     service.shutdown().unwrap();
 }

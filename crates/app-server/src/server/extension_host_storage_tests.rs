@@ -28,7 +28,7 @@ impl ActivationAuthority for Source {
 struct Lease;
 impl ActivationLease for Lease {}
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ordinary_state_is_shared_by_real_hosts_recovers_and_rejects_retired_instances() {
     let directory = tempfile::tempdir().unwrap();
     let (launcher, mut deployment) = install_node_fixture(directory.path());

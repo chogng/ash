@@ -711,20 +711,21 @@ impl LspManager {
 
     /// Acknowledges after named processes have stopped. Restart retains document snapshots
     /// and starts new instances; their normal lifecycle events report initialization.
-    pub fn control_servers(
+    pub async fn control_servers(
         &self,
         action: LanguageServerControl,
         names: Vec<LanguageServerName>,
     ) -> Result<(), LspManagerError> {
-        let (completion, response) = std_mpsc::sync_channel(1);
+        let (completion, response) = tokio::sync::oneshot::channel();
         self.send(SupervisorCommand::ControlServers {
             action,
             names,
             completion,
         })?;
-        response
-            .recv_timeout(SHUTDOWN_TIMEOUT)
-            .map_err(|_| LspManagerError::ShutdownTimeout)?;
+        tokio::time::timeout(SHUTDOWN_TIMEOUT, response)
+            .await
+            .map_err(|_| LspManagerError::ShutdownTimeout)?
+            .map_err(|_| LspManagerError::Closed)?;
         Ok(())
     }
 
@@ -1347,7 +1348,7 @@ enum SupervisorCommand {
     ControlServers {
         action: LanguageServerControl,
         names: Vec<LanguageServerName>,
-        completion: std_mpsc::SyncSender<()>,
+        completion: tokio::sync::oneshot::Sender<()>,
     },
     ProtocolEvent {
         server: LanguageServerName,

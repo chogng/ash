@@ -549,10 +549,7 @@ impl ConnectorAuthority {
             .iter()
             .any(|key| state.in_flight.get(key).copied().unwrap_or_default() != 0)
         {
-            state = self
-                .inner
-                .drained
-                .wait(state)
+            state = ash_async_utils::runtime::blocking(|| self.inner.drained.wait(state))
                 .map_err(|_| persistence_error("connector invocation drain unavailable"))?;
         }
         Ok(())

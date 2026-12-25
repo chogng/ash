@@ -624,7 +624,7 @@ async fn invoke_registration(
             ExtensionHostInvocationRead::Succeeded(value) => return value,
             ExtensionHostInvocationRead::Pending => {
                 assert!(Instant::now() < deadline, "invocation did not finish");
-                std::thread::sleep(Duration::from_millis(5));
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
             _ => panic!("extension invocation failed"),
         }

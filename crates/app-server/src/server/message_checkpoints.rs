@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use worktree::ManagedDirKind;
 
-struct CapturedWorkspace {
+pub(super) struct CapturedWorkspace {
     background: crate::host_runtime::BackgroundHandle,
     ledger: TurnChangeLedger,
     workspace: WorkspaceCheckpoint,
@@ -35,28 +35,43 @@ impl CheckpointCapture for CapturedWorkspace {
     }
 }
 
+impl CapturedWorkspace {
+    fn start_cleanup(&mut self) -> Option<tokio::task::JoinHandle<()>> {
+        if self.committed.load(Ordering::Acquire) {
+            return None;
+        }
+        let WorkspaceCheckpoint::Git { repositories, .. } = &mut self.workspace else {
+            return None;
+        };
+        let lease = self
+            .lease
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()?;
+        let checkpoints = std::mem::take(repositories);
+        let ledger = self.ledger.clone();
+        Some(self.background.cleanup(async move {
+            let _lease = lease;
+            for checkpoint in checkpoints {
+                if let Err(error) = ledger.release_message(checkpoint).await {
+                    log::error!("failed to release uncommitted message checkpoint: {error}");
+                }
+            }
+        }))
+    }
+
+    pub(super) async fn discard(mut self) {
+        if let Some(task) = self.start_cleanup()
+            && let Err(error) = task.await
+        {
+            log::error!("checkpoint cleanup failed: {error}");
+        }
+    }
+}
+
 impl Drop for CapturedWorkspace {
     fn drop(&mut self) {
-        if self.committed.load(Ordering::Acquire) {
-            return;
-        }
-        if let WorkspaceCheckpoint::Git { repositories, .. } = &self.workspace {
-            let checkpoints = repositories.clone();
-            let ledger = self.ledger.clone();
-            let lease = self
-                .lease
-                .get_mut()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
-            self.background.cleanup(async move {
-                let _lease = lease;
-                for checkpoint in checkpoints {
-                    if let Err(error) = ledger.release_message(checkpoint).await {
-                        log::error!("failed to release uncommitted message checkpoint: {error}");
-                    }
-                }
-            });
-        }
+        drop(self.start_cleanup());
     }
 }
 
@@ -97,7 +112,7 @@ impl MessageCheckpointSource for GitTurnChangesRuntime {
                 }),
             _ => None,
         };
-        self.capture_workspace(thread_id, event_id, refresh).await
+        Ok(self.capture_workspace(thread_id, event_id, refresh).await?)
     }
 
     async fn release(&self, checkpoint: &RepositoryCheckpoint) -> Result<(), CoreError> {
@@ -119,7 +134,7 @@ impl GitTurnChangesRuntime {
         thread_id: &ThreadId,
         event_id: &str,
         refresh: Option<MessageCaptureTurn>,
-    ) -> Result<Box<dyn CheckpointCapture>, CoreError> {
+    ) -> Result<Box<CapturedWorkspace>, CoreError> {
         let runtime = self
             .weak
             .upgrade()
@@ -139,7 +154,7 @@ impl GitTurnChangesRuntime {
         thread_id: &ThreadId,
         event_id: String,
         mut refresh: Option<MessageCaptureTurn>,
-    ) -> Result<Box<dyn CheckpointCapture>, CoreError> {
+    ) -> Result<Box<CapturedWorkspace>, CoreError> {
         if self
             .history_restoration_pending(thread_id)
             .map_err(CoreError::Journal)?

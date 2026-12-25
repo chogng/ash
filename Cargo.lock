@@ -1568,6 +1568,7 @@ dependencies = [
 name = "ash-debug-adapter"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-file-access",
  "ash-utils-string",
  "serde_json",

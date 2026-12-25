@@ -86,7 +86,10 @@ async fn generate_message(
         .load(change_set_id)
         .await
         .map_err(|error| error.to_string())?;
-    let snapshot = config.read_snapshot().map_err(|error| error.0)?;
+    let snapshot = config
+        .read_snapshot_async()
+        .await
+        .map_err(|error| error.0)?;
     let selected_model = selected_message_model(
         threads,
         &snapshot.values,

@@ -324,8 +324,8 @@ impl Service {
                         MAX_FILE_BYTES,
                         &condition,
                     )
-            })
-            .map_err(execution_error)?;
+                    .map_err(execution_error)
+            })?;
         }
         Ok(result)
     }

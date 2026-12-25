@@ -243,10 +243,9 @@ async fn retirement_cancels_http_headers_and_get_and_post_sse_bodies_without_rep
             .await
             .unwrap()
             .unwrap();
-        let retired = scope.clone();
-        tokio::task::spawn_blocking(move || retired.drain(std::time::Duration::from_secs(1)))
+        scope
+            .drain(std::time::Duration::from_secs(1))
             .await
-            .unwrap()
             .unwrap();
         assert!(scope.acquire().is_none());
         server.await.unwrap();
@@ -379,10 +378,9 @@ async fn retirement_ends_a_real_rmcp_tool_call_before_its_request_deadline() {
         );
     }
     drop(client);
-    let retired = lifetime.clone();
-    tokio::task::spawn_blocking(move || retired.drain(std::time::Duration::from_secs(2)))
+    lifetime
+        .drain(std::time::Duration::from_secs(2))
         .await
-        .unwrap()
         .unwrap();
     assert!(calls.try_recv().is_err());
     stop.send(()).unwrap();
@@ -390,4 +388,27 @@ async fn retirement_ends_a_real_rmcp_tool_call_before_its_request_deadline() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn closed_scope_times_out_with_a_live_lease_and_wakes_all_waiters_on_drop() {
+    use std::time::Duration;
+    let scope = std::sync::Arc::new(crate::HttpCredentialScope::default());
+    let lease = scope.acquire().unwrap();
+    scope.close();
+    assert_eq!(
+        scope.drain(Duration::ZERO).await.unwrap_err().kind(),
+        std::io::ErrorKind::TimedOut
+    );
+    let (first, second, ()) = tokio::join!(
+        scope.drain(Duration::from_secs(1)),
+        scope.drain(Duration::from_secs(1)),
+        async {
+            tokio::task::yield_now().await;
+            drop(lease);
+        },
+    );
+    first.unwrap();
+    second.unwrap();
+    scope.drain(Duration::ZERO).await.unwrap();
 }

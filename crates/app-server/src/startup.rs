@@ -49,7 +49,7 @@ pub fn run(
         return launch_web(&arguments[1..]);
     }
     let runtime = crate::host_runtime::build().map_err(|error| error.to_string())?;
-    runtime.block_on(run_on_host(arguments, adapters, build_info))
+    runtime.block_on(Box::pin(run_on_host(arguments, adapters, build_info)))
 }
 
 async fn run_on_host(
@@ -159,11 +159,11 @@ async fn run_on_host(
     match command {
         Command::RemoteStdio => serve_remote_stdio(&options, adapters, build_info).await,
         Command::Stdio => {
-            let server = open_server(&options, adapters, build_info)
+            let server = Box::pin(open_server(&options, adapters, build_info))
                 .await?
                 .into_shared();
             let queue = server.start_queue()?;
-            let result = server.serve_stdio().await;
+            let result = Box::pin(server.serve_stdio()).await;
             if let Some(queue) = queue {
                 queue.shutdown().await;
             }
@@ -497,7 +497,7 @@ pub(super) async fn open_server(
             crate::execution_environments::load_environments(Path::new(&path))?,
         );
     }
-    open_app_server(options, adapters)
+    Box::pin(open_app_server(options, adapters))
         .await
         .map_err(|error| error.to_string())
 }

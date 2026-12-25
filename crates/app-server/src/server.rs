@@ -1431,6 +1431,10 @@ impl AppServer {
 
     /// Stop admitting background work and wait for the directory's admitted jobs to settle.
     pub async fn shutdown(&self) {
+        // Stop recomposition before retiring the services it can publish into.
+        if let Some(watcher) = &self._tool_config_watcher {
+            watcher.shutdown().await;
+        }
         if let Some(watcher) = &self._config_watcher {
             watcher.shutdown().await;
         }
@@ -2136,7 +2140,6 @@ impl AppServer {
         connection.tcp_streams.close_all();
         self.request_cancellations.cancel_connection(id);
         self.mcp_processor().cancel_connection_logins(id);
-        self.account_processor().cancel_connection_logins(id);
         self.request_scheduler.cancel_connection(id);
         // Pending host calls must be woken before joining their request workers.
         self.ide_processor().disconnect(id);
@@ -2155,7 +2158,7 @@ impl AppServer {
         connection.wire_log.lock().unwrap().close();
         connection.tcp_streams.close_all();
         self.mcp_processor().cancel_connection_logins(id);
-        self.account_processor().cancel_connection_logins(id);
+        self.account_processor().cancel_connection_logins(id).await;
         self.memory_diagnostics_processor.connection_closed(id);
         self.feedback.close(id);
         self.voices.close(id);
@@ -4018,11 +4021,15 @@ impl AppServer {
                     .session_directory_grant_set(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::DirectoryGrantsRead) => self
-                .config_processor()
-                .directory_grants_read(connection, &request.params),
+            Some(ClientMethod::DirectoryGrantsRead) => {
+                self.config_processor()
+                    .directory_grants_read(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::DirectoryGrantsList) => {
-                self.config_processor().directory_grants_list(connection)
+                self.config_processor()
+                    .directory_grants_list(connection)
+                    .await
             }
             Some(ClientMethod::DirectoryGrantsSet) => {
                 self.config_processor()
@@ -4173,7 +4180,9 @@ impl AppServer {
                 &request.params,
             ),
             Some(ClientMethod::IssueConfigure) => {
-                self.config_processor().issue_configure(&request.params)
+                self.config_processor()
+                    .issue_configure(&request.params)
+                    .await
             }
             Some(method @ (ClientMethod::IssueList | ClientMethod::IssueRead)) => {
                 issue_operations::IssueRequestProcessor::dispatch(
@@ -4486,9 +4495,11 @@ impl AppServer {
                     .turn_changes_discard_thread(&request.params)
                     .await
             }
-            Some(ClientMethod::ProjectList) => self
-                .project_processor()
-                .project_list(connection, &request.params),
+            Some(ClientMethod::ProjectList) => {
+                self.project_processor()
+                    .project_list(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ExtensionItems) => {
                 self.queue_processor()
                     .extension_items(&request.params)
@@ -4532,9 +4543,11 @@ impl AppServer {
                 speech_instructions::Operation::Write,
                 &request.params,
             ),
-            Some(ClientMethod::NetworkHttpConfigure) => self
-                .network_processor()
-                .network_http_configure(&request.params),
+            Some(ClientMethod::NetworkHttpConfigure) => {
+                self.network_processor()
+                    .network_http_configure(&request.params)
+                    .await
+            }
             Some(ClientMethod::NetworkDiagnosticsRun) => {
                 self.network_processor()
                     .network_diagnostics_run(cancellation)
@@ -4770,15 +4783,21 @@ impl AppServer {
                 self.advance_stopping_automations().await?;
                 Ok(response)
             }
-            Some(ClientMethod::ProjectRead) => self
-                .project_processor()
-                .project_read(connection, &request.params),
-            Some(ClientMethod::ProjectCreate) => self
-                .project_processor()
-                .project_create(connection, &request.params),
-            Some(ClientMethod::ProjectDetailsUpdate) => self
-                .project_processor()
-                .project_details_update(connection, &request.params),
+            Some(ClientMethod::ProjectRead) => {
+                self.project_processor()
+                    .project_read(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectCreate) => {
+                self.project_processor()
+                    .project_create(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectDetailsUpdate) => {
+                self.project_processor()
+                    .project_details_update(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectTeamEnsure) => {
                 self.project_processor()
                     .project_team_ensure(connection, &request.params)
@@ -4789,38 +4808,56 @@ impl AppServer {
                     .project_bot_remove(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::ProjectAppearanceUpdate) => self
-                .project_processor()
-                .project_appearance_update(connection, &request.params),
-            Some(ClientMethod::ProjectRootAdd) => self
-                .project_processor()
-                .project_root_add(connection, &request.params),
-            Some(ClientMethod::ProjectRootUpdate) => self
-                .project_processor()
-                .project_root_update(connection, &request.params),
-            Some(ClientMethod::ProjectRootRemove) => self
-                .project_processor()
-                .project_root_remove(connection, &request.params),
+            Some(ClientMethod::ProjectAppearanceUpdate) => {
+                self.project_processor()
+                    .project_appearance_update(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectRootAdd) => {
+                self.project_processor()
+                    .project_root_add(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectRootUpdate) => {
+                self.project_processor()
+                    .project_root_update(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectRootRemove) => {
+                self.project_processor()
+                    .project_root_remove(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectSessionLink) => {
                 self.project_processor()
                     .project_session_link(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::ProjectSessionUnlink) => self
-                .project_processor()
-                .project_session_unlink(connection, &request.params),
-            Some(ClientMethod::ProjectConversationMembership) => self
-                .project_processor()
-                .project_conversation_membership(connection, &request.params),
-            Some(ClientMethod::ProjectArchive) => self
-                .project_processor()
-                .project_archive(connection, &request.params),
-            Some(ClientMethod::ProjectRestore) => self
-                .project_processor()
-                .project_restore(connection, &request.params),
-            Some(ClientMethod::ProjectDelete) => self
-                .project_processor()
-                .project_delete(connection, &request.params),
+            Some(ClientMethod::ProjectSessionUnlink) => {
+                self.project_processor()
+                    .project_session_unlink(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectConversationMembership) => {
+                self.project_processor()
+                    .project_conversation_membership(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectArchive) => {
+                self.project_processor()
+                    .project_archive(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectRestore) => {
+                self.project_processor()
+                    .project_restore(connection, &request.params)
+                    .await
+            }
+            Some(ClientMethod::ProjectDelete) => {
+                self.project_processor()
+                    .project_delete(connection, &request.params)
+                    .await
+            }
             Some(ClientMethod::TeamList) => {
                 self.team_processor()
                     .team_list(connection, &request.params)
@@ -5176,12 +5213,16 @@ impl AppServer {
             Some(ClientMethod::ConfigUpdate) => {
                 self.config_processor().config_update(&request.params).await
             }
-            Some(ClientMethod::ExecPolicyRuleUpsert) => self
-                .config_processor()
-                .exec_policy_rule_upsert(&request.params),
-            Some(ClientMethod::ExecPolicyRuleRemove) => self
-                .config_processor()
-                .exec_policy_rule_remove(&request.params),
+            Some(ClientMethod::ExecPolicyRuleUpsert) => {
+                self.config_processor()
+                    .exec_policy_rule_upsert(&request.params)
+                    .await
+            }
+            Some(ClientMethod::ExecPolicyRuleRemove) => {
+                self.config_processor()
+                    .exec_policy_rule_remove(&request.params)
+                    .await
+            }
             Some(ClientMethod::ToolSearchConfigure) => {
                 self.config_processor()
                     .tool_search_configure(&request.params)
@@ -5192,42 +5233,60 @@ impl AppServer {
                     .codebase_configure(&request.params)
                     .await
             }
-            Some(ClientMethod::CommitMessageAuthorize) => self
-                .config_processor()
-                .commit_message_authorize(&request.params),
-            Some(ClientMethod::CommitMessageRevoke) => self
-                .config_processor()
-                .commit_message_revoke(&request.params),
-            Some(ClientMethod::LanguageServerConfigure) => self
-                .config_processor()
-                .language_server_configure(&request.params),
-            Some(ClientMethod::LanguageServerSetEnabled) => self
-                .config_processor()
-                .language_server_set_enabled(&request.params),
-            Some(ClientMethod::LanguageServerRemove) => self
-                .config_processor()
-                .language_server_remove(&request.params),
+            Some(ClientMethod::CommitMessageAuthorize) => {
+                self.config_processor()
+                    .commit_message_authorize(&request.params)
+                    .await
+            }
+            Some(ClientMethod::CommitMessageRevoke) => {
+                self.config_processor()
+                    .commit_message_revoke(&request.params)
+                    .await
+            }
+            Some(ClientMethod::LanguageServerConfigure) => {
+                self.config_processor()
+                    .language_server_configure(&request.params)
+                    .await
+            }
+            Some(ClientMethod::LanguageServerSetEnabled) => {
+                self.config_processor()
+                    .language_server_set_enabled(&request.params)
+                    .await
+            }
+            Some(ClientMethod::LanguageServerRemove) => {
+                self.config_processor()
+                    .language_server_remove(&request.params)
+                    .await
+            }
             Some(ClientMethod::ProviderConfigure) => {
                 self.config_processor()
                     .provider_configure(&request.params)
                     .await
             }
             Some(ClientMethod::ProviderRemove) => {
-                self.config_processor().provider_remove(&request.params)
+                self.config_processor()
+                    .provider_remove(&request.params)
+                    .await
             }
             Some(ClientMethod::McpServerUpsert) => {
-                self.config_processor().mcp_server_upsert(&request.params)
+                self.config_processor()
+                    .mcp_server_upsert(&request.params)
+                    .await
             }
             Some(ClientMethod::McpServerRemove) => {
-                self.config_processor().mcp_server_remove(&request.params)
+                self.config_processor()
+                    .mcp_server_remove(&request.params)
+                    .await
             }
-            Some(ClientMethod::McpServerSetEnablement) => self
-                .config_processor()
-                .mcp_server_set_enablement(&request.params),
+            Some(ClientMethod::McpServerSetEnablement) => {
+                self.config_processor()
+                    .mcp_server_set_enablement(&request.params)
+                    .await
+            }
             Some(ClientMethod::McpChatProvider) => {
                 self.mcp_processor().chat_provider(&request.params).await
             }
-            Some(ClientMethod::McpServerStatus) => self.mcp_processor().mcp_server_status(),
+            Some(ClientMethod::McpServerStatus) => self.mcp_processor().mcp_server_status().await,
             Some(ClientMethod::SessionMcpServersRead) => {
                 let params: ash_app_server_protocol::protocol::mcp::SessionMcpServersParams =
                     decode(&request.params)?;
@@ -5242,10 +5301,14 @@ impl AppServer {
                 .await
             }
             Some(ClientMethod::McpServerConnect) => {
-                self.mcp_processor().mcp_server_connect(&request.params)
+                self.mcp_processor()
+                    .mcp_server_connect(&request.params)
+                    .await
             }
             Some(ClientMethod::McpServerDisconnect) => {
-                self.mcp_processor().mcp_server_disconnect(&request.params)
+                self.mcp_processor()
+                    .mcp_server_disconnect(&request.params)
+                    .await
             }
             Some(ClientMethod::McpOAuthStart) => {
                 self.mcp_processor()
@@ -5272,23 +5335,35 @@ impl AppServer {
                 self.mcp_processor().mcp_oauth_revoke(&request.params).await
             }
             Some(ClientMethod::SkillSourceAdd) => {
-                self.config_processor().skill_source_add(&request.params)
+                self.config_processor()
+                    .skill_source_add(&request.params)
+                    .await
             }
             Some(ClientMethod::SkillSourceRemove) => {
-                self.config_processor().skill_source_remove(&request.params)
+                self.config_processor()
+                    .skill_source_remove(&request.params)
+                    .await
             }
-            Some(ClientMethod::SkillSourceSetEnablement) => self
-                .config_processor()
-                .skill_source_set_enablement(&request.params),
-            Some(ClientMethod::PluginRequestUpsert) => self
-                .extension_config_processor()
-                .plugin_request_upsert(&request.params),
-            Some(ClientMethod::PluginRequestRemove) => self
-                .extension_config_processor()
-                .plugin_request_remove(&request.params),
-            Some(ClientMethod::PluginRequestSetEnablement) => self
-                .extension_config_processor()
-                .plugin_request_set_enablement(&request.params),
+            Some(ClientMethod::SkillSourceSetEnablement) => {
+                self.config_processor()
+                    .skill_source_set_enablement(&request.params)
+                    .await
+            }
+            Some(ClientMethod::PluginRequestUpsert) => {
+                self.extension_config_processor()
+                    .plugin_request_upsert(&request.params)
+                    .await
+            }
+            Some(ClientMethod::PluginRequestRemove) => {
+                self.extension_config_processor()
+                    .plugin_request_remove(&request.params)
+                    .await
+            }
+            Some(ClientMethod::PluginRequestSetEnablement) => {
+                self.extension_config_processor()
+                    .plugin_request_set_enablement(&request.params)
+                    .await
+            }
             Some(ClientMethod::AgentToolsList) => {
                 let _: ash_app_server_protocol::protocol::config::AgentToolsListParams =
                     decode(&request.params)?;
@@ -5303,23 +5378,31 @@ impl AppServer {
                     .hook_list(&request.params)
                     .await
             }
-            Some(ClientMethod::HookUpsert) => self
-                .extension_config_processor()
-                .hook_upsert(&request.params),
-            Some(ClientMethod::HookRemove) => self
-                .extension_config_processor()
-                .hook_remove(&request.params),
-            Some(ClientMethod::HookSetEnablement) => self
-                .extension_config_processor()
-                .hook_set_enablement(&request.params),
+            Some(ClientMethod::HookUpsert) => {
+                self.extension_config_processor()
+                    .hook_upsert(&request.params)
+                    .await
+            }
+            Some(ClientMethod::HookRemove) => {
+                self.extension_config_processor()
+                    .hook_remove(&request.params)
+                    .await
+            }
+            Some(ClientMethod::HookSetEnablement) => {
+                self.extension_config_processor()
+                    .hook_set_enablement(&request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectHookSetEnablement) => {
                 self.extension_config_processor()
                     .project_hook_set_enablement(&request.params)
                     .await
             }
-            Some(ClientMethod::HookEventSetEnablement) => self
-                .extension_config_processor()
-                .hook_event_set_enablement(&request.params),
+            Some(ClientMethod::HookEventSetEnablement) => {
+                self.extension_config_processor()
+                    .hook_event_set_enablement(&request.params)
+                    .await
+            }
             Some(ClientMethod::ProjectHookEventSetEnablement) => {
                 self.extension_config_processor()
                     .project_hook_event_set_enablement(&request.params)
@@ -5612,15 +5695,19 @@ impl AppServer {
                     })?;
                 result(&())
             }
-            Some(ClientMethod::ArtifactCatalogRegister) => self
-                .artifact_catalog_processor
-                .register(connection.authority, &request.params, &self.updates),
+            Some(ClientMethod::ArtifactCatalogRegister) => {
+                self.artifact_catalog_processor
+                    .register(connection.authority, &request.params, &self.updates)
+                    .await
+            }
             Some(ClientMethod::ArtifactCatalogRemoveDocument) => self
                 .artifact_catalog_processor
                 .remove_document(connection.authority, &request.params, &self.updates),
-            Some(ClientMethod::ArtifactCatalogList) => self
-                .artifact_catalog_processor
-                .list(connection.authority, &request.params),
+            Some(ClientMethod::ArtifactCatalogList) => {
+                self.artifact_catalog_processor
+                    .list(connection.authority, &request.params)
+                    .await
+            }
             Some(ClientMethod::BackupWorkspaces) => {
                 self.backup_processor
                     .workspaces(connection.authority, &request.params)
@@ -6104,12 +6191,12 @@ impl AppServer {
                     .codebase_rebuild(&request.params)
                     .await
             }
-            Some(ClientMethod::GrepIndexStatus) => {
-                self.search_processor().grep_index_status(&request.params)
-            }
-            Some(ClientMethod::GrepIndexRebuild) => {
-                self.search_processor().grep_index_rebuild(&request.params)
-            }
+            Some(ClientMethod::GrepIndexStatus) => self
+                .search_processor()
+                .grep_index_status(&request.params, cancellation),
+            Some(ClientMethod::GrepIndexRebuild) => self
+                .search_processor()
+                .grep_index_rebuild(&request.params, cancellation),
             Some(ClientMethod::GrepIndexDisableAndDelete) => {
                 self.config_processor()
                     .grep_index_disable_and_delete(&request.params)

@@ -64,7 +64,7 @@ impl core_api::ModelStreamSink for IgnoreCoreDeltas {
 
 #[tokio::test]
 async fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
-    struct CompletionObserver(std::sync::mpsc::Sender<core_api::TurnExecutionFinished>);
+    struct CompletionObserver(tokio::sync::mpsc::UnboundedSender<core_api::TurnExecutionFinished>);
     #[async_trait::async_trait]
     impl core_api::TurnExecutionObserver for CompletionObserver {
         async fn will_execute(&self, _: &core_api::TurnExecutionStarted) -> Result<(), CoreError> {
@@ -153,14 +153,17 @@ async fn manual_compaction_persists_before_restart_and_preserves_the_next_reques
             .turn_id
     };
     let model = Arc::new(ScriptedModel(Mutex::new(Vec::new())));
-    let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+    let (finished_tx, mut finished_rx) = tokio::sync::mpsc::unbounded_channel();
     let observer = Arc::new(CompletionObserver(finished_tx));
     let executor = TurnExecutor::without_tools(threads.clone(), model.clone())
         .with_execution_observer(observer.clone());
-    let execute =
+    let mut execute =
         async |executor: &TurnExecutor, threads: &ThreadController, turn: &ash_protocol::TurnId| {
             executor.start(&thread, turn).await.unwrap();
-            let finished = finished_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            let finished = tokio::time::timeout(Duration::from_secs(10), finished_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(&finished.turn_id, turn);
             assert_eq!(
                 finished.terminal_state,

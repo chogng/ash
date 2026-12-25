@@ -267,6 +267,7 @@ async fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
     .unwrap();
     assert!(server.dir_services.is_some());
     let runtime = Arc::downgrade(&server.environment_runtime);
+    server.shutdown().await;
     drop(server);
     assert!(runtime.upgrade().is_none());
     directory.close().unwrap();
@@ -2458,6 +2459,7 @@ async fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_
         .await
         .unwrap();
         let store = server.config.as_ref().unwrap();
+        crate::tests::create_policy_probe_thread(server.threads()).await;
         let registry = &server
             .local_environment_host
             .as_ref()
@@ -2724,6 +2726,7 @@ async fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_prof
             )
             .await
             .unwrap();
+        crate::tests::create_policy_probe_thread(server.threads()).await;
         let registry = &server
             .local_environment_host
             .as_ref()
@@ -4062,6 +4065,7 @@ async fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_r
         )
         .await
         .unwrap();
+    crate::tests::create_policy_probe_thread(server.threads()).await;
     let original_revision = server.turn_executor_snapshot().policy_revision();
     let assert_denied = async |id: &str| {
         let registry = &server

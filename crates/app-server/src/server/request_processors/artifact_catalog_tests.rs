@@ -59,9 +59,11 @@ async fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors
                     .unwrap_err(),
                 processor
                     .register(authority, &registration(), &updates)
+                    .await
                     .unwrap_err(),
                 processor
                     .list(authority, &json!({"clientId":"ui"}))
+                    .await
                     .unwrap_err(),
             ] {
                 assert_eq!(error.code, -32001);
@@ -72,9 +74,11 @@ async fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors
     for error in [
         unavailable
             .register(ConnectionAuthority::ProductHost, &registration(), &updates)
+            .await
             .unwrap_err(),
         unavailable
             .list(ConnectionAuthority::ProductHost, &json!({"clientId":"ui"}))
+            .await
             .unwrap_err(),
     ] {
         assert_eq!(error.code, -32002);
@@ -160,6 +164,7 @@ async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     let mut request = registration();
     let original = processor
         .register(ConnectionAuthority::ProductHost, &request, &updates)
+        .await
         .unwrap();
     assert!(original["file"]["source"]["accountId"].is_null());
     assert!(original["file"]["createdAt"].as_i64().unwrap() > 0);
@@ -167,12 +172,14 @@ async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     assert_eq!(
         processor
             .register(ConnectionAuthority::ProductHost, &request, &updates)
+            .await
             .unwrap(),
         original
     );
     request["file"]["resource"] = json!("file:///other.md");
     let conflict = processor
         .register(ConnectionAuthority::ProductHost, &request, &updates)
+        .await
         .unwrap_err();
     assert_eq!(conflict.code, -32003);
     assert_eq!(
@@ -182,12 +189,14 @@ async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     request["file"]["id"] = json!("invalid");
     let invalid = processor
         .register(ConnectionAuthority::ProductHost, &request, &updates)
+        .await
         .unwrap_err();
     assert_eq!(invalid.code, -32602);
     assert_eq!(invalid.message, AppServerErrorName::ArtifactCatalogInvalid);
     assert_eq!(
         processor
             .list(ConnectionAuthority::ProductHost, &json!({"clientId":"ui"}))
+            .await
             .unwrap()["files"],
         json!([original["file"]])
     );
@@ -196,6 +205,7 @@ async fn artifact_catalog_processor_preserves_metadata_and_structured_errors() {
     assert_eq!(
         processor
             .register(ConnectionAuthority::ProductHost, &request, &updates)
+            .await
             .unwrap_err()
             .message,
         AppServerErrorName::InvalidParams
@@ -229,29 +239,32 @@ async fn artifact_catalog_browser_only_sees_native_and_desktop_filters_imports_b
     request["file"]["source"]["accountId"] = json!("first-account");
     let registered = processor
         .register(ConnectionAuthority::ProductHost, &request, &updates)
+        .await
         .unwrap();
 
-    let list = |authority, account| {
+    let list = async |authority, account| {
         processor
             .list(authority, &json!({"clientId":"ui", "accountIds":[account]}))
+            .await
             .unwrap()["files"]
             .clone()
     };
     assert_eq!(
-        list(ConnectionAuthority::ProductHost, "first-account"),
+        list(ConnectionAuthority::ProductHost, "first-account").await,
         json!([registered["file"]])
     );
     assert_eq!(
-        list(ConnectionAuthority::ProductHost, "second-account"),
+        list(ConnectionAuthority::ProductHost, "second-account").await,
         json!([])
     );
     assert_eq!(
-        list(ConnectionAuthority::Browser, "first-account"),
+        list(ConnectionAuthority::Browser, "first-account").await,
         json!([])
     );
     assert_eq!(
         processor
             .register(ConnectionAuthority::Browser, &request, &updates)
+            .await
             .unwrap_err()
             .message,
         AppServerErrorName::PermissionRequired
@@ -487,6 +500,7 @@ async fn reading_the_artifact_catalog_does_not_create_pending_documents() {
     let listed = server
         .artifact_catalog_processor
         .list(ConnectionAuthority::ProductHost, &json!({"clientId":"ui"}))
+        .await
         .unwrap();
     assert_eq!(listed["files"], json!([]));
     assert_eq!(history.pending_turn_completions(0).await.unwrap().len(), 2);

@@ -41,7 +41,7 @@ ash-execpolicy = { workspace = true }
 ash-file-system = { workspace = true }
 ash-utils-pty = { workspace = true }
 ash-sandboxing = { workspace = true }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 network-proxy = { workspace = true, features = ["server"] }
 tempfile = { workspace = true }
 ash-protocol = { workspace = true }

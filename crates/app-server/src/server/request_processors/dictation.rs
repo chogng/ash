@@ -297,7 +297,8 @@ impl<'a> DictationRequestProcessor<'a> {
                     .as_ref()
                     .ok_or_else(|| dictation_error("Model configuration is unavailable".into()))?;
                 let snapshot = store
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|error| dictation_error(error.to_string()))?;
                 // Speech recognition uses direct API credentials independently of the text model.
                 let connection = ash_protocol::ModelConnectionId::new(provider_id)

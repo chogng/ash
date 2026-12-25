@@ -73,6 +73,8 @@ impl RequestLane {
         match method {
             // Registered cancellation requests reserve control capacity by protocol convention.
             Some(method) if method.as_str().ends_with("/cancel") => Self::Control,
+            // Slow directory scans must leave both interactive permits available.
+            Some(ClientMethod::FileGlob | ClientMethod::FileFuzzy) => Self::Search,
             // Language service startup and requests can wait on another process. In particular,
             // passive semantic tokens and outline requests must leave syntax edits and queries runnable.
             Some(method) if method.as_str().starts_with("language/") => Self::Language,

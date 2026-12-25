@@ -222,6 +222,16 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         ),
         RpcError,
     > {
+        let store = self
+            .config
+            .as_ref()
+            .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
+        // Reconcile external edits without holding the registry lock. A newer
+        // configuration may commit before this request acquires the registry.
+        store
+            .read_snapshot_async()
+            .await
+            .map_err(|_| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
         let (pending, configuration) = {
             let snapshot = self
                 .extensions
@@ -232,12 +242,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 .language
                 .lock()
                 .map_err(|_| language_error(AppServerErrorName::ServerOverloaded))?;
-            let configuration = self
-                .config
-                .as_ref()
-                .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
-                .read_snapshot()
-                .map_err(|_| language_error(AppServerErrorName::LanguageServiceUnavailable))?;
+            let configuration = store.committed_snapshot();
             runtime.reconcile_configuration(&configuration.values.language_servers);
             runtime
                 .reconcile_extensions(&snapshot, self.editor_extension_policy.as_deref())
@@ -500,6 +505,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let (kind, diagnostics) = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::PulledDiagnostics(result) => match result.report {
@@ -550,6 +556,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let response = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::DirectoryDiagnostics(response) => response,
@@ -712,6 +719,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let (contents, content_format, range) = match event {
             LspManagerRequestResult::Hover(hover) => {
@@ -766,6 +774,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let details = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::CompletionDetails(details) => details,
@@ -813,6 +822,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::CommandResult(_) => result(&()),
@@ -838,6 +848,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let completions = match event {
             LspManagerRequestResult::Completions(completions) => completions,
@@ -970,6 +981,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let edits = match event {
             LspManagerRequestResult::FormattingEdits(result) => result.edits,
@@ -1030,6 +1042,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let help = match event {
             LspManagerRequestResult::SignatureHelp(help) => Some(help),
@@ -1097,6 +1110,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let hints = match event {
             LspManagerRequestResult::InlayHints(result) => result.hints,
@@ -1153,6 +1167,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let (ranges, word_pattern) = match event {
             LspManagerRequestResult::LinkedEditingRanges(result) => {
@@ -1205,6 +1220,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let (result_id, tokens) = match event {
             LspManagerRequestResult::SemanticTokens(result) => (result.result_id, result.tokens),
@@ -1296,6 +1312,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let locations = match event {
             LspManagerRequestResult::Locations(locations) => locations,
@@ -1406,6 +1423,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let hierarchy = match event {
             LspManagerRequestResult::Hierarchy(hierarchy) => hierarchy,
@@ -1464,6 +1482,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let response = match event {
             LspManagerRequestResult::WorkspaceSymbols(response) => response,
@@ -1508,6 +1527,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let preparation = match event {
             LspManagerRequestResult::RenamePreparation(preparation) => preparation,
@@ -1547,6 +1567,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let edit = match event {
             LspManagerRequestResult::WorkspaceEdit(result) => result.edit,
@@ -1624,6 +1645,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let actions = match event {
             LspManagerRequestResult::CodeActions(actions) => actions.actions,
@@ -1680,6 +1702,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let documents = runtime.document_snapshots();
         let event = runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let action = match event {
             LspManagerRequestResult::CodeActions(actions) => actions

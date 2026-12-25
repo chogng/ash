@@ -23,6 +23,7 @@ use crate::code_mode_controls::is_control_name;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
+use ash_async_utils::runtime::blocking;
 use ash_code_mode::CodeModeHost;
 use ash_code_mode::CodeModeSession;
 use ash_code_mode_protocol::CellId;
@@ -184,7 +185,7 @@ impl CodeModeBroker {
         if let Some(runtime) = runtime {
             for id in cells {
                 if let Ok(id) = CellId::new(id) {
-                    let _ = runtime.terminate(&id);
+                    let _ = blocking(|| runtime.terminate(&id));
                 }
             }
         }
@@ -208,7 +209,7 @@ impl CodeModeBroker {
                 .collect::<Vec<_>>()
         };
         for runtime in removed {
-            runtime.close();
+            blocking(|| runtime.close());
         }
         self.inner
             .cell_calls
@@ -445,41 +446,46 @@ impl CodeModeBroker {
             self.inner.threads.next_stream_instance_id(),
         ));
         let path = context.timing.path().map(CriticalPath::fork_tool);
-        let started = runtime
-            .execute(
-                ExecuteRequest {
-                    session_id: key.session_id()?,
-                    tool_call_id: call.id.clone(),
-                    source: parsed_source.source,
-                    enabled_tools: projected,
-                    yield_time_ms,
-                    max_output_tokens,
+        // The synchronous Host protocol can wait on tools scheduled on this
+        // same runtime. Keep registration and cleanup attached to the caller.
+        let (started, outcome) = blocking(|| {
+            let started = runtime
+                .execute(
+                    ExecuteRequest {
+                        session_id: key.session_id()?,
+                        tool_call_id: call.id.clone(),
+                        source: parsed_source.source,
+                        enabled_tools: projected,
+                        yield_time_ms,
+                        max_output_tokens,
+                    },
+                    invoker,
+                )
+                .map_err(runtime_error)?;
+            if let Err(error) = self.register_cell(
+                &key,
+                &started.cell_id,
+                CellCall {
+                    path: path.clone(),
+                    parent: call.id.clone(),
+                    catalog: frozen_catalog,
+                    tools: Arc::clone(&self.tools),
+                    policy: Arc::clone(&self.policy),
                 },
-                invoker,
-            )
-            .map_err(runtime_error)?;
-        if let Err(error) = self.register_cell(
-            &key,
-            &started.cell_id,
-            CellCall {
-                path: path.clone(),
-                parent: call.id.clone(),
-                catalog: frozen_catalog,
-                tools: Arc::clone(&self.tools),
-                policy: Arc::clone(&self.policy),
-            },
-            context.cancellation(),
-        ) {
-            let _ = runtime.terminate(&started.cell_id);
-            return Err(error);
-        }
-        let outcome = observe_runtime(
-            &runtime,
-            started.cell_id.clone(),
-            yield_time_ms,
-            max_output_tokens,
-            context.cancellation(),
-        );
+                context.cancellation(),
+            ) {
+                let _ = runtime.terminate(&started.cell_id);
+                return Err(error);
+            }
+            let outcome = observe_runtime(
+                &runtime,
+                started.cell_id.clone(),
+                yield_time_ms,
+                max_output_tokens,
+                context.cancellation(),
+            );
+            Ok::<_, CoreError>((started, outcome))
+        })?;
         join_observed_cell(context, path.as_ref(), &outcome);
         self.release_finished_cell(&key, &runtime, &started.cell_id);
         runtime_wait_output(outcome?)
@@ -559,23 +565,25 @@ impl CodeModeBroker {
                 "Code Mode cell does not belong to this turn".into(),
             ));
         };
-        let outcome = if terminate {
-            cancellation_aware_terminate_or_wait(
-                &runtime,
-                cell_id.clone(),
-                yield_time_ms,
-                max_output_tokens,
-                context.cancellation(),
-            )
-        } else {
-            observe_runtime(
-                &runtime,
-                cell_id.clone(),
-                yield_time_ms,
-                max_output_tokens,
-                context.cancellation(),
-            )
-        };
+        let outcome = blocking(|| {
+            if terminate {
+                cancellation_aware_terminate_or_wait(
+                    &runtime,
+                    cell_id.clone(),
+                    yield_time_ms,
+                    max_output_tokens,
+                    context.cancellation(),
+                )
+            } else {
+                observe_runtime(
+                    &runtime,
+                    cell_id.clone(),
+                    yield_time_ms,
+                    max_output_tokens,
+                    context.cancellation(),
+                )
+            }
+        });
         join_observed_cell(context, path.as_ref(), &outcome);
         self.release_finished_cell(&key, &runtime, &cell_id);
         runtime_wait_output(outcome?)

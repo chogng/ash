@@ -97,6 +97,7 @@ async fn conversation_changes(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
     use core_api::ModelService;
+    use git_turn_changes::TurnChangeStore;
     use git_turn_changes::TurnCommitStore;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
@@ -216,7 +217,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
             std::time::Instant::now() < deadline,
             "nested write did not finish"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let binding = runtime.binding(&thread).unwrap();
@@ -226,23 +227,36 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
         "{:?}",
         server.threads().read_thread(&thread).await.unwrap().items
     );
-    // Turn completion is published before the observer seals its immutable trees.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let records = loop {
-        let records = runtime
-            .list(&ash_protocol::SessionId::new(session).unwrap(), &thread)
-            .await
-            .unwrap();
-        if records.len() == 1 && records[0].capture_state == git_turn_changes::CaptureState::Sealed
-        {
-            break records;
+    // Listing an open change set requests another Git refresh on the same
+    // ledger that is sealing the turn. Observe committed records without adding work.
+    let notifications = server.connection_notifications(&connection);
+    let records = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            let records = runtime.store.list_for_thread(&thread).await.unwrap();
+            if records
+                .iter()
+                .any(|record| record.capture_state != git_turn_changes::CaptureState::Open)
+            {
+                break records;
+            }
+            assert!(
+                notifications.wait().await,
+                "connection closed before sealing"
+            );
+            notifications.drain_values();
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "nested changes were not sealed: {records:?}"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
+    })
+    .await
+    .expect("nested changes were not sealed");
+    assert_eq!(
+        records[0].capture_state,
+        git_turn_changes::CaptureState::Sealed,
+        "{records:?}"
+    );
+    let records = runtime
+        .list(&ash_protocol::SessionId::new(session).unwrap(), &thread)
+        .await
+        .unwrap();
     assert_eq!(records.len(), 1);
     let record = &records[0];
     assert!(!record.attribution_incomplete, "{record:?}");
@@ -282,7 +296,7 @@ async fn code_mode_nested_write_is_owned_and_can_publish_a_commit_selection() {
             std::time::Instant::now() < deadline,
             "selection did not publish"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let committed = std::process::Command::new("git")
         .current_dir(source.path())
@@ -417,7 +431,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                 std::time::Instant::now() < deadline,
                 "request did not complete its history capture: {snapshot:?}"
             );
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         let points = call(
             &server,
@@ -782,7 +796,7 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
                         break;
                     }
                     assert!(std::time::Instant::now() < deadline);
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
                 let summary =
                     conversation_changes(&server, &mut connection, &session_id, &thread_id).await;
@@ -945,7 +959,7 @@ async fn published_turn_checkout_resumes(restart: bool) {
             std::time::Instant::now() < deadline,
             "Turn capture was not sealed"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     };
     let client = ash_git::GitClient::system();
     let (capture_id, object_id, journal) = async {
@@ -1079,7 +1093,7 @@ exec "$real_git" "$@"
             std::time::Instant::now() < deadline,
             "did not recover checkout: {state:?}"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(git(&["rev-parse", "HEAD"]), object_id);
     assert_eq!(git(&["rev-list", "--count", "HEAD"]), "2");
@@ -1099,7 +1113,7 @@ exec "$real_git" "$@"
             std::time::Instant::now() < deadline,
             "recovery left its transaction journal"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert!(git(&["for-each-ref", "refs/ash/commit-transactions"]).is_empty());
 }

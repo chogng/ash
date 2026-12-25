@@ -245,7 +245,9 @@ impl InteractiveLoginDriver for ChatGptPlanOAuth {
                 .map_err(login_error)?;
             (state.host_id, selected, state.selection_revision)
         };
-        let grant = authorization::Grant::new(&host, selected).map_err(login_error)?;
+        let grant = authorization::Grant::new(&host, selected)
+            .await
+            .map_err(login_error)?;
         let authorization_url = grant.url.clone();
         let expected_revision = grant.selected.as_ref().map(|account| account.revision);
         let source = CancellationSource::new();

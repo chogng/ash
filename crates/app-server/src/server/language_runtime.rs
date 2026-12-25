@@ -4,9 +4,10 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
+use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 
 use ash_async_utils::CancellationToken;
 use ash_config::LanguageServerModeConfig;
@@ -87,7 +88,7 @@ struct AppServerLanguageEventSink {
     sources: Arc<Mutex<LanguageRuntimeSources>>,
     launch_versions: Arc<std::sync::RwLock<BTreeMap<String, u64>>>,
     active_versions: Mutex<BTreeMap<String, u64>>,
-    sender: mpsc::Sender<LspManagerEvent>,
+    sender: mpsc::UnboundedSender<LspManagerEvent>,
     diagnostics: Arc<LanguageDiagnosticPublisher>,
 }
 
@@ -460,6 +461,7 @@ struct LanguageRuntimeSources {
     acquisitions: Arc<BTreeMap<String, CatalogLanguageServer>>,
     configuration: Option<LanguageServersConfig>,
     versions: BTreeMap<String, u64>,
+    retired: BTreeMap<String, ash_async_utils::CancellationSource>,
     sessions: Vec<std::sync::Weak<LanguageSession>>,
     retained_roots: Option<LanguageDirectoryRoots>,
 }
@@ -546,6 +548,17 @@ impl LanguageRuntimeSources {
         }
     }
 
+    fn retirement(&mut self, server: &str, version: u64) -> Result<CancellationToken, String> {
+        if self.versions.get(server).copied().unwrap_or(0) != version {
+            return Err("language server source was retired".into());
+        }
+        Ok(self
+            .retired
+            .entry(server.to_owned())
+            .or_insert_with(ash_async_utils::CancellationSource::new)
+            .token())
+    }
+
     fn retire(&mut self, names: Vec<String>) {
         if names.is_empty() {
             return;
@@ -553,6 +566,9 @@ impl LanguageRuntimeSources {
         for name in &names {
             let version = self.versions.entry(name.clone()).or_default();
             *version = version.saturating_add(1);
+            if let Some(source) = self.retired.remove(name) {
+                source.cancel();
+            }
         }
         self.sessions.retain(|session| {
             if let Some(session) = session.upgrade() {
@@ -582,8 +598,8 @@ struct LanguageRequestResults {
         BTreeMap<
             LanguageRequestId,
             (
-                mpsc::Sender<LspManagerRequestResult>,
-                Option<mpsc::Receiver<LspManagerRequestResult>>,
+                Option<oneshot::Sender<LspManagerRequestResult>>,
+                Option<oneshot::Receiver<LspManagerRequestResult>>,
             ),
         >,
     >,
@@ -591,19 +607,20 @@ struct LanguageRequestResults {
 
 impl LanguageRequestResults {
     fn register(&self, id: LanguageRequestId) {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = oneshot::channel();
         self.requests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(id, (sender, Some(receiver)));
+            .insert(id, (Some(sender), Some(receiver)));
     }
 
     fn publish(&self, result: LspManagerRequestResult) {
-        if let Some((sender, _)) = self
+        if let Some(sender) = self
             .requests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&result.request_id())
+            .get_mut(&result.request_id())
+            .and_then(|(sender, _)| sender.take())
         {
             let _ = sender.send(result);
         }
@@ -612,7 +629,7 @@ impl LanguageRequestResults {
     fn take(
         &self,
         id: LanguageRequestId,
-    ) -> Result<mpsc::Receiver<LspManagerRequestResult>, String> {
+    ) -> Result<oneshot::Receiver<LspManagerRequestResult>, String> {
         self.requests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -626,6 +643,22 @@ impl LanguageRequestResults {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
+    }
+}
+
+struct PendingLanguageRequest {
+    session: Arc<LanguageSession>,
+    id: LanguageRequestId,
+    completed: bool,
+}
+
+impl Drop for PendingLanguageRequest {
+    fn drop(&mut self) {
+        if self.completed {
+            self.session.requests.remove(self.id);
+        } else {
+            let _ = self.session.manager.cancel_request(self.id);
+        }
     }
 }
 
@@ -673,7 +706,7 @@ impl LanguageRuntimeGuard {
             );
         }
         let connection = runtime.connections[&connection_id].clone();
-        // The adapter reads configuration under the profile registry lock. Capture its
+        // The adapter selects the committed snapshot under the registry lock. Capture its
         // matching sources before releasing that lock, then wait only on this connection.
         let snapshot = runtime.source_snapshot();
         drop(runtime);
@@ -699,7 +732,7 @@ impl LanguageRuntimeGuard {
         }
     }
 
-    pub(super) fn wait_for_request(
+    pub(super) async fn wait_for_request(
         self,
         request_id: LanguageRequestId,
         cancellation: &CancellationToken,
@@ -709,6 +742,12 @@ impl LanguageRuntimeGuard {
             .session
             .clone()
             .ok_or_else(|| "language session is unavailable".to_owned())?;
+        let mut pending = PendingLanguageRequest {
+            session,
+            id: request_id,
+            completed: false,
+        };
+        let session = &pending.session;
         let server = runtime
             .active_language_id
             .as_ref()
@@ -720,56 +759,26 @@ impl LanguageRuntimeGuard {
         let receiver = session.requests.take(request_id)?;
         let connection_cancellation = self.connection.cancellation.token();
         drop(self);
-        let wait = || {
-            let deadline = Instant::now() + REQUEST_TIMEOUT;
-            loop {
-                if cancellation.is_cancelled()
-                    || connection_cancellation.is_cancelled()
-                    || session.cancellation.token().is_cancelled()
-                {
-                    return Err("language request cancelled".into());
-                }
-                let current = sources
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .versions
-                    .get(&server)
-                    .copied()
-                    .unwrap_or(0);
-                if current != version {
-                    return Err("language server source was retired".into());
-                }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err("language service request timed out".into());
-                }
-                match receiver.recv_timeout(remaining.min(Duration::from_millis(25))) {
-                    Ok(result) => {
-                        let current = sources
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .versions
-                            .get(&server)
-                            .copied()
-                            .unwrap_or(0);
-                        if current != version {
-                            return Err("language server source was retired".into());
-                        }
-                        return Ok(result);
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err("language service event channel is unavailable".into());
-                    }
-                }
-            }
+        let retired = sources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retirement(&server, version)?;
+        let stopped = session.cancellation.token();
+        let result = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err("language request cancelled".into()),
+            _ = connection_cancellation.cancelled() => return Err("language request cancelled".into()),
+            _ = stopped.cancelled() => return Err("language request cancelled".into()),
+            _ = retired.cancelled() => return Err("language server source was retired".into()),
+            result = tokio::time::timeout(REQUEST_TIMEOUT, receiver) => result
+                .map_err(|_| "language service request timed out")?
+                .map_err(|_| "language service event channel is unavailable")?,
         };
-        let result = wait();
-        session.requests.remove(request_id);
-        if result.is_err() {
-            let _ = session.manager.cancel_request(request_id);
+        if retired.is_cancelled() {
+            return Err("language server source was retired".into());
         }
-        result
+        pending.completed = true;
+        Ok(result)
     }
 }
 
@@ -787,7 +796,7 @@ impl std::ops::DerefMut for LanguageRuntimeGuard {
 
 pub(super) struct AppServerLanguageRuntime {
     pub(super) manager: Option<Arc<LspManager>>,
-    receiver: Option<mpsc::Receiver<LspManagerEvent>>,
+    receiver: Option<mpsc::UnboundedReceiver<LspManagerEvent>>,
     updates: Arc<UpdateBroker>,
     dir_state: AppServerLanguageDirState,
     providers: LspServerProviders,
@@ -883,8 +892,8 @@ impl AppServerLanguageRuntime {
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
         let changed = !changed_names.is_empty();
-        if let Some(receiver) = &self.receiver {
-            let events = receiver.try_iter().collect::<Vec<_>>();
+        {
+            let events = self.drain_events();
             for event in events {
                 if !matches!(&event, LspManagerEvent::Notification(LspManagerNotification::ServerStateChanged { server, .. }) if changed_names.contains(server))
                 {
@@ -1138,11 +1147,7 @@ impl AppServerLanguageRuntime {
                 .get_mut(root)
                 .map_or_else(BTreeMap::new, |runtime| runtime.server_states(root));
         }
-        let events = self
-            .receiver
-            .as_ref()
-            .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
-            .unwrap_or_default();
+        let events = self.drain_events();
         for event in events {
             self.accept_state(&event);
         }
@@ -1207,6 +1212,7 @@ impl AppServerLanguageRuntime {
             .map_err(|error| error.to_string())?;
         manager
             .control_servers(action, names)
+            .await
             .map_err(|error| error.to_string())
     }
 
@@ -1404,7 +1410,7 @@ impl AppServerLanguageRuntime {
             self.restart(dir_root, config_generation, configuration, language_id)
                 .await?;
         }
-        self.wait_until_ready(language_id, purpose)?;
+        self.wait_until_ready(language_id, purpose).await?;
         self.manager
             .as_deref()
             .ok_or_else(|| "language service is unavailable".into())
@@ -1755,30 +1761,32 @@ impl AppServerLanguageRuntime {
                 .replace_servers(definitions, config_generation)
                 .map_err(|error| error.to_string())?;
         } else {
-            let (sender, receiver) = mpsc::channel();
+            let (sender, receiver) = mpsc::unbounded_channel();
             let requests = Arc::new(LanguageRequestResults::default());
             let routes = Arc::new(std::sync::RwLock::new(routes));
             let launch_versions = Arc::new(std::sync::RwLock::new(self.source_versions.clone()));
             let manager = Arc::new(
-                LspManager::start_with_events_and_metrics(
-                    LspManagerConfiguration::enabled(dir_root, definitions)
-                        .with_generation(config_generation),
-                    Arc::new(AppServerLanguageEventSink {
-                        routes: Arc::clone(&routes),
-                        requests: Arc::clone(&requests),
-                        sender,
-                        sources: Arc::clone(&self.sources),
-                        launch_versions: Arc::clone(&launch_versions),
-                        active_versions: Mutex::new(self.source_versions.clone()),
-                        diagnostics: Arc::new(LanguageDiagnosticPublisher {
-                            documents: Arc::clone(&self.dir_state.documents),
-                            updates: Arc::clone(&self.updates),
-                            dir_id: self.dir_state.dir_id.clone(),
-                            connection_id: self.connection_id,
+                crate::host_runtime::blocking(|| {
+                    LspManager::start_with_events_and_metrics(
+                        LspManagerConfiguration::enabled(dir_root, definitions)
+                            .with_generation(config_generation),
+                        Arc::new(AppServerLanguageEventSink {
+                            routes: Arc::clone(&routes),
+                            requests: Arc::clone(&requests),
+                            sender,
+                            sources: Arc::clone(&self.sources),
+                            launch_versions: Arc::clone(&launch_versions),
+                            active_versions: Mutex::new(self.source_versions.clone()),
+                            diagnostics: Arc::new(LanguageDiagnosticPublisher {
+                                documents: Arc::clone(&self.dir_state.documents),
+                                updates: Arc::clone(&self.updates),
+                                dir_id: self.dir_state.dir_id.clone(),
+                                connection_id: self.connection_id,
+                            }),
                         }),
-                    }),
-                    Arc::new(AppServerLanguageMetrics),
-                )
+                        Arc::new(AppServerLanguageMetrics),
+                    )
+                })
                 .map_err(|error| error.to_string())?,
             );
             let session = Arc::new(LanguageSession {
@@ -1958,7 +1966,14 @@ impl AppServerLanguageRuntime {
         result.map_err(|error| error.to_string())
     }
 
-    fn wait_until_ready(
+    fn drain_events(&mut self) -> Vec<LspManagerEvent> {
+        let Some(receiver) = &mut self.receiver else {
+            return Vec::new();
+        };
+        std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+    }
+
+    async fn wait_until_ready(
         &mut self,
         language_id: &str,
         purpose: LanguageDocumentPurpose,
@@ -1969,37 +1984,36 @@ impl AppServerLanguageRuntime {
             .get(language_id)
             .cloned()
             .ok_or_else(|| format!("no language server is available for '{language_id}'"))?;
-        let deadline = Instant::now() + SERVER_START_TIMEOUT;
+        let deadline = tokio::time::Instant::now() + SERVER_START_TIMEOUT;
+        let retired = self
+            .sources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retirement(
+                &server,
+                self.source_versions.get(&server).copied().unwrap_or(0),
+            )?;
+        let stopped = self
+            .session
+            .as_ref()
+            .map(|session| session.cancellation.token());
         loop {
             // A renderer may already have observed Ready after explicitly resuming an idle
             // server. Drain the same ordered state stream before deciding to start it again.
-            let queued = self
-                .receiver
-                .as_ref()
-                .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
-                .unwrap_or_default();
+            let queued = self.drain_events();
             for event in queued {
                 self.accept_state(&event);
             }
-            let version = self
-                .sources
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .versions
-                .get(&server)
-                .copied()
-                .unwrap_or(0);
-            if version != self.source_versions.get(&server).copied().unwrap_or(0) {
+            if retired.is_cancelled() {
                 return Err("language server source was retired".into());
             }
             if self
                 .connection_cancellation
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
-                || self
-                    .session
+                || stopped
                     .as_ref()
-                    .is_some_and(|session| session.cancellation.token().is_cancelled())
+                    .is_some_and(CancellationToken::is_cancelled)
             {
                 return Err("language session was cancelled".into());
             }
@@ -2017,6 +2031,7 @@ impl AppServerLanguageRuntime {
                                     .map_err(|error| error.to_string())?,
                             ],
                         )
+                        .await
                         .map_err(|error| error.to_string())?;
                 }
                 Some(LanguageServerState::Failed(message)) => return Err(message.clone()),
@@ -2033,28 +2048,19 @@ impl AppServerLanguageRuntime {
                 }
                 _ => {}
             }
-            if let Some(event) = self.recv_until(deadline)? {
-                self.accept_state(&event);
-            }
-        }
-    }
-
-    fn recv_until(&self, deadline: Instant) -> Result<Option<LspManagerEvent>, String> {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err("language service request timed out".into());
-        }
-        match self
-            .receiver
-            .as_ref()
-            .ok_or_else(|| String::from("language service event channel is unavailable"))?
-            .recv_timeout(remaining.min(Duration::from_millis(25)))
-        {
-            Ok(event) => Ok(Some(event)),
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err("language service event channel is unavailable".into())
-            }
+            let receiver = self
+                .receiver
+                .as_mut()
+                .ok_or("language service event channel is unavailable")?;
+            let event = tokio::select! {
+                biased;
+                _ = retired.cancelled() => return Err("language server source was retired".into()),
+                _ = cancelled_if_present(self.connection_cancellation.as_ref()) => return Err("language session was cancelled".into()),
+                _ = cancelled_if_present(stopped.as_ref()) => return Err("language session was cancelled".into()),
+                _ = tokio::time::sleep_until(deadline) => return Err("language service request timed out".into()),
+                event = receiver.recv() => event.ok_or("language service event channel is unavailable")?,
+            };
+            self.accept_state(&event);
         }
     }
 
@@ -2099,6 +2105,15 @@ impl AppServerLanguageRuntime {
         self.dir_state.language_servers.clear();
         self.dir_state.server_states.clear();
         self.dir_state.acquisition_retries.clear();
+    }
+}
+
+async fn cancelled_if_present(token: Option<&CancellationToken>) {
+    match token {
+        Some(token) => {
+            token.cancelled().await;
+        }
+        None => std::future::pending().await,
     }
 }
 

@@ -130,15 +130,17 @@ async fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
             )
             .unwrap(),
         );
+        let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
+            ash_core::InMemoryThreadStore::default(),
+        )));
+        crate::tests::create_policy_probe_thread(&threads).await;
         let composition = compose_local_tools_with_config(
             grant.clone(),
             &config,
             Arc::new(DirGrants::default()),
             grep,
             None,
-            Arc::new(ash_core::ThreadController::with_store(Arc::new(
-                ash_core::InMemoryThreadStore::default(),
-            ))),
+            threads,
             Arc::default(),
         )
         .unwrap();

@@ -939,7 +939,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         // Cosmetic requests must not queue behind other title generations.
         static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
         let _slot = SLOTS.try_acquire().ok()?;
-        let config = self.config.as_ref()?.read_snapshot().ok()?;
+        let config = self.config.as_ref()?.read_snapshot_async().await.ok()?;
         let selected = LightweightTask::ActivityTitle
             .resolve(
                 &config.values,

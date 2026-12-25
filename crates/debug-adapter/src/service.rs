@@ -349,7 +349,7 @@ impl DebugAdapterService {
             return Err(DebugAdapterError::Busy);
         }
         let (reader, writer): (Box<dyn AsyncRead + Unpin + Send>, AdapterWriter) =
-            self.runtime().block_on(async {
+            ash_async_utils::runtime::wait_for_io(self.runtime(), async {
                 tokio::time::timeout(Duration::from_secs(10), async {
                     match connection {
                         DebugAdapterConnection::Server { port, host } => {
@@ -409,7 +409,7 @@ impl DebugAdapterService {
         self.ensure_active()?;
         let framed = encode_message(message)?;
         let stdin = self.session(session_id)?.stdin;
-        self.runtime().block_on(async move {
+        ash_async_utils::runtime::wait_for_io(self.runtime(), async move {
             let mut stdin = stdin.lock().await;
             let stdin = stdin.as_mut().ok_or(DebugAdapterError::NotFound)?;
             tokio::time::timeout(Duration::from_secs(10), async {
@@ -454,7 +454,9 @@ impl DebugAdapterService {
         let Ok(mut sessions) = self.sessions.lock() else {
             return;
         };
-        for (_, session) in sessions.drain() {
+        let retired = std::mem::take(&mut *sessions);
+        drop(sessions);
+        for session in retired.into_values() {
             terminate(self.runtime(), session);
         }
     }
@@ -631,7 +633,7 @@ fn refresh_process_state(
     runtime: &Runtime,
     session: &DebugAdapterSession,
 ) -> Result<(), DebugAdapterError> {
-    runtime.block_on(async {
+    ash_async_utils::runtime::wait_for_io(runtime, async {
         let mut process = session.process.lock().await;
         // A reaped child may still have output in either pipe. Keep reads nonblocking
         // while the readers finish so the consumer can process that output before exit.
@@ -653,7 +655,7 @@ fn refresh_process_state(
 }
 
 fn terminate(runtime: &Runtime, session: DebugAdapterSession) {
-    runtime.block_on(async move {
+    ash_async_utils::runtime::wait_for_io(runtime, async move {
         let mut process = session.process.lock().await;
         if let Some(child) = process.as_mut() {
             let _ = child.start_kill();

@@ -1128,7 +1128,9 @@ async fn assert_pending_configuration_change(change: PendingConfigurationChange)
             .unwrap();
         format!(
             "{:?}",
-            guard.wait_for_request(request, &ash_async_utils::CancellationSource::new().token(),)
+            guard
+                .wait_for_request(request, &ash_async_utils::CancellationSource::new().token(),)
+                .await
         )
     } else {
         drop(guard);
@@ -1155,4 +1157,66 @@ async fn assert_pending_configuration_change(change: PendingConfigurationChange)
             "retired fixture received a document: {messages}"
         );
     }
+}
+
+#[tokio::test]
+async fn readiness_wait_yields_and_is_woken_only_by_its_own_retirement() {
+    let mut runtime = AppServerLanguageRuntime::new(Arc::new(UpdateBroker::default()));
+    runtime
+        .dir_state
+        .language_servers
+        .insert("demo".into(), "first".into());
+    let (_sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    runtime.receiver = Some(receiver);
+    let sources = Arc::clone(&runtime.sources);
+    let mut wait =
+        Box::pin(runtime.wait_until_ready("demo", super::LanguageDocumentPurpose::SemanticRequest));
+    tokio::select! {
+        biased;
+        outcome = &mut wait => panic!("unexpected ready result {outcome:?}"),
+        _ = tokio::task::yield_now() => {}
+    }
+    sources.lock().unwrap().retire(vec!["second".into()]);
+    tokio::select! {
+        biased;
+        outcome = &mut wait => panic!("unrelated retirement ended wait {outcome:?}"),
+        _ = tokio::task::yield_now() => {}
+    }
+    sources.lock().unwrap().retire(vec!["first".into()]);
+    let error = tokio::time::timeout(std::time::Duration::from_secs(1), wait)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error, "language server source was retired");
+    assert!(sources.lock().unwrap().retirement("first", 0).is_err());
+    assert!(
+        !sources
+            .lock()
+            .unwrap()
+            .retirement("first", 1)
+            .unwrap()
+            .is_cancelled()
+    );
+}
+
+#[tokio::test]
+async fn request_channel_keeps_early_result_and_closes_on_abandonment() {
+    let requests = super::LanguageRequestResults::default();
+    let id = ash_lsp_manager::LanguageRequestId::new(1);
+    requests.register(id);
+    let result = ash_lsp_manager::LspManagerRequestResult::RequestFailed {
+        request_id: id,
+        kind: ash_lsp_manager::LanguageRequestKind::Hover,
+        path: "example.demo".into(),
+        revision: ash_lsp_manager::LanguageDocumentRevision::INITIAL,
+        message: "rejected".into(),
+    };
+    requests.publish(result.clone());
+    assert_eq!(requests.take(id).unwrap().await.unwrap(), result);
+    assert!(requests.take(id).is_err());
+    requests.remove(id);
+    requests.register(id);
+    let receiver = requests.take(id).unwrap();
+    requests.remove(id);
+    assert!(receiver.await.is_err());
 }

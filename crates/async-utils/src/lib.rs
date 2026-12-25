@@ -19,7 +19,18 @@ mod wait;
 /// Drives a future on the current thread with an executor-owned wake signal.
 /// Unlike a thread park token, that signal survives synchronous operations inside a poll.
 #[cfg(feature = "wait")]
-pub use async_io::block_on;
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    // Synchronous adapters can also be reached from a host task. Hand its worker
+    // back to Tokio before parking, including when the future needs a sibling task.
+    #[cfg(feature = "runtime")]
+    {
+        runtime::blocking(|| async_io::block_on(future))
+    }
+    #[cfg(not(feature = "runtime"))]
+    {
+        async_io::block_on(future)
+    }
+}
 
 #[cfg(feature = "wait")]
 pub use wait::Notify;

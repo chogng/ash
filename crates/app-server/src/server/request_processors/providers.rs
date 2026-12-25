@@ -176,7 +176,8 @@ impl<'a> ProviderRequestProcessor<'a> {
             .config
             .as_ref()
             .ok_or_else(provider_credentials_unavailable)?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| provider_credentials_unavailable())?;
         let accounts = match &self.login {
             Some(login) => Some(

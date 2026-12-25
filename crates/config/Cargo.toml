@@ -14,7 +14,7 @@ path = "src/lib.rs"
 schema = ["dep:schemars", "ash-execpolicy/schema"]
 
 [dependencies]
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 ash-utils-plugins = { workspace = true }
 url = { workspace = true }
 ash-agent-environment = { workspace = true }

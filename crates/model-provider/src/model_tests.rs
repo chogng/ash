@@ -1390,10 +1390,9 @@ async fn kimi_subscription_runtime_uses_local_oauth_and_the_coding_api() {
     let manager = runtime
         .models_manager_for_config(&provider_config("kimi-subscription"))
         .unwrap();
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     let catalog = manager
         .list(
@@ -1512,10 +1511,9 @@ api_key = "desktop-key"
     let config = provider_config("kimi-desktop");
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager_for_config(&config).unwrap();
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
 
     let catalog = manager
@@ -1646,10 +1644,9 @@ key = "oauth/kimi-code"
     let config = provider_config("kimi-cli");
     let binding = runtime.catalog_binding(&config).await.unwrap().unwrap();
     let manager = runtime.models_manager_for_config(&config).unwrap();
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     let model = runtime
         .build_model(&config, &model_ref("kimi-cli", "kimi-k2"))
@@ -3689,12 +3686,12 @@ async fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_s
         .unwrap()
         .unwrap();
     let manager = fixture.runtime.models_manager_for_config(&config).unwrap();
-    let executor = tokio::runtime::Runtime::new().unwrap();
     *fixture.transport.bundle.lock().unwrap() = json!({"requirements_toml":{"enterprise_managed":[{
         "id":"revoked","name":"revoked","contents":"[features]\nultrafast_mode=false"
     }]}});
-    executor
-        .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+    manager
+        .refresh(binding.scope().clone(), binding.source())
+        .await
         .unwrap();
     assert_eq!(
         fixture.auth.speed_access().await.unwrap().ultrafast,
@@ -3731,8 +3728,9 @@ async fn astra_ultrafast_catalog_refresh_observes_revocation_and_isolates_plan_s
         .unwrap();
     assert_ne!(binding.scope(), changed.scope());
     assert!(
-        executor
-            .block_on(manager.refresh(binding.scope().clone(), binding.source()))
+        manager
+            .refresh(binding.scope().clone(), binding.source())
+            .await
             .is_err()
     );
     assert_eq!(

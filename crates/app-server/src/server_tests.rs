@@ -12122,3 +12122,21 @@ async fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
 
 #[path = "alignment_tests.rs"]
 mod alignment_tests;
+
+/// Policy probes use the same persisted identity as ToolExecutionFacts::test_turn.
+pub(crate) async fn create_policy_probe_thread(threads: &ash_core::ThreadController) {
+    let facts = ash_core::ToolExecutionFacts::test_turn();
+    let identity = facts.execution_identity().unwrap();
+    threads
+        .create_thread(ash_core::CreateThreadRequest {
+            execution_target: None,
+            agent_id: ash_protocol::AgentId::new("agent-test").unwrap(),
+            origin: Default::default(),
+            agent: None,
+            session_id: identity.session_id().clone(),
+            thread_id: identity.thread_id().clone(),
+            title: "Policy probe".into(),
+        })
+        .await
+        .unwrap();
+}

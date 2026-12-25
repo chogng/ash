@@ -493,8 +493,8 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         }
         let params: McpOAuthStartParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
-        self.ensure_mcp_oauth_binding(&server_id)?;
-        let target = self.mcp_oauth_target(&server_id)?;
+        self.ensure_mcp_oauth_binding(&server_id).await?;
+        let target = self.mcp_oauth_target(&server_id).await?;
         let authorization = self
             .mcp_oauth_service()?
             .start(McpOAuthStartRequest {
@@ -547,7 +547,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         let server_id = oauth
             .pending_server_id(&flow_id)
             .ok_or_else(invalid_callback)?;
-        let current_target = self.mcp_oauth_target(&server_id)?;
+        let current_target = self.mcp_oauth_target(&server_id).await?;
         let server_id = oauth
             .complete(McpOAuthCompleteRequest {
                 owner: connection.connection_id,
@@ -581,24 +581,27 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
     pub(super) async fn mcp_oauth_logout(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpOAuthMutationParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
-        let target = self.mcp_oauth_target(&server_id)?;
+        let target = self.mcp_oauth_target(&server_id).await?;
         // Invalidate credentials first: even a transport awaiting reconciliation cannot refresh.
         self.mcp_oauth_service()?
             .logout(&target)
             .await
             .map_err(mcp_oauth_operation_error)?;
-        self.disconnect_mcp_before_revoke(&server_id)?;
+        self.disconnect_mcp_before_revoke(&server_id).await?;
         result(&McpOAuthMutationResult {
             server_id: server_id.to_string(),
         })
     }
 
-    fn ensure_mcp_oauth_binding(&self, server_id: &McpServerId) -> Result<(), RpcError> {
+    async fn ensure_mcp_oauth_binding(&self, server_id: &McpServerId) -> Result<(), RpcError> {
         let store = self
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let snapshot = store.read_snapshot().map_err(|_| invalid_params())?;
+        let snapshot = store
+            .read_snapshot_async()
+            .await
+            .map_err(|_| invalid_params())?;
         let mut server = snapshot
             .values
             .mcp
@@ -616,7 +619,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             getrandom::getrandom(&mut nonce).map_err(|_| invalid_params())?;
             use base64::Engine as _;
             store
-                .apply(ash_config::ConfigCommandRequest {
+                .apply_async(ash_config::ConfigCommandRequest {
                     command_id: ash_protocol::CommandId::new(format!(
                         "mcp-oauth-{}",
                         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(nonce)
@@ -625,6 +628,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
                     expected_revision: snapshot.revision,
                     command: ash_config::UserConfigCommand::UpsertMcpServer { server },
                 })
+                .await
                 .map_err(|_| RpcError::new(-32031, AppServerErrorName::ConfigRevisionConflict))?;
         }
         Ok(())
@@ -633,7 +637,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
     pub(super) async fn mcp_oauth_refresh(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpOAuthMutationParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
-        let target = self.mcp_oauth_target(&server_id)?;
+        let target = self.mcp_oauth_target(&server_id).await?;
         self.mcp_oauth_service()?
             .refresh(&target)
             .await
@@ -648,26 +652,28 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
     pub(super) async fn mcp_oauth_revoke(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpOAuthMutationParams = decode(params)?;
         let server_id = parse_server_id(params.server_id)?;
-        let target = self.mcp_oauth_target(&server_id)?;
+        let target = self.mcp_oauth_target(&server_id).await?;
         // Retire the login and drain its transport before remote revocation. Catalog
         // replacement alone does not stop calls bound to the old tool generation.
         let revoked = self.mcp_oauth_service()?.revoke(&target).await;
-        self.disconnect_mcp_before_revoke(&server_id)?;
+        self.disconnect_mcp_before_revoke(&server_id).await?;
         revoked.map_err(mcp_oauth_operation_error)?;
         result(&McpOAuthMutationResult {
             server_id: server_id.to_string(),
         })
     }
 
-    pub(super) fn mcp_server_connect(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_server_connect(&self, params: &Value) -> Result<Value, RpcError> {
         self.set_mcp_runtime_intent(params, McpServerRuntimeIntent::Connect)
+            .await
     }
 
-    pub(super) fn mcp_server_disconnect(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_server_disconnect(&self, params: &Value) -> Result<Value, RpcError> {
         self.set_mcp_runtime_intent(params, McpServerRuntimeIntent::Disconnect)
+            .await
     }
 
-    fn set_mcp_runtime_intent(
+    async fn set_mcp_runtime_intent(
         &self,
         params: &Value,
         intent: McpServerRuntimeIntent,
@@ -679,7 +685,8 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         if !config.values.mcp.servers.contains_key(&server_id) {
             return Err(RpcError::new(-32011, AppServerErrorName::McpServerNotFound));
@@ -721,16 +728,17 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         result(&McpChatProviderResult { output_json })
     }
 
-    pub(super) fn mcp_server_status(&self) -> Result<Value, RpcError> {
-        result(&self.mcp_status_snapshot()?)
+    pub(super) async fn mcp_server_status(&self) -> Result<Value, RpcError> {
+        result(&self.mcp_status_snapshot().await?)
     }
 
-    pub(super) fn mcp_status_snapshot(&self) -> Result<McpServerStatusResult, RpcError> {
+    pub(super) async fn mcp_status_snapshot(&self) -> Result<McpServerStatusResult, RpcError> {
         let config = self
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         let status = self.mcp_runtime.status(&config.values.mcp);
         Ok(McpServerStatusResult {
@@ -757,12 +765,13 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             .ok_or_else(|| RpcError::new(-32091, AppServerErrorName::McpOAuthUnavailable))
     }
 
-    fn mcp_oauth_target(&self, server_id: &McpServerId) -> Result<McpOAuthTarget, RpcError> {
+    async fn mcp_oauth_target(&self, server_id: &McpServerId) -> Result<McpOAuthTarget, RpcError> {
         let config = self
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         let server = config
             .values
@@ -773,13 +782,14 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         oauth_target(server)
     }
 
-    fn disconnect_mcp_before_revoke(&self, server_id: &McpServerId) -> Result<(), RpcError> {
+    async fn disconnect_mcp_before_revoke(&self, server_id: &McpServerId) -> Result<(), RpcError> {
         self.mcp_runtime
             .reconcile(server_id.clone(), McpServerRuntimeIntent::Disconnect);
         if self._tool_config_watcher.is_none()
             || self
                 .mcp_runtime
                 .wait_for_disconnect(server_id, MCP_OAUTH_DISCONNECT_TIMEOUT)
+                .await
         {
             Ok(())
         } else {
@@ -823,7 +833,7 @@ impl super::AppServer {
                 AppServerErrorName::CoreOperationFailed,
             ));
         }
-        let servers = self.mcp_processor().mcp_status_snapshot()?.servers;
+        let servers = self.mcp_processor().mcp_status_snapshot().await?.servers;
         if let Some((server, enabled)) = change {
             if !servers.iter().any(|entry| entry.id == server) {
                 return Err(RpcError::new(-32011, AppServerErrorName::McpServerNotFound));

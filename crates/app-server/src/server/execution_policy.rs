@@ -595,10 +595,11 @@ impl ActionPolicyService for SharedExecutionPolicy {
                     let source = serde_json::to_value(request.provenance().source())
                         .map_err(|error| CoreError::Policy(error.to_string()))?;
                     let snapshot = store
-                        .read_snapshot()
+                        .read_snapshot_async()
+                        .await
                         .map_err(|error| CoreError::Policy(error.to_string()))?;
                     store
-                        .apply(ash_config::ConfigCommandRequest {
+                        .apply_async(ash_config::ConfigCommandRequest {
                             command_id: ash_protocol::CommandId::new(format!(
                                 "approve-rule:{}:{digest}:{}",
                                 context.turn,
@@ -624,6 +625,7 @@ impl ActionPolicyService for SharedExecutionPolicy {
                                 ),
                             },
                         })
+                        .await
                         .map_err(|error| {
                             CoreError::Policy(format!("cannot save approved action: {error:?}"))
                         })?;

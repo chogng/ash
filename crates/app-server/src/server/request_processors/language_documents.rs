@@ -102,6 +102,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let symbols = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::DocumentSymbols(result) => result.symbols,
@@ -134,6 +135,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let lenses = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::CodeLenses(result) => result.lenses,
@@ -167,6 +169,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let lens = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::CodeLenses(result) => result
@@ -200,6 +203,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let links = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::DocumentLinks(result) => result.links,
@@ -233,6 +237,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let link = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::DocumentLinks(result) => result
@@ -266,6 +271,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let colors = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::DocumentColors(result) => result.colors,
@@ -312,6 +318,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let presentations = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::ColorPresentations(result) => result.presentations,
@@ -354,6 +361,7 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let ranges = match runtime
             .wait_for_request(request_id, cancellation)
+            .await
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::FoldingRanges(result) => result.ranges,

@@ -21,7 +21,6 @@ use core_api::SequenceExpectation;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -240,7 +239,7 @@ async fn provider_context_overflow_compacts_and_retries_through_the_product_boun
             Instant::now() < deadline,
             "provider overflow recovery did not complete"
         );
-        thread::sleep(Duration::from_millis(1));
+        tokio::time::sleep(Duration::from_millis(1)).await;
     }
 }
 
@@ -383,7 +382,7 @@ async fn run_provider_failure(failure: ProviderFailure) -> (StableTurnErrorCode,
             Instant::now() < deadline,
             "provider failure did not terminate"
         );
-        thread::sleep(Duration::from_millis(1));
+        tokio::time::sleep(Duration::from_millis(1)).await;
     }
 }
 

@@ -813,16 +813,33 @@ async fn browser_network_requests_use_exact_tool_authority_and_fail_closed_after
         outbound.clone(),
     );
     let interactions = Arc::new(BrowserNetworkInteractions::default());
-    let review = crate::browser_tool::BrowserToolService::new(Arc::new(browser_host(Arc::new(
-        Mutex::new(ResourceStore::default()),
-    ))))
+    let facts = ash_core::ToolExecutionFacts::test_turn();
+    let identity = facts.execution_identity().unwrap();
+    host.clients
+        .submit_turn(
+            identity.thread_id(),
+            Some(7),
+            crate::client_host::TextDocumentMode::Client,
+            || {
+                Ok(core_api::TurnReceipt {
+                    turn_id: identity.turn_id().clone(),
+                    sequence: 1,
+                })
+            },
+        )
+        .await
+        .unwrap();
+    let review = crate::browser_tool::BrowserToolService::new(Arc::new(
+        host.for_turn(identity.thread_id(), identity.turn_id())
+            .unwrap(),
+    ))
     .prepare_with_facts(
         &ash_protocol::ToolCall {
             id: ash_protocol::ToolCallId::new("open-call").unwrap(),
             name: ash_protocol::ToolName::new("browser_open").unwrap(),
             arguments: json!({"url":"https://allowed.test/"}),
         },
-        &ash_core::ToolExecutionFacts::test_turn(),
+        &facts,
     )
     .await
     .unwrap();

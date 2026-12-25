@@ -313,7 +313,7 @@ impl McpOAuthTransports {
         scopes
     }
 
-    fn drain(&self, identity: &str) -> Result<(), McpOAuthError> {
+    async fn drain(&self, identity: &str) -> Result<(), McpOAuthError> {
         let deadline = Instant::now() + Duration::from_secs(10);
         let scopes: Vec<_> = self
             .scopes
@@ -328,6 +328,7 @@ impl McpOAuthTransports {
         for scope in scopes {
             scope
                 .drain(deadline.saturating_duration_since(Instant::now()))
+                .await
                 .map_err(|_| internal_error())?;
         }
         Ok(())
@@ -551,7 +552,9 @@ impl McpOAuthService {
             Ok(())
         }
         .await;
-        self.transports.drain(&Self::credential_identity(target))?;
+        self.transports
+            .drain(&Self::credential_identity(target))
+            .await?;
         result
     }
 
@@ -848,7 +851,9 @@ impl McpOAuthService {
         };
         // A token resolver may be waiting for the transaction lock. Never hold it while
         // waiting for request futures to release their leases.
-        self.transports.drain(&Self::credential_identity(target))?;
+        self.transports
+            .drain(&Self::credential_identity(target))
+            .await?;
         self.provider(target)?
             .revoke(
                 target,

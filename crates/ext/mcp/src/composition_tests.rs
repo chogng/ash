@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 use ash_action_policy::ActionReviewRequest;
 use ash_action_policy::ExecutionDecision;
@@ -638,7 +638,7 @@ async fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_la
     let materialized =
         materialize_connector_servers(authority.clone(), secrets.as_ref(), &TokenStdioProvider)
             .unwrap();
-    let (entered, waiting) = mpsc::channel();
+    let (entered, mut waiting) = mpsc::unbounded_channel();
     let release = Arc::new(tokio::sync::Notify::new());
     let composition = start_mcp_tools(
         materialized.definitions,
@@ -666,7 +666,6 @@ async fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_la
     let timeout = Duration::from_secs(3);
     let connected_generation = authority.snapshot().generation();
     let mut changes = authority.subscribe();
-    let (done, received) = mpsc::channel();
     {
         let tools = composition.tools.clone();
         let read_call = call.clone();
@@ -679,34 +678,39 @@ async fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_la
                 )
                 .await
         });
-        let started = waiting.recv_timeout(timeout);
-        let disconnect = tokio::task::spawn_blocking(move || {
-            done.send(service.disconnect(
+        tokio::time::timeout(timeout, waiting.recv())
+            .await
+            .unwrap()
+            .expect("resource read reached the session");
+        let mut disconnect = tokio::task::spawn_blocking(move || {
+            service.disconnect(
                 ConnectorCommandId::new("disconnect-github").unwrap(),
                 connected_generation,
                 connector_id,
-            ))
-            .unwrap();
+            )
         });
         // The authority publishes the revocation before waiting for the read to drain.
         let revoked = tokio::time::timeout(timeout, changes.recv()).await;
-        let before_release = received.recv_timeout(Duration::from_millis(100));
+        let before_release =
+            tokio::time::timeout(Duration::from_millis(100), &mut disconnect).await;
         release.notify_one();
 
-        started.expect("resource read reached the session");
         revoked
             .expect("disconnect committed the revocation")
             .expect("authority open");
         assert!(
-            matches!(before_release, Err(mpsc::RecvTimeoutError::Timeout)),
+            before_release.is_err(),
             "disconnect replied while the resource read was still active"
         );
         assert!(
             matches!(read.await.unwrap(), Err(core_api::CoreError::Policy(_))),
             "retired resource bytes reached the caller"
         );
-        received.recv_timeout(timeout).unwrap().unwrap();
-        disconnect.await.unwrap();
+        tokio::time::timeout(timeout, disconnect)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 
     assert!(
@@ -724,7 +728,10 @@ async fn connector_disconnect_drains_a_bound_resource_read_and_suppresses_its_la
             .await,
         Err(core_api::CoreError::Policy(_))
     ));
-    assert!(matches!(waiting.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    assert!(matches!(
+        waiting.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
 }
 
 #[test]
@@ -766,11 +773,11 @@ fn connected_accounts_bound_to_one_contribution_get_distinct_runtime_servers() {
 }
 
 struct LateResourceFactory {
-    entered: std::sync::mpsc::Sender<()>,
+    entered: mpsc::UnboundedSender<()>,
     release: Arc<tokio::sync::Notify>,
 }
 struct LateResourceSession {
-    entered: std::sync::mpsc::Sender<()>,
+    entered: mpsc::UnboundedSender<()>,
     release: Arc<tokio::sync::Notify>,
 }
 impl McpSessionFactory for LateResourceFactory {
@@ -840,7 +847,7 @@ async fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
     ));
     let credential = oauth.authorization(target.clone()).await.unwrap();
     let scope = credential.scope().unwrap();
-    let (entered, waiting) = std::sync::mpsc::channel();
+    let (entered, mut waiting) = mpsc::unbounded_channel();
     let release = Arc::new(tokio::sync::Notify::new());
     let composition = start_mcp_tools(
         vec![
@@ -873,7 +880,6 @@ async fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
         name: composition.tools.definitions()[0].name.clone(),
         arguments: serde_json::json!({}),
     };
-    let (done, received) = std::sync::mpsc::channel();
     {
         let tools = composition.tools.clone();
         let read_call = call.clone();
@@ -886,19 +892,18 @@ async fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
                 )
                 .await
         });
-        waiting
-            .recv_timeout(std::time::Duration::from_secs(3))
+        tokio::time::timeout(Duration::from_secs(3), waiting.recv())
+            .await
+            .unwrap()
             .unwrap();
-        let logout = tokio::spawn(async move {
-            done.send(oauth.logout(&target).await).unwrap();
-        });
+        let logout = tokio::spawn(async move { oauth.logout(&target).await });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while !scope.is_closed() {
             assert!(std::time::Instant::now() < deadline);
             tokio::task::yield_now().await;
         }
         assert!(
-            received.try_recv().is_err(),
+            !logout.is_finished(),
             "logout replied while the old resource call was still active"
         );
         release.notify_one();
@@ -906,11 +911,11 @@ async fn logout_drains_a_bound_resource_read_and_suppresses_its_late_result() {
             read.await.unwrap().is_err(),
             "retired resource bytes reached the caller"
         );
-        received
-            .recv_timeout(std::time::Duration::from_secs(3))
+        tokio::time::timeout(Duration::from_secs(3), logout)
+            .await
+            .unwrap()
             .unwrap()
             .unwrap();
-        logout.await.unwrap();
     }
     assert!(
         composition

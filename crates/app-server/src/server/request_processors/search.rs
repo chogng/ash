@@ -204,15 +204,16 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         let service =
             service.ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         // Directory replacement or revocation waits for the full authorized scan.
-        authorization
-            .execute(
+        crate::host_runtime::blocking(|| {
+            authorization.execute(
                 authorization.subject(),
                 authorization.dir(),
                 Permission::SearchFiles,
                 || run(&service, authorization.dir()),
             )
-            .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
-            .map_err(file_search_error)
+        })
+        .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
+        .map_err(file_search_error)
     }
 
     pub(super) fn file_glob_cancel(
@@ -230,21 +231,27 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         result(&())
     }
 
-    pub(super) fn grep_index_status(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn grep_index_status(
+        &self,
+        params: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
         let _: EmptyParams = decode(params)?;
         let (service, root) = self.context.grep_index_context()?;
-        let snapshot = service
-            .index_status(&root, &ash_async_utils::CancellationSource::new().token())
-            .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
+        let snapshot = crate::host_runtime::blocking(|| service.index_status(&root, cancellation))
+            .map_err(file_search_error)?;
         result(&grep_status(snapshot))
     }
 
-    pub(super) fn grep_index_rebuild(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn grep_index_rebuild(
+        &self,
+        params: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
         let _: EmptyParams = decode(params)?;
         let (service, root) = self.context.grep_index_context()?;
-        let snapshot = service
-            .rebuild_index(&root, &ash_async_utils::CancellationSource::new().token())
-            .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
+        let snapshot = crate::host_runtime::blocking(|| service.rebuild_index(&root, cancellation))
+            .map_err(file_search_error)?;
         result(&grep_status(snapshot))
     }
 

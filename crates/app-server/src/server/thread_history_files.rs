@@ -147,6 +147,9 @@ impl GitTurnChangesRuntime {
             )
             .await?;
         if !same_files(capture.workspace(), expected) {
+            // A retry can arrive as soon as the conflict is reported. Finish releasing
+            // the temporary Git refs and their checkpoint lease before replying.
+            capture.discard().await;
             return Err(CoreError::WorkspaceCheckpointConflict);
         }
         self.validate_history_target(&binding, target).await?;

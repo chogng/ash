@@ -2057,6 +2057,9 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 Err(error) => panic!("approved request did not reach origin: {error}"),
             }
         };
+        // macOS can inherit O_NONBLOCK from the listener. The dedicated
+        // origin thread must wait for request bytes even if accept wins the race.
+        stream.set_nonblocking(false).unwrap();
         // The fixture must give the proxy the same request budget as the shell's curl.
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
@@ -2174,7 +2177,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 Instant::now() < deadline,
                 "approval was not delivered: {snapshot:#?}"
             );
-            thread::sleep(Duration::from_millis(5));
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
     for (index, decision, expected_status) in [(0, "approveOnce", 0), (1, "decline", 22)] {
@@ -2255,7 +2258,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 Instant::now() < deadline,
                 "approved shell did not complete: {snapshot:#?}"
             );
-            thread::sleep(Duration::from_millis(5));
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
     assert_ne!(digests[0], digests[1]);
@@ -4909,6 +4912,7 @@ async fn directory_config_watcher_applies_late_grants_and_revocation() {
     )
     .await
     .unwrap();
+    crate::tests::create_policy_probe_thread(server.threads()).await;
     assert!(matches!(
         server.test_local_shell_policy_decision().await.unwrap(),
         ash_action_policy::ExecutionDecision::RunSandboxed(_)
@@ -5003,6 +5007,7 @@ async fn directory_edit_before_watcher_start_is_applied_without_another_event() 
         )
         .await
         .unwrap();
+    crate::tests::create_policy_probe_thread(server.threads()).await;
     assert!(matches!(
         server.test_local_shell_policy_decision().await.unwrap(),
         ash_action_policy::ExecutionDecision::RunSandboxed(_)

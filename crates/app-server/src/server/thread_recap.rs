@@ -75,7 +75,8 @@ impl ThreadRecaps {
         };
         let config = self
             .config
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         if (automatic && !config.values.thread_recap_enabled) || cancellation.is_cancelled() {
             return Ok(None);

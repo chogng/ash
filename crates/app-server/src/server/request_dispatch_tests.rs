@@ -1770,3 +1770,29 @@ async fn immutable_git_history_bypasses_repository_write_admission() {
     };
     server.close_connection(connection).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saturated_search_leaves_interactive_and_cancel_slots_available() {
+    let dispatcher = RequestDispatcher::start(&tokio::runtime::Handle::current()).unwrap();
+    let handle = dispatcher.handle();
+    let lane = RequestLane::for_message("file/search/glob", &Value::Null);
+    assert_eq!(lane, RequestLane::Search);
+    assert_eq!(
+        RequestLane::for_message("file/search/fuzzy", &Value::Null),
+        lane
+    );
+    let slots = &handle.lanes[lane.index()];
+    let busy = slots.try_acquire_many(2).unwrap();
+    assert!(slots.try_acquire().is_err());
+    for (method, expected) in [
+        ("config/read", RequestLane::Interactive),
+        ("file/search/glob/cancel", RequestLane::Control),
+        ("file/search/fuzzy/cancel", RequestLane::Control),
+    ] {
+        let other = RequestLane::for_message(method, &Value::Null);
+        assert_eq!(other, expected);
+        assert!(handle.lanes[other.index()].try_acquire().is_ok());
+    }
+    drop(busy);
+    dispatcher.finish().await.unwrap();
+}

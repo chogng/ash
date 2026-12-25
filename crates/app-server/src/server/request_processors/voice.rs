@@ -689,7 +689,8 @@ impl<'a> VoiceRequestProcessor<'a> {
                     .config
                     .as_ref()
                     .ok_or_else(|| failed("Model configuration is unavailable"))?
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|error| failed(error.to_string()))?;
                 let mut configs = stored.values.connections;
                 let openai =

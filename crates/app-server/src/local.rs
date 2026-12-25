@@ -1168,7 +1168,8 @@ impl LocalProfileRuntime {
                 .map_err(|error| OpenAppServerError(error.0))?,
         );
         let snapshot = config
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|error| OpenAppServerError(error.0))?;
         let network_policy = OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
         let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
@@ -1695,7 +1696,8 @@ async fn open_directory_server(
                     .map_err(|error| OpenAppServerError(error.0))?,
                 );
                 let snapshot = config
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|error| OpenAppServerError(error.0))?;
                 network_policy.update(network_access(&snapshot.values.network));
                 let attachments = open_attachments(&options.profile_root, network_policy.clone())?;
@@ -1725,7 +1727,8 @@ async fn open_directory_server(
                     .map_err(|error| OpenAppServerError(error.0))?,
                 );
                 let snapshot = config
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|error| OpenAppServerError(error.0))?;
                 network_policy.update(network_access(&snapshot.values.network));
                 let attachments = open_attachments(&options.profile_root, network_policy.clone())?;
@@ -1759,7 +1762,8 @@ async fn open_directory_server(
             .map_err(open_error)?;
     }
     let user_config = config
-        .read_snapshot()
+        .read_snapshot_async()
+        .await
         .map_err(|error| OpenAppServerError(error.0))?;
     network_policy.update(network_access(&user_config.values.network));
     let network = ash_http_client::OutboundNetworkSnapshot::with_policy(
@@ -2746,8 +2750,8 @@ async fn open_directory_server(
     let workspace_grant = StartupTrace::span("directory-workspace-grant");
     let local_dir_root = options.dir_root.clone();
     if let Some(dir_root) = options.dir_root {
-        server
-            .initialize_local_dir_root(dir_root, options.initial_dir_grant_policy)
+        // Keep directory activation out of the already large startup future.
+        Box::pin(server.initialize_local_dir_root(dir_root, options.initial_dir_grant_policy))
             .await
             .map_err(|error| OpenAppServerError(error.to_string()))?;
     }
@@ -2854,7 +2858,7 @@ fn open_attachments(
 }
 
 pub(crate) struct ToolConfigWatcher {
-    _worker: crate::host_runtime::Worker,
+    worker: tokio::sync::Mutex<Option<crate::host_runtime::Worker>>,
 }
 
 struct BuiltInToolUpdates {
@@ -3244,7 +3248,16 @@ impl ToolConfigWatcher {
                 catalog_dirty = false;
             }
         });
-        Self { _worker: worker }
+        Self {
+            worker: tokio::sync::Mutex::new(Some(worker)),
+        }
+    }
+
+    pub(crate) async fn shutdown(&self) {
+        let mut worker = self.worker.lock().await;
+        if let Some(worker) = worker.take() {
+            worker.shutdown().await;
+        }
     }
 }
 

@@ -216,16 +216,7 @@ async fn refresh_thread(
         if active_count > 0 {
             continue;
         }
-        let unexplained = refreshed.iter().any(|record| {
-            !record.attribution_incomplete
-                && record
-                    .files
-                    .iter()
-                    .flat_map(|file| [Some(&file.path), file.previous_path.as_ref()])
-                    .flatten()
-                    .any(|path| !record.write_paths.contains(path))
-        });
-        if unexplained {
+        if has_unexplained_write(&refreshed, store, write_lifecycles).await {
             match ledger
                 .record_ambiguous_write(
                     session_id,
@@ -242,4 +233,38 @@ async fn refresh_thread(
             }
         }
     }
+}
+
+// A tool can start while Git captures the tree. Its lifecycle remains active
+// until its scope is durable, so check activity first, then reload only suspect
+// records. Compare the original snapshot's paths, never a later scan's files.
+pub(crate) async fn has_unexplained_write(
+    refreshed: &[TurnChangeSet],
+    store: &dyn TurnChangeStore,
+    lifecycles: &WriteLifecycleTracker,
+) -> bool {
+    for record in refreshed {
+        let unexplained = |scope: &TurnChangeSet| {
+            scope.capture_state == CaptureState::Open
+                && !scope.attribution_incomplete
+                && record
+                    .files
+                    .iter()
+                    .flat_map(|file| [Some(&file.path), file.previous_path.as_ref()])
+                    .flatten()
+                    .any(|path| !scope.write_paths.contains(path))
+        };
+        if !unexplained(record) || lifecycles.count(&record.thread_id, &record.turn_id) > 0 {
+            continue;
+        }
+        match store.load(&record.change_set_id).await {
+            Ok(latest) if !unexplained(&latest) => continue,
+            Ok(_) => return true,
+            Err(error) => {
+                log::warn!("Git Turn change watcher could not verify write scope: {error}");
+                return true;
+            }
+        }
+    }
+    false
 }

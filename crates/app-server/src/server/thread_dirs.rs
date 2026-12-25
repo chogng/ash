@@ -45,7 +45,8 @@ impl ThreadDirs {
     ) -> Result<Arc<Self>, String> {
         let dir = Dir::open_local(dir_root).map_err(|error| error.to_string())?;
         let desktop = config
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|error| error.to_string())?
             .values
             .desktop;
@@ -171,12 +172,13 @@ impl ThreadDirs {
                 .clone()
         });
         if let Some(search) = search {
-            search
-                .release_directory(
+            crate::host_runtime::blocking(|| {
+                search.release_directory(
                     checkout_root,
                     &ash_async_utils::CancellationSource::new().token(),
                 )
-                .map_err(|error| error.to_string())?;
+            })
+            .map_err(|error| error.to_string())?;
         }
         Ok(())
     }

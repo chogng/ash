@@ -193,7 +193,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))
     }
 
-    pub(super) fn directory_grants_read(
+    pub(super) async fn directory_grants_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -203,7 +203,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         require_absolute_path(&params.path)?;
         let dir = Dir::open_local(params.path)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let snapshot = self.config_store()?.read_snapshot()?;
+        let snapshot = self.config_store()?.read_snapshot_async().await?;
         let configured = snapshot
             .values
             .directory_grants
@@ -229,12 +229,12 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         })
     }
 
-    pub(super) fn directory_grants_list(
+    pub(super) async fn directory_grants_list(
         &self,
         connection: &ConnectionState,
     ) -> Result<Value, RpcError> {
         connection.require_directory_grants_host()?;
-        let snapshot = self.config_store()?.read_snapshot()?;
+        let snapshot = self.config_store()?.read_snapshot_async().await?;
         let entries = snapshot
             .values
             .directory_grants
@@ -296,14 +296,14 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         outcome: ash_config::ConfigCommandResult,
     ) -> Result<Value, RpcError> {
         // A replay also reconciles against current permissions, never the old command payload.
-        let snapshot = self.config_store()?.read_snapshot()?;
+        let snapshot = self.config_store()?.read_snapshot_async().await?;
         self.context
             .reconcile_active_directory_grant(&snapshot.values)
             .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn issue_configure(&self, value: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn issue_configure(&self, value: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::issues::IssueConfigureParams =
             decode(value)?;
         let store = self
@@ -313,11 +313,13 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         let config = ash_config::IssueConfig {
             auto_refresh_minutes: params.config.auto_refresh_minutes,
         };
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::ConfigureIssues { config },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::ConfigureIssues { config },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -326,7 +328,8 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
-            .read_snapshot()?;
+            .read_snapshot_async()
+            .await?;
         if let Some(runtime) = &self.provider_runtime {
             match runtime
                 .preferred_connections(&snapshot.values.connections)
@@ -380,7 +383,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let snapshot = store.read_snapshot()?;
+        let snapshot = store.read_snapshot_async().await?;
         let resolution = resolve_tool_search(
             &config,
             &snapshot.values.providers,
@@ -394,11 +397,13 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                 AppServerErrorName::ToolSearchUnavailable,
             ));
         }
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::ConfigureToolSearch { config },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::ConfigureToolSearch { config },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -415,7 +420,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             Patch::Missing => None,
         };
         let model_before = if model_switch_requested {
-            Some(store.read_snapshot()?.values.model)
+            Some(store.read_snapshot_async().await?.values.model)
         } else {
             None
         };
@@ -432,47 +437,49 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         {
             return Err(core_error(core_api::CoreError::Policy(reason)));
         }
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
-                execution: params.execution.map(execution_config_from_dto),
-                trace: params.trace.map(|trace| ash_config::TraceConfig {
-                    enabled: trace.enabled,
-                    directory: trace.directory.map(std::path::PathBuf::from),
-                }),
-                context: params.context,
-                time_context: params
-                    .time_context
-                    .map(|config| ash_config::TimeContextConfig {
-                        mode: config.mode,
-                        time_zone: config.time_zone,
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                    execution: params.execution.map(execution_config_from_dto),
+                    trace: params.trace.map(|trace| ash_config::TraceConfig {
+                        enabled: trace.enabled,
+                        directory: trace.directory.map(std::path::PathBuf::from),
                     }),
-                features: params.features,
-                model: model_ref_update_from_dto(params.model)?,
-                model_reasoning_effort: params.model_reasoning_effort,
-                approval_review_model: approval_review_model_update_from_dto(
-                    params.approval_review_model,
-                )?,
-                thread_title_model: task_model_update_from_dto(params.thread_title_model)?,
-                thread_recap_model: task_model_update_from_dto(params.thread_recap_model)?,
-                thread_recap_enabled: params.thread_recap_enabled,
-                code_review_model: task_model_update_from_dto(params.code_review_model)?,
-                commit_message_model: model_ref_update_from_dto(params.commit_message_model)?,
-                commit_message_enabled: params.commit_message_enabled,
-                commit_message_instructions: params.commit_message_instructions,
-                advisor: params.advisor,
-                tool_mode: params.tool_mode,
-                grep_backend: params.grep_backend.map(grep_backend_from_dto),
-                git: params.git.map(git_config_from_dto),
-                worktrees: None,
-                gui: params.gui.map(|config| config.0),
-                tui: params.tui.map(|config| config.0),
-            }),
-        })?;
+                    context: params.context,
+                    time_context: params
+                        .time_context
+                        .map(|config| ash_config::TimeContextConfig {
+                            mode: config.mode,
+                            time_zone: config.time_zone,
+                        }),
+                    features: params.features,
+                    model: model_ref_update_from_dto(params.model)?,
+                    model_reasoning_effort: params.model_reasoning_effort,
+                    approval_review_model: approval_review_model_update_from_dto(
+                        params.approval_review_model,
+                    )?,
+                    thread_title_model: task_model_update_from_dto(params.thread_title_model)?,
+                    thread_recap_model: task_model_update_from_dto(params.thread_recap_model)?,
+                    thread_recap_enabled: params.thread_recap_enabled,
+                    code_review_model: task_model_update_from_dto(params.code_review_model)?,
+                    commit_message_model: model_ref_update_from_dto(params.commit_message_model)?,
+                    commit_message_enabled: params.commit_message_enabled,
+                    commit_message_instructions: params.commit_message_instructions,
+                    advisor: params.advisor,
+                    tool_mode: params.tool_mode,
+                    grep_backend: params.grep_backend.map(grep_backend_from_dto),
+                    git: params.git.map(git_config_from_dto),
+                    worktrees: None,
+                    gui: params.gui.map(|config| config.0),
+                    tui: params.tui.map(|config| config.0),
+                }),
+            })
+            .await?;
         if let Some(model_before) = model_before
             && outcome.disposition == ConfigCommandDisposition::Updated
-            && model_before != store.read_snapshot()?.values.model
+            && model_before != store.read_snapshot_async().await?.values.model
         {
             let _ = self
                 .context
@@ -497,34 +504,36 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
-                context: Patch::Missing,
-                execution: Patch::Missing,
-                trace: Patch::Missing,
-                time_context: ash_protocol::Patch::Missing,
-                features: Default::default(),
-                model: Patch::Missing,
-                model_reasoning_effort: Patch::Missing,
-                approval_review_model: Patch::Missing,
-                thread_title_model: Patch::Missing,
-                thread_recap_model: Patch::Missing,
-                thread_recap_enabled: Patch::Missing,
-                code_review_model: Patch::Missing,
-                commit_message_model: Patch::Missing,
-                commit_message_enabled: Patch::Missing,
-                commit_message_instructions: Patch::Missing,
-                advisor: Patch::Missing,
-                tool_mode: Patch::Missing,
-                grep_backend: Patch::Value(GrepBackend::Ripgrep),
-                git: Patch::Missing,
-                worktrees: None,
-                gui: Patch::Missing,
-                tui: Patch::Missing,
-            }),
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                    context: Patch::Missing,
+                    execution: Patch::Missing,
+                    trace: Patch::Missing,
+                    time_context: ash_protocol::Patch::Missing,
+                    features: Default::default(),
+                    model: Patch::Missing,
+                    model_reasoning_effort: Patch::Missing,
+                    approval_review_model: Patch::Missing,
+                    thread_title_model: Patch::Missing,
+                    thread_recap_model: Patch::Missing,
+                    thread_recap_enabled: Patch::Missing,
+                    code_review_model: Patch::Missing,
+                    commit_message_model: Patch::Missing,
+                    commit_message_enabled: Patch::Missing,
+                    commit_message_instructions: Patch::Missing,
+                    advisor: Patch::Missing,
+                    tool_mode: Patch::Missing,
+                    grep_backend: Patch::Value(GrepBackend::Ripgrep),
+                    git: Patch::Missing,
+                    worktrees: None,
+                    gui: Patch::Missing,
+                    tui: Patch::Missing,
+                }),
+            })
+            .await?;
         let backend = store.committed_snapshot().values.grep_backend;
         self.context
             .environment_runtime_control()
@@ -532,9 +541,10 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .reconcile_grep_backend(backend)
             .await
             .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
-        let deletion = search
-            .clear_index(&dir, &ash_async_utils::CancellationSource::new().token())
-            .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
+        let deletion = crate::host_runtime::blocking(|| {
+            search.clear_index(&dir, &ash_async_utils::CancellationSource::new().token())
+        })
+        .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         result(&GrepIndexDisableAndDeleteResult {
             config: config_command_result(outcome),
             deletion: match deletion {
@@ -545,35 +555,39 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         })
     }
 
-    pub(super) fn exec_policy_rule_upsert(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn exec_policy_rule_upsert(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ExecPolicyRuleUpsertParams = decode(params)?;
         let store = self
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::UpsertExecPolicyRule {
-                rule: exec_policy_rule_from_dto(params.rule),
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::UpsertExecPolicyRule {
+                    rule: exec_policy_rule_from_dto(params.rule),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn exec_policy_rule_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn exec_policy_rule_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ExecPolicyRuleRemoveParams = decode(params)?;
         let store = self
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemoveExecPolicyRule {
-                rule_id: ExecPolicyRuleId::new(params.rule_id),
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemoveExecPolicyRule {
+                    rule_id: ExecPolicyRuleId::new(params.rule_id),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -583,14 +597,18 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::ConfigureCodebase {
-                models: params.models.map(codebase_models_from_dto).transpose()?,
-                automatic_context: semantic_automatic_context_from_dto(params.automatic_context),
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::ConfigureCodebase {
+                    models: params.models.map(codebase_models_from_dto).transpose()?,
+                    automatic_context: semantic_automatic_context_from_dto(
+                        params.automatic_context,
+                    ),
+                },
+            })
+            .await?;
         if let Some(semantic) = self.context.codebase_semantic_service()
             && let Err(error) = semantic.delete_index().await
         {
@@ -603,7 +621,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn commit_message_authorize(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn commit_message_authorize(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CommitMessageAuthorizeParams = decode(params)?;
         let dir = self
             .context
@@ -613,18 +631,20 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::AuthorizeCommitMessageEgress {
-                dir,
-                model: params.model.map(model_ref_from_dto).transpose()?,
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::AuthorizeCommitMessageEgress {
+                    dir,
+                    model: params.model.map(model_ref_from_dto).transpose()?,
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn commit_message_revoke(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn commit_message_revoke(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CommitMessageRevokeParams = decode(params)?;
         let dir = self
             .context
@@ -634,11 +654,13 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RevokeCommitMessageEgress { dir },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RevokeCommitMessageEgress { dir },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -649,23 +671,25 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: if provider.custom.is_some()
-                || provider.connection.as_str() == "openai-compatible"
-            {
-                UserConfigCommand::ConfigureConnection {
-                    connection: provider.connection.clone(),
-                    config: provider,
-                }
-            } else {
-                UserConfigCommand::SaveConnection {
-                    connection: provider.connection.clone(),
-                    config: provider,
-                }
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: if provider.custom.is_some()
+                    || provider.connection.as_str() == "openai-compatible"
+                {
+                    UserConfigCommand::ConfigureConnection {
+                        connection: provider.connection.clone(),
+                        config: provider,
+                    }
+                } else {
+                    UserConfigCommand::SaveConnection {
+                        connection: provider.connection.clone(),
+                        config: provider,
+                    }
+                },
+            })
+            .await?;
         self.context
             .reconcile_codebase_runtime()
             .await
@@ -673,34 +697,43 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn language_server_set_enabled(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn language_server_set_enabled(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: LanguageServerSetEnabledParams = decode(params)?;
         let store = self
             .config
             .as_ref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: match params.scope {
-                LanguageServerEnablementScope::All => {
-                    UserConfigCommand::SetLanguageServersEnabled {
-                        enabled: params.enabled,
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: match params.scope {
+                    LanguageServerEnablementScope::All => {
+                        UserConfigCommand::SetLanguageServersEnabled {
+                            enabled: params.enabled,
+                        }
                     }
-                }
-                LanguageServerEnablementScope::Worktrees => {
-                    UserConfigCommand::SetWorktreeLanguageServersEnabled {
-                        enabled: params.enabled,
+                    LanguageServerEnablementScope::Worktrees => {
+                        UserConfigCommand::SetWorktreeLanguageServersEnabled {
+                            enabled: params.enabled,
+                        }
                     }
-                }
-            },
-        })?;
-        self.context
-            .reconcile_language_configuration(&store.read_snapshot()?.values.language_servers);
+                },
+            })
+            .await?;
+        self.context.reconcile_language_configuration(
+            &store.read_snapshot_async().await?.values.language_servers,
+        );
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn language_server_configure(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn language_server_configure(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: LanguageServerConfigureParams = decode(params)?;
         let server_id = LanguageServerId::new(params.server_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -709,17 +742,20 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::ConfigureLanguageServer { server_id, config },
-        })?;
-        self.context
-            .reconcile_language_configuration(&store.read_snapshot()?.values.language_servers);
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::ConfigureLanguageServer { server_id, config },
+            })
+            .await?;
+        self.context.reconcile_language_configuration(
+            &store.read_snapshot_async().await?.values.language_servers,
+        );
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn language_server_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn language_server_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: LanguageServerRemoveParams = decode(params)?;
         let server_id = LanguageServerId::new(params.server_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -727,17 +763,20 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemoveLanguageServerConfiguration { server_id },
-        })?;
-        self.context
-            .reconcile_language_configuration(&store.read_snapshot()?.values.language_servers);
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemoveLanguageServerConfiguration { server_id },
+            })
+            .await?;
+        self.context.reconcile_language_configuration(
+            &store.read_snapshot_async().await?.values.language_servers,
+        );
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn provider_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn provider_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ProviderRemoveParams = decode(params)?;
         let provider = ash_protocol::ModelConnectionId::new(params.connection)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -748,13 +787,15 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         let credentials = self.provider_credentials.as_ref().ok_or_else(|| {
             RpcError::new(-32093, AppServerErrorName::ProviderCredentialsUnavailable)
         })?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemoveConnection {
-                connection: provider.clone(),
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemoveConnection {
+                    connection: provider.clone(),
+                },
+            })
+            .await?;
         credentials.remove_api_key(&provider).map_err(|_| {
             RpcError::new(
                 -32094,
@@ -764,22 +805,24 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn mcp_server_upsert(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_server_upsert(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpServerUpsertParams = decode(params)?;
         let server = mcp_server_config_from_dto(params.server)?;
         let store = self
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::UpsertMcpServer { server },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::UpsertMcpServer { server },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn mcp_server_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_server_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: McpServerRemoveParams = decode(params)?;
         let server_id = McpServerId::new(params.server_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -787,15 +830,20 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemoveMcpServer { server_id },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemoveMcpServer { server_id },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn mcp_server_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn mcp_server_set_enablement(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: McpServerSetEnablementParams = decode(params)?;
         let server_id = McpServerId::new(params.server_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -803,33 +851,37 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::SetMcpServerEnablement {
-                server_id,
-                enablement: mcp_enablement_from_dto(params.enablement),
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::SetMcpServerEnablement {
+                    server_id,
+                    enablement: mcp_enablement_from_dto(params.enablement),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn skill_source_add(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn skill_source_add(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SkillSourceAddParams = decode(params)?;
         let source = skill_source_config_from_dto(params.source)?;
         let store = self
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::AddSkillSource { source },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::AddSkillSource { source },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn skill_source_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn skill_source_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SkillSourceRemoveParams = decode(params)?;
         let source_id = SkillSourceId::new(params.source_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -837,15 +889,20 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemoveSkillSource { source_id },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemoveSkillSource { source_id },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn skill_source_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn skill_source_set_enablement(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: SkillSourceSetEnablementParams = decode(params)?;
         let source_id = SkillSourceId::new(params.source_id)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
@@ -853,14 +910,16 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::SetSkillSourceEnablement {
-                source_id,
-                enablement: skill_enablement_from_dto(params.enablement),
-            },
-        })?;
+        let outcome = store
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::SetSkillSourceEnablement {
+                    source_id,
+                    enablement: skill_enablement_from_dto(params.enablement),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 }

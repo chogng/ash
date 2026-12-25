@@ -143,7 +143,7 @@ async fn tool_call_durably_updates_the_running_turn_plan() {
             break snapshot;
         }
         assert!(Instant::now() < deadline, "plan Turn did not complete");
-        std::thread::yield_now();
+        tokio::task::yield_now().await;
     };
 
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);

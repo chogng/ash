@@ -1,15 +1,14 @@
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::time::Duration;
-use std::time::Instant;
+use tokio::sync::Notify;
 
 /// Transport lifetime for one login. Closing it rejects admission and wakes HTTP/SSE work;
 /// draining waits for those futures and response bodies to release their resources.
 #[derive(Default)]
 pub struct HttpCredentialScope {
     state: Mutex<State>,
-    drained: Condvar,
+    drained: Notify,
     closed: tokio::sync::watch::Sender<bool>,
 }
 
@@ -38,20 +37,24 @@ impl HttpCredentialScope {
         self.closed.send_replace(true);
     }
 
-    pub fn drain(&self, timeout: Duration) -> Result<(), std::io::Error> {
-        let deadline = Instant::now() + timeout;
-        let mut state = self.state.lock().unwrap();
-        while state.active != 0 {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "MCP authorization retirement did not drain",
-                ));
+    pub async fn drain(&self, timeout: Duration) -> Result<(), std::io::Error> {
+        tokio::time::timeout(timeout, async {
+            loop {
+                // Register before observing the lease count to cover a concurrent last drop.
+                let drained = self.drained.notified();
+                if self.state.lock().unwrap().active == 0 {
+                    return;
+                }
+                drained.await;
             }
-            state = self.drained.wait_timeout(state, remaining).unwrap().0;
-        }
-        Ok(())
+        })
+        .await
+        .map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "MCP authorization retirement did not drain",
+            )
+        })
     }
 
     pub(crate) async fn cancelled(&self) {
@@ -68,7 +71,8 @@ impl Drop for HttpCredentialLease {
         let mut state = self.0.state.lock().unwrap();
         state.active -= 1;
         if state.active == 0 {
-            self.0.drained.notify_all();
+            drop(state);
+            self.0.drained.notify_waiters();
         }
     }
 }

@@ -41,10 +41,12 @@ pub(crate) fn write_hooks(path: &Path, hooks: &HooksConfig) -> Result<(), Config
 }
 
 pub(crate) fn read_authority_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
-    let mut decoded = read_document(path)?;
-    let hooks_path = crate::hooks::document_path(path);
-    decoded.document.hooks = crate::hooks::read_document(&hooks_path, "user")?;
-    Ok(decoded)
+    ash_async_utils::runtime::blocking(|| {
+        let mut decoded = read_document(path)?;
+        let hooks_path = crate::hooks::document_path(path);
+        decoded.document.hooks = crate::hooks::read_document(&hooks_path, "user")?;
+        Ok(decoded)
+    })
 }
 
 pub(crate) enum StagedDocument {
@@ -53,30 +55,34 @@ pub(crate) enum StagedDocument {
 }
 
 pub(crate) fn read_staged_document(path: &Path) -> Result<StagedDocument, ConfigError> {
-    let source = fs::read_to_string(path).map_err(io_error)?;
-    // Config stages have always encoded a version. Standalone Hook stages are keyed by
-    // namespaced Hook ID. Keep one pending filename so rename is the recovery marker.
-    let table = toml::from_str::<toml::Table>(&source).map_err(io_error)?;
-    if table.contains_key("schemaVersion") {
-        let document = crate::document_migration::decode(&source)?.document;
-        Ok(StagedDocument::Config(Box::new(document)))
-    } else {
-        crate::hooks::decode_document(&source, "user").map(StagedDocument::Hooks)
-    }
+    ash_async_utils::runtime::blocking(|| {
+        let source = fs::read_to_string(path).map_err(io_error)?;
+        // Config stages have always encoded a version. Standalone Hook stages are keyed by
+        // namespaced Hook ID. Keep one pending filename so rename is the recovery marker.
+        let table = toml::from_str::<toml::Table>(&source).map_err(io_error)?;
+        if table.contains_key("schemaVersion") {
+            let document = crate::document_migration::decode(&source)?.document;
+            Ok(StagedDocument::Config(Box::new(document)))
+        } else {
+            crate::hooks::decode_document(&source, "user").map(StagedDocument::Hooks)
+        }
+    })
 }
 
 fn write_text(path: &Path, encoded: &str) -> Result<(), ConfigError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(io_error)?;
-    }
-    let temporary = temporary_path(path);
-    let result = write_and_replace(path, &temporary, encoded.as_bytes());
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    ash_async_utils::runtime::blocking(|| {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(io_error)?;
+        }
+        let temporary = temporary_path(path);
+        let result = write_and_replace(path, &temporary, encoded.as_bytes());
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    })
 }
 
 pub(crate) fn staged_document_path(path: &Path) -> PathBuf {
@@ -141,15 +147,17 @@ pub(crate) fn publish_staged_document(path: &Path, staged: &Path) -> Result<(), 
 }
 
 pub(crate) fn sync_document_directory(_path: &Path) -> Result<(), ConfigError> {
-    #[cfg(unix)]
-    if let Some(parent) = _path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::File::open(parent)
-            .and_then(|directory| directory.sync_all())
-            .map_err(io_error)?;
-    }
-    Ok(())
+    ash_async_utils::runtime::blocking(|| {
+        #[cfg(unix)]
+        if let Some(parent) = _path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::File::open(parent)
+                .and_then(|directory| directory.sync_all())
+                .map_err(io_error)?;
+        }
+        Ok(())
+    })
 }
 
 fn temporary_path(path: &Path) -> PathBuf {

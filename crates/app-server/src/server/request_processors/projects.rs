@@ -77,7 +77,8 @@ impl<'a> ProjectRequestProcessor<'a> {
         let params: ProjectTeamEnsureParams = decode(params)?;
         let project = self
             .project_coordinator(connection)?
-            .read(&params.project_id)
+            .read_async(&params.project_id)
+            .await
             .map_err(project_error)?;
         if !connection.allows_team_capabilities() {
             return Err(RpcError::new(
@@ -114,6 +115,7 @@ impl<'a> ProjectRequestProcessor<'a> {
                 command: ProjectCommand::SetDefaultTeam { team_id },
             },
         )
+        .await
     }
 
     pub(super) async fn project_bot_remove(
@@ -124,7 +126,8 @@ impl<'a> ProjectRequestProcessor<'a> {
         let params: ProjectBotRemoveParams = decode(params)?;
         let project = self
             .project_coordinator(connection)?
-            .read(&params.project_id)
+            .read_async(&params.project_id)
+            .await
             .map_err(project_error)?;
         if !connection.allows_team_capabilities() {
             return Err(RpcError::new(
@@ -161,7 +164,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         let Some(projects) = self.projects.as_deref() else {
             return Ok(());
         };
-        for project in projects.list().map_err(project_error)? {
+        for project in projects.list_async().await.map_err(project_error)? {
             let Some(team_id) = project.default_team_id.as_ref() else {
                 continue;
             };
@@ -173,7 +176,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         Ok(())
     }
 
-    pub(super) fn project_list(
+    pub(super) async fn project_list(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -182,7 +185,8 @@ impl<'a> ProjectRequestProcessor<'a> {
         let scope = params.scope.map(project_scope);
         let projects = self
             .project_coordinator(connection)?
-            .list()
+            .list_async()
+            .await
             .map_err(project_error)?
             .iter()
             .filter(|project| scope.is_none_or(|scope| scope == project.scope()))
@@ -191,7 +195,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         result(&ProjectListResult { projects })
     }
 
-    pub(super) fn project_read(
+    pub(super) async fn project_read(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -199,7 +203,8 @@ impl<'a> ProjectRequestProcessor<'a> {
         let params: ProjectReadParams = decode(params)?;
         let project = self
             .project_coordinator(connection)?
-            .read(&params.project_id)
+            .read_async(&params.project_id)
+            .await
             .map_err(project_error)?;
         if params
             .scope
@@ -214,7 +219,7 @@ impl<'a> ProjectRequestProcessor<'a> {
         })
     }
 
-    pub(super) fn project_create(
+    pub(super) async fn project_create(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -242,9 +247,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
-    pub(super) fn project_details_update(
+    pub(super) async fn project_details_update(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -273,9 +279,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
-    pub(super) fn project_appearance_update(
+    pub(super) async fn project_appearance_update(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -296,9 +303,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 command,
             },
         )
+        .await
     }
 
-    pub(super) fn project_root_add(
+    pub(super) async fn project_root_add(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -331,9 +339,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
-    pub(super) fn project_root_update(
+    pub(super) async fn project_root_update(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -352,9 +361,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
-    pub(super) fn project_root_remove(
+    pub(super) async fn project_root_remove(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -371,6 +381,7 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
     pub(super) async fn project_session_link(
@@ -399,9 +410,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
-    pub(super) fn project_session_unlink(
+    pub(super) async fn project_session_unlink(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -418,9 +430,10 @@ impl<'a> ProjectRequestProcessor<'a> {
                 },
             },
         )
+        .await
     }
 
-    pub(super) fn project_conversation_membership(
+    pub(super) async fn project_conversation_membership(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -444,33 +457,37 @@ impl<'a> ProjectRequestProcessor<'a> {
                 command,
             },
         )
+        .await
     }
 
-    pub(super) fn project_archive(
+    pub(super) async fn project_archive(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         self.apply_project_lifecycle(connection, params, ProjectCommand::Archive)
+            .await
     }
 
-    pub(super) fn project_restore(
+    pub(super) async fn project_restore(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         self.apply_project_lifecycle(connection, params, ProjectCommand::Restore)
+            .await
     }
 
-    pub(super) fn project_delete(
+    pub(super) async fn project_delete(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         self.apply_project_lifecycle(connection, params, ProjectCommand::Delete)
+            .await
     }
 
-    fn apply_project_lifecycle(
+    async fn apply_project_lifecycle(
         &self,
         connection: &ConnectionState,
         params: &Value,
@@ -486,16 +503,18 @@ impl<'a> ProjectRequestProcessor<'a> {
                 command,
             },
         )
+        .await
     }
 
-    fn apply_project(
+    async fn apply_project(
         &self,
         connection: &ConnectionState,
         request: ProjectCommandRequest,
     ) -> Result<Value, RpcError> {
         let command = self
             .project_coordinator(connection)?
-            .apply(request)
+            .apply_async(request)
+            .await
             .map_err(project_error)?;
         let response = mutation_result(&command);
         if command.disposition == ProjectCommandDisposition::Committed {

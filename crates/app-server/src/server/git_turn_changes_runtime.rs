@@ -721,7 +721,7 @@ impl GitTurnChangesRuntime {
         thread_id: &ThreadId,
         turn_id: &TurnId,
     ) -> bool {
-        let Ok(snapshot) = self.config.read_snapshot() else {
+        let Ok(snapshot) = self.config.read_snapshot_async().await else {
             return false;
         };
         {

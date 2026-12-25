@@ -41,9 +41,7 @@ impl ExtensionsRemoteClient {
         mode: CatalogRead,
         operation: impl FnOnce(&Catalog) -> Result<T, ExtensionsClientError>,
     ) -> Result<T, ExtensionsClientError> {
-        let mut catalog = self
-            .catalog
-            .lock()
+        let mut catalog = ash_async_utils::runtime::blocking(|| self.catalog.lock())
             .map_err(|_| ExtensionsClientError::unavailable())?;
         // Readers share one verified index. Keep the lock through refresh so
         // concurrent first reads cannot race to publish different repositories.

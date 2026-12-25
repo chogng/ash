@@ -124,20 +124,22 @@ pub(crate) enum RequestLane {
     Control,
     Network,
     Language,
+    Search,
 }
 
 impl RequestLane {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Interactive,
         Self::Background,
         Self::Control,
         Self::Network,
         Self::Language,
+        Self::Search,
     ];
 
     fn concurrency(self) -> usize {
         match self {
-            Self::Interactive | Self::Language => 2,
+            Self::Interactive | Self::Language | Self::Search => 2,
             Self::Background | Self::Control => 1,
             Self::Network => NETWORK_CAPACITY,
         }
@@ -150,6 +152,7 @@ impl RequestLane {
             Self::Control => 2,
             Self::Network => 3,
             Self::Language => 4,
+            Self::Search => 5,
         }
     }
 }

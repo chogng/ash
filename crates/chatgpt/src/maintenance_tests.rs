@@ -88,8 +88,8 @@ fn runtime(home: &Path, client: Arc<Client>, mode: ChatGptAuthManagement) -> Arc
     )
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
+#[test]
+fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadata() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("auth.json");
     let old = document(&access(1, "old"));
@@ -109,8 +109,8 @@ async fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadat
         let other = tokio::spawn(async move { concurrent.api_target().await });
         auth.api_target().await.unwrap();
         other.await.unwrap().unwrap();
+        auth.api_target().await.unwrap();
     });
-    auth.api_target().await.unwrap();
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["tokens"]["id_token"], old["tokens"]["id_token"]);
     assert_eq!(saved["tokens"]["account_id"], "account-1");
@@ -126,7 +126,11 @@ async fn managed_refresh_rotates_tokens_and_preserves_omitted_fields_and_metadat
         )]
     );
     assert_eq!(
-        auth.read_account().await.unwrap().unwrap().status,
+        runtime
+            .block_on(auth.read_account())
+            .unwrap()
+            .unwrap()
+            .status,
         AccountStatus::Ready
     );
 }

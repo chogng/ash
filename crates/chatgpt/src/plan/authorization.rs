@@ -22,13 +22,13 @@ use jsonwebtoken::jwk::JwkSet;
 use serde::Deserialize;
 use sha2::Digest;
 use std::collections::BTreeMap;
-use std::io::Read;
-use std::io::Write;
-use std::net::TcpListener;
-use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::Instant;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+use tokio::net::TcpStream;
+use tokio::time::timeout;
 use url::Url;
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
@@ -48,11 +48,12 @@ pub(super) struct Grant {
 }
 
 impl Grant {
-    pub(super) fn new(host: &str, selected: Option<Registration>) -> Result<Self, ChatGptError> {
+    pub(super) async fn new(
+        host: &str,
+        selected: Option<Registration>,
+    ) -> Result<Self, ChatGptError> {
         let listener = TcpListener::bind("127.0.0.1:0")
-            .map_err(|_| failure("ChatGPT callback listener is unavailable"))?;
-        listener
-            .set_nonblocking(true)
+            .await
             .map_err(|_| failure("ChatGPT callback listener is unavailable"))?;
         let port = listener
             .local_addr()
@@ -98,6 +99,29 @@ impl Grant {
             verifier,
         })
     }
+
+    async fn callback(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<(Zeroizing<String>, String), ChatGptError> {
+        let incoming = async {
+            loop {
+                let (mut stream, _) = self
+                    .listener
+                    .accept()
+                    .await
+                    .map_err(|_| failure("ChatGPT callback listener failed"))?;
+                if let Some(callback) = read_callback(&mut stream, self).await? {
+                    return Ok(callback);
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Err(failure("ChatGPT authorization was cancelled")),
+            result = timeout(Duration::from_secs(600), incoming) => result.map_err(|_| failure("ChatGPT authorization expired"))?,
+        }
+    }
 }
 
 // OAuth network operations have a shorter lifetime than the profile credential
@@ -117,67 +141,47 @@ impl Client {
         grant: Grant,
         cancellation: &CancellationToken,
     ) -> Result<Registration, ChatGptError> {
-        let expires = Instant::now() + Duration::from_secs(600);
-        loop {
-            if cancellation.is_cancelled() {
-                return Err(failure("ChatGPT authorization was cancelled"));
-            }
-            if Instant::now() >= expires {
-                return Err(failure("ChatGPT authorization expired"));
-            }
-            match grant.listener.accept() {
-                Ok((mut stream, _)) => {
-                    let callback = read_callback(&mut stream, &grant)?;
-                    let Some((code, client_id)) = callback else {
-                        continue;
-                    };
-                    let response = self
-                        .form(
-                            TOKEN_URL,
-                            &[
-                                ("grant_type", "authorization_code"),
-                                ("client_id", &client_id),
-                                ("code", &code),
-                                ("code_verifier", &grant.verifier),
-                                ("redirect_uri", &grant.redirect_uri),
-                                ("resource", RESOURCE),
-                            ],
-                            cancellation,
-                        )
-                        .await?;
-                    let mut response = token_response(&response)?;
-                    let id_token = response
-                        .id_token
-                        .as_deref()
-                        .ok_or_else(|| failure("ChatGPT omitted the ID token"))?;
-                    let identity = self
-                        .verify_identity(id_token, &client_id, Some(&grant.nonce), cancellation)
-                        .await?;
-                    if let Some(selected) = &grant.selected
-                        && identity.sub != selected.subject
-                    {
-                        return Err(failure(
-                            "ChatGPT returned a different account; saved credentials were preserved",
-                        ));
-                    }
-                    let tokens = response.into_tokens(None)?;
-                    return Ok(Registration {
-                        client_id,
-                        subject: identity.sub,
-                        email: identity.email,
-                        revision: grant
-                            .selected
-                            .as_ref()
-                            .map_or(1, |account| account.revision + 1),
-                        tokens: Some(tokens),
-                    });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                Err(_) => return Err(failure("ChatGPT callback listener failed")),
-            }
+        let (code, client_id) = grant.callback(cancellation).await?;
+        let response = self
+            .form(
+                TOKEN_URL,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("client_id", &client_id),
+                    ("code", &code),
+                    ("code_verifier", &grant.verifier),
+                    ("redirect_uri", &grant.redirect_uri),
+                    ("resource", RESOURCE),
+                ],
+                cancellation,
+            )
+            .await?;
+        let mut response = token_response(&response)?;
+        let id_token = response
+            .id_token
+            .as_deref()
+            .ok_or_else(|| failure("ChatGPT omitted the ID token"))?;
+        let identity = self
+            .verify_identity(id_token, &client_id, Some(&grant.nonce), cancellation)
+            .await?;
+        if let Some(selected) = &grant.selected
+            && identity.sub != selected.subject
+        {
+            return Err(failure(
+                "ChatGPT returned a different account; saved credentials were preserved",
+            ));
         }
+        let tokens = response.into_tokens(None)?;
+        Ok(Registration {
+            client_id,
+            subject: identity.sub,
+            email: identity.email,
+            revision: grant
+                .selected
+                .as_ref()
+                .map_or(1, |account| account.revision + 1),
+            tokens: Some(tokens),
+        })
     }
 
     pub(super) async fn refresh(
@@ -504,20 +508,16 @@ fn random() -> Result<String, ChatGptError> {
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn read_callback(
+async fn read_callback(
     stream: &mut TcpStream,
     grant: &Grant,
 ) -> Result<Option<(Zeroizing<String>, String)>, ChatGptError> {
-    stream
-        .set_nonblocking(false)
-        .and_then(|_| stream.set_read_timeout(Some(Duration::from_secs(2))))
-        .and_then(|_| stream.set_write_timeout(Some(Duration::from_secs(2))))
-        .map_err(|_| failure("ChatGPT callback failed"))?;
     let mut buffer = Zeroizing::new([0_u8; 16384]);
     let mut length = 0;
     while length < buffer.len() {
-        let received = stream
-            .read(&mut buffer[length..])
+        let received = timeout(Duration::from_secs(2), stream.read(&mut buffer[length..]))
+            .await
+            .map_err(|_| failure("ChatGPT callback failed"))?
             .map_err(|_| failure("ChatGPT callback failed"))?;
         if received == 0 {
             break;
@@ -539,13 +539,13 @@ fn read_callback(
         .and_then(|line| line.split_once(" HTTP/1.1").map(|(target, _)| target));
     let Some(target) = target.filter(|target| target.starts_with('/') && !target.starts_with("//"))
     else {
-        reply(stream, 400);
+        reply(stream, 400).await;
         return Ok(None);
     };
     let url = Url::parse(&format!("http://127.0.0.1{target}"))
         .map_err(|_| failure("ChatGPT callback failed"))?;
     if url.path() != "/auth/callback" {
-        reply(stream, 404);
+        reply(stream, 404).await;
         return Ok(None);
     }
     let mut values = BTreeMap::new();
@@ -554,16 +554,16 @@ fn read_callback(
             .insert(key.into_owned(), value.into_owned())
             .is_some()
         {
-            reply(stream, 400);
+            reply(stream, 400).await;
             return Ok(None);
         }
     }
     if values.get("state") != Some(&grant.state) {
-        reply(stream, 400);
+        reply(stream, 400).await;
         return Ok(None);
     }
     if values.contains_key("error") {
-        reply(stream, 400);
+        reply(stream, 400).await;
         return Err(failure("ChatGPT authorization was declined"));
     }
     let client_id = match &grant.selected {
@@ -575,7 +575,7 @@ fn read_callback(
             selected.client_id.clone()
         }
         Some(_) => {
-            reply(stream, 400);
+            reply(stream, 400).await;
             return Err(failure("ChatGPT callback changed the registered client"));
         }
         None => values
@@ -587,13 +587,13 @@ fn read_callback(
         .remove("code")
         .filter(|code| !code.is_empty())
         .ok_or_else(|| failure("ChatGPT callback omitted its authorization code"))?;
-    reply(stream, 200);
+    reply(stream, 200).await;
     Ok(Some((Zeroizing::new(code), client_id)))
 }
 
-fn reply(stream: &mut TcpStream, status: u16) {
+async fn reply(stream: &mut TcpStream, status: u16) {
     // Empty callback responses keep product strings in the localized Ash UI.
-    let _ = stream.write_all(format!("HTTP/1.1 {status} Callback\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").as_bytes());
+    let _ = timeout(Duration::from_secs(2), stream.write_all(format!("HTTP/1.1 {status} Callback\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").as_bytes())).await;
 }
 
 #[cfg(test)]

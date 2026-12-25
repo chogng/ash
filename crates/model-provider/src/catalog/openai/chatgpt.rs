@@ -115,9 +115,8 @@ impl ModelCatalogSource for ChatGptCatalogSource {
                         )
                     })?;
                     ensure_account(auth.as_ref(), account_id.as_str()).await?;
-                    if let Some(models) = auth
-                        .codex_model_cache_path()
-                        .and_then(|path| local_models(&path))
+                    if let Some(path) = auth.codex_model_cache_path()
+                        && let Some(models) = local_models(&path).await
                     {
                         let models = normalize_models(models)?;
                         ensure_account(auth.as_ref(), account_id.as_str()).await?;

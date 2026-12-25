@@ -106,7 +106,8 @@ impl IssueRequestProcessor {
         };
         let settings = config
             .ok_or_else(|| issue_error("Issue configuration is unavailable".into()))?
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|error| issue_error(error.to_string()))?
             .values
             .issues;

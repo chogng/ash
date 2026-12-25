@@ -13,7 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 async-trait.workspace = true
 tokio = { workspace = true, features = ["sync"] }
-ash-async-utils = { workspace = true, features = ["wait"] }
+ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 ash-utils-plugins = { workspace = true }
 file-system = { package = "ash-file-system", path = "../../file-system" }
 base64 = { workspace = true }

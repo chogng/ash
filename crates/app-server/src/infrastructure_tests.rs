@@ -724,7 +724,7 @@ async fn trace_websocket_and_diagnostics_observe_the_same_local_rpc_without_cont
     )
     .await
     .unwrap();
-    assert_trace_rpc(&server, address, &token);
+    assert_trace_rpc(&server, address, &token).await;
     drop(server);
     assert_trace_endpoint_closed(address);
 }
@@ -755,9 +755,9 @@ async fn trace_websocket_is_owned_once_by_the_shared_profile() {
     let second = crate::open_app_server(options, crate::TEST_ADAPTERS)
         .await
         .unwrap();
-    assert_trace_rpc(&first, address, &token);
+    assert_trace_rpc(&first, address, &token).await;
     drop(first);
-    assert_trace_rpc(&second, address, &token);
+    assert_trace_rpc(&second, address, &token).await;
     drop(second);
     drop(runtime);
     assert_trace_endpoint_closed(address);
@@ -783,45 +783,69 @@ fn assert_trace_endpoint_closed(address: std::net::SocketAddr) {
     }
 }
 
-fn assert_trace_rpc(server: &crate::AppServer, address: std::net::SocketAddr, token: &str) {
+async fn assert_trace_rpc(server: &crate::AppServer, address: std::net::SocketAddr, token: &str) {
     use futures::StreamExt;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
+    let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let mut request = format!("ws://{address}/").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    let (mut viewer, _) = tokio_tungstenite::client_async(request, stream)
+        .await
         .unwrap();
-    runtime.block_on(async {
-        let stream = tokio::net::TcpStream::connect(address).await.unwrap();
-        let mut request = format!("ws://{address}/").into_client_request().unwrap();
-        request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
-        let (mut viewer, _) = tokio_tungstenite::client_async(request, stream).await.unwrap();
-        let ready = tokio::time::timeout(Duration::from_secs(5), viewer.next()).await.unwrap().unwrap().unwrap();
-        assert!(ready.to_text().unwrap().contains("ready"));
-        let mut connection = server.connection();
-        let initialized = call(server, &mut connection, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"trace-test","version":"1"},"capabilities":{}}})).await;
-        assert!(initialized.get("result").is_some(), "{initialized}");
-        call(server, &mut connection, json!({"jsonrpc":"2.0","id":2,"method":"not-a-method","params":{"prompt":"private-user-content","authorization":"private-secret"}})).await;
-        let snapshot = call(server, &mut connection, json!({"jsonrpc":"2.0","id":3,"method":"diagnostics/read","params":{}})).await;
-        assert!(snapshot["result"]["recent"].as_array().unwrap().iter().any(|entry| entry["outcome"] == "failed"));
-        let mut failed = false;
-        for _ in 0..3 {
-            let frame = tokio::time::timeout(Duration::from_secs(5), viewer.next()).await.unwrap().unwrap().unwrap();
-            let text = frame.to_text().unwrap();
-            assert!(!text.contains("private-user-content"));
-            assert!(!text.contains("private-secret"));
-            assert!(!text.contains(token));
-            let value: serde_json::Value = serde_json::from_str(text).unwrap();
-            let value = &value["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
-            assert_eq!(value["name"], "rpc");
-            if value["attributes"].as_array().unwrap().iter().any(|attribute| attribute["key"] == "outcome" && attribute["value"]["stringValue"] == "failed") {
-                failed = true;
-                break;
-            }
+    let ready = tokio::time::timeout(Duration::from_secs(5), viewer.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(ready.to_text().unwrap().contains("ready"));
+    let mut connection = server.connection();
+    let initialized = call(server, &mut connection, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"trace-test","version":"1"},"capabilities":{}}})).await;
+    assert!(initialized.get("result").is_some(), "{initialized}");
+    call(server, &mut connection, json!({"jsonrpc":"2.0","id":2,"method":"not-a-method","params":{"prompt":"private-user-content","authorization":"private-secret"}})).await;
+    let snapshot = call(
+        server,
+        &mut connection,
+        json!({"jsonrpc":"2.0","id":3,"method":"diagnostics/read","params":{}}),
+    )
+    .await;
+    assert!(
+        snapshot["result"]["recent"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["outcome"] == "failed")
+    );
+    let mut failed = false;
+    for _ in 0..3 {
+        let frame = tokio::time::timeout(Duration::from_secs(5), viewer.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let text = frame.to_text().unwrap();
+        assert!(!text.contains("private-user-content"));
+        assert!(!text.contains("private-secret"));
+        assert!(!text.contains(token));
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        let value = &value["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+        assert_eq!(value["name"], "rpc");
+        if value["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|attribute| {
+                attribute["key"] == "outcome" && attribute["value"]["stringValue"] == "failed"
+            })
+        {
+            failed = true;
+            break;
         }
-        assert!(failed, "failed RPC was not exported");
-        server.close_connection(connection).await;
-    });
+    }
+    assert!(failed, "failed RPC was not exported");
+    server.close_connection(connection).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -448,9 +448,9 @@ impl TerminalService {
                     .clone(),
             ),
         };
-        let spawned = self
-            .runtime()
-            .block_on(spawn_pty_process(
+        let spawned = ash_async_utils::runtime::wait_for_io(
+            self.runtime(),
+            spawn_pty_process(
                 &program,
                 match &args {
                     TerminalArguments::Argv(args) => PtyArguments::Argv(args),
@@ -466,8 +466,9 @@ impl TerminalService {
                     rows: params.rows,
                     cols: params.cols,
                 },
-            ))
-            .map_err(|_| TerminalError::OperationFailed)?;
+            ),
+        )
+        .map_err(|_| TerminalError::OperationFailed)?;
         let ready = TerminalProcessReady {
             pid: spawned
                 .session
@@ -781,10 +782,10 @@ impl TerminalService {
         // Waiting for input capacity cannot block reads or a transfer. Once a slot
         // is available, recheck ownership and admit input atomically with detach.
         let permit = match admission {
-            InputAdmission::Wait => self
-                .runtime()
-                .block_on(writer.reserve_owned())
-                .map_err(|_| TerminalError::OperationFailed)?,
+            InputAdmission::Wait => {
+                ash_async_utils::runtime::wait_for_io(self.runtime(), writer.reserve_owned())
+                    .map_err(|_| TerminalError::OperationFailed)?
+            }
             InputAdmission::NonBlocking => {
                 writer.try_reserve_owned().map_err(|error| match error {
                     tokio::sync::mpsc::error::TrySendError::Full(_) => TerminalError::Busy,

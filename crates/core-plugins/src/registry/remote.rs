@@ -374,7 +374,7 @@ impl RemotePackageTarget {
         if let Some(bytes) = icon.cached(&path) {
             return Ok(Some(bytes));
         }
-        let bytes = runtime()?.block_on(async {
+        let bytes = run_remote(async {
             // Re-verify the cached snapshot locally. A cold list should fetch only the
             // missing images, without downloading every TUF role again for every row.
             let (repository, _stage) = cache::open_icon_repository(config).await?;
@@ -436,20 +436,19 @@ impl RemoteSource {
         mode: CatalogRead,
     ) -> Result<(Vec<Release>, Instant), ExtensionsClientError> {
         prepare_cache_root(&self.config.cache_root)?;
-        let runtime = runtime()?;
         if mode == CatalogRead::PreferCache
             && let Some(ttl) = cache::remaining_freshness(&self.config)
         {
             let expires = Instant::now() + ttl;
             // Corrupt, expired or otherwise unusable disk metadata is a cache miss.
-            if let Ok(releases) = runtime.block_on(async {
+            if let Ok(releases) = run_remote(async {
                 let repository = open_cached_repository(&self.config).await?;
                 collect_releases(&repository, &self.config.allowed_publishers).await
             }) {
                 return Ok((releases, expires));
             }
         }
-        let releases = runtime.block_on(self.releases_async())?;
+        let releases = run_remote(self.releases_async())?;
         Ok((
             releases,
             Instant::now() + self.config.catalog_refresh_interval,
@@ -460,8 +459,7 @@ impl RemoteSource {
         &self,
         expected: &RemotePackageTarget,
     ) -> Result<ExtensionsDownloadedPackage, ExtensionsClientError> {
-        let runtime = runtime()?;
-        runtime.block_on(self.materialize_async(expected))
+        run_remote(self.materialize_async(expected))
     }
 
     async fn releases_async(&self) -> Result<Vec<Release>, ExtensionsClientError> {
@@ -897,12 +895,32 @@ pub(super) fn directory_url(path: &Path) -> Result<Url, ExtensionsClientError> {
     Url::from_directory_path(path).map_err(|_| ExtensionsClientError::storage())
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime, ExtensionsClientError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .map_err(|_| ExtensionsClientError::unavailable())
+// The registry also serves synchronous CLI and native update workers. Reuse
+// the host executor when available and never start a runtime inside a task.
+fn run_remote<T: Send>(
+    operation: impl Future<Output = Result<T, ExtensionsClientError>> + Send,
+) -> Result<T, ExtensionsClientError> {
+    let standalone = |operation| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|_| ExtensionsClientError::unavailable())?
+            .block_on(operation)
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(host) if host.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| host.block_on(operation))
+        }
+        Ok(_) => std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || standalone(operation))
+                .map_err(|_| ExtensionsClientError::unavailable())?
+                .join()
+                .map_err(|_| ExtensionsClientError::unavailable())?
+        }),
+        Err(_) => standalone(operation),
+    }
 }
 
 #[cfg(test)]

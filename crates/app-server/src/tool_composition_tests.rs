@@ -735,7 +735,7 @@ async fn hybrid_mode_gate_rejects_a_missing_or_unavailable_embedding_adapter() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
     struct CancellingEmbedding {
-        source: Arc<ash_async_utils::CancellationSource>,
+        source: std::sync::OnceLock<ash_async_utils::CancellationSource>,
         cancel_documents: bool,
     }
 
@@ -746,8 +746,10 @@ async fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
             request: &EmbeddingRequest,
             cancellation: &ash_async_utils::CancellationToken,
         ) -> Result<EmbeddingResponse, SemanticModelError> {
-            if (request.inputs().len() > 1) == self.cancel_documents {
-                self.source.cancel();
+            if (request.inputs().len() > 1) == self.cancel_documents
+                && let Some(source) = self.source.get()
+            {
+                source.cancel();
             }
             cancellation
                 .check()
@@ -761,16 +763,20 @@ async fn hybrid_search_cancels_query_and_document_requests_with_the_turn() {
     }
 
     for cancel_documents in [false, true] {
-        let source = Arc::new(ash_async_utils::CancellationSource::new());
+        let embedding = Arc::new(CancellingEmbedding {
+            source: std::sync::OnceLock::new(),
+            cancel_documents,
+        });
         let options = ToolSearchOptions::new()
-            .with_embedding(Arc::new(CancellingEmbedding {
-                source: source.clone(),
-                cancel_documents,
-            }))
+            .with_embedding(embedding.clone())
             .unwrap()
             .with_mode(ToolSearchModeConfig::HybridEmbedding)
             .await
             .unwrap();
+        // The configuration probe is independent of the turn being cancelled.
+        let source = embedding
+            .source
+            .get_or_init(ash_async_utils::CancellationSource::new);
         let combined = compose_tool_generation(
             external_catalog(),
             ash_tools::ToolRegistryGeneration::new(1),

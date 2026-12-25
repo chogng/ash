@@ -301,7 +301,8 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             && let Some(config) = &self.config
             && !features::Feature::Queue.enabled(
                 &config
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                     .values
                     .features,
@@ -353,7 +354,8 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             (None, None) => match &self.config {
                 Some(config) => {
                     config
-                        .read_snapshot()
+                        .read_snapshot_async()
+                        .await
                         .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                         .values
                         .tool_mode

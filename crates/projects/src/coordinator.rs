@@ -35,16 +35,18 @@ impl ProjectCoordinator {
     }
 
     pub fn list(&self) -> Result<Vec<Project>, ProjectError> {
-        ash_async_utils::block_on(async {
-            let projects = self.store.list().await.map_err(map_store_error)?;
-            for project in &projects {
-                project.validate()?;
-            }
-            Ok(projects
-                .into_iter()
-                .filter(|project| project.status != ProjectStatus::Deleted)
-                .collect())
-        })
+        ash_async_utils::block_on(self.list_async())
+    }
+
+    pub async fn list_async(&self) -> Result<Vec<Project>, ProjectError> {
+        let projects = self.store.list().await.map_err(map_store_error)?;
+        for project in &projects {
+            project.validate()?;
+        }
+        Ok(projects
+            .into_iter()
+            .filter(|project| project.status != ProjectStatus::Deleted)
+            .collect())
     }
 
     /// Only an active owner can supply context or authorize a session member.
@@ -69,66 +71,73 @@ impl ProjectCoordinator {
     }
 
     pub fn read(&self, project_id: &ProjectId) -> Result<Project, ProjectError> {
-        ash_async_utils::block_on(async {
-            let project = self.store.load(project_id).await.map_err(map_store_error)?;
-            project.validate()?;
-            if project.status == ProjectStatus::Deleted {
-                return Err(ProjectError::NotFound(project_id.to_string()));
-            }
-            Ok(project)
-        })
+        ash_async_utils::block_on(self.read_async(project_id))
+    }
+
+    pub async fn read_async(&self, project_id: &ProjectId) -> Result<Project, ProjectError> {
+        let project = self.store.load(project_id).await.map_err(map_store_error)?;
+        project.validate()?;
+        if project.status == ProjectStatus::Deleted {
+            return Err(ProjectError::NotFound(project_id.to_string()));
+        }
+        Ok(project)
     }
 
     pub fn apply(
         &self,
         request: ProjectCommandRequest,
     ) -> Result<ProjectCommandResult, ProjectError> {
-        ash_async_utils::block_on(async {
-            if let Some(receipt) = self
-                .store
-                .load_command(&request.command_id)
-                .await
-                .map_err(map_store_error)?
-            {
-                if receipt.request != request {
-                    return Err(ProjectError::CommandConflict);
-                }
-                receipt.result.validate()?;
-                return Ok(ProjectCommandResult {
-                    project: receipt.result,
-                    previous_owners: Vec::new(),
-                    disposition: ProjectCommandDisposition::Replayed,
-                });
+        ash_async_utils::block_on(self.apply_async(request))
+    }
+
+    pub async fn apply_async(
+        &self,
+        request: ProjectCommandRequest,
+    ) -> Result<ProjectCommandResult, ProjectError> {
+        if let Some(receipt) = self
+            .store
+            .load_command(&request.command_id)
+            .await
+            .map_err(map_store_error)?
+        {
+            if receipt.request != request {
+                return Err(ProjectError::CommandConflict);
             }
-            let current = match self.store.load(&request.project_id).await {
-                Ok(project) => {
-                    project.validate()?;
-                    Some(project)
-                }
-                Err(ProjectStoreError::NotFound(_)) => None,
-                Err(error) => return Err(map_store_error(error)),
-            };
-            let now_ms = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|error| ProjectError::Storage(format!("Project clock failed: {error}")))?
-                .as_millis()
-                .try_into()
-                .map_err(|_| ProjectError::Storage("Project clock overflow".into()))?;
-            let result = crate::reducer::apply(current, &request, now_ms)?;
-            let commit = ProjectCommit { request, result };
-            match self.store.commit(&commit).await.map_err(map_store_error)? {
-                ProjectStoreOutcome::Applied(previous_owners) => Ok(ProjectCommandResult {
-                    previous_owners,
-                    project: commit.result,
-                    disposition: ProjectCommandDisposition::Committed,
-                }),
-                ProjectStoreOutcome::Replayed(project) => Ok(ProjectCommandResult {
-                    project,
-                    previous_owners: Vec::new(),
-                    disposition: ProjectCommandDisposition::Replayed,
-                }),
+            receipt.result.validate()?;
+            return Ok(ProjectCommandResult {
+                project: receipt.result,
+                previous_owners: Vec::new(),
+                disposition: ProjectCommandDisposition::Replayed,
+            });
+        }
+        let current = match self.store.load(&request.project_id).await {
+            Ok(project) => {
+                project.validate()?;
+                Some(project)
             }
-        })
+            Err(ProjectStoreError::NotFound(_)) => None,
+            Err(error) => return Err(map_store_error(error)),
+        };
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| ProjectError::Storage(format!("Project clock failed: {error}")))?
+            .as_millis()
+            .try_into()
+            .map_err(|_| ProjectError::Storage("Project clock overflow".into()))?;
+        let result = crate::reducer::apply(current, &request, now_ms)?;
+        let commit = ProjectCommit { request, result };
+        match self.store.commit(&commit).await.map_err(map_store_error)? {
+            ProjectStoreOutcome::Applied(previous_owners) => Ok(ProjectCommandResult {
+                previous_owners,
+                project: commit.result,
+                disposition: ProjectCommandDisposition::Committed,
+            }),
+            ProjectStoreOutcome::Replayed(project) => Ok(ProjectCommandResult {
+                project,
+                previous_owners: Vec::new(),
+                disposition: ProjectCommandDisposition::Replayed,
+            }),
+        }
     }
 }
 

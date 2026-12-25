@@ -237,3 +237,18 @@ fn a_catalog_with_only_ultrafast_does_not_require_a_priority_tier() {
         }]
     );
 }
+
+#[tokio::test]
+async fn model_list_reader_skips_initialization_and_stops_at_the_requested_reply() {
+    let input = br#"not a message
+{"id":1,"result":{}}
+{"method":"initialized"}
+{"id":2,"result":{"data":[{"id":"demo","hidden":false}]}}
+{"id":2,"error":{}}
+"#;
+    let models = read_models(&input[..]).await.unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].slug, "demo");
+    assert!(read_models(&b"{\"id\":2,\"error\":{}}"[..]).await.is_none());
+    assert!(read_models(&b""[..]).await.is_none());
+}

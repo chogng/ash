@@ -46,7 +46,7 @@ impl ArtifactCatalogRequestProcessor {
                 || authority == ConnectionAuthority::Browser && self.documents.is_some())
     }
 
-    pub(super) fn register(
+    pub(super) async fn register(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -76,7 +76,8 @@ impl ArtifactCatalogRequestProcessor {
             },
         };
         let file = match store
-            .register(&params.client_id, &registration)
+            .register_async(&params.client_id, &registration)
+            .await
             .map_err(artifact_catalog_error)?
         {
             ArtifactRegistrationOutcome::Created(file) => {
@@ -114,7 +115,7 @@ impl ArtifactCatalogRequestProcessor {
         result(&ArtifactCatalogRemoveDocumentResult { removed })
     }
 
-    pub(super) fn list(
+    pub(super) async fn list(
         &self,
         authority: ConnectionAuthority,
         params: &Value,
@@ -132,7 +133,8 @@ impl ArtifactCatalogRequestProcessor {
         };
         let store = self.store.as_deref().ok_or_else(unavailable)?;
         let files = store
-            .list(client_id, params.account_ids.as_deref().unwrap_or_default())
+            .list_async(client_id, params.account_ids.as_deref().unwrap_or_default())
+            .await
             .map_err(artifact_catalog_error)?
             .into_iter()
             .filter_map(|entry| {

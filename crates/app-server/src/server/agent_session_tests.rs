@@ -2877,8 +2877,8 @@ async fn thread_naming_updates_the_durable_catalog_and_other_windows_without_ope
 }
 
 struct TitleModel {
-    started: mpsc::Sender<(ModelRef, ModelRequest)>,
-    finish: std::sync::Mutex<mpsc::Receiver<()>>,
+    started: tokio::sync::mpsc::UnboundedSender<(ModelRef, ModelRequest)>,
+    finish: tokio::sync::Notify,
 }
 
 impl ModelService for TitleModel {
@@ -2899,10 +2899,8 @@ impl ModelService for TitleModel {
                     panic!("title generation must use a selected model");
                 };
                 self.started.send((model.clone(), request.clone())).unwrap();
-                self.finish
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(10))
+                tokio::time::timeout(Duration::from_secs(10), self.finish.notified())
+                    .await
                     .unwrap();
                 "修复解析器"
             } else {
@@ -2935,14 +2933,14 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         ash_state::SqliteThreadStore::open(&path).await.unwrap(),
     )));
-    let (started, invoked) = mpsc::channel();
-    let (finish, gate) = mpsc::channel();
+    let (started, mut invoked) = tokio::sync::mpsc::unbounded_channel();
+    let title_model = Arc::new(TitleModel {
+        started,
+        finish: tokio::sync::Notify::new(),
+    });
     let server = AppServer::new(
         threads.clone(),
-        Arc::new(TitleModel {
-            started,
-            finish: std::sync::Mutex::new(gate),
-        }),
+        title_model.clone(),
         ash_app_server_diff::compute,
     )
     .await
@@ -2981,7 +2979,10 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     });
     let started = call(&server, &mut first, "session/request", submission.clone()).await;
     assert!(started.get("result").is_some(), "{started}");
-    let (model, request) = invoked.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (model, request) = tokio::time::timeout(Duration::from_secs(10), invoked.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(model.model.as_str(), "gpt-6-luna");
     assert_eq!(
         request.reasoning.as_ref().map(|reasoning| reasoning.effort),
@@ -3011,26 +3012,23 @@ async fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
     let replay = call(&server, &mut first, "session/request", submission).await;
     assert_eq!(replay["result"], started["result"]);
     assert!(invoked.try_recv().is_err());
-    second.outbound_notifications.drain();
-    finish.send(()).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let changed = second
-            .outbound_notifications
-            .drain()
-            .into_iter()
-            .any(|item| {
+    let notifications = server.connection_notifications(&second);
+    notifications.drain_values();
+    title_model.finish.notify_one();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while notifications.wait().await {
+            let changed = notifications.drain_values().into_iter().any(|item| {
                 item["method"] == "session/changed" && item["params"]["sessionId"] == session
             });
-        if changed && threads.read_thread(&thread_id).await.unwrap().title == "修复解析器" {
-            break;
+            if changed && threads.read_thread(&thread_id).await.unwrap().title == "修复解析器"
+            {
+                return;
+            }
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "title was not published"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        panic!("connection closed before title publication");
+    })
+    .await
+    .expect("title was not published");
     let recreated = call(&server, &mut first, "session/create", params).await;
     assert_eq!(recreated["result"]["session"]["sessionId"], session);
     let restored = ThreadController::with_store(Arc::new(

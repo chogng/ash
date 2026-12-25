@@ -38,7 +38,7 @@ ash-login = { workspace = true }
 ash-keyring-store = { workspace = true }
 ash-secrets = { workspace = true }
 ash-websocket-client = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

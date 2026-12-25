@@ -175,14 +175,16 @@ impl ConfigStore {
 
     /// Reads the current immutable snapshot, reconciling valid external TOML edits first.
     pub fn read_snapshot(&self) -> Result<ResolvedConfigSnapshot, ConfigError> {
-        ash_async_utils::block_on(async {
-            let mut connection = self.connection.lock().await;
-            let authority = synchronize_authority(&mut connection, &self.config_path).await?;
-            drop(connection);
-            let snapshot = authority.snapshot();
-            self.publish_snapshot(snapshot.clone());
-            Ok(snapshot)
-        })
+        ash_async_utils::block_on(self.read_snapshot_async())
+    }
+
+    pub async fn read_snapshot_async(&self) -> Result<ResolvedConfigSnapshot, ConfigError> {
+        let mut connection = self.connection.lock().await;
+        let authority = synchronize_authority(&mut connection, &self.config_path).await?;
+        drop(connection);
+        let snapshot = authority.snapshot();
+        self.publish_snapshot(snapshot.clone());
+        Ok(snapshot)
     }
 
     /// Returns the accepted runtime configuration without reading an uncommitted file edit.
@@ -220,102 +222,104 @@ impl ConfigStore {
         &self,
         request: ConfigCommandRequest,
     ) -> Result<ConfigCommandResult, ConfigCommandError> {
-        ash_async_utils::block_on(async {
-            let mut connection = self.connection.lock().await;
-            let mut transaction = begin_write!(connection, &self.config_path);
+        ash_async_utils::block_on(self.apply_async(request))
+    }
 
-            if let Some(receipt) =
-                read_receipt(&mut transaction, request.command_id.as_str()).await?
+    pub async fn apply_async(
+        &self,
+        request: ConfigCommandRequest,
+    ) -> Result<ConfigCommandResult, ConfigCommandError> {
+        let mut connection = self.connection.lock().await;
+        let mut transaction = begin_write!(connection, &self.config_path);
+
+        if let Some(receipt) = read_receipt(&mut transaction, request.command_id.as_str()).await? {
+            if receipt.expected_revision != request.expected_revision
+                || receipt.command != request.command
             {
-                if receipt.expected_revision != request.expected_revision
-                    || receipt.command != request.command
-                {
-                    return Err(ConfigCommandError::CommandConflict);
-                }
-                return Ok(ConfigCommandResult {
-                    revision: receipt.result_revision,
-                    generation: receipt.result_generation,
-                    disposition: ConfigCommandDisposition::Replayed,
-                });
+                return Err(ConfigCommandError::CommandConflict);
             }
+            return Ok(ConfigCommandResult {
+                revision: receipt.result_revision,
+                generation: receipt.result_generation,
+                disposition: ConfigCommandDisposition::Replayed,
+            });
+        }
 
-            let (mut authority, externally_changed) =
-                reconcile_authority(&mut transaction, &self.config_path).await?;
-            if externally_changed {
-                transaction.commit().await.map_err(sql_error)?;
-                drop(connection);
-                self.publish_snapshot(authority.snapshot());
-                return Err(ConfigCommandError::RevisionConflict {
-                    expected: request.expected_revision,
-                    actual: authority.revision,
-                });
-            }
-            if request.expected_revision != authority.revision {
-                return Err(ConfigCommandError::RevisionConflict {
-                    expected: request.expected_revision,
-                    actual: authority.revision,
-                });
-            }
-
-            let document_before = authority.document.clone();
-            crate::mutation::apply_command(&mut authority.document, &request.command)?;
-            authority.document.validate()?;
-            let changed = authority.document != document_before;
-            let previous_digest = authority.content_digest.clone();
-            if changed {
-                authority.content_digest = crate::store_file::document_digest(&authority.document)?;
-                authority.revision = authority.revision.next();
-                authority.generation = authority.generation.next();
-            }
-            let receipt = ConfigCommandReceipt {
-                expected_revision: request.expected_revision,
-                command: request.command,
-                result_revision: authority.revision,
-                result_generation: authority.generation,
-            };
-            let command_id = request.command_id.as_str();
-            write_receipt(&mut transaction, command_id, &receipt).await?;
-            if changed {
-                sqlx::query("INSERT INTO config_pending_command VALUES (1, ?1, ?2, ?3)")
-                    .bind(command_id)
-                    .bind(previous_digest)
-                    .bind(&authority.content_digest)
-                    .execute(&mut *transaction)
-                    .await
-                    .map_err(sql_error)?;
-                let staged = crate::store_file::staged_document_path(&self.config_path);
-                if authority.document.hooks != document_before.hooks {
-                    crate::store_file::write_hooks(&staged, &authority.document.hooks)?;
-                } else {
-                    crate::store_file::write_document(&staged, &authority.document)?;
-                }
-            }
+        let (mut authority, externally_changed) =
+            reconcile_authority(&mut transaction, &self.config_path).await?;
+        if externally_changed {
             transaction.commit().await.map_err(sql_error)?;
-            if changed {
-                // Any writer may complete the durable intent. Recheck its receipt before
-                // reporting success in case a concurrent TOML edit superseded the staging file.
-                let mut transaction = begin_write!(connection, &self.config_path);
-                if read_receipt(&mut transaction, command_id).await?.as_ref() != Some(&receipt) {
-                    let (current, _) =
-                        reconcile_authority(&mut transaction, &self.config_path).await?;
-                    transaction.commit().await.map_err(sql_error)?;
-                    drop(connection);
-                    self.publish_snapshot(current.snapshot());
-                    return Err(ConfigCommandError::RevisionConflict {
-                        expected: request.expected_revision,
-                        actual: current.revision,
-                    });
-                }
-            }
-            let result = ConfigCommandResult {
-                revision: authority.revision,
-                generation: authority.generation,
-                disposition: ConfigCommandDisposition::Updated,
-            };
             drop(connection);
             self.publish_snapshot(authority.snapshot());
-            Ok(result)
-        })
+            return Err(ConfigCommandError::RevisionConflict {
+                expected: request.expected_revision,
+                actual: authority.revision,
+            });
+        }
+        if request.expected_revision != authority.revision {
+            return Err(ConfigCommandError::RevisionConflict {
+                expected: request.expected_revision,
+                actual: authority.revision,
+            });
+        }
+
+        let document_before = authority.document.clone();
+        crate::mutation::apply_command(&mut authority.document, &request.command)?;
+        authority.document.validate()?;
+        let changed = authority.document != document_before;
+        let previous_digest = authority.content_digest.clone();
+        if changed {
+            authority.content_digest = crate::store_file::document_digest(&authority.document)?;
+            authority.revision = authority.revision.next();
+            authority.generation = authority.generation.next();
+        }
+        let receipt = ConfigCommandReceipt {
+            expected_revision: request.expected_revision,
+            command: request.command,
+            result_revision: authority.revision,
+            result_generation: authority.generation,
+        };
+        let command_id = request.command_id.as_str();
+        write_receipt(&mut transaction, command_id, &receipt).await?;
+        if changed {
+            sqlx::query("INSERT INTO config_pending_command VALUES (1, ?1, ?2, ?3)")
+                .bind(command_id)
+                .bind(previous_digest)
+                .bind(&authority.content_digest)
+                .execute(&mut *transaction)
+                .await
+                .map_err(sql_error)?;
+            let staged = crate::store_file::staged_document_path(&self.config_path);
+            if authority.document.hooks != document_before.hooks {
+                crate::store_file::write_hooks(&staged, &authority.document.hooks)?;
+            } else {
+                crate::store_file::write_document(&staged, &authority.document)?;
+            }
+        }
+        transaction.commit().await.map_err(sql_error)?;
+        if changed {
+            // Any writer may complete the durable intent. Recheck its receipt before
+            // reporting success in case a concurrent TOML edit superseded the staging file.
+            let mut transaction = begin_write!(connection, &self.config_path);
+            if read_receipt(&mut transaction, command_id).await?.as_ref() != Some(&receipt) {
+                let (current, _) = reconcile_authority(&mut transaction, &self.config_path).await?;
+                transaction.commit().await.map_err(sql_error)?;
+                drop(connection);
+                self.publish_snapshot(current.snapshot());
+                return Err(ConfigCommandError::RevisionConflict {
+                    expected: request.expected_revision,
+                    actual: current.revision,
+                });
+            }
+        }
+        let result = ConfigCommandResult {
+            revision: authority.revision,
+            generation: authority.generation,
+            disposition: ConfigCommandDisposition::Updated,
+        };
+        drop(connection);
+        self.publish_snapshot(authority.snapshot());
+        Ok(result)
     }
 
     /// Returns the SQLite metadata and receipt database path.
@@ -344,7 +348,7 @@ impl Drop for ConfigStore {
             let _ = shutdown.send(());
         }
         if let Some(thread) = self.monitor_thread.take() {
-            let _ = thread.join();
+            let _ = ash_async_utils::runtime::blocking(|| thread.join());
         }
     }
 }

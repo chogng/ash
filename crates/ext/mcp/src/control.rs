@@ -8,18 +8,18 @@ use ash_config::McpServerEnablement;
 use ash_config::McpServerId;
 use ash_config::McpTransportConfig;
 use std::collections::BTreeMap;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::mpsc;
 use std::time::Duration;
+use tokio::sync::Notify;
 
 /// Process-local connection overrides and the last catalog installed by the host.
 /// Desired intent may change while the preceding catalog is still serving requests.
 #[derive(Default)]
 pub struct McpRuntimeControl {
     state: Mutex<State>,
-    installed: Condvar,
+    installed: Notify,
 }
 
 struct State {
@@ -93,7 +93,8 @@ impl McpRuntimeControl {
             .chat_providers
             .retire_replaced_documents(&chat_providers);
         state.chat_providers = chat_providers;
-        self.installed.notify_all();
+        drop(state);
+        self.installed.notify_waiters();
     }
 
     /// Avoid holding the control mutex across stdio. A replacement catalog
@@ -115,20 +116,31 @@ impl McpRuntimeControl {
         (self.state().active.catalog_generation == generation).then_some(output)
     }
 
-    pub fn wait_for_disconnect(&self, server: &McpServerId, timeout: Duration) -> bool {
-        let state = self.state();
-        let (_state, wait) = self
-            .installed
-            .wait_timeout_while(state, timeout, |s| {
-                s.active.server(server.as_str()).is_some_and(|entry| {
+    pub async fn wait_for_disconnect(&self, server: &McpServerId, timeout: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            // Subscribe before inspecting the installed catalog so a concurrent
+            // publication cannot be missed. Intent alone never authorizes revocation.
+            let installed = self.installed.notified();
+            if !self
+                .state()
+                .active
+                .server(server.as_str())
+                .is_some_and(|entry| {
                     matches!(
                         entry.state,
                         McpServerRuntimeState::Connected | McpServerRuntimeState::Stale
                     )
                 })
-            })
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        !wait.timed_out()
+            {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline
+                || tokio::time::timeout_at(deadline, installed).await.is_err()
+            {
+                return false;
+            }
+        }
     }
 
     /// Projects configuration and process-local overrides against one installed generation.

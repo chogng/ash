@@ -8,9 +8,7 @@ use std::sync::Mutex;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_tools_are_complete_strict_and_require_one_time_approval() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+    let service = browser_service().await;
     let definitions = service.definitions();
     assert_eq!(definitions.len(), 22);
     assert!(definitions.iter().all(|definition| definition.strict));
@@ -44,9 +42,7 @@ async fn browser_tools_are_complete_strict_and_require_one_time_approval() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_user_control_and_download_use_the_existing_target_review() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+    let service = browser_service().await;
     for (tool, arguments) in [
         (
             "browser_request_user_control",
@@ -81,9 +77,7 @@ async fn browser_user_control_and_download_use_the_existing_target_review() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_tools_reject_privileged_urls_and_ambiguous_element_ids() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+    let service = browser_service().await;
     for url in [
         "http://example.test/",
         "file:///etc/passwd",
@@ -118,9 +112,7 @@ async fn browser_tools_reject_privileged_urls_and_ambiguous_element_ids() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn canvas_open_validates_identity_and_uses_the_existing_browser_review() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+    let service = browser_service().await;
     let valid = json!({"url":"https://example.test/app", "canvas":{"instance_id":"preview-1", "title":"Preview"}});
     let request = service
         .materialize(&call("browser_open", valid.clone()))
@@ -164,11 +156,10 @@ async fn canvas_open_validates_identity_and_uses_the_existing_browser_review() {
     }
 }
 
-#[test]
-fn registered_canvas_tools_admit_only_type_identity_without_model_supplied_session_or_source() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+#[tokio::test]
+async fn registered_canvas_tools_admit_only_type_identity_without_model_supplied_session_or_source()
+{
+    let service = browser_service().await;
     assert!(matches!(
         service
             .materialize(&call("canvas_list", json!({})))
@@ -209,9 +200,7 @@ fn registered_canvas_tools_admit_only_type_identity_without_model_supplied_sessi
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn additional_browser_tools_validate_input_before_requesting_authority() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+    let service = browser_service().await;
     for (name, arguments) in [
         (
             "browser_cdp",
@@ -295,21 +284,46 @@ fn call(name: &str, arguments: Value) -> ToolCall {
     }
 }
 
-fn browser_host(resources: Arc<Mutex<ResourceStore>>) -> BrowserHost {
-    BrowserHost::new(
-        resources,
-        Arc::new(crate::client_host::ClientHost::default()),
+async fn browser_service() -> BrowserToolService {
+    let clients = Arc::new(crate::client_host::ClientHost::default());
+    let host = BrowserHost::new(
+        Arc::new(Mutex::new(ResourceStore::default())),
+        Arc::clone(&clients),
         Arc::new(|_, _, _, _| {
             Box::pin(async { Err(core_api::BrowserError::CapabilityUnavailable) })
         }),
-    )
+    );
+    host.register(
+        1,
+        ash_app_server_protocol::protocol::common::BrowserCapability {
+            version: 4,
+            observe: true,
+            input: true,
+        },
+        crate::server::notification_queue::NotificationQueue::default(),
+    );
+    let facts = ash_core::ToolExecutionFacts::test_turn();
+    let identity = facts.execution_identity().unwrap();
+    clients
+        .submit_turn(
+            identity.thread_id(),
+            Some(1),
+            crate::client_host::TextDocumentMode::Client,
+            || {
+                Ok(core_api::TurnReceipt {
+                    turn_id: identity.turn_id().clone(),
+                    sequence: 1,
+                })
+            },
+        )
+        .await
+        .unwrap();
+    BrowserToolService::new(Arc::new(host))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_file_upload_review_includes_each_path_without_granting_file_access() {
-    let service = BrowserToolService::new(Arc::new(browser_host(Arc::new(Mutex::new(
-        ResourceStore::default(),
-    )))));
+    let service = browser_service().await;
     let review = service.prepare_with_facts(&call("browser_cdp", json!({
         "target_id":"page", "method":"DOM.setFileInputFiles",
         "params_json":r#"{"files":["/project/allowed.txt","/private/secret.txt"],"backendNodeId":1}"#,

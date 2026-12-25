@@ -80,39 +80,51 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
 impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
     ExtensionConfigRequestProcessor<'ctx, C>
 {
-    pub(super) fn plugin_request_upsert(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn plugin_request_upsert(&self, params: &Value) -> Result<Value, RpcError> {
         let params: PluginRequestUpsertParams = decode(params)?;
         let request = plugin_request_from_dto(params.request)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::UpsertPluginRequest { request },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::UpsertPluginRequest { request },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn plugin_request_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn plugin_request_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: PluginRequestRemoveParams = decode(params)?;
         let plugin_id = PluginPackageId::new(params.plugin_id).map_err(invalid_params)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemovePluginRequest { plugin_id },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemovePluginRequest { plugin_id },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn plugin_request_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn plugin_request_set_enablement(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: PluginRequestSetEnablementParams = decode(params)?;
         let plugin_id = PluginPackageId::new(params.plugin_id).map_err(invalid_params)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::SetPluginRequestEnablement {
-                plugin_id,
-                enablement: plugin_enablement_from_dto(params.enablement),
-            },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::SetPluginRequestEnablement {
+                    plugin_id,
+                    enablement: plugin_enablement_from_dto(params.enablement),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -124,7 +136,8 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         let params: HookListParams = decode(params)?;
         let store = self.config_store()?;
         let snapshot = store
-            .read_snapshot()
+            .read_snapshot_async()
+            .await
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         let mut sources = vec![HookSourceDto {
             namespace: "user".into(),
@@ -192,39 +205,48 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         result(&HookListResult { sources })
     }
 
-    pub(super) fn hook_upsert(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn hook_upsert(&self, params: &Value) -> Result<Value, RpcError> {
         let params: HookUpsertParams = decode(params)?;
         let hook = hook_config_from_dto(params.hook)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::UpsertHook { hook },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::UpsertHook { hook },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn hook_remove(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn hook_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: HookRemoveParams = decode(params)?;
         let hook_id = HookId::new(params.hook_id).map_err(invalid_params)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::RemoveHook { hook_id },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::RemoveHook { hook_id },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
-    pub(super) fn hook_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn hook_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
         let params: HookSetEnablementParams = decode(params)?;
         let hook_id = HookId::new(params.hook_id).map_err(invalid_params)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::SetHookEnablement {
-                hook_id,
-                enablement: hook_enablement_from_dto(params.enablement),
-            },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::SetHookEnablement {
+                    hook_id,
+                    enablement: hook_enablement_from_dto(params.enablement),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 
@@ -244,16 +266,22 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         .await
     }
 
-    pub(super) fn hook_event_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) async fn hook_event_set_enablement(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: HookEventSetEnablementParams = decode(params)?;
-        let outcome = self.config_store()?.apply(ConfigCommandRequest {
-            command_id: params.command_id,
-            expected_revision: ConfigRevision::new(params.expected_revision),
-            command: UserConfigCommand::SetHookEventEnablement {
-                event: hook_event_from_dto(params.event),
-                enablement: hook_enablement_from_dto(params.enablement),
-            },
-        })?;
+        let outcome = self
+            .config_store()?
+            .apply_async(ConfigCommandRequest {
+                command_id: params.command_id,
+                expected_revision: ConfigRevision::new(params.expected_revision),
+                command: UserConfigCommand::SetHookEventEnablement {
+                    event: hook_event_from_dto(params.event),
+                    enablement: hook_enablement_from_dto(params.enablement),
+                },
+            })
+            .await?;
         result(&config_command_result(outcome))
     }
 

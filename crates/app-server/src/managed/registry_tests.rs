@@ -222,8 +222,9 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
             runtime,
         );
     }
-    let held = opening.opening.lock().unwrap();
-    let (entered, waiting) = mpsc::channel();
+    *opening.opening.lock().unwrap() = DirectoryOpening::Running {
+        waiters: BTreeMap::new(),
+    };
     let first_registry = Arc::clone(&registry);
     let first_options = ConnectionOptions::new(
         profile.path(),
@@ -231,12 +232,9 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
         GrantSource::HostConfiguration,
         None,
     );
-    let first_open = tokio::spawn(async move {
-        entered.send(()).unwrap();
-        first_registry.server_for(first_options).await
-    });
-    waiting.recv_timeout(Duration::from_secs(3)).unwrap();
-    let (done, completed) = mpsc::channel();
+    let init_options = first_options.clone();
+    let first_open = tokio::spawn(async move { first_registry.server_for(first_options).await });
+    wait_for_directory_waiters(&opening, 1).await;
     let second_registry = Arc::clone(&registry);
     let second_options = ConnectionOptions::new(
         profile.path(),
@@ -248,12 +246,21 @@ async fn opening_one_directory_leaves_other_directories_and_profile_checks_avail
         let found = second_registry.server_for(second_options).await.unwrap();
         assert_eq!(second_registry.active_terminal_count(), 0);
         assert!(!second_registry.queue_needs_host().await.unwrap());
-        done.send(found).unwrap();
+        found
     });
-    let found = completed.recv_timeout(Duration::from_secs(3));
-    drop(held);
-    assert!(Arc::ptr_eq(&found.unwrap(), &server));
-    lookup.await.unwrap();
+    let found = tokio::time::timeout(Duration::from_secs(3), lookup)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&found, &server));
+    initialize_directory(
+        &opening,
+        &init_options,
+        Arc::clone(&registry.profile_runtime),
+        registry.adapters,
+    )
+    .await
+    .unwrap();
     first_open.await.unwrap().unwrap();
 }
 
@@ -507,18 +514,8 @@ async fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
         .server_for(registry.local_options(second.path()))
         .await
         .unwrap();
-    let opening = Arc::new(DirRuntime::default());
-    registry.servers.lock().unwrap().insert(
-        DirRuntimeKey {
-            dir_root: Some(dunce::canonicalize(first.path()).unwrap()),
-            dir_grant_source: GrantSource::UserConfig,
-            product_services_identity: None,
-        },
-        Arc::clone(&opening),
-    );
-    let mut gateway = Gateway::start(registry).await;
-    // Declared after the gateway so a failed read releases startup before joining its owner.
-    let held = opening.opening.lock().unwrap();
+    let opening = blocked_directory(&registry, first.path());
+    let mut gateway = Gateway::start(Arc::clone(&registry)).await;
     gateway.client.send(
         2,
         "session/create",
@@ -549,7 +546,14 @@ async fn gateway_directory_startup_leaves_profile_and_other_routes_available() {
     }
     responses.sort();
     assert_eq!(responses, [3, 4, 5]);
-    drop(held);
+    initialize_directory(
+        &opening,
+        &registry.local_options(first.path()),
+        Arc::clone(&registry.profile_runtime),
+        registry.adapters,
+    )
+    .await
+    .unwrap();
     loop {
         let response = gateway.client.read();
         if response["id"] == 2 {
@@ -573,17 +577,8 @@ async fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
         .await
         .unwrap(),
     );
-    let opening = Arc::new(DirRuntime::default());
-    registry.servers.lock().unwrap().insert(
-        DirRuntimeKey {
-            dir_root: Some(dunce::canonicalize(directory.path()).unwrap()),
-            dir_grant_source: GrantSource::UserConfig,
-            product_services_identity: None,
-        },
-        Arc::clone(&opening),
-    );
+    let opening = blocked_directory(&registry, directory.path());
     let mut gateway = Gateway::start(Arc::clone(&registry)).await;
-    let held = opening.opening.lock().unwrap();
     for id in 2..=66 {
         gateway.client.send(
             id,
@@ -607,7 +602,14 @@ async fn gateway_bounds_cold_directory_requests_and_drops_them_on_disconnect() {
         .completed
         .recv_timeout(Duration::from_secs(3))
         .unwrap();
-    drop(held);
+    initialize_directory(
+        &opening,
+        &registry.local_options(directory.path()),
+        Arc::clone(&registry.profile_runtime),
+        registry.adapters,
+    )
+    .await
+    .unwrap();
     gateway.shutdown().await;
     let server = registry
         .server_for(registry.local_options(directory.path()))
@@ -686,18 +688,9 @@ async fn cancelling_one_directory_waiter_preserves_initialization_for_another_wa
         .await
         .unwrap(),
     );
-    let opening = Arc::new(DirRuntime::default());
-    registry.servers.lock().unwrap().insert(
-        DirRuntimeKey {
-            dir_root: Some(dunce::canonicalize(directory.path()).unwrap()),
-            dir_grant_source: GrantSource::UserConfig,
-            product_services_identity: None,
-        },
-        Arc::clone(&opening),
-    );
+    let opening = blocked_directory(&registry, directory.path());
     let first = CancellationSource::new();
     let second = CancellationSource::new();
-    let held = opening.opening.lock().unwrap();
     {
         let first_token = first.token();
         let second_token = second.token();
@@ -705,7 +698,7 @@ async fn cancelling_one_directory_waiter_preserves_initialization_for_another_wa
         let second_wait = registry.open_local_session(directory.path(), &second_token);
         tokio::pin!(first_wait, second_wait);
         // Poll both submissions before cancelling, ensuring the second has a live request.
-        tokio::select! { _ = &mut first_wait => panic!("startup gate was bypassed"), _ = &mut second_wait => panic!("startup gate was bypassed"), _ = tokio::time::sleep(Duration::from_millis(30)) => {} }
+        tokio::select! { _ = &mut first_wait => panic!("startup gate was bypassed"), _ = &mut second_wait => panic!("startup gate was bypassed"), () = wait_for_directory_waiters(&opening, 2) => {} }
         first.cancel();
         assert!(
             tokio::time::timeout(Duration::from_secs(3), first_wait)
@@ -713,7 +706,14 @@ async fn cancelling_one_directory_waiter_preserves_initialization_for_another_wa
                 .unwrap()
                 .is_err()
         );
-        drop(held);
+        initialize_directory(
+            &opening,
+            &registry.local_options(directory.path()),
+            Arc::clone(&registry.profile_runtime),
+            registry.adapters,
+        )
+        .await
+        .unwrap();
         let server = tokio::time::timeout(Duration::from_secs(3), second_wait)
             .await
             .unwrap()

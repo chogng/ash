@@ -359,7 +359,9 @@ fn release_search_indexes(search: Option<Arc<search::Service>>, roots: BTreeSet<
     if let Some(search) = search {
         let token = ash_async_utils::CancellationSource::new().token();
         for root in roots {
-            if let Err(error) = search.release_directory(&root, &token) {
+            if let Err(error) =
+                crate::host_runtime::blocking(|| search.release_directory(&root, &token))
+            {
                 log::warn!("failed to release search index for a retired directory: {error}");
             }
         }
@@ -501,7 +503,7 @@ impl EnvironmentRuntimeControl {
                 .search_maintenance
                 .cancel();
         }
-        let result = search.configure(backend);
+        let result = crate::host_runtime::blocking(|| search.configure(backend));
         if changed {
             self.runtime
                 .write()
@@ -1796,7 +1798,8 @@ impl AppServer {
         let (search_config, providers, hook_config) = match &self.config {
             Some(config) => {
                 let snapshot = config
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
                 (
                     snapshot.values.tool_search,
@@ -2007,7 +2010,8 @@ impl AppServer {
                     .config
                     .as_ref()
                     .ok_or(EnvironmentRuntimeError::Unavailable)?
-                    .read_snapshot()
+                    .read_snapshot_async()
+                    .await
                     .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
                 let inspection = Permissions::inspection();
                 let unchanged_or_explicit = snapshot.revision == authority_revision
@@ -2031,7 +2035,8 @@ impl AppServer {
                 .config
                 .as_ref()
                 .ok_or(EnvironmentRuntimeError::Unavailable)?
-                .read_snapshot()
+                .read_snapshot_async()
+                .await
                 .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
             Grant::for_environment(
                 authorization.dir().clone(),
@@ -2206,7 +2211,8 @@ impl AppServer {
                 .config
                 .as_ref()
                 .ok_or(EnvironmentRuntimeError::Unavailable)?
-                .read_snapshot()
+                .read_snapshot_async()
+                .await
                 .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
             for (_, grant) in &mut dirs {
                 let permissions = snapshot
@@ -2998,8 +3004,8 @@ impl AppServer {
             )
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             drop(tools_span);
-            self.commit_full_environment_runtime(authorization, local, search, host)
-                .await
+            // Directory activation can run on the main thread with a limited stack.
+            Box::pin(self.commit_full_environment_runtime(authorization, local, search, host)).await
         };
         if result.is_ok() {
             self.reset_language_dir_runtimes();
@@ -3892,7 +3898,8 @@ impl AppServer {
                 .config
                 .as_ref()
                 .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
-                .read_snapshot()
+                .read_snapshot_async()
+                .await
                 .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
             self.environment_runtime_control()
                 .ok_or_else(|| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?

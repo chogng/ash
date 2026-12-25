@@ -641,10 +641,9 @@ async fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_c
     let thread_id = created["result"]["session"]["threads"][0]["threadId"]
         .as_str()
         .unwrap();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
     let manager =
         worktree::WorktreeManager::new(worktree::WorktreeSettings::defaults(profile.path()));
-    let listed = runtime.block_on(manager.list(repo.path())).unwrap();
+    let listed = manager.list(repo.path()).await.unwrap();
     let checkout = listed
         .iter()
         .find(|worktree| worktree.owner_thread_id() == Some(thread_id))

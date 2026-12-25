@@ -191,10 +191,10 @@ impl Drop for ExtensionsChangeWatcher {
             let _ = shutdown.send(());
         }
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let _ = crate::host_runtime::blocking(|| thread.join());
         }
         if let Some(thread) = self.update_thread.take() {
-            let _ = thread.join();
+            let _ = crate::host_runtime::blocking(|| thread.join());
         }
     }
 }

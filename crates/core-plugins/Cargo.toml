@@ -11,7 +11,7 @@ name = "ash_core_plugins"
 path = "src/lib.rs"
 
 [dependencies]
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["runtime"] }
 ash-utils-plugins = { workspace = true }
 ash-http-client.workspace = true
 async-trait.workspace = true

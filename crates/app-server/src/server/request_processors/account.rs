@@ -73,11 +73,11 @@ impl<'a> AccountRequestProcessor<'a> {
 }
 
 impl<'a> AccountRequestProcessor<'a> {
-    pub(super) fn cancel_connection_logins(&self, connection_id: u64) {
+    pub(super) async fn cancel_connection_logins(&self, connection_id: u64) {
         if let Some(login) = self.login {
             for id in self.updates.take_connection_logins(connection_id) {
                 if let Ok(id) = ash_login::LoginId::new(id) {
-                    let _ = login.cancel(&id);
+                    let _ = login.cancel(&id).await;
                 }
             }
         }
