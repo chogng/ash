@@ -149,6 +149,10 @@ impl SecretStore for SessionSecretStore {
         self.access(Access::ReadOrCheck, |store| store.load(key))
     }
 
+    fn presence(&self, keys: &[SecretKey]) -> Result<Vec<bool>, SecretStoreError> {
+        self.access(Access::ReadOrCheck, |store| store.presence(keys))
+    }
+
     fn load_confirmed(&self, key: &SecretKey) -> Result<Option<SecretValue>, SecretStoreError> {
         self.access(Access::ConfirmedRead(key), |store| {
             store.load_confirmed(key)

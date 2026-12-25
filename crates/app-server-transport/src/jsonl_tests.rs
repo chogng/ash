@@ -48,3 +48,23 @@ fn rejects_oversized_and_invalid_utf8_frames() {
         );
     }
 }
+
+#[test]
+fn buffered_frames_keep_limits_order_and_partial_input() {
+    let mut reader = JsonlReader::new(
+        BufReader::with_capacity(8, Cursor::new(b"a\nb\r\ncdef\n12345\n")),
+        4,
+    );
+    assert!(reader.read_buffered_message().unwrap().is_none());
+    assert_eq!(reader.read_message().unwrap().as_deref(), Some("a"));
+    assert_eq!(
+        reader.read_buffered_message().unwrap().as_deref(),
+        Some("b")
+    );
+    assert!(reader.read_buffered_message().unwrap().is_none());
+    assert_eq!(reader.read_message().unwrap().as_deref(), Some("cdef"));
+    assert_eq!(
+        reader.read_buffered_message().unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+}

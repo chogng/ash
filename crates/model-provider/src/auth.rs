@@ -104,6 +104,23 @@ impl ProviderCredentialService {
             .collect()
     }
 
+    pub(crate) fn configured_api_keys<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a ModelConnectionId>,
+    ) -> std::collections::BTreeMap<ModelConnectionId, bool> {
+        let ids: Vec<_> = ids.collect();
+        let keys: Vec<_> = ids
+            .iter()
+            .map(|id| provider_api_key_secret_key(id))
+            .collect();
+        // A corrupt entry must not hide unrelated connections. On error the
+        // caller falls back to checking each key independently.
+        match self.secrets.presence(&keys) {
+            Ok(flags) => ids.into_iter().cloned().zip(flags).collect(),
+            Err(_) => Default::default(),
+        }
+    }
+
     pub(crate) fn api_key_configured(
         &self,
         connection: &ModelConnectionId,

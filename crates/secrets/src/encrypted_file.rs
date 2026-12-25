@@ -193,6 +193,22 @@ impl ProfileSecretStore {
         Ok(())
     }
 
+    fn load_encrypted(
+        &self,
+        master: &SecretValue,
+        key: &SecretKey,
+    ) -> Result<Option<SecretValue>, SecretStoreError> {
+        let path = self.files.value_path(key);
+        let Some(value) = self.files.load_path(&path, encrypted_limit())? else {
+            return Ok(None);
+        };
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("hashed secret key");
+        decrypt(&cipher(master)?, name, value.expose()).map(Some)
+    }
+
     fn prepare(&self) -> Result<&SecretValue, SecretStoreError> {
         let key = self.encryption_key()?;
         self.migrate(&cipher(key)?)
@@ -439,15 +455,28 @@ impl SecretStore for ProfileSecretStore {
             return Ok(None);
         }
         let master = self.prepare()?;
-        let path = self.files.value_path(key);
-        let Some(value) = self.files.load_path(&path, encrypted_limit())? else {
-            return Ok(None);
-        };
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .expect("hashed secret key");
-        decrypt(&cipher(master)?, name, value.expose()).map(Some)
+        self.load_encrypted(master, key)
+    }
+
+    fn presence(&self, keys: &[SecretKey]) -> Result<Vec<bool>, SecretStoreError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _guard = self.operations.lock().map_err(lock_error)?;
+        let _lock = acquire_file_lock(&self.root, &self.boundary)?;
+        if self.current_mode()? == SecretStorageMode::File {
+            return self.legacy.presence(keys);
+        }
+        if self.is_uninitialized()? {
+            return Ok(vec![false; keys.len()]);
+        }
+        let master = self.prepare()?;
+        keys.iter()
+            .map(|key| {
+                self.load_encrypted(master, key)
+                    .map(|value| value.is_some())
+            })
+            .collect()
     }
 
     fn store(&self, key: &SecretKey, value: &SecretValue) -> Result<(), SecretStoreError> {

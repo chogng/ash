@@ -837,3 +837,21 @@ fn interrupted_mode_migration_keeps_conflicting_values_for_recovery() {
         b"to-file"
     );
 }
+
+#[test]
+fn presence_preserves_order_and_observes_other_writers_without_caching() {
+    let root = tempfile::tempdir().unwrap();
+    let keyring = Arc::new(CountingKeyring::default());
+    let reader = ProfileSecretStore::open(root.path(), keyring.clone()).unwrap();
+    let writer = ProfileSecretStore::open(root.path(), keyring.clone()).unwrap();
+    let keys = [key("provider/b"), key("provider/a"), key("provider/b")];
+    assert_eq!(reader.presence(&keys).unwrap(), [false; 3]);
+    assert_eq!(keyring.loads.load(Ordering::SeqCst), 0);
+    writer.store(&keys[0], &SecretValue::new(vec![1])).unwrap();
+    assert_eq!(reader.presence(&keys).unwrap(), [true, false, true]);
+    writer.delete(&keys[0]).unwrap();
+    assert_eq!(reader.presence(&keys).unwrap(), [false; 3]);
+    writer.store(&keys[1], &SecretValue::new(vec![2])).unwrap();
+    fs::write(writer.files.value_path(&keys[1]), b"invalid").unwrap();
+    assert!(reader.presence(&keys).is_err());
+}

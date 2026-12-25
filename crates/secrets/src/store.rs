@@ -89,6 +89,14 @@ pub trait SecretStore: Send + Sync {
 
     fn load(&self, key: &SecretKey) -> Result<Option<SecretValue>, SecretStoreError>;
 
+    /// Checks keys in input order without returning secret values. A failed batch
+    /// gives no information about individual keys.
+    fn presence(&self, keys: &[SecretKey]) -> Result<Vec<bool>, SecretStoreError> {
+        keys.iter()
+            .map(|key| self.load(key).map(|value| value.is_some()))
+            .collect()
+    }
+
     /// Reads a secret when its presence or absence can be determined. A fallback store must
     /// return an error if the backing value is unreadable and no session change supersedes it.
     fn load_confirmed(&self, key: &SecretKey) -> Result<Option<SecretValue>, SecretStoreError> {

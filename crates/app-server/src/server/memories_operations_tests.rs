@@ -311,8 +311,15 @@ async fn memory_requests_forward_cancellation_and_only_notify_committed_writes()
                 admitted: now,
                 executing: now,
             };
-            Box::pin(server.dispatch_request(&mut host, &mut request, cancellation, None, timing))
-                .await
+            Box::pin(server.dispatch_request(
+                &mut host,
+                &mut request,
+                cancellation,
+                None,
+                timing,
+                None,
+            ))
+            .await
         };
         let active = CancellationSource::new();
         let seed = json!({"commandId":"seed","memoryId":"decision","scope":{"type":"profile"},"title":"Decision","body":"Original fact"});

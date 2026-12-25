@@ -31,6 +31,16 @@ use search::Page as ContentSearchPage;
 use search::Pattern as ContentSearchPattern;
 use search::Query as ContentSearchQuery;
 use serde_json::Value;
+use std::sync::OnceLock;
+
+pub(super) type GlobSnapshot = OnceLock<CompletedGlob>;
+
+#[derive(Debug)]
+pub(super) struct CompletedGlob {
+    authorization: ash_file_access::Authorization,
+    query: search::GlobQuery,
+    result: FileGlobResult,
+}
 
 /// Coordinates the existing owners needed by the search adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
@@ -101,8 +111,8 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             max_results: params.max_results,
         };
         let found = self
-            .with_file_search(params.target, |service, dir| {
-                service.fuzzy(dir, &query, cancellation)
+            .with_file_search(params.target, |service, authorization| {
+                service.fuzzy(authorization.dir(), &query, cancellation)
             })
             .await?;
         Ok(FileFuzzyResult {
@@ -132,6 +142,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         &self,
         params: &Value,
         cancellation: &CancellationToken,
+        snapshot: Option<&GlobSnapshot>,
     ) -> Result<Value, RpcError> {
         let params: FileGlobParams = decode(params)?;
         let query = search::GlobQuery {
@@ -142,30 +153,52 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             max_results: params.max_results,
         };
         let found = self
-            .with_file_search(params.target, |service, dir| {
-                service.glob(dir, &query, cancellation)
+            .with_file_search(params.target, |service, authorization| {
+                // Never wait on another operation's cancellation token. Concurrent
+                // leaders may both scan, but queued readers only reuse a success.
+                if let Some(done) = snapshot.and_then(OnceLock::get)
+                    && done.authorization.same_grant(authorization)
+                    && done.query == query
+                    && !cancellation.is_cancelled()
+                {
+                    return Ok(done.result.clone());
+                }
+                let found = service.glob(authorization.dir(), &query, cancellation)?;
+                let paths = found
+                    .paths
+                    .into_iter()
+                    .map(|path| {
+                        path.components()
+                            .map(|part| {
+                                part.as_os_str().to_str().expect("glob returns UTF-8 paths")
+                            })
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    })
+                    .collect();
+                let result = FileGlobResult {
+                    paths,
+                    total_matches: found.total_matches,
+                };
+                if let Some(snapshot) = snapshot
+                    && snapshot.get().is_none()
+                {
+                    let _ = snapshot.set(CompletedGlob {
+                        authorization: authorization.clone(),
+                        query,
+                        result: result.clone(),
+                    });
+                }
+                Ok(result)
             })
             .await?;
-        let paths = found
-            .paths
-            .into_iter()
-            .map(|path| {
-                path.components()
-                    .map(|part| part.as_os_str().to_str().expect("glob returns UTF-8 paths"))
-                    .collect::<Vec<_>>()
-                    .join("/")
-            })
-            .collect();
-        result(&FileGlobResult {
-            paths,
-            total_matches: found.total_matches,
-        })
+        result(&found)
     }
 
     async fn with_file_search<T>(
         &self,
         target: FileGlobTarget,
-        run: impl FnOnce(&search::Service, &ash_file_access::Dir) -> Result<T, search::Error>,
+        run: impl FnOnce(&search::Service, &ash_file_access::Authorization) -> Result<T, search::Error>,
     ) -> Result<T, RpcError> {
         let (authorization, service) = match target {
             FileGlobTarget::Workspace { dir_id } => {
@@ -209,7 +242,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
                 authorization.subject(),
                 authorization.dir(),
                 Permission::SearchFiles,
-                || run(&service, authorization.dir()),
+                || run(&service, &authorization),
             )
         })
         .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?

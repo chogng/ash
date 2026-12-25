@@ -154,3 +154,52 @@ fn filename_constraint_intersects_includes_before_newest_result_limit() {
         Err(Error::InvalidInput(_))
     ));
 }
+
+#[test]
+fn bounded_glob_counts_discarded_paths_and_breaks_time_ties_by_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = Dir::open_local(temp.path()).unwrap();
+    for (name, time) in [("z", 2), ("b", 2), ("a", 2), ("old", 1), ("new", 3)] {
+        write(dir.canonical_path(), name, time);
+    }
+    let mut q = query();
+    q.max_results = 2;
+    assert_eq!(
+        Service
+            .glob(&dir, &q, &CancellationSource::new().token())
+            .unwrap(),
+        GlobResult {
+            paths: vec!["new".into(), "a".into()],
+            total_matches: 5,
+        }
+    );
+}
+
+#[test]
+fn glob_merges_metadata_batches_before_limiting_and_keeps_full_counts() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = Dir::open_local(temp.path()).unwrap();
+    let mut paths = Vec::new();
+    for n in 0..257 {
+        let path = format!("d{}/f{n}.rs", n % 7);
+        write(dir.canonical_path(), &path, n % 13);
+        paths.push((Reverse(n % 13), PathBuf::from(path)));
+    }
+    paths.sort();
+    for limit in [1, 63, 64, 128, 300] {
+        let mut q = query();
+        q.max_results = limit;
+        let found = Service
+            .glob(&dir, &q, &CancellationSource::new().token())
+            .unwrap();
+        assert_eq!(found.total_matches, paths.len());
+        assert_eq!(
+            found.paths,
+            paths
+                .iter()
+                .take(limit)
+                .map(|(_, p)| p.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+}

@@ -791,3 +791,92 @@ async fn file_search_filters_are_applied_on_the_authorized_backend_before_limits
     );
     assert_eq!(response["result"]["totalMatches"], 1, "{response}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_glob_snapshot_checks_query_cancellation_and_grant_on_each_read() {
+    use ash_file_access::Dir;
+    use ash_file_access::Grant;
+    use ash_file_access::GrantSource;
+    use ash_file_access::Permissions;
+    let root = tempfile::tempdir().unwrap();
+    let grant = || {
+        Grant::for_environment(
+            Dir::open_local(root.path()).unwrap(),
+            GrantSource::HostConfiguration,
+            Permissions::new([Permission::SearchFiles, Permission::InspectRepository]),
+        )
+    };
+    let first = grant();
+    let server = glob_server().await;
+    server
+        .activate_local_dirs(vec![("folder".into(), first.clone())])
+        .await
+        .unwrap();
+    let processor = server.search_processor();
+    let snapshot = GlobSnapshot::new();
+    let token = ash_async_utils::CancellationSource::new();
+    let mut params = serde_json::json!({"operationId":"scan","target":{"type":"workspace","dirId":"folder"},"includePatterns":[],"excludePatterns":[],"maxResults":1});
+    std::fs::write(root.path().join("a"), "a").unwrap();
+    let read = processor
+        .file_glob(&params, &token.token(), Some(&snapshot))
+        .await
+        .unwrap();
+    std::fs::write(root.path().join("b"), "b").unwrap();
+    params["operationId"] = "queued".into();
+    assert_eq!(
+        processor
+            .file_glob(&params, &token.token(), Some(&snapshot))
+            .await
+            .unwrap(),
+        read
+    );
+    assert_eq!(
+        processor
+            .file_glob(&params, &token.token(), None)
+            .await
+            .unwrap()["totalMatches"],
+        2
+    );
+    params["maxResults"] = 2.into();
+    assert_eq!(
+        processor
+            .file_glob(&params, &token.token(), Some(&snapshot))
+            .await
+            .unwrap()["paths"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    params["maxResults"] = 1.into();
+    let cancelled = ash_async_utils::CancellationSource::new();
+    cancelled.cancel();
+    assert_eq!(
+        processor
+            .file_glob(&params, &cancelled.token(), Some(&snapshot))
+            .await
+            .unwrap_err()
+            .code,
+        -32800
+    );
+    first.revoke();
+    assert_eq!(
+        processor
+            .file_glob(&params, &token.token(), Some(&snapshot))
+            .await
+            .unwrap_err()
+            .code,
+        -32043
+    );
+    server
+        .activate_local_dirs(vec![("folder".into(), grant())])
+        .await
+        .unwrap();
+    assert_eq!(
+        processor
+            .file_glob(&params, &token.token(), Some(&snapshot))
+            .await
+            .unwrap()["totalMatches"],
+        2
+    );
+}

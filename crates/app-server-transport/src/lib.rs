@@ -107,6 +107,18 @@ impl<R: BufRead> JsonlReader<R> {
     }
 }
 
+impl<R: Read> JsonlReader<std::io::BufReader<R>> {
+    /// Reads one complete buffered frame without touching the underlying stream.
+    /// A partial frame stays in the buffer for the next blocking read.
+    pub fn read_buffered_message(&mut self) -> io::Result<Option<String>> {
+        if self.reader.buffer().contains(&b'\n') {
+            self.read_message()
+        } else {
+            Ok(None)
+        }
+    }
+}
+
 fn decode_message(mut bytes: Vec<u8>, limit: usize) -> io::Result<Option<String>> {
     if bytes.last() == Some(&b'\n') {
         bytes.pop();

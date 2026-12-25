@@ -1816,7 +1816,8 @@ async fn saturated_search_leaves_interactive_and_cancel_slots_available() {
     let busy = slots.try_acquire_many(2).unwrap();
     assert!(slots.try_acquire().is_err());
     for (method, expected) in [
-        ("config/read", RequestLane::Interactive),
+        ("config/read", RequestLane::Config),
+        ("project/list", RequestLane::Interactive),
         ("file/search/glob/cancel", RequestLane::Control),
         ("file/search/fuzzy/cancel", RequestLane::Control),
     ] {
@@ -1824,6 +1825,51 @@ async fn saturated_search_leaves_interactive_and_cancel_slots_available() {
         assert_eq!(other, expected);
         assert!(handle.lanes[other.index()].try_acquire().is_ok());
     }
+    let config = &handle.lanes[RequestLane::Config.index()];
+    let reading = config.try_acquire().unwrap();
+    assert!(config.try_acquire().is_err());
+    assert!(
+        handle.lanes[RequestLane::Interactive.index()]
+            .try_acquire_many(2)
+            .is_ok()
+    );
+    drop(reading);
     drop(busy);
     dispatcher.finish().await.unwrap();
+}
+
+#[tokio::test]
+async fn queued_config_reads_share_only_until_snapshot_start() {
+    let reads = ConfigReads::default();
+    let first = reads.join();
+    let queued = reads.join();
+    let mut late = None;
+    let result = reads
+        .read(&first, async || {
+            late = Some(reads.join());
+            Ok::<_, ()>(json!(1))
+        })
+        .await;
+    assert_eq!(result, Ok(json!(1)));
+    assert_eq!(reads.read(&queued, async || Err(())).await, result);
+    let late = late.unwrap();
+    assert!(reads.read(&late, async || Err(())).await.is_err());
+    assert_eq!(
+        reads.read(&late, async || Ok::<_, ()>(json!(2))).await,
+        Ok(json!(2))
+    );
+    assert!(!Arc::ptr_eq(&reads.join(), &late));
+}
+
+#[test]
+fn queued_globs_detach_before_scanning_and_never_detach_a_later_batch() {
+    let reads = GlobReads::default();
+    let first = reads.join();
+    let concurrent = reads.join();
+    assert!(Arc::ptr_eq(&first, &concurrent));
+    reads.detach(&first);
+    let later = reads.join();
+    assert!(!Arc::ptr_eq(&first, &later));
+    reads.detach(&concurrent);
+    assert!(Arc::ptr_eq(&later, &reads.join()));
 }

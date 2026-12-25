@@ -289,6 +289,14 @@ impl Authorization {
         &self.path_policy
     }
 
+    /// Checks whether two operations use the same revocable grant and constraints.
+    /// Each operation must still pass its own live authorization check.
+    pub fn same_grant(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.lease, &other.lease)
+            && Arc::ptr_eq(&self.path_policy, &other.path_policy)
+            && self.permission == other.permission
+    }
+
     /// Narrows this proof without replacing its subject, identity, capability, or revocation lease.
     pub fn constrained_by(mut self, policy: &crate::PathAccessPolicy) -> Self {
         self.path_policy = Arc::new(self.path_policy.intersect(policy));

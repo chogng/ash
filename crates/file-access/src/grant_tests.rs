@@ -246,3 +246,21 @@ fn exact_file_ceiling_never_authorizes_parent_siblings_or_a_different_intersecti
             .allows(file, PathOperation::Write)
     );
 }
+
+#[test]
+fn shared_operations_require_the_same_lease_policy_and_permission() {
+    let directory = tempfile::tempdir().unwrap();
+    let make = || {
+        Grant::for_environment(
+            Dir::open_local(directory.path()).unwrap(),
+            GrantSource::HostConfiguration,
+            Permissions::new([Permission::ReadFiles, Permission::SearchFiles]),
+        )
+    };
+    let grant = make();
+    let proof = grant.authorize(Permission::SearchFiles).unwrap();
+    assert!(proof.same_grant(&grant.clone().authorize(Permission::SearchFiles).unwrap()));
+    assert!(!proof.same_grant(&grant.authorize(Permission::ReadFiles).unwrap()));
+    assert!(!proof.same_grant(&make().authorize(Permission::SearchFiles).unwrap()));
+    assert!(!proof.same_grant(&proof.clone().constrained_by(proof.path_policy())));
+}

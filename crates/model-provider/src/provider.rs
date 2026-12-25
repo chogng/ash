@@ -1094,10 +1094,33 @@ impl ModelProviderRuntime {
         let mut selected: BTreeMap<ProviderId, (u8, ModelProviderConfig)> = BTreeMap::new();
         let mut reasons = BTreeMap::new();
         let mut ready_connections = Vec::new();
-        for connection in runtime.configs.connections() {
-            if connection.id.as_str() == "openai-compatible"
-                && !configs.contains_key(&connection.id)
+        let connections = runtime.configs.connections();
+        let needs_config = |id: &ash_protocol::ModelConnectionId| {
+            id.as_str() == "openai-compatible" && !configs.contains_key(id)
+        };
+        let configured = runtime.credentials.as_ref().map(|credentials| {
+            credentials.configured_api_keys(
+                connections
+                    .iter()
+                    .filter(|connection| {
+                        connection.runtime
+                            == model_provider_info::ModelConnectionRuntime::ProviderApi
+                            && connection.transport.api_key_policy
+                                != model_provider_info::ApiKeyPolicy::Unsupported
+                            && !needs_config(&connection.id)
+                    })
+                    .map(|connection| &connection.id),
+            )
+        });
+        for connection in connections {
+            let check_key = |credentials: &ProviderCredentialService| match configured
+                .as_ref()
+                .and_then(|flags| flags.get(&connection.id))
             {
+                Some(flag) => Ok(*flag),
+                None => credentials.api_key_configured(&connection.id),
+            };
+            if needs_config(&connection.id) {
                 reasons.insert(
                     connection.id,
                     ProviderConnectionSelection::ConfigurationRequired,
@@ -1138,16 +1161,13 @@ impl ModelProviderRuntime {
                     .is_some_and(|auth| auth.account_id().is_ok_and(|id| id.is_some())),
                 _ => match connection.transport.api_key_policy {
                     model_provider_info::ApiKeyPolicy::Unsupported => true,
-                    model_provider_info::ApiKeyPolicy::Optional => {
-                        runtime.credentials.as_ref().is_none_or(|credentials| {
-                            credentials.api_key_configured(&connection.id).is_ok()
-                        })
-                    }
+                    model_provider_info::ApiKeyPolicy::Optional => runtime
+                        .credentials
+                        .as_ref()
+                        .is_none_or(|credentials| check_key(credentials).is_ok()),
                     model_provider_info::ApiKeyPolicy::Required => {
                         runtime.credentials.as_ref().is_some_and(|credentials| {
-                            credentials
-                                .api_key_configured(&connection.id)
-                                .is_ok_and(|configured| configured)
+                            check_key(credentials).is_ok_and(|configured| configured)
                         })
                     }
                 },

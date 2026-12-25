@@ -2,6 +2,7 @@ use crate::Service;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
 use ash_file_access::DirPathError;
+use ignore::DirEntry;
 use ignore::WalkBuilder;
 use ignore::overrides::OverrideBuilder;
 use std::cmp::Reverse;
@@ -10,11 +11,16 @@ use std::fmt;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
 
 /// File enumeration and glob matching within an already-authorized directory.
 /// Empty includes enumerate eligible files. Positive includes use rg override semantics.
+#[derive(Debug, Eq, PartialEq)]
 pub struct GlobQuery {
     pub scope: PathBuf,
     pub include_patterns: Vec<String>,
@@ -96,46 +102,137 @@ impl Service {
             .follow_links(false)
             .require_git(true)
             .overrides(overrides);
-        let started = Instant::now();
-        let mut newest = BinaryHeap::new();
-        let mut total_matches = 0usize;
-        for entry in builder.build() {
-            check_cancelled(cancellation)?;
-            if started.elapsed() >= Duration::from_secs(30) {
-                return Err(Error::Failed("file search exceeded 30 seconds".into()));
+        let scan = Scan {
+            root,
+            cancellation,
+            started: Instant::now(),
+            limit: query.max_results,
+        };
+        let mut entries = builder.build().filter_map(|entry| {
+            if let Err(error) = scan.check() {
+                return Some(Err(error));
             }
-            let entry = entry.map_err(failed)?;
-            if !entry.file_type().is_some_and(|kind| kind.is_file())
-                || required
-                    .as_ref()
-                    .is_some_and(|required| !required.matched(entry.path(), false).is_whitelist())
-            {
-                continue;
+            match entry {
+                Err(error) => Some(Err(failed(error))),
+                Ok(entry)
+                    if entry.file_type().is_some_and(|kind| kind.is_file())
+                        && required.as_ref().is_none_or(|filter| {
+                            filter.matched(entry.path(), false).is_whitelist()
+                        }) =>
+                {
+                    Some(Ok(entry))
+                }
+                Ok(_) => None,
             }
-            let path = entry
-                .path()
-                .strip_prefix(root)
-                .map_err(failed)?
-                .to_path_buf();
-            // Path search contracts use UTF-8 paths, matching the fuzzy path index.
-            if path.to_str().is_none() {
-                continue;
-            }
-            let modified = entry.metadata().map_err(failed)?.modified().ok();
-            total_matches = total_matches.saturating_add(1);
-            newest.push((Reverse(modified), path));
-            if newest.len() > query.max_results {
-                newest.pop();
-            }
-        }
+        });
+        let newest = scan.collect(&mut entries)?;
         check_cancelled(cancellation)?;
         Ok(GlobResult {
             paths: newest
+                .paths
                 .into_sorted_vec()
                 .into_iter()
                 .map(|(_, path)| path)
                 .collect(),
-            total_matches,
+            total_matches: newest.total,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Newest {
+    paths: BinaryHeap<(Reverse<Option<SystemTime>>, PathBuf)>,
+    total: usize,
+}
+
+struct Scan<'a> {
+    root: &'a Path,
+    cancellation: &'a CancellationToken,
+    started: Instant,
+    limit: usize,
+}
+
+impl Scan<'_> {
+    fn check(&self) -> Result<(), Error> {
+        check_cancelled(self.cancellation)?;
+        if self.started.elapsed() >= Duration::from_secs(30) {
+            return Err(Error::Failed("file search exceeded 30 seconds".into()));
+        }
+        Ok(())
+    }
+
+    fn rank(&self, newest: &mut Newest, batch: Vec<DirEntry>) -> Result<(), Error> {
+        for entry in batch {
+            self.check()?;
+            let path = entry.path().strip_prefix(self.root).map_err(failed)?;
+            if path.to_str().is_none() {
+                continue;
+            }
+            let modified = Reverse(entry.metadata().map_err(failed)?.modified().ok());
+            newest.total = newest.total.saturating_add(1);
+            if newest.paths.len() < self.limit {
+                newest.paths.push((modified, path.to_path_buf()));
+            } else if let Some(mut worst) = newest.paths.peek_mut()
+                && (modified, path) < (worst.0, worst.1.as_path())
+            {
+                *worst = (modified, path.to_path_buf());
+            }
+        }
+        Ok(())
+    }
+
+    fn collect(
+        &self,
+        entries: &mut impl Iterator<Item = Result<DirEntry, Error>>,
+    ) -> Result<Newest, Error> {
+        // Overlap metadata reads with directory traversal. Only one scan per process
+        // can borrow a helper, and a full queue makes the walker rank its own batch.
+        static HELPER: Mutex<()> = Mutex::new(());
+        const BATCH: usize = 64;
+        let mut next = || entries.by_ref().take(BATCH).collect::<Result<Vec<_>, _>>();
+        let mut batch = next()?;
+        let mut local = Newest::default();
+        let permit = (batch.len() == BATCH)
+            .then(|| HELPER.try_lock().ok())
+            .flatten();
+        thread::scope(|scope| {
+            let (sender, receiver) = mpsc::sync_channel(1);
+            let worker = permit.as_ref().and_then(|_| {
+                thread::Builder::new()
+                    .name("glob-metadata".into())
+                    .spawn_scoped(scope, move || {
+                        let mut newest = Newest::default();
+                        for batch in receiver {
+                            self.rank(&mut newest, batch)?;
+                        }
+                        Ok::<_, Error>(newest)
+                    })
+                    .ok()
+            });
+            while !batch.is_empty() {
+                if worker.is_none() {
+                    self.rank(&mut local, batch)?;
+                } else {
+                    match sender.try_send(batch) {
+                        Ok(()) => {}
+                        Err(mpsc::TrySendError::Full(batch)) => self.rank(&mut local, batch)?,
+                        Err(mpsc::TrySendError::Disconnected(_)) => break,
+                    }
+                }
+                batch = next()?;
+            }
+            drop(sender);
+            if let Some(worker) = worker {
+                let mut other = worker
+                    .join()
+                    .map_err(|_| failed("metadata worker failed"))??;
+                local.total = local.total.saturating_add(other.total);
+                local.paths.append(&mut other.paths);
+                while local.paths.len() > self.limit {
+                    local.paths.pop();
+                }
+            }
+            Ok(local)
         })
     }
 }

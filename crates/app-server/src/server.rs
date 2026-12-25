@@ -493,6 +493,8 @@ impl EnvironmentStateMode {
 
 #[derive(Clone, Debug, Default)]
 pub struct ConnectionState {
+    config_reads: Arc<request_dispatch::ConfigReads>,
+    glob_reads: Arc<request_dispatch::GlobReads>,
     tcp_streams: Arc<network_proxy::TcpStreams>,
     pub(super) connection_id: u64,
     authority: ConnectionAuthority,
@@ -3581,7 +3583,7 @@ impl AppServer {
     }
 
     pub async fn serve_stdio(self: &Arc<Self>) -> Result<(), std::io::Error> {
-        self.serve_product_host_jsonl(BufReader::new(std::io::stdin()), std::io::stdout())
+        self.serve_product_host_jsonl(std::io::stdin(), std::io::stdout())
             .await
     }
 
@@ -3599,7 +3601,7 @@ impl AppServer {
     /// The caller must restrict the transport to the product's own process boundary, such as
     /// process stdio or a user-private local socket. Arbitrary JSONL peers must use `serve_jsonl`.
     pub async fn serve_product_host_jsonl<
-        R: BufRead + Send + 'static,
+        R: std::io::Read + Send + 'static,
         W: Write + Send + 'static,
     >(
         self: &Arc<Self>,
@@ -3722,14 +3724,17 @@ impl AppServer {
         .await
     }
 
-    async fn serve_jsonl_connection<R: BufRead + Send + 'static, W: Write + Send + 'static>(
+    async fn serve_jsonl_connection<
+        R: std::io::Read + Send + 'static,
+        W: Write + Send + 'static,
+    >(
         self: &Arc<Self>,
         reader: R,
         writer: W,
         mut connection: ConnectionState,
         input_end: InputEnd,
     ) -> Result<(), std::io::Error> {
-        let mut reader = JsonlReader::new(reader, DEFAULT_MAX_MESSAGE_BYTES);
+        let mut reader = JsonlReader::new(BufReader::new(reader), DEFAULT_MAX_MESSAGE_BYTES);
         let notifications = self.connection_notifications(&connection);
         let (outbound_tx, outbound_rx) =
             message_queue::outbound_queue(OUTBOUND_MESSAGE_QUEUE_CAPACITY);
@@ -3769,10 +3774,17 @@ impl AppServer {
         });
         let read_result = async {
             loop {
-                let (next_reader, Some(line)) = read_connection_frame(reader).await? else {
-                    break;
+                // Dispatch one frame at a time, but avoid a blocking-pool round trip
+                // when the previous read already brought in the entire next frame.
+                let line = if let Some(line) = reader.read_buffered_message()? {
+                    line
+                } else {
+                    let (next_reader, Some(line)) = read_connection_frame(reader).await? else {
+                        break;
+                    };
+                    reader = next_reader;
+                    line
                 };
-                reader = next_reader;
                 let mut line = request_dispatch::IncomingRequest::from(line);
                 let envelope = serde_json::from_str::<Value>(&line).map_err(|error| {
                     std::io::Error::new(
@@ -3910,6 +3922,7 @@ impl AppServer {
         cancellation: &CancellationToken,
         admitted_git_runtime: Option<&Arc<git_runtime::GitRuntime>>,
         timing: RequestTiming,
+        read_batch: Option<&request_dispatch::ReadBatch>,
     ) -> Result<Value, RpcError> {
         match client_method(&request.method) {
             Some(ClientMethod::TransportHello) => {
@@ -4910,7 +4923,15 @@ impl AppServer {
                     .team_message_list(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::ConfigRead) => self.config_processor().config_read().await,
+            Some(ClientMethod::ConfigRead) => match read_batch {
+                Some(request_dispatch::ReadBatch::Config(batch)) => {
+                    connection
+                        .config_reads
+                        .read(batch, async || self.config_processor().config_read().await)
+                        .await
+                }
+                _ => self.config_processor().config_read().await,
+            },
             Some(ClientMethod::ApprovalEnvironmentRead) => {
                 self.approval_environment_processor()
                     .approval_environment_read(connection, &request.params)
@@ -6129,8 +6150,15 @@ impl AppServer {
             Some(ClientMethod::GitPull) => git().git_pull(&request.params, cancellation).await,
             Some(ClientMethod::GitPush) => git().git_push(&request.params, cancellation).await,
             Some(ClientMethod::FileGlob) => {
+                let snapshot = if let Some(request_dispatch::ReadBatch::Glob(batch)) = read_batch {
+                    connection.glob_reads.detach(batch);
+                    (Arc::strong_count(batch) > 1 || batch.get().is_some())
+                        .then_some(batch.as_ref())
+                } else {
+                    None
+                };
                 self.search_processor()
-                    .file_glob(&request.params, cancellation)
+                    .file_glob(&request.params, cancellation, snapshot)
                     .await
             }
             Some(ClientMethod::FileFuzzy) => {

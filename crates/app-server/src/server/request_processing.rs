@@ -73,6 +73,9 @@ impl RequestLane {
         match method {
             // Registered cancellation requests reserve control capacity by protocol convention.
             Some(method) if method.as_str().ends_with("/cancel") => Self::Control,
+            // Reading provider credentials can block. A second reader awaiting
+            // the same snapshot must not occupy another interactive slot.
+            Some(ClientMethod::ConfigRead) => Self::Config,
             // Slow directory scans must leave both interactive permits available.
             Some(ClientMethod::FileGlob | ClientMethod::FileFuzzy) => Self::Search,
             // Language service startup and requests can wait on another process. In particular,
@@ -201,6 +204,7 @@ impl AppServer {
             connection,
             prepared,
             request_dispatch::RequestAdmission {
+                read_batch: None,
                 permit,
                 ready_at: Instant::now(),
             },
@@ -445,6 +449,7 @@ impl AppServer {
                                                 admitted: admission.ready_at,
                                                 executing: execution_started,
                                             },
+                                            admission.read_batch.as_ref(),
                                         )),
                                     )
                                     .await,

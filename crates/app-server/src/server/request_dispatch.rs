@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Instant;
 use std::time::SystemTime;
+use tokio::sync::OnceCell;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
@@ -125,22 +126,24 @@ pub(crate) enum RequestLane {
     Network,
     Language,
     Search,
+    Config,
 }
 
 impl RequestLane {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Interactive,
         Self::Background,
         Self::Control,
         Self::Network,
         Self::Language,
         Self::Search,
+        Self::Config,
     ];
 
     fn concurrency(self) -> usize {
         match self {
             Self::Interactive | Self::Language | Self::Search => 2,
-            Self::Background | Self::Control => 1,
+            Self::Background | Self::Control | Self::Config => 1,
             Self::Network => NETWORK_CAPACITY,
         }
     }
@@ -153,6 +156,7 @@ impl RequestLane {
             Self::Network => 3,
             Self::Language => 4,
             Self::Search => 5,
+            Self::Config => 6,
         }
     }
 }
@@ -195,7 +199,70 @@ pub(super) fn inline_admission(
     Ok((reserve_host_request(&budgets, lane)?, bytes))
 }
 
+pub(super) type ConfigReads = PendingReads<OnceCell<serde_json::Value>>;
+pub(super) type GlobReads = PendingReads<super::search_operations::GlobSnapshot>;
+
+enum ReadQueue {
+    Config(Arc<ConfigReads>),
+    Glob(Arc<GlobReads>),
+}
+
+pub(super) enum ReadBatch {
+    Config(Arc<OnceCell<serde_json::Value>>),
+    Glob(Arc<super::search_operations::GlobSnapshot>),
+}
+
+impl ReadQueue {
+    fn join(self) -> ReadBatch {
+        match self {
+            Self::Config(queue) => ReadBatch::Config(queue.join()),
+            Self::Glob(queue) => ReadBatch::Glob(queue.join()),
+        }
+    }
+}
+
+/// Only reads admitted before a snapshot starts can share it. Detaching the
+/// batch before I/O keeps completed results out of the connection's queue.
+#[derive(Debug, Default)]
+pub(super) struct PendingReads<T> {
+    pending: Mutex<Option<Arc<T>>>,
+}
+
+impl<T: Default> PendingReads<T> {
+    fn join(&self) -> Arc<T> {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(pending.get_or_insert_with(Default::default))
+    }
+
+    pub(super) fn detach(&self, batch: &Arc<T>) {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take_if(|pending| Arc::ptr_eq(batch, pending));
+    }
+}
+
+impl ConfigReads {
+    pub(super) async fn read<E>(
+        &self,
+        batch: &Arc<OnceCell<serde_json::Value>>,
+        load: impl AsyncFnOnce() -> Result<serde_json::Value, E>,
+    ) -> Result<serde_json::Value, E> {
+        batch
+            .get_or_try_init(|| async {
+                self.detach(batch);
+                load().await
+            })
+            .await
+            .cloned()
+    }
+}
+
 pub(crate) struct RequestAdmission {
+    pub(super) read_batch: Option<ReadBatch>,
     pub(crate) permit: Result<Option<RequestPermit>, ConnectionClosed>,
     pub(crate) ready_at: Instant,
 }
@@ -203,6 +270,7 @@ pub(crate) struct RequestAdmission {
 /// The connection slot covers queued and executing requests. Host budgets,
 /// lane concurrency and task tracking also cover response delivery.
 struct Reservation {
+    read_queue: Option<ReadQueue>,
     _host: HostRequestPermit,
     connection_slot: OwnedSemaphorePermit,
     _network: Option<OwnedSemaphorePermit>,
@@ -305,6 +373,7 @@ impl RequestDispatchHandle {
             &self.ordinary
         };
         Ok(Reservation {
+            read_queue: None,
             _host: reserve_host_request(&self.budgets.host, lane)?,
             connection_slot: Arc::clone(capacity).try_acquire_owned().map_err(|_| ())?,
             _network: if lane == RequestLane::Network {
@@ -335,11 +404,13 @@ impl RequestDispatchHandle {
         let failure = Arc::clone(&self.failure);
         let ready = move |permit| {
             let admission = RequestAdmission {
+                read_batch: reservation.read_queue.map(ReadQueue::join),
                 permit,
                 ready_at: Instant::now(),
             };
             executor.spawn(async move {
                 let Reservation {
+                    read_queue: _,
                     connection_slot,
                     _host,
                     _network,
@@ -402,7 +473,7 @@ impl RequestDispatchHandle {
         let retained = self.retain_input(&mut raw, lane);
         raw.clear();
         let bytes = (raw.bytes.take(), raw.host_bytes.take());
-        let reservation = match retained.and_then(|()| self.reserve(lane)) {
+        let mut reservation = match retained.and_then(|()| self.reserve(lane)) {
             Ok(ticket) => ticket,
             Err(()) => {
                 drop(prepared.registration);
@@ -413,6 +484,15 @@ impl RequestDispatchHandle {
                 )))
                 .await;
             }
+        };
+        reservation.read_queue = match super::client_method(&prepared.request.method) {
+            Some(super::ClientMethod::ConfigRead) => {
+                Some(ReadQueue::Config(Arc::clone(&connection.config_reads)))
+            }
+            Some(super::ClientMethod::FileGlob) => {
+                Some(ReadQueue::Glob(Arc::clone(&connection.glob_reads)))
+            }
+            _ => None,
         };
         let job: Job = Box::new(move |admission, connection_slot| {
             Box::pin(async move {
