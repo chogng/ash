@@ -119,12 +119,25 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return undefined;
 	}
 
-	async createNewChatInSession(session: ISession, title?: string) {
+	private readonly creatingChats = new WeakMap<ISession, Promise<IChat>>();
+
+	async createNewChatInSession(session: ISession, title?: string): Promise<IChat> {
+		if (title) return this.createChat(session, title);
+		const pending = this.creatingChats.get(session);
+		if (pending) return pending;
+		const creation = this.createChat(session);
+		this.creatingChats.set(session, creation);
+		try { return await creation; }
+		finally { this.creatingChats.delete(session); }
+	}
+
+	private async createChat(session: ISession, title?: string) {
 		const provider = this.owner(session.sessionId);
 		if (provider.getSession(session.resource) !== session || session.isArchived.get() || !provider.createNewChat) throw canceled();
 		const chat = await provider.createNewChat(session.sessionId, title);
 		this.assertCurrentProvider(provider);
-		if (this.getSessionForChatResource(chat.resource)?.session !== session) throw canceled();
+		const target = this.getSessionForChatResource(chat.resource);
+		if (target?.session !== session || target.chat !== chat || session.isArchived.get()) throw canceled();
 		this._onDidChange.fire();
 		return chat;
 	}

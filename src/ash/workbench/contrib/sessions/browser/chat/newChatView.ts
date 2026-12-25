@@ -1,3 +1,4 @@
+import { ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../../../../services/sessions/browser/sessionOpenTelemetryService.js';
 import './media/chatView.css';
@@ -59,6 +60,8 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 			}, sessions);
 			try {
 				scope.registerInstance(ISessionContext, model);
+				const hosts = scope.getOptional(ISessionHostService);
+				if (hosts) owner.add(hosts.registerHost(model.host, element));
 				const log = scope.getOptional(ILogService);
 				if (log) owner.add(logSessionHistoryBinding(log, model.onDidFinishHistoryBinding));
 				return scope.createInstance(model.isNestedDraft ? NewChatInSessionWidget : NewChatWidget,

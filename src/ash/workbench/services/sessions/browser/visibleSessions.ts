@@ -66,7 +66,9 @@ export class VisibleSessions {
 		} else {
 			// Ordinary opens replace the active editor group in place and preserve its siblings.
 			const active = this.references.findIndex(candidate => visibilityKey(candidate) === visibilityKey(this.preferred));
-			if (active >= 0) {
+			if (active >= 0 && this.activePane.get()?.sticky.get()) {
+				this.references.splice(active + 1, 0, reference);
+			} else if (active >= 0) {
 				replaced = { reference: this.references[active]!, index: active };
 				this.references[active] = reference;
 			} else {

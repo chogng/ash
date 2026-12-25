@@ -52,7 +52,7 @@ function fixture(openToSide = false, commandInterpretation?: 'literal', defaultT
 	const commands = lifetime.add(new ChatSlashCommandService());
 	services.registerInstance(IChatSideChatService, sideChats);
 	services.registerInstance(IChatSlashCommandService, commands);
-	const provider = lifetime.add(services.createInstance(ChatSideChatProvider));
+	const provider = lifetime.add(services.createInstance(ChatSideChatProvider, (options: unknown) => chat.startTurn(options)));
 	lifetime.add(services.createInstance(SideChatSlashCommandContribution));
 	lifetime.add(services.createInstance(BtwSlashCommandContribution));
 	return { commands, sideChats, provider, chat, widget, widgets, model, state, changed, threads, navigation, calls, resource: LocalChatSessionUri.forSession('session', 'source'), [Symbol.dispose]: () => { lifetime.dispose(); domNode.remove(); } };

@@ -147,7 +147,8 @@ test('Sessions layout commands resolve the current window and release its contex
 	let historyIndex = 1;
 	let activeSelection: ReturnType<ISessionsService['codeHost']['selection']['get']>;
 	const sessions: ISessionsService = {
-		gridHost: { kind: 'grid', id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		async openNewChatInSession() { },
+		gridHost: { kind: 'grid', content: constObservable({ kind: 'empty' } as const), id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
 		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection }; }, visible: () => ([]), code: () => { return activeSelection; } }), async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },

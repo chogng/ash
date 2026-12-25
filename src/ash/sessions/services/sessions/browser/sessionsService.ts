@@ -1,4 +1,5 @@
-import { SessionGridHost, SessionGridPane, SessionGridPaneKind } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
+import { SessionGridHost } from '../../../../workbench/services/sessions/browser/sessionHost.js';
+import { SessionGridPane, SessionGridPaneKind } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
 import type { IOpenSessionOptions, ISessionsService, SessionsChatModelPreference, StoredChatSelection } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
@@ -304,6 +305,19 @@ export class SessionsService extends Disposable implements ISessionsService {
 	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void> {
 		return this.openReference({ kind: 'session', sessionId, threadId }, options);
 	}
+	async openNewChatInSession(): Promise<void> {
+		const content = this.gridHost.content.get();
+		if (content.kind !== 'chat') return;
+		const { session } = content;
+		if (session.isArchived.get() || !session.capabilities.get().supportsMultipleChats) return;
+		const pane = this.activePane.get();
+		const revision = this.navigationRevision;
+		const chat = await this.sessionService.createNewChatInSession(session);
+		if (revision !== this.navigationRevision || pane !== this.activePane.get() || this.gridHost.chat.get() !== content.chat) return;
+		if (pane === this.compactPane) this.selectChatThread(session.sessionId, chat.threadId);
+		else await this.openThread(session.sessionId, chat.threadId);
+	}
+
 	async openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void> {
 		const revision = ++this._navigationRevision;
 		const started = performance.now();

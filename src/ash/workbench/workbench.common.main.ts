@@ -8,6 +8,7 @@ import './contrib/logs/common/logs.contribution.js';
 import './contrib/debug/browser/debugAdapterManager.js';
 import '../platform/uriIdentity/common/uriIdentityService.js';
 import './contrib/chat/browser/chat.shared.contribution.js';
+import './contrib/sessions/browser/chat/sideChatProvider.contribution.js';
 import './contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js';
 import './contrib/advisor/browser/advisor.contribution.js';
 import './contrib/codebase/browser/codebase.contribution.js';

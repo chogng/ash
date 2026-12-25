@@ -264,7 +264,8 @@ test('Sessions titlebar initializes localized actions and closes the application
 		hideContextMenu() { },
 	};
 	const sessions: ISessionsService = {
-		gridHost: { kind: 'grid', id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		async openNewChatInSession() { },
+		gridHost: { kind: 'grid', content: constObservable({ kind: 'empty' } as const), id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
 		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection: undefined }; }, visible: () => ([]), code: () => (undefined) }), async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },

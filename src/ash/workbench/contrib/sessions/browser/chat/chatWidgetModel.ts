@@ -1,5 +1,6 @@
 import { getSessionById, type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
-import { SessionEditorHost } from '../../../../services/sessions/browser/sessionGridPane.js';
+import { SessionEditorHost } from '../../../../services/sessions/browser/sessionHost.js';
+import { SessionModelSelection } from './sessionModelSelection.js';
 import { chatComposer, chatTurnChanges } from '../../common/sessionModel.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -11,7 +12,7 @@ import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, 
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { commitSessionRequest, prepareSessionRequest } from '../sessionRequests.js';
+import { commitSessionRequest, prepareSessionRequest, sendNewSessionRequest } from '../sessionRequests.js';
 import type { ChatContextUsage } from '../../../../services/chat/common/chatService.js';
 import { SessionResourceProtection } from '../sessionResourceProtection.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -43,7 +44,7 @@ import type { ChatInputState } from '../../../chat/browser/widget/input/chatInpu
 import { modelRefIdentity, type ModelReasoningEffort } from '../../../../services/chat/common/modelCatalog.js';
 import type { ApprovalMode } from '../../../../services/chat/common/chatService.js';
 import { isModelReasoningEffort, type AgentModelDefaults, type ModelExecutionAvailability, type ModelSelectionAvailability } from '../../../../../platform/models/common/agentModels.js';
-import { observableValue } from '../../../../../base/common/observable.js';
+import { derived, observableValue } from '../../../../../base/common/observable.js';
 import type { IChatSessionHistoryStatus } from '../../../../../platform/chat/common/chatSessionHistory.js';
 import { configuredChatToolScope } from '../../../../services/chat/common/chatToolScope.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
@@ -182,8 +183,7 @@ export class ChatWidgetModel extends Disposable {
 	private readonly defaultApprovalMode = observableValue<ApprovalMode | undefined>(this, undefined);
 	private approvalGeneration = 0;
 	private readonly draftApprovals = new Map<string, ApprovalMode>();
-	// A New Chat's key is replaced with its Thread ID when the first message materializes it.
-	private readonly selectedReasoningEfforts = new Map<string, { effort: ModelReasoningEffort | undefined; }>();
+	private readonly modelSelection = new SessionModelSelection(this.host);
 	private readonly recapViews = new Map<string, { sessionId: SessionId; threadId: ThreadId; focused: boolean; }>();
 	private inlineFollowUpCatalog: readonly string[] = [];
 	readonly supportsInlineFollowUps = true;
@@ -245,6 +245,23 @@ export class ChatWidgetModel extends Disposable {
 		this.requests = requestHandler;
 		this.agentChoices = discoverAgentChoices ? [] : undefined;
 		this.observeSession();
+		// A second pane can edit these choices without changing the provider catalog.
+		const choices = derived(reader => {
+			const chat = this.host.selection.read(reader)?.kind === 'session' ? this.host.chat.read(reader) : undefined;
+			const state = chatComposer(chat);
+			state?.modelChoice.read(reader);
+			state?.effortChoice.read(reader);
+			state?.approvalChoice.read(reader);
+			return { chat };
+		});
+		let observed = choices.get().chat;
+		this._register(choices.onDidChange(({ chat }) => {
+			if (chat === observed) {
+				this.refreshModelAvailability();
+				this._onDidChange.fire();
+			}
+			observed = chat;
+		}));
 		if (contextKeys) {
 			const keys = new Set([AgentWindowModeContext.key]);
 			this._register(contextKeys.onDidChangeContext(event => {
@@ -538,13 +555,13 @@ export class ChatWidgetModel extends Disposable {
 	get selectedModel(): ModelRef | undefined {
 		return this.selection.kind === 'untitled'
 			? this.readDraftModel(this.selection.session).model ?? undefined
-			: this.composer?.modelChoice.get()?.model ?? this.lastCodingTurn?.model ?? this.selection.active.session.model.get() ?? undefined;
+			: this.modelSelection.resolve(this.lastCodingTurn).model;
 	}
 
 	get isAutomaticModel(): boolean {
 		return this.selection.kind === 'untitled'
 			? !this.selectedModel
-			: this.composer?.modelChoice.get() ? !this.composer.modelChoice.get()?.model : this.lastCodingTurn?.modelRouting !== undefined;
+			: this.modelSelection.resolve(this.lastCodingTurn).automatic;
 	}
 
 	private get selectedModelEntry(): ModelCatalogEntry | undefined {
@@ -587,7 +604,7 @@ export class ChatWidgetModel extends Disposable {
 	/** Keep the preference across reconnects. Only the selected effort is safe to send. */
 	protected preferredReasoningEffort(): ModelReasoningEffort | undefined {
 		if (this.selection.kind === 'untitled') return this.readDraftModel(this.selection.session).effort;
-		const selection = this.selectedReasoningEfforts.get(this.composerIdentity);
+		const selection = this.modelSelection.effort;
 		if (selection) return selection.effort;
 		return this._thread?.turns.at(-1)?.reasoningEffort ?? undefined;
 	}
@@ -893,17 +910,8 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	protected restoreThreadModel(model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
-		const id = this.threadId;
-		if (!id) return;
-		if (model) {
-			this.composer?.modelChoice.set({ model });
-			this.selectedReasoningEfforts.set(id, { effort });
-		} else {
-			this.composer?.modelChoice.set(undefined);
-			this.selectedReasoningEfforts.delete(id);
-		}
-		this.refreshModelAvailability();
-		this._onDidChange.fire();
+		if (!this.threadId) return;
+		this.modelSelection.select(model, effort, !model);
 	}
 
 	protected notifyPresentationChanged(): void { this._onDidChange.fire(); }
@@ -941,8 +949,8 @@ export class ChatWidgetModel extends Disposable {
 		if (this.selection.kind === 'untitled') {
 			this.selectDraftModel(this.selection.session, model, effort);
 		} else {
-			this.selectedReasoningEfforts.set(this.composerIdentity, { effort });
-			this.composer?.modelChoice.set({ model });
+			this.modelSelection.select(model, effort);
+			return;
 		}
 		this.refreshModelAvailability();
 		this._onDidChange.fire();
@@ -961,8 +969,7 @@ export class ChatWidgetModel extends Disposable {
 		if (this.selection.kind === 'untitled') {
 			this.selectDraftEffort(this.selection.session, effort);
 		} else {
-			this.selectedReasoningEfforts.set(this.composerIdentity, { effort });
-			this._onDidChange.fire();
+			this.modelSelection.select(model, effort);
 		}
 	}
 
@@ -1142,7 +1149,7 @@ export class ChatWidgetModel extends Disposable {
 			const chat = active.session.getChat(active.threadId);
 			if (!chat) throw canceled();
 			const request = {
-				isNewSession: thread.turns.length === 0,
+				isNewSession: thread.turns.length === 0 && active.session.mainChat.get()?.threadId === active.threadId,
 				expectedSequence: thread.sequence,
 				// Reference offsets belong to the exact composer text, including leading whitespace.
 				text,
@@ -1159,27 +1166,24 @@ export class ChatWidgetModel extends Disposable {
 				...(!taskCommand && this.commandInterpretation && { commandInterpretation: this.commandInterpretation }),
 				skills,
 			};
-			const startsCodeThread = request.isNewSession && this.isCodeConversation && !boundArtifact
+			const startsCodeThread = thread.turns.length === 0 && this.isCodeConversation && !boundArtifact
 				&& (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
-			const startTurn = async () => {
-				if (pending) writePendingCreationKind(this.storage, active, pending);
-				await this.sessionService.sendRequest(active.session, chat, request);
+			const accepted = () => {
 				if (startsCodeThread) recordCodeArtifactThread(this.storage, active.session.sessionId, active.threadId);
 			};
 			if (draft) {
-				await startTurn();
+				if (pending) writePendingCreationKind(this.storage, active, pending);
+				await sendNewSessionRequest(this.sessionService, backgroundDraftId ?? draft.untitledSessionId, active, request, {
+					accepted,
+					foreground: backgroundDraftId ? undefined : this.commitHooks(draft, operation.generation),
+					clearPending: () => {
+						if (!pending || getActiveArtifactBinding(this.storage, active.session.sessionId, active.threadId)) writePendingCreationKind(this.storage, active, undefined);
+						writePendingTaskCommand(this.storage, active, undefined);
+					},
+				});
 				if (backgroundDraftId) {
-					this.sessionService.completeBackgroundSend(backgroundDraftId, active);
 					if (this.isCurrentTarget(operation)) this.setState('ready');
 					return active;
-				}
-				try {
-					await this.commitDraft(draft, operation.generation, async () => active);
-				} catch (error) {
-					if (!isCancellationError(error)) throw error;
-				} finally {
-					if (!pending || getActiveArtifactBinding(this.storage, active.session.sessionId, active.threadId)) writePendingCreationKind(this.storage, active, undefined);
-					writePendingTaskCommand(this.storage, active, undefined);
 				}
 				// The host may accept a dispatched request before Stop can take effect.
 				if (preparation?.cancellation.signal.aborted && operation.generation === this.composerGeneration) await this.interrupt();
@@ -1198,7 +1202,9 @@ export class ChatWidgetModel extends Disposable {
 				if (!isSteerableTurn(turn)) throw new Error(localize('chat.steer.unavailable', 'The current request cannot accept steering. Add this message to the queue instead.'));
 				await this.sessionService.sendRequest(active.session, chat, { ...request, delivery: { turnId: turn.turnId } });
 			} else {
-				await startTurn();
+				if (pending) writePendingCreationKind(this.storage, active, pending);
+				await this.sessionService.sendRequest(active.session, chat, request);
+				accepted();
 				if (!pending && thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
 					writePendingCreationKind(this.storage, active, undefined);
 				}
@@ -1241,8 +1247,10 @@ export class ChatWidgetModel extends Disposable {
 
 	selectApprovalMode(mode: ApprovalMode): void {
 		if (this.composer) this.composer.approvalChoice.set(mode);
-		else this.draftApprovals.set(this.composerIdentity, mode);
-		this._onDidChange.fire();
+		else {
+			this.draftApprovals.set(this.composerIdentity, mode);
+			this._onDidChange.fire();
+		}
 	}
 
 	private get composerIdentity(): string {
@@ -1342,7 +1350,7 @@ export class ChatWidgetModel extends Disposable {
 				throw new Error('Chat Thread is not available');
 			}
 			if (name === 'advisor') {
-				const options = { sessionId: active.session.sessionId, threadId: active.threadId, expectedSequence: thread.sequence, isNewSession: thread.turns.length === 0 };
+				const options = { sessionId: active.session.sessionId, threadId: active.threadId, expectedSequence: thread.sequence, isNewSession: thread.turns.length === 0 && active.session.mainChat.get()?.threadId === active.threadId };
 				if (activeTurn(thread)) throw new Error(localize('chat.advisor.turnActive', 'Wait for the active Turn to finish before starting a consultation'));
 				if (!advisorDefault || !advisorDefault.enabled) throw new Error(localize('chat.advisor.configure', 'Configure an advisor model in Chat Settings before asking for a second opinion'));
 				await this.chatService.consultAdvisor({ ...options, question: argument });
@@ -2205,10 +2213,13 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private commitDraft(untitledSession: ISessionComposerState, generation: number, resolve: () => Promise<IActiveSessionThread>, forVoice = false): Promise<IActiveSessionThread> {
-		return commitSessionRequest(this.sessionService, untitledSession.untitledSessionId, {
-			resolve,
+		return commitSessionRequest(this.sessionService, untitledSession.untitledSessionId, { resolve, ...this.commitHooks(untitledSession, generation, forVoice) });
+	}
+
+	private commitHooks(untitledSession: ISessionComposerState, generation: number, forVoice = false) {
+		return {
 			isCurrent: () => !this.isDisposed && this.composerGeneration === generation,
-			adopt: created => {
+			adopt: (created: IActiveSessionThread) => {
 				// Voice needs a durable Thread before listening, even though the composer is still empty.
 				if (forVoice) this.voiceDraft = { id: untitledSession.untitledSessionId, generation };
 				// Catalog notifications may create a durable pane before the create response.
@@ -2221,8 +2232,8 @@ export class ChatWidgetModel extends Disposable {
 					if (this.materializingComposer === composer) this.materializingComposer = undefined;
 				});
 			},
-			subscribe: created => this.subscribe(created),
-		});
+			subscribe: (created: IActiveSessionThread) => this.subscribe(created),
+		};
 	}
 
 	private assertWorkspaceSelected(): void {
@@ -2244,8 +2255,7 @@ export class ChatWidgetModel extends Disposable {
 		const approvalMode = this.draftApprovals.get(untitledSession.untitledSessionId);
 		if (approvalMode) this.composer?.approvalChoice.set(approvalMode);
 		this.draftApprovals.delete(untitledSession.untitledSessionId);
-		this.selectedReasoningEfforts.set(created.threadId, { effort: draftModel.effort });
-		this.composer?.modelChoice.set({ model: draftModel.model ?? undefined });
+		this.modelSelection.select(draftModel.model ?? undefined, draftModel.effort);
 	}
 
 }

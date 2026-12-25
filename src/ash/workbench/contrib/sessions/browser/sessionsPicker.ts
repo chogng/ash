@@ -10,7 +10,7 @@ export interface ISessionPickItem extends IQuickPickItem {
 	readonly threadId: ThreadId;
 }
 
-export function groupSessionsForPicker(sessions: readonly ISession[], history: readonly SessionRecencyEntry[], getLastViewedAt: (entry: SessionRecencyEntry) => number | undefined, active?: SessionRecencyEntry) {
+export function groupSessionsForPicker(sessions: readonly ISession[], history: readonly SessionRecencyEntry[], active?: SessionRecencyEntry) {
 	const visits = new Map(history.map((entry, index) => [getRecencyEntryKey(entry), index]));
 	const activeKey = active && getRecencyEntryKey(active);
 	const items = sessions.flatMap(session => {
@@ -33,14 +33,9 @@ export function groupSessionsForPicker(sessions: readonly ISession[], history: r
 			};
 			const key = getRecencyEntryKey(item);
 			const rank = visits.get(key);
-			const updatedAt = thread.updatedAt.get()?.getTime();
 			const status = thread.status.get();
 			const busy = status === SessionStatus.InProgress || status === SessionStatus.NeedsInput || management?.status === 'working';
-			let unread = false;
-			if (activeKey !== key && !busy && updatedAt !== undefined && Number.isFinite(updatedAt)) {
-				const lastViewed = getLastViewedAt(item);
-				unread = lastViewed === undefined ? rank === undefined && !thread.isRead.get() : updatedAt > lastViewed;
-			}
+			const unread = activeKey !== key && !busy && !thread.isRead.get();
 			return { item, needsInput: status === SessionStatus.NeedsInput || management?.status === 'needsInput', unread, rank: rank ?? Infinity };
 		});
 	});

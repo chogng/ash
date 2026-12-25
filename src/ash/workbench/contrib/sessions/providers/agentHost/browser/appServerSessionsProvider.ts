@@ -785,7 +785,7 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 			return {
 				threadId: thread.threadId,
 				agentId: detail?.agentId ?? prior?.mode.get()?.id,
-				modelId: detail ? (lastChoice?.modelRouting ? undefined : lastChoice?.model?.model) : stored?.ownModelId,
+				modelRef: detail ? (lastChoice?.modelRouting ? undefined : lastChoice?.model ?? undefined) : stored?.ownModelRef,
 				permissionLevel: detail ? lastChoice?.approvalMode : stored?.ownPermission,
 				createdAt: thread.createdAtUnixMs === undefined ? undefined : new Date(thread.createdAtUnixMs),
 				updatedAt: thread.lastActivityAtUnixMs === undefined ? undefined : new Date(thread.lastActivityAtUnixMs),

@@ -16,7 +16,7 @@ import {
 
 interface ChatInit {
 	readonly threadId: ThreadId;
-	readonly modelId?: string;
+	readonly modelRef?: ModelRef;
 	readonly agentId?: string;
 	readonly permissionLevel?: ApprovalMode;
 	readonly createdAt?: Date;
@@ -97,10 +97,11 @@ class ChatModel implements IChat {
 	readonly permissionLevel;
 	readonly mode;
 	readonly modelSource;
-	readonly modelChoice = observableValue<{ model: ModelRef | undefined } | undefined>(this, undefined);
+	readonly effortChoice = observableValue<{ effort: import('../../../services/chat/common/modelCatalog.js').ModelReasoningEffort | undefined; } | undefined>(this, undefined);
+	readonly modelChoice = observableValue<{ model: ModelRef | undefined; } | undefined>(this, undefined);
 	readonly approvalChoice = observableValue<ApprovalMode | undefined>(this, undefined);
 	readonly turnChanges = new ChatTurnChanges(this);
-	readonly captures = new Map<string, { revision: number; set?: ISessionChangeset }>();
+	readonly captures = new Map<string, { revision: number; set?: ISessionChangeset; }>();
 	readonly changesets = observableValue<readonly ISessionChangeset[] | undefined>(this, undefined);
 	readonly changes = derived(reader => this.changesets.read(reader)?.flatMap(set => set.changes.read(reader)) ?? []);
 	readonly checkpoints = derived<IChatCheckpoints | undefined>(reader => {
@@ -110,7 +111,7 @@ class ChatModel implements IChat {
 		return firstCheckpointRef && lastCheckpointRef ? { firstCheckpointRef, lastCheckpointRef } : undefined;
 	});
 
-	get ownModelId() { return this.data.get().modelId; }
+	get ownModelRef() { return this.data.get().modelRef; }
 	get ownPermission() { return this.data.get().permissionLevel; }
 	get createdAt() { return this.data.get().createdAt; }
 	readonly privateWorkspace;
@@ -147,11 +148,11 @@ class ChatModel implements IChat {
 		this.modelSource = derived(reader => {
 			const choice = this.modelChoice.read(reader);
 			if (choice) return choice.model ? ChatModelSource.Chosen : undefined;
-			return this.data.read(reader).modelId ? ChatModelSource.Chosen : parent?.modelId.read(reader) ? ChatModelSource.CarriedOver : undefined;
+			return this.data.read(reader).modelRef?.model ? ChatModelSource.Chosen : parent?.modelId.read(reader) ? ChatModelSource.CarriedOver : undefined;
 		});
 		this.modelId = derived(reader => {
 			const choice = this.modelChoice.read(reader);
-			return choice ? choice.model?.model : this.data.read(reader).modelId ?? parent?.modelId.read(reader);
+			return choice ? choice.model?.model : this.data.read(reader).modelRef?.model ?? parent?.modelId.read(reader);
 		});
 		this.permissionLevel = derived(reader => this.approvalChoice.read(reader) ?? this.data.read(reader).permissionLevel ?? parent?.permissionLevel.read(reader) ?? 'manual');
 		this.isRead = derived(reader => {
@@ -171,11 +172,11 @@ class ChatModel implements IChat {
 	}
 }
 
-/** Project only captures already loaded by the conversation. Do not trigger file reads for the catalog. */
-export function chatComposer(chat: IChat | undefined): Pick<ChatModel, 'modelChoice' | 'approvalChoice' | 'ownPermission' | 'ownModelId'> | undefined {
+export function chatComposer(chat: IChat | undefined): Pick<ChatModel, 'ownModelRef' | 'effortChoice' | 'modelChoice' | 'approvalChoice' | 'ownPermission'> | undefined {
 	return chat instanceof ChatModel ? chat : undefined;
 }
 
+/** Project only captures already loaded by the conversation. Do not trigger file reads for the catalog. */
 export function chatTurnChanges(chat: IChat | undefined): ChatTurnChanges | undefined {
 	return chat instanceof ChatModel ? chat.turnChanges : undefined;
 }
@@ -187,7 +188,7 @@ class ChatTurnChanges {
 	private generation = 0;
 	private loading?: TurnChangeSetSummary[];
 	private readonly changeDetails = new Map<string, TurnChangeDetails>();
-	private readonly pendingChangeDetails = new Map<string, { revision: number; result: Promise<void> }>();
+	private readonly pendingChangeDetails = new Map<string, { revision: number; result: Promise<void>; }>();
 	summaries: readonly TurnChangeSetSummary[] = [];
 
 	constructor(private readonly chat: ChatModel) { }
@@ -328,7 +329,7 @@ function chatValues(chat: IChat): ChatInit {
 		threadId: chat.threadId, origin: chat.origin.get(), title: chat.title.get(), status: chat.isArchived.get() ? 'archived' : 'active',
 		createdAt: chat.createdAt, updatedAt: chat.updatedAt.get(), management: chat.management.get(),
 		workspace: chat.ownWorkspace.get(), privateWorkspace: chat.privateWorkspace.get(), gitBranch: chat.gitBranch.get(),
-		agentId: chat.mode.get()?.id, modelId: chat instanceof ChatModel ? chat.ownModelId : chat.modelId.get(), permissionLevel: chat instanceof ChatModel ? chat.ownPermission : chat.permissionLevel.get(),
+		agentId: chat.mode.get()?.id, modelRef: chat instanceof ChatModel ? chat.ownModelRef : undefined, permissionLevel: chat instanceof ChatModel ? chat.ownPermission : chat.permissionLevel.get(),
 		recap: chat.recap.get(), executionStatus: chat.executionStatus.get(),
 	};
 }

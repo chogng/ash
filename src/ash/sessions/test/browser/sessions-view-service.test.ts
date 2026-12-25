@@ -1,4 +1,5 @@
-import { createDraftSession, copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { createLastViewedReader } from '../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
+import { SessionModel, createDraftSession, copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { SessionsWindowUsageService } from '../../services/sessions/browser/sessionsWindowUsageService.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
@@ -422,7 +423,7 @@ test('a side Thread retains its source slot and restores both slots from workspa
 	assert.notEqual(sourcePane.id, sidePane.id);
 	assert.equal(sidePane.kind, 'detached');
 	assert.equal(view.gridHost.chat.get(), sidePane.chat.get());
-	assert.deepEqual(sidePane.tabs.get(), [sidePane.chat.get()]);
+	assert.deepEqual(sidePane.tabs.visibleChatTabs.get(), [sidePane.chat.get()]);
 	assert.equal(sourcePane.session.get(), sidePane.session.get());
 	assert.equal(sourcePane.chat.get()?.threadId, 'source');
 	assert.equal(sidePane.chat.get()?.threadId, 'side');
@@ -443,7 +444,8 @@ test('a side Thread retains its source slot and restores both slots from workspa
 
 test('deletion retires every slot and visit for a session and activates the nearest surviving left pane', async () => {
 	const target = session('target', 'main');
-	using sessions = new FakeSessionService([session('first', 'root'), session('left', 'root'), copySession(target, { chats: [...target.chats.get(), { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
+	using sessions = new FakeSessionService([session('first', 'root'), session('left', 'root'), copySession(target, {
+		chats: [...target.chats.get(), { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
 	}), session('right', 'root')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
@@ -751,7 +753,11 @@ test('Viewing activity in a detached Thread clears its unread group without navi
 	using view = createView(sessions, storage);
 	await view.initialize();
 
-	const unreadThreads = () => groupSessionsForPicker(catalog, view.recentSessions, entry => view.getLastViewedAt(entry)).unread.map(item => item.threadId);
+	for (const item of catalog) {
+		assert.ok(item instanceof SessionModel);
+		item.bindCatalog(createLastViewedReader(storage));
+	}
+	const unreadThreads = () => groupSessionsForPicker(catalog, view.recentSessions).unread.map(item => item.threadId);
 	assert.deepEqual(unreadThreads(), ['root', 'sibling']);
 	const revision = view.navigationRevision;
 	const recent = view.recentSessions;
@@ -1445,4 +1451,31 @@ test('closing a visible sibling supersedes a pending open of that conversation',
 	await pending.complete();
 	await opening;
 	assert.deepEqual({ visible: view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(view.codeHost.selection.get()) }, { visible: ['session:first:first-thread'], active: 'session:first:first-thread' });
+});
+
+test('a pinned pane retains its chat and pane-local closed tabs across ordinary opens', async () => {
+	const root = session('first', 'root');
+	using sessions = new FakeSessionService([copySession(root, {
+		chats: [...root.chats.get(), { threadId: 'other', origin: { type: 'root' }, status: 'active' }],
+	}), session('second', 'root')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	await view.openThread('first', 'root');
+	const pane = view.activePane.get()!;
+	assert.equal(view.gridHost.content.get().kind, 'chat');
+	const main = pane.chat.get()!;
+	assert.equal(pane.tabs.shouldShowChatTabs.get(), true);
+	await view.openThread('first', 'other');
+	pane.tabs.close(main);
+	assert.equal(pane.tabs.lastClosedChat, main);
+	assert.equal(pane.tabs.shouldShowChatTabs.get(), false);
+	pane.toggleSticky();
+	await view.openThread('second', 'root');
+	assert.equal(view.codePanes.get().length, 2);
+	assert.equal(pane.chat.get()?.threadId, 'other');
+	await view.openThread('first', 'root');
+	assert.equal(view.activePane.get(), pane);
+	assert.equal(pane.tabs.lastClosedChat, undefined);
+	assert.equal(pane.tabs.shouldShowChatTabs.get(), true);
 });

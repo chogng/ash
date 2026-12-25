@@ -41,8 +41,8 @@ export function registerConversationNavigation(services: InstantiationService, l
 	}));
 	const conversationLinks = services.createInstance(SessionConversationLinks, primaryProviderId);
 	const focusConversation = (sessionId: string, threadId: string): void => {
-		const selected = view.codeHost.selection.get();
-		if (selected?.kind === 'session' && selected.active.session.sessionId === sessionId && selected.active.threadId === threadId) sessionsPart.focus();
+		const selected = view.codeHost.content.get();
+		if (selected.kind === 'chat' && selected.session.sessionId === sessionId && selected.chat.threadId === threadId) sessionsPart.focus();
 	};
 	services.registerInstance(IChatSessionNavigationService, {
 		openToolResult: async (sourceSessionId, target, signal, options) => {
@@ -92,15 +92,15 @@ export function registerConversationNavigation(services: InstantiationService, l
 			const compactChat = isCompactChat();
 			const { sessionId, threadId } = await conversationLinks.open(address, view, { ...options, reveal: compactChat ? 'code' : undefined });
 			if (compactChat) return;
-			const selected = view.codeHost.selection.get();
-			if (selected?.kind !== 'session' || selected.active.session.sessionId !== sessionId || selected.active.threadId !== threadId) return;
+			const selected = view.codeHost.content.get();
+			if (selected.kind !== 'chat' || selected.session.sessionId !== sessionId || selected.chat.threadId !== threadId) return;
 			if (!isAgentSessionVisible()) await host.showConversation();
 			focusConversation(sessionId, threadId);
 		},
 		getActiveConversation: () => {
 			if (!isAgentSessionVisible()) return undefined;
-			const selected = view.codeHost.selection.get();
-			return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
+			const selected = view.codeHost.content.get();
+			return selected.kind === 'chat' ? { sessionId: selected.session.sessionId, threadId: selected.chat.threadId } : undefined;
 		},
 		getConversations: () => sessions.sessions.filter(session => session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get())).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title.get() ?? session.title.get() }))),
 		getConversationsForReference: options => sessions.sessions.filter(session => options?.includeArchived || session.isArchived.get() === false).flatMap(session =>

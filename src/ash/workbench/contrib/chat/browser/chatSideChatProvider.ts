@@ -6,7 +6,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { IAgentThreadService } from '../../../../platform/agentHost/common/agentService.js';
 import { localize } from '../../../../nls.js';
-import { applyDefaultTaskCommand, IChatService, isTaskSlashCommand } from '../../../services/chat/common/chatService.js';
+import { type StartTurnOptions, applyDefaultTaskCommand, IChatService, isTaskSlashCommand } from '../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../services/chat/common/chatSessionNavigationService.js';
 import { resolveChatContextAttachment } from '../../../services/chat/common/chatContextService.js';
 import { LocalChatSessionUri } from '../common/model/chatUri.js';
@@ -22,6 +22,7 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 	private readonly changed = this._register(new Emitter<void>());
 
 	constructor(
+		private readonly submit: (options: StartTurnOptions, checkCurrent: () => void) => Promise<void>,
 		@IChatSideChatService sideChats: IChatSideChatService,
 		@IChatWidgetService private readonly widgets: IChatWidgetService,
 		@IChatService private readonly chat: IChatService,
@@ -125,10 +126,10 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		const codeWorkflow = model.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(query);
 		const input = applyDefaultTaskCommand(query, codeWorkflow ? undefined : widget.defaultTaskCommand, contexts);
 		// Submit to the captured branch before navigation can replace the source composer's lifetime.
-		await this.chat.startTurn({
+		await this.submit({
 			...branch, ...modelOptions, commandId: generateUuid(), expectedSequence: thread.sequence, ...input,
 			...(!isTaskSlashCommand(input.text) && model.commandInterpretation && { commandInterpretation: model.commandInterpretation }),
-		});
+		}, current);
 		current();
 		await this.openBranch(branch);
 	}

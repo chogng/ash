@@ -1,12 +1,14 @@
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
+import { derived, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
 import type { IChatListItem } from '../../../chat/common/model/chatViewModel.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import type { IEditSessionEntryDiff } from '../../../chat/common/editing/chatEditingService.js';
 import type { ChatPromptChangeDetail, ChatTurnChanges, ChatTurnChangeSource, ChatTurnFileChange, ChatResponseFileChangesPresentation, IChatResponseFileChangesProvider } from '../../../chat/browser/chatResponseFileChangesService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';
+import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { chatTurnChanges } from '../../common/sessionModel.js';
 import type { ChatWidgetModel } from './chatWidgetModel.js';
 import { readCapturedTurnFile } from '../../../sessionChanges/browser/turnMultiDiffSource.js';
 import { getTurnChangesSummary } from '../../common/changes.js';
@@ -20,20 +22,25 @@ interface CapturedFileDiff extends IEditSessionEntryDiff {
 /** Borrows one conversation model; the backend remains the owner of its captures. */
 export class SessionsChatResponseFileChangesProvider implements IChatResponseFileChangesProvider, ChatResponseFileChangesPresentation {
 	constructor(
-		private readonly model: ChatWidgetModel,
+		private readonly model: Pick<ChatWidgetModel, 'composerGeneration' | 'isDisposed' | 'sessionId' | 'threadId' | 'onDidChange'>,
+		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ISessionChangesService private readonly changes: ISessionChangesService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IChatService private readonly chat: IChatService,
 	) { }
 
 	getChangesForRequest(sessionResource: URI, requestId: string): IObservable<readonly CapturedFileDiff[]> | undefined {
-		const owner = LocalChatSessionUri.parse(sessionResource);
-		if (!owner || this.model.isDisposed || owner.sessionId !== this.model.sessionId || owner.threadId !== this.model.threadId
-			|| !this.model.changeSets.some(capture => capture.turnId === requestId && capture.captureState !== 'discarded')) return undefined;
+		const target = this.sessions.getSessionForChatResource(sessionResource);
+		const owner = target && { sessionId: target.session.sessionId, threadId: target.chat.threadId };
+		if (!target || !owner || this.model.isDisposed || owner.sessionId !== this.model.sessionId || owner.threadId !== this.model.threadId
+			|| !chatTurnChanges(target.chat)?.summaries.some(capture => capture.turnId === requestId && capture.captureState !== 'discarded')) return undefined;
 		const source = { ...owner, turnId: requestId };
 		const generation = this.model.composerGeneration;
-		return observableFromEvent(this, this.model.onDidChange, () => {
-			if (this.model.isDisposed || this.model.composerGeneration !== generation) return [];
+		const generationChanged = observableFromEvent(this, this.model.onDidChange, () => this.model.composerGeneration);
+		return derived(reader => {
+			if (this.sessions.getSessionForChatResource(sessionResource, reader)?.chat !== target.chat) return [];
+			target.chat.changesets.read(reader);
+			if (this.model.isDisposed || generationChanged.read(reader) !== generation) return [];
 			return this.readChanges(source, false)?.readFiles() ?? [];
 		});
 	}
@@ -59,11 +66,15 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 	private readChanges(source: ChatTurnChangeSource, sealedOnly: boolean) {
 		const generation = this.model.composerGeneration;
 		if (this.model.isDisposed || source.sessionId !== this.model.sessionId || source.threadId !== this.model.threadId) return undefined;
-		const summary = getTurnChangesSummary(this.model.changeSets, source.turnId, sealedOnly);
+		const uri = LocalChatSessionUri.forSession(source.sessionId, source.threadId);
+		const chat = this.sessions.getSessionForChatResource(uri)?.chat;
+		const capturesOwner = chatTurnChanges(chat);
+		if (!chat || !capturesOwner) return undefined;
+		const summary = getTurnChangesSummary(capturesOwner.summaries, source.turnId, sealedOnly);
 		if (!summary) return undefined;
 		const { captures, statistics } = summary;
 
-		const isCurrent = () => !this.model.isDisposed && this.model.composerGeneration === generation
+		const isCurrent = () => this.sessions.getSessionForChatResource(uri)?.chat === chat && !this.model.isDisposed && this.model.composerGeneration === generation
 			&& this.model.sessionId === source.sessionId && this.model.threadId === source.threadId;
 		const open = async (options: ISessionChangesEditorOptions) => {
 			const resource = URI.from({ scheme: 'ash-session', path: `/${source.sessionId}`, query: new URLSearchParams({ thread: source.threadId }).toString() });
@@ -78,9 +89,10 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 			statistics: { files: statistics.files, insertions: statistics.additions, deletions: statistics.deletions },
 			review: () => isCurrent() ? open({ changesetSelection: { kind: 'turn', turnId: source.turnId } }) : undefined,
 			readFiles: () => captures.flatMap((summary): CapturedFileDiff[] => {
-				const details = this.model.requestTurnChangeDetails(summary);
+				const details = capturesOwner.details(summary.changeSetId);
+				if (!details) void capturesOwner.loadDetails(this.chat, summary);
 				if (!details || details.summary.revision !== summary.revision) return [];
-				const set = this.model.host.chat.get()?.changesets.get()?.find(candidate => candidate.id === summary.changeSetId);
+				const set = chat.changesets.get()?.find(candidate => candidate.id === summary.changeSetId);
 				if (!set || set.isLoadingChanges.get()) return [];
 				const changes = set.changes.get();
 				return details.files.map((file, index) => {
@@ -115,8 +127,8 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 							} : undefined,
 							review: () => {
 								if (!isCurrent()) return;
-								const currentSummary = this.model.changeSets.find(candidate => candidate.changeSetId === summary.changeSetId);
-								const current = this.model.turnChangeDetails(summary.changeSetId);
+								const currentSummary = capturesOwner.summaries.find(candidate => candidate.changeSetId === summary.changeSetId);
+								const current = capturesOwner.details(summary.changeSetId);
 								const currentFile = current?.files.find(candidate => candidate.path === file.path);
 								if (!current || !currentFile || !currentSummary || currentSummary.captureState === 'discarded'
 									|| summary.captureState === 'sealed' && (currentSummary.captureState !== 'sealed' || current.summary.revision !== summary.revision

@@ -1,3 +1,5 @@
+import { ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
+import { SessionHostService } from '../sessionHostService.js';
 import { Lazy } from '../../../../../base/common/lazy.js';
 import '../sessionsCoreServices.registration.js';
 import '../chatView/chatViewSessionsList.contribution.js';
@@ -91,6 +93,7 @@ class WorkbenchSessionProviderScopeService extends SessionProviderScopeService {
 	}
 }
 
+registerSingleton(ISessionHostService, SessionHostService, InstantiationType.Delayed);
 registerSingleton(ISessionPrimaryProviderServices, WorkbenchPrimaryProviderServices, InstantiationType.Delayed);
 registerSingleton(ISessionProviderScopeService, WorkbenchSessionProviderScopeService, InstantiationType.Delayed);
 registerSingleton(IChatService, SessionsChatService, InstantiationType.Delayed);

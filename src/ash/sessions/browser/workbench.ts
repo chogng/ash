@@ -1,3 +1,5 @@
+import { ISessionHostService as ISessionUIHostService } from '../../workbench/services/sessions/browser/sessionHost.js';
+import { SessionHostService as SessionUIHostService } from '../../workbench/contrib/sessions/browser/sessionHostService.js';
 import { agentEditorContributionIds } from '../../../../.build/builtin/agentEditors.js';
 import { IWindowContributions, type IConversationHost, type IWindowPreferences, type RestoreToolTabs } from './windowContributions.js';
 import { ISessionHost, type IPrimarySessionHost } from './sessionHost.js';
@@ -713,6 +715,9 @@ export abstract class Workbench extends Disposable {
 		this._register(view.onDidFinishThreadOpen(result => this.logService.trace('sessions.navigation', 'Thread open finished', result)));
 		const chat = this._register(primaryHostServices.createInstance(ChatService));
 		services.registerInstance(ISessionsService, view);
+		const hosts = new SessionUIHostService();
+		services.registerInstance(ISessionUIHostService, hosts);
+		this._register(hosts.registerHost(view.gridHost));
 		services.registerInstance(ISessionGroupsService, this._register(services.createInstance(SessionGroupsService)));
 		services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 		services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));

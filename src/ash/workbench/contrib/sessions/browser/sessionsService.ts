@@ -1,4 +1,5 @@
-import type { ISessionGridPane, ISessionHost } from '../../../services/sessions/browser/sessionGridPane.js';
+import type { ISessionGridPane } from '../../../services/sessions/browser/sessionGridPane.js';
+import type { ISessionHost } from '../../../services/sessions/browser/sessionHost.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IObservable, IReader } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -42,6 +43,7 @@ export interface ISessionsService {
 	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined;
 	markVisibleThreadViewed(entry: SessionRecencyEntry): void;
 	initialize(): Promise<void>;
+	openNewChatInSession(): Promise<void>;
 	openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void>;
 	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void>;
 	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;

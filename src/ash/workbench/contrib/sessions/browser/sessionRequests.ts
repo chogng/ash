@@ -1,3 +1,5 @@
+import { canceled, isCancellationError } from '../../../../base/common/errors.js';
+import type { SessionRequestOptions } from '../common/sessionsProvider.js';
 import { localize } from '../../../../nls.js';
 import { ChatThreadNotFoundError, type IChatService } from '../../../services/chat/common/chatService.js';
 import type { IActiveSessionThread } from '../../../services/sessions/common/session.js';
@@ -27,4 +29,30 @@ export function commitSessionRequest(
 	hooks: Omit<IChatSessionCommitDelegate<IActiveSessionThread>, 'promote'>,
 ): Promise<IActiveSessionThread> {
 	return commitChatSession({ ...hooks, promote: active => management.promoteUntitledSession(draftId, active) });
+}
+
+/** Once the provider accepts a first turn, publish it even if its composer has lost focus. */
+export async function sendNewSessionRequest(
+	management: ISessionsManagementService, draftId: string, active: IActiveSessionThread, request: SessionRequestOptions,
+	hooks: {
+		readonly accepted: () => void;
+		readonly foreground?: Omit<IChatSessionCommitDelegate<IActiveSessionThread>, 'promote' | 'resolve'>;
+		readonly clearPending: () => void;
+	},
+): Promise<void> {
+	const chat = active.session.getChat(active.threadId);
+	if (!chat) throw canceled();
+	await management.sendRequest(active.session, chat, { ...request, isNewSession: true });
+	hooks.accepted();
+	if (!hooks.foreground) {
+		management.completeBackgroundSend(draftId, active);
+		return;
+	}
+	try {
+		await commitSessionRequest(management, draftId, { ...hooks.foreground, resolve: async () => active });
+	} catch (error) {
+		if (!isCancellationError(error)) throw error;
+	} finally {
+		hooks.clearPending();
+	}
 }

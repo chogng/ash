@@ -1,6 +1,6 @@
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from './testSessionPanes.js';
-import { createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { SessionModel, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../contrib/docs/browser/docsDrafts.js';
 import '../../contrib/canvasEditor/browser/canvasDrafts.js';
 import '../../contrib/data/browser/dataDraft.js';
@@ -96,7 +96,8 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	const onDidChange = new Emitter<void>();
 	const created: Array<string | undefined> = [];
 	const viewService: ISessionsService = {
-		gridHost: { kind: 'grid', id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		async openNewChatInSession() { },
+		gridHost: { kind: 'grid', content: constObservable({ kind: 'empty' } as const), id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
 		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection: undefined }; }, visible: () => ([]), code: () => (undefined) }), async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
@@ -225,7 +226,8 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 			return true;
 		},
 	} as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
+	services.registerInstance(ISessionsService, {
+		...testSessionPanes({}),
 		chatSelection: constObservable({ kind: 'thread', sessionId: 'session', threadId: 'thread' }),
 		...testSessionPanes({ compact: () => ({ kind: 'session' }) }),
 		openChatDraft(_model: unknown, prepare: (id: string) => void) { prepare('draft'); },
@@ -278,7 +280,8 @@ test('Code navigation New creates a Session and opens its workspace without the 
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IContextKeyService, { getValue: () => 'code', onDidChangeContext: contextChanged.event } as unknown as IContextKeyService);
 	services.registerInstance(IAgentWindowService, { newSessionCommand: undefined } as IAgentWindowService);
-	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
+	services.registerInstance(ISessionsService, {
+		...testSessionPanes({}),
 		get navigationRevision() { return revision; }, openNewSession: (_title: undefined, options: unknown) => {
 			assert.deepEqual(options, target);
 			calls.push('create');
@@ -310,7 +313,8 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 	const focus: string[] = [];
 	const input = new TestQuickInputService();
 	services.registerInstance(IQuickInputService, input);
-	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
+	services.registerInstance(ISessionsService, {
+		...testSessionPanes({}),
 		openNewSession: (_title: string, options?: { providerId?: string; }) => { created.push(options?.providerId); return { untitledSessionId: 'draft' }; },
 		recentSessions: [],
 		openSession: async (sessionId: string, threadId: string, options: { reveal: 'code'; }) => {
@@ -380,7 +384,8 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 	];
 	const services = new InstantiationService();
 	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions, onDidChange: Event.None } as ISessionsManagementService);
-	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
+	services.registerInstance(ISessionsService, {
+		...testSessionPanes({}),
 		recentSessions: [
 			{ sessionId: 'session-2', threadId: 'thread-3' },
 			{ sessionId: 'recent', threadId: 'root' },
@@ -459,6 +464,7 @@ test('Session History shows each branch management state in Chinese before openi
 		await commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID);
 		assert.deepEqual(quickInput.picker?.items.map(item => ({ label: item.label, description: item.description, detail: item.detail })), [
 			{ label: 'Branch session', description: '分支 2 · 独立分支名称 · 需要回应', detail: 'Choose a path' },
+			{ label: '未读', description: undefined, detail: undefined },
 			{ label: 'Branch session', description: '分支 1 · 待审阅', detail: undefined },
 		]);
 		assert.deepEqual(opened, []);
@@ -470,17 +476,18 @@ test('Session History has an unread group for new background activity since the 
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
 	const quickInput = new TestQuickInputService();
-	const catalog: ISession[] = ['unread', 'read', 'working'].map(sessionId => createSession({
+	const catalog = ['unread', 'read', 'working'].map(sessionId => new SessionModel({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{
 			threadId: 'root', origin: { type: 'root' }, status: 'active',
 			updatedAt: new Date(200), executionStatus: sessionId === 'working' ? 'running' : 'completed'
 		}],
 	}));
+	for (const session of catalog) session.bindCatalog(entry => entry.sessionId === 'read' ? 300 : 100);
 	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: catalog, onDidChange: Event.None } as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
+	services.registerInstance(ISessionsService, {
+		...testSessionPanes({}),
 		recentSessions: [{ sessionId: 'unread', threadId: 'root' }],
-		getLastViewedAt: (entry: { sessionId: string; }) => entry.sessionId === 'read' ? 300 : 100,
 	} as unknown as ISessionsService);
 	services.registerInstance(IQuickInputService, quickInput);
 	using contexts = new ContextKeyService();

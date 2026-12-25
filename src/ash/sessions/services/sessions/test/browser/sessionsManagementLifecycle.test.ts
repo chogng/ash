@@ -1,3 +1,8 @@
+import { sendSideChatRequest } from '../../../../../workbench/contrib/sessions/browser/chat/sideChatOrchestration.js';
+import { SessionHostService } from '../../../../../workbench/contrib/sessions/browser/sessionHostService.js';
+import { SessionEditorHost } from '../../../../../workbench/services/sessions/browser/sessionHost.js';
+import { SessionModelSelection } from '../../../../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
+import { ChatModelSource } from '../../../../../workbench/services/sessions/common/session.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
 import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
@@ -107,10 +112,12 @@ test('main chat follows origin changes without replacing the ordered chat list',
 	const observed: (string | undefined)[] = [];
 	using listener = published.mainChat.onDidChange(chat => observed.push(chat?.threadId));
 	assert.equal(published.mainChat.get(), chats[0]);
-	provider.items[1] = copySession(first, { chats: [
-		copyChat(chats[0]!, { origin: { type: 'fork', parentThreadId: other.threadId, parentSequence: 1 } }),
-		other,
-	] });
+	provider.items[1] = copySession(first, {
+		chats: [
+			copyChat(chats[0]!, { origin: { type: 'fork', parentThreadId: other.threadId, parentSequence: 1 } }),
+			other,
+		]
+	});
 	await management.refresh();
 	assert.equal(published.chats.get(), chats);
 	assert.equal(published.mainChat.get(), chats[1]);
@@ -544,8 +551,10 @@ test('a new chat in a session keeps its main chat and sends to the new resource'
 		}
 		async createNewChat(id: string) {
 			const owner = this.getSession(id)!;
-			const result = createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
-				chats: [{ threadId: 'next', status: 'active', origin: { type: 'root' } }] });
+			const result = createSession({
+				sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
+				chats: [{ threadId: 'next', status: 'active', origin: { type: 'root' } }]
+			});
 			this.items[0] = copySession(owner, { chats: [...owner.chats.get(), ...result.chats.get()] });
 			return this.catalog.attachCreatedChat(owner, 'next', result);
 		}
@@ -556,12 +565,62 @@ test('a new chat in a session keeps its main chat and sends to the new resource'
 	await management.initialize();
 	const owner = management.getSession('first')!;
 	const main = owner.mainChat.get();
-	const chat = await management.createNewChatInSession(owner);
+	const [chat, concurrent] = await Promise.all([management.createNewChatInSession(owner), management.createNewChatInSession(owner)]);
+	assert.equal(concurrent, chat);
 	assert.equal(owner.mainChat.get(), main);
 	assert.equal(owner.getChat('next'), chat);
 	assert.equal(provider.createCount, 0);
 	const stale = copySession(owner, { title: 'Earlier result' });
 	await assert.rejects(management.sendRequest(stale, stale.getChat('next')!, { text: 'stale', expectedSequence: 0 }));
-	await management.sendRequest(owner, chat, { text: 'hello', expectedSequence: 0 });
+	const request = { sessionId: owner.sessionId, threadId: chat.threadId, text: 'hello', expectedSequence: 0 };
+	await assert.rejects(sendSideChatRequest(management, request, () => { throw new Error('source changed'); }), /source changed/);
+	assert.equal(sent, 0);
+	await sendSideChatRequest(management, request, () => { });
 	assert.equal(sent, 1);
+});
+
+test('editor hosts share a chat choice and effort without changing sibling defaults', () => {
+	const inherited = { provider: 'default', model: 'standard' };
+	const manual = { provider: 'other', model: 'standard' };
+	const session = createSession({
+		sessionId: 'owner', title: 'owner', status: 'active', nextApprovalMode: 'manual', model: inherited,
+		chats: [{ threadId: 'a', status: 'active', origin: { type: 'root' } }, { threadId: 'b', status: 'active', origin: { type: 'root' } }]
+	});
+	const bind = (threadId: string) => {
+		const host = new SessionEditorHost(() => undefined);
+		host.show({ kind: 'session', active: { session, threadId } });
+		return new SessionModelSelection(host);
+	};
+	const first = bind('a');
+	const second = bind('a');
+	const sibling = bind('b');
+	assert.equal(session.getChat('a')!.modelSource.get(), ChatModelSource.CarriedOver);
+	first.select(manual, 'high');
+	assert.equal(session.getChat('a')!.modelSource.get(), ChatModelSource.Chosen);
+	assert.deepEqual(second.resolve(undefined).model, manual);
+	assert.equal(second.effort?.effort, 'high');
+	assert.equal(sibling.effort, undefined);
+	assert.deepEqual(sibling.resolve(undefined).model, inherited);
+	second.select(undefined, undefined);
+	assert.equal(first.resolve({ model: manual }).automatic, true);
+	assert.equal(session.getChat('a')!.modelId.get(), undefined);
+	assert.equal(sibling.resolve(undefined).automatic, false);
+});
+
+test('focus follows the innermost mounted session host and returns to its parent on disposal', () => {
+	const dom = new JSDOM('<main><div><input></div></main>');
+	try {
+		const document = dom.window.document;
+		const hosts = new SessionHostService();
+		const parent = new SessionEditorHost(() => undefined);
+		const child = new SessionEditorHost(() => undefined);
+		using registered = hosts.registerHost(parent, document.querySelector('main')!);
+		{
+			using nested = hosts.registerHost(child, document.querySelector('div')!);
+			document.querySelector('input')!.focus();
+			assert.equal(hosts.getFocusedHost(), child);
+		}
+		assert.equal(hosts.getFocusedHost(), parent);
+		assert.equal(hosts.hosts.get().length, 1);
+	} finally { dom.window.close(); }
 });

@@ -27,7 +27,7 @@ interface ProviderBinding {
 
 /** One catalog per provider. Late pages, detail leases and notifications share its generation. */
 export class ProviderSessionCatalog extends Disposable {
-	private readonly refreshed = this._register(new Emitter<{ id: SessionId; session: ISession | undefined }>());
+	private readonly refreshed = this._register(new Emitter<{ id: SessionId; session: ISession | undefined; }>());
 	readonly onDidRefresh = this.refreshed.event;
 	private readonly hydrated = this._register(new Emitter<ISession>());
 	readonly onDidHydrate = this.hydrated.event;
@@ -37,11 +37,13 @@ export class ProviderSessionCatalog extends Disposable {
 
 	project(session: ISession): ISession {
 		const { provider, storage, defaultProviderId } = this.context;
-		const projected = projectSession(copySession(session, { capabilities: {
-			supportsMultipleChats: !!provider.createNewChat || !!provider.forkChat || session.chats.get().length > 1, supportsIndependentChatReadState: true,
-			supportsRename: true, supportsDelete: true, supportsFork: !!provider.forkChat,
-			supportsMoveChat: !!provider.moveChat, supportsChangeDirectory: !!provider.changeDirectory,
-		} }), provider.id, provider.label, defaultProviderId);
+		const projected = projectSession(copySession(session, {
+			capabilities: {
+				supportsMultipleChats: !!provider.createNewChat, supportsIndependentChatReadState: true,
+				supportsRename: true, supportsDelete: true, supportsFork: !!provider.forkChat,
+				supportsMoveChat: !!provider.moveChat, supportsChangeDirectory: !!provider.changeDirectory,
+			}
+		}), provider.id, provider.label, defaultProviderId);
 		const workspace = projected.workspace.get();
 		if (provider.id !== LOCAL_AGENT_HOST_PROVIDER_ID || workspace?.authorityId !== 'local' || workspace.runtime
 			|| storage?.get(sessionFolderKey(projected.sessionId), StorageScope.PROFILE) !== workspace.root) return projected;

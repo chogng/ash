@@ -1,5 +1,5 @@
 import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
-import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { chatTurnChanges, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
@@ -19,7 +19,6 @@ import { SessionsChatResponseFileChangesProvider } from '../../../../../workbenc
 import type { IChatResponseFileChangesProvider } from '../../../../../workbench/contrib/chat/browser/chatResponseFileChangesService.js';
 import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';
 import type { IChatListItem } from '../../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import type { ChatWidgetModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { SessionChangesService } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
@@ -119,10 +118,11 @@ suite('Session Changes opening and capture contract', () => {
 			files: [{ path: 'deleted.ts', kind: 'deleted', binary: false, additions: 0, deletions: 2 }],
 		};
 		const prepared: unknown[] = [];
+		let detailReads = 0;
 		let currentDetails = details;
 		services.registerInstance(IQuickInputService, { input: async () => 'Delete file' } as unknown as IQuickInputService);
 		services.registerInstance(IChatService, {
-			readTurnChange: async () => currentDetails,
+			readTurnChange: async () => { detailReads++; return currentDetails; },
 			readTurnChangeFile: async () => ({ path: 'deleted.ts', binary: false, truncated: false, before: 'deleted' }),
 			prepareTurnCommit: async (_session: string, _thread: string, selections: unknown, message: string) => {
 				prepared.push({ selections, message });
@@ -152,18 +152,18 @@ suite('Session Changes opening and capture contract', () => {
 		assert.equal(restored.resource.toString(), editor.toString());
 		assert.deepEqual(restored.changesetSelection, { kind: 'id', id: 'capture' });
 		using modelChanged = new Emitter<void>();
-		let detailReads = 0;
+		const owner = services.get(ISessionsManagementService).sessions[0]!.getChat('thread')!;
+		const captures = chatTurnChanges(owner)!;
+		captures.accept([details.summary]);
+		await captures.loadDetails(services.get(IChatService), details.summary);
 		const model = {
-			host: { chat: { get: () => ({ changesets: { get: () => [changeset] } }) } },
-			sessionId: 'session', threadId: 'thread', composerGeneration: 0, changeSets: [details.summary],
-			requestTurnChangeDetails: () => { detailReads++; return currentDetails; },
-			turnChangeDetails: () => currentDetails, onDidChange: modelChanged.event,
+			sessionId: 'session', threadId: 'thread', composerGeneration: 0, isDisposed: false, onDidChange: modelChanged.event,
 		};
 		services.registerInstance(ISessionChangesService, service);
 		services.registerInstance(INotificationService, {
 			error: (error: unknown) => assert.fail(String(error)),
 		} as unknown as INotificationService);
-		const responseChanges = services.createInstance(SessionsChatResponseFileChangesProvider, model as unknown as ChatWidgetModel);
+		const responseChanges = services.createInstance(SessionsChatResponseFileChangesProvider, model);
 		const responseProvider: IChatResponseFileChangesProvider = responseChanges;
 		assert.equal(responseProvider.getChangesForRequest(URI.parse('file:/session'), 'turn'), undefined);
 		assert.equal(responseProvider.getChangesForRequest(LocalChatSessionUri.forSession('session', 'other'), 'turn'), undefined);
@@ -186,7 +186,7 @@ suite('Session Changes opening and capture contract', () => {
 		assert.deepEqual({ files: turn.files, insertions: turn.insertions, deletions: turn.deletions, fileDiffs: turn.fileDiffs }, { files: 1, insertions: 0, deletions: 2, fileDiffs: [] });
 		assert.equal(detailReads, 0);
 		const file = responseChanges.getChangesForPrompt(prompt, 'files')?.fileDiffs[0];
-		assert.equal(detailReads, 1);
+		assert.equal(detailReads, 0);
 		assert.equal(file?.path, 'deleted.ts');
 		await file?.review();
 		assert.deepEqual((opened[1]?.input as SessionChangesEditorInput).changesetSelection, { kind: 'id', id: 'capture' });
@@ -201,20 +201,17 @@ suite('Session Changes opening and capture contract', () => {
 		const signal = new AbortController().signal;
 		assert.deepEqual(await replyFile?.preview?.read(signal), { beforeContent: 'deleted', afterContent: '' });
 		currentDetails = { ...details, summary: { ...details.summary, revision: 4 } };
-		modelChanged.fire();
+		captures.accept([currentDetails.summary]);
 		assert.equal(observedFiles, 0);
 		assert.deepEqual(responseChanges.getChangesForResponse(replySource)?.fileDiffs, []);
 		await assert.rejects(replyFile!.preview!.read(signal));
 		await replyFile?.review();
 		assert.equal(opened.length, 3);
-		currentDetails = details;
-		modelChanged.fire();
+		await captures.loadDetails(services.get(IChatService), currentDetails.summary);
 		assert.equal(observedFiles, 1);
-		model.changeSets = [{ ...details.summary, statistics: { files: 0, additions: 0, deletions: 0 } }];
-		modelChanged.fire();
-		assert.equal(observedFiles, 0);
-		model.changeSets = [details.summary];
-		modelChanged.fire();
+		captures.accept([details.summary]);
+		assert.equal(captures.summaries[0]?.revision, 4);
+		currentDetails = details;
 		model.composerGeneration++;
 		modelChanged.fire();
 		assert.equal(observedFiles, 0);

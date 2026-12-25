@@ -1,3 +1,4 @@
+import { ISessionHostService } from '../../../services/sessions/browser/sessionHost.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -38,6 +39,9 @@ export function registerSessionSelectionActions(
 	const backEnabled = CanGoBackContext.bindTo(contextKeys);
 	const forwardEnabled = CanGoForwardContext.bindTo(contextKeys);
 	const isNewSession = IsNewChatSessionContext.bindTo(contextKeys);
+	const canPin = CanPinPane.bindTo(contextKeys);
+	const canCloseTab = CanCloseTab.bindTo(contextKeys);
+	const canReopenTab = CanReopenTab.bindTo(contextKeys);
 	const canCreateChat = CanCreateChat.bindTo(contextKeys);
 	const hasUsableWorkspace = NewSessionHasUsableWorkspaceContext.bindTo(contextKeys);
 	const updateContext = (): void => contextKeys.bufferChangeEvents(() => {
@@ -50,6 +54,11 @@ export function registerSessionSelectionActions(
 	});
 	disposables.add(autorun(reader => {
 		const external = hasDesktopChatSource.read(reader);
+		const pane = sessions.activePane.read(reader);
+		const grid = !external && !!pane && pane !== sessions.compactPane;
+		canPin.set(grid);
+		canCloseTab.set(grid && pane.tabs.shouldShowChatTabs.read(reader));
+		canReopenTab.set(grid && pane.tabs.closedChats.read(reader).length > 0);
 		const session = sessions.gridHost.session.read(reader);
 		canCreateChat.set(!external && !!session && !session.composer && !session.isArchived.read(reader) && session.capabilities.read(reader).supportsMultipleChats);
 		updateContext();
@@ -63,6 +72,9 @@ export function registerSessionSelectionActions(
 		forwardEnabled.reset();
 		isNewSession.reset();
 		canCreateChat.reset();
+		canPin.reset();
+		canCloseTab.reset();
+		canReopenTab.reset();
 		hasUsableWorkspace.reset();
 	})));
 	disposables.add(CommandsRegistry.register('ash.sessions.back', () => sessions.openPreviousSession()));
@@ -115,7 +127,7 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 		if (nativeChat) return session.backendSessionId === undefined;
 		return true;
 	});
-	const groups = groupSessionsForPicker(candidates, sessions.recentSessions, entry => sessions.getLastViewedAt(entry), selected?.kind === 'session'
+	const groups = groupSessionsForPicker(candidates, sessions.recentSessions, selected?.kind === 'session'
 		? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined);
 	picker.items = [
 		...groups.needsInput,
@@ -224,13 +236,64 @@ registerAction2(class CreateChatInSessionAction extends Action2 {
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const view = accessor.get(ISessionsService);
-		const session = view.gridHost.session.get();
-		if (!session || session.composer || session.isArchived.get() || !session.capabilities.get().supportsMultipleChats) return;
+		const host = accessor.getOptional(ISessionHostService)?.getFocusedHost();
+		if (host && host.chat.get() !== view.gridHost.chat.get()) return;
+		await view.openNewChatInSession();
+	}
+});
+
+const CanPinPane = new RawContextKey<boolean>('sessions.canPinPane', false);
+const CanCloseTab = new RawContextKey<boolean>('sessions.canCloseChatTab', false);
+const CanReopenTab = new RawContextKey<boolean>('sessions.canReopenChatTab', false);
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.toggleStickyPane', title: localize2('sessions.toggleStickyPane', 'Toggle Session Pin'),
+			f1: true, precondition: CanPinPane.isEqualTo(true)
+		});
+	}
+
+	override run(accessor: ServicesAccessor): void {
+		accessor.get(ISessionsService).activePane.get()?.toggleSticky();
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.closeChatTab', title: localize2('sessions.closeChatTab', 'Close Chat Tab'),
+			f1: true, precondition: CanCloseTab.isEqualTo(true)
+		});
+	}
+
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		const view = accessor.get(ISessionsService);
 		const pane = view.activePane.get();
-		const revision = view.navigationRevision;
-		const chat = await accessor.get(ISessionsManagementService).createNewChatInSession(session);
-		if (revision !== view.navigationRevision || view.activePane.get() !== pane || view.gridHost.session.get() !== session) return;
-		if (pane === view.compactPane) view.selectChatThread(session.sessionId, chat.threadId);
-		else await view.openThread(session.sessionId, chat.threadId);
+		const content = pane?.content.get();
+		if (!pane || content?.kind !== 'chat') return;
+		const tabs = pane.tabs.visibleChatTabs.get();
+		const index = tabs.indexOf(content.chat);
+		const next = tabs[index + 1] ?? tabs[index - 1];
+		if (!next) return;
+		await view.openThread(content.session.sessionId, next.threadId);
+		if (pane === view.activePane.get() && pane.chat.get() === next) pane.tabs.close(content.chat);
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.reopenChatTab', title: localize2('sessions.reopenChatTab', 'Reopen Closed Chat Tab'),
+			f1: true, precondition: CanReopenTab.isEqualTo(true)
+		});
+	}
+
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		const view = accessor.get(ISessionsService);
+		const pane = view.activePane.get();
+		const chat = pane?.tabs.lastClosedChat;
+		const session = pane?.session.get();
+		if (chat && session) await view.openThread(session.sessionId, chat.threadId);
 	}
 });

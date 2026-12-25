@@ -11,7 +11,6 @@ import { BtwSlashCommandContribution } from './btwSlashCommand.js';
 import { SideChatSlashCommandContribution } from './sideChatSlashCommand.js';
 import { AddSelectionToSideChatAction, AskSelectionInSideChatAction } from './responseSelectionSideChatController.js';
 import './contextContrib/chatContext.contribution.js';
-import { ChatSideChatProvider } from './chatSideChatProvider.js';
 import { IChatSideChatService, ChatSideChatService } from '../common/chatSideChatService.js';
 import { IChatSlashCommandService, ChatSlashCommandService } from '../common/participants/chatSlashCommands.js';
 import { ChatQueuePickerRendering } from './widget/input/chatQueuePickerActionItem.js';
@@ -239,7 +238,6 @@ registerSingleton(IChatSideChatService, ChatSideChatService, InstantiationType.D
 registerSingleton(IChatSlashCommandService, ChatSlashCommandService, InstantiationType.Delayed);
 registerWorkbenchContribution(SideChatSlashCommandContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SideChatSlashCommandContribution));
 registerWorkbenchContribution(BtwSlashCommandContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(BtwSlashCommandContribution));
-registerWorkbenchContribution(ChatSideChatProvider.ID, WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatSideChatProvider));
 registerWorkbenchContribution('workbench.contrib.chatInputSessionLinks', WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatInputSessionLinkProvider));
 registerChatQueueActions();
 registerWorkbenchContribution(ChatQueuePickerRendering.ID, WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatQueuePickerRendering));

@@ -391,9 +391,9 @@ model selection, reasoning effort and provider presets. Code adds search and
 catalog management to the expandable model list. Each composer supplies its
 catalog, supported options and selection operations.
 
-`ISessionsService` owns one active selection, visible arrangement and Back/Forward
+`ISessionsService` owns the active pane, Code grid, compact Chat selection and Back/Forward
 history. `SessionsPart` hosts `SessionsGridContent`, which retains one `SessionView`
-per visible Session and uses the Workbench `SessionGridLayout` for split geometry.
+per visible slot or detached chat and uses the Workbench `SessionGridLayout` for split geometry.
 Each view hosts the Code or native Chat presentation through pane
 factories, retaining its model instances, composer DOM and pending submissions. Switching
 entries transfers unsent text, mode and resolved attachments into the active

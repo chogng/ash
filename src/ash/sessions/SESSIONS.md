@@ -205,11 +205,23 @@ Commands that follow the window use `gridHost`, which follows `activePane`.
 Code rendering observes `codePanes` and `codeHost`. Compact Chat observes
 `compactPane`. Each pane holds a single selection from which its session and
 chat are derived. A detached pane binds just its own chat. Each
-[session host](../workbench/services/sessions/browser/sessionGridPane.ts)
+[session host](../workbench/services/sessions/browser/sessionHost.ts)
 binds its own `session`, `chat` and `chatResource`. The compact host and the
 Code grid retain independent targets. Selecting a sibling or opening a detached
 editor leaves the provider's main chat unchanged. An unresolved pane can have
 no target. A draft has its own provisional session and chat.
+
+Host content distinguishes `empty`, `loading`, `newSession` and `chat`.
+The [window registry](../workbench/contrib/sessions/browser/sessionHostService.ts)
+tracks the grid and mounted chat surfaces. The innermost focused editor takes
+precedence. A grid command checks its target against that editor. The
+[backend host](browser/sessionHost.ts) starts the execution services separately.
+
+[Pane tabs](../workbench/services/sessions/common/sessionPane.ts) keep closed
+chats local to a pane. Reopening selects the same provider chat. Detached panes
+expose one chat. The command palette can pin a pane so ordinary opens preserve
+it and can close or reopen a chat tab. Pinning and closed tabs last for the
+mounted pane. Workspace restoration saves thread bindings and split geometry.
 
 Use `getSessionForChatResource(resource, reader?)` to resolve the exact pair.
 The resolver checks both IDs, current membership and the canonical URI. It
@@ -222,8 +234,12 @@ workspace's last-viewed state. The chat's `origin` records its relationship to
 other threads. `interactivity` accounts for archive state on either owner.
 Capabilities describe provider support. Commands also check current permissions,
 activity and workspace constraints. A hydrated chat can supply its agent,
-model and approval mode. Unsent model and permission choices belong to the
-Chat and survive a pane switch. An explicit Auto choice leaves routing to the
+model and approval mode. [Model selection](../workbench/contrib/sessions/browser/chat/sessionModelSelection.ts)
+reads the chat choice, coding history and inherited session model. The provider
+retains the full model reference so equal model IDs from different providers
+stay distinct. Durable chat panes share model, effort and approval choices.
+The picker uses `IChat.isRead` for unread grouping and history for ranking.
+A newer management status can mark a chat unread even without a new turn. An explicit Auto choice leaves routing to the
 backend. A routed Turn records execution history and cannot establish a manual
 model choice. Execution policy remains authoritative on the backend.
 
@@ -257,7 +273,7 @@ Features may extend individual changeset operation descriptors through contribut
 
 The form also supports requesting creation in the chat whose changes it was opened from, through the normal send lifecycle, without invoking programmatic PR creation. The provider validates the same prepared identity without regenerating details before the message is sent. That message contains the PR details and GitHub merge instructions; submission choices travel separately as provider-owned request metadata. A host chat contribution applies Agent Merge choices only after the creation turn is admitted and while it is still active, so monitoring cannot capture the old branch during client-side request preparation. The Changes contribution remembers form options and the last-used submission method across sessions in profile storage; remembering choices does not itself change session configuration or retain PR content.
 
-Turn-level comparisons use `IChatResponseFileChangesProvider`, queried by canonical Chat resource and request ID. The Chat adapter shares the change subscription, revisions and pending detail reads across panes. A full list removes absent captures and replays notifications that arrived during the read. Incremental updates merge by capture ID and revision. Retiring the last observer invalidates pending reads. File rows consume the matching `IChat.changesets` entry. Comparisons carry frozen before/after resources and become empty when their model generation or capture revision is retired. The widget's separate presentation callbacks open the canonical Changes editor and retain its preview and navigation behavior.
+Turn-level comparisons use `IChatResponseFileChangesProvider`, queried by canonical Chat resource and request ID. The [response provider](../workbench/contrib/sessions/browser/chat/sessionTurnChanges.ts) resolves the live pair through `getSessionForChatResource` and observes the chat’s changesets. The Chat adapter shares the change subscription, revisions and pending detail reads across panes. A full list removes absent captures and replays notifications that arrived during the read. Incremental updates merge by capture ID and revision. Retiring the last observer invalidates pending reads. File rows consume the matching `IChat.changesets` entry. Comparisons carry frozen before/after resources and become empty when their model generation or capture revision is retired. The widget's separate presentation callbacks open the canonical Changes editor and retain its preview and navigation behavior.
 
 The [Changes editor review service](../workbench/contrib/sessionChanges/browser/changesViewService.ts) stores exact-revision read markers in machine-local workspace state. Editor inputs serialize the selected changeset. The Editor Part restores comparison view state, and the shared Multi Diff widget owns the file list.
 
@@ -335,6 +351,7 @@ share the creation command. A retry checks the prepared Thread for an accepted
 Turn before sending again. If a catalog notification published the same root
 before the creation reply, preparation reuses that live pair. A missing Thread
 invalidates the prepared identity.
+`sendNewSessionRequest` sends the prepared pair through management and completes background sends without adopting the foreground composer.
 Foreground adoption precedes catalog publication so the initiating pane can
 keep its input. The provider emits `onDidReplaceSession` with the draft, the
 published Session and the exact Chat, including a side Thread when applicable.
@@ -344,11 +361,19 @@ before moving focus.
 
 ### Existing session
 
+`ISessionsService.openNewChatInSession` captures the pane, selected chat and navigation revision. A late result can only open if all three still match. Concurrent untitled creation commands for the same live session share one pending operation. Once completed, each new command allocates a durable root.
+
 `createNewChatInSession(session, title?)` calls the owning provider’s
 `createNewChat`. App Server uses `session/createThread` for an independent
 root in the same Session. The command palette exposes **New Chat in Current Session** for supported
 sessions. The existing main Chat and siblings retain their
 identities. Branching from a specific Thread still uses the fork operation.
+
+Both window entry points register [side chat submission](../workbench/contrib/sessions/browser/chat/sideChatProvider.contribution.ts).
+After branch creation, [orchestration](../workbench/contrib/sessions/browser/chat/sideChatOrchestration.ts)
+prepares the new thread, checks the source again and sends to the live pair
+before navigation. A side thread's first turn belongs to its existing session.
+Inline follow-ups use the atomic `askInline` operation.
 
 The composer, GitHub, CI, code review, Bot and comparison flows call
 `sendRequest(session, chat, options)`. Commands with stored IDs resolve the pair through
