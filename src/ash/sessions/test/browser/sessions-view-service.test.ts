@@ -1,4 +1,4 @@
-import { copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { createDraftSession, copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { SessionsWindowUsageService } from '../../services/sessions/browser/sessionsWindowUsageService.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
@@ -14,7 +14,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/comm
 import { generateUuid } from '../../../base/common/uuid.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import type { ApprovalMode, IActiveSessionThread, ISession, IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
+import type { ApprovalMode, IActiveSessionThread, ISession, ISessionComposerState, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionActionsService } from '../../../workbench/contrib/sessions/browser/sessionActionsService.js';
@@ -109,7 +109,7 @@ test('a missing compact thread recovers its input and preferences once without t
 	assert.deepEqual(recovered.model, model);
 	assert.equal(recovered.effort, 'high');
 	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${recovered.id}`)?.text, 'not sent');
-	assert.equal(selectionId(view.activeSelection), 'session:code:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:code:root');
 	assert.equal(view.recoverMissingThread('gone', 'missing'), false);
 	assert.equal(view.chatSelection.get(), recovered);
 	using restored = createView(sessions, storage);
@@ -126,19 +126,19 @@ test('the compact Sessions slot restores a legacy Ash draft and persists its pro
 	using view = createView(sessions, storage);
 	await view.initialize();
 	await view.restoreChatSelection();
-	const draft = view.getChatSelection();
+	const draft = view.compactPane.selection.get();
 	assert.ok(draft?.kind === 'untitled');
 	assert.equal(draft.session.untitledSessionId, 'old-draft');
 	assert.deepEqual(draft.session.model, model);
 	assert.equal(draft.session.mode, 'chat');
-	assert.equal(selectionId(view.activeSelection), 'session:code:code-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:code:code-root');
 
 	sessions.promoteUntitledSession('old-draft', { session: compact, threadId: 'root' });
-	assert.equal(selectionId(view.getChatSelection()), 'session:compact:root');
-	assert.equal(selectionId(view.activeSelection), 'session:code:code-root');
+	assert.equal(selectionId(view.compactPane.selection.get()), 'session:compact:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:code:code-root');
 	using restored = createView(sessions, storage);
 	await restored.restoreChatSelection();
-	assert.equal(selectionId(restored.getChatSelection()), 'session:compact:root');
+	assert.equal(selectionId(restored.compactPane.selection.get()), 'session:compact:root');
 	assert.deepEqual(restored.chatSelection.get()?.model, model);
 });
 
@@ -149,13 +149,13 @@ test('Explicit Code opens reveal the selected conversation only when the target 
 	const reveals: string[] = [];
 	using command = CommandsRegistry.register('sessions.open.code', (_accessor, reason) => {
 		assert.equal(reason, 'conversation');
-		reveals.push(selectionId(view.activeSelection));
+		reveals.push(selectionId(view.codeHost.selection.get()));
 	});
 	await view.initialize();
 	const draft = view.openNewSession('Parked draft');
 	await view.openSession('first', 'root');
 	await view.openSession('missing', 'root', { reveal: 'code' });
-	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 	assert.deepEqual(reveals, []);
 
 	await view.openSession('second', 'other', { reveal: 'code' });
@@ -182,14 +182,14 @@ test('A restored Custom View survives delayed catalog initialization and automat
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	await ready.complete();
 	await initializing;
-	const selected = view.activeSelection!;
+	const selected = view.codeHost.selection.get()!;
 	view.openNewSession('Recovered draft', { sideBySide: true, source: 'restore' });
 	view.activateSelection(selected, { source: 'restore' });
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
-	assert.equal(selectionId(view.activeSelection), 'session:saved:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:saved:root');
 	await view.openPreviousSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(view.activeSelection), 'session:saved:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:saved:root');
 	assert.equal(view.canNavigateBack, false, 'Recovered drafts must not become navigation visits');
 	await view.openNextSession();
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
@@ -207,10 +207,10 @@ test('The automatic startup draft remains behind the restored Custom View', asyn
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	await view.openPreviousSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(view.activeSelection), `untitled:${draft.untitledSessionId}`);
+	assert.equal(selectionId(view.codeHost.selection.get()), `untitled:${draft.untitledSessionId}`);
 	await view.openNextSession();
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
-	view.activateSelection(view.activeSelection!);
+	view.activateSelection(view.codeHost.selection.get()!);
 	assert.equal(custom.activeCustomView.get(), undefined);
 });
 
@@ -224,7 +224,7 @@ test('Explicit Session opens dismiss Custom Views atomically and Back/Forward re
 	custom.showCustomView('automations');
 	const observed: string[] = [];
 	using observer = autorun(reader => {
-		const selected = view.getSelection(reader).activeSelection;
+		const selected = view.codeHost.selection.read(reader);
 		observed.push(custom.activeCustomView.read(reader)?.id ?? selectionId(selected)!);
 	});
 	view.openSession('second', 'second-thread');
@@ -233,12 +233,12 @@ test('Explicit Session opens dismiss Custom Views atomically and Back/Forward re
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	await view.openPreviousSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(view.activeSelection), 'session:first:first-thread');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:first-thread');
 	await view.openNextSession();
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	await view.openNextSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(view.activeSelection), 'session:second:second-thread');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:second:second-thread');
 	assert.equal(view.canNavigateForward, false);
 });
 
@@ -256,9 +256,9 @@ test('Opening the covered Session again and creating a draft each close the Cust
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	const draft = view.openNewSession('New draft');
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(view.activeSelection), `untitled:${draft.untitledSessionId}`);
+	assert.equal(selectionId(view.codeHost.selection.get()), `untitled:${draft.untitledSessionId}`);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:first:first-thread');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:first-thread');
 	await view.openPreviousSession();
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 });
@@ -289,14 +289,14 @@ test('Custom View navigation supersedes a pending Thread open and survives autom
 	await pending;
 	assert.deepEqual(outcomes, ['superseded']);
 	assert.equal(sessions.active?.threadId, 'first-thread');
-	assert.equal(selectionId(view.activeSelection), 'session:first:first-thread');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:first-thread');
 	sessions.removeSession('first');
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	view.openSession('second', 'second-thread');
 	custom.showCustomView('automations');
-	view.closeVisibleSelection(view.activeSelection!);
+	view.closeVisibleSelection(view.codeHost.selection.get()!);
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
-	assert.equal(view.activeSelection?.kind, 'untitled');
+	assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
 });
 
 test('History skips a Custom View whose contribution was removed', async () => {
@@ -311,7 +311,7 @@ test('History skips a Custom View whose contribution was removed', async () => {
 	registration.dispose();
 	await view.openPreviousSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(view.activeSelection), 'session:first:first-thread');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:first-thread');
 	assert.equal(view.canNavigateBack, false);
 });
 
@@ -329,7 +329,7 @@ test('History distinguishes stateful pages and skips a removed state within the 
 	assert.equal(custom.activeCustomViewOpen.get()?.state, 'pin-one');
 	await view.openNextSession();
 	assert.equal(custom.activeCustomViewOpen.get()?.state, 'pin-two');
-	assert.equal(selectionId(view.activeSelection), 'session:first:first-thread');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:first-thread');
 	states.delete('pin-one');
 	await view.openPreviousSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
@@ -341,7 +341,7 @@ test('welcome completion persists for a durable catalog and stays incomplete for
 	using drafts = new FakeSessionService([]);
 	using draftView = createView(drafts, storage);
 	await draftView.initialize();
-	drafts.createUntitledSession('Draft');
+	drafts.createNewSession('Draft');
 	assert.equal(storage.getBoolean(WELCOME_COMPLETE_KEY, StorageScope.PROFILE, false), false);
 	using catalog = new FakeSessionService([session('one', 'thread')]);
 	using catalogView = createView(catalog, storage);
@@ -358,10 +358,10 @@ test('Sessions view service replaces visible sessions on open and Back/Forward n
 	using view = createView(sessions, storage);
 
 	await view.initialize();
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-1:thread-1']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-1:thread-1']);
 
 	view.openSession('session-2', 'thread-2');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-2:thread-2']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-2:thread-2']);
 	assert.equal(view.canNavigateBack, true);
 	assert.equal(view.canNavigateForward, false);
 
@@ -370,15 +370,15 @@ test('Sessions view service replaces visible sessions on open and Back/Forward n
 		projectedNavigation = [view.canNavigateBack, view.canNavigateForward];
 	});
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:session-1:thread-1');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-1:thread-1']);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-1:thread-1');
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-1:thread-1']);
 	assert.equal(view.canNavigateForward, true);
 	assert.deepEqual(projectedNavigation, [false, true]);
 
 	await view.openNextSession();
-	assert.equal(selectionId(view.activeSelection), 'session:session-2:thread-2');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-2:thread-2');
 
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-2:thread-2']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-2:thread-2']);
 });
 
 test('Code retains and reopens directoryless conversations through session navigation', async () => {
@@ -390,22 +390,22 @@ test('Code retains and reopens directoryless conversations through session navig
 	await view.initialize();
 	await view.openThread('bound', 'bound-root', { sideBySide: true });
 	view.openSession('legacy', 'legacy-root');
-	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:legacy:legacy-root');
 
 	view.setAgentWindowMode('code');
-	assert.ok(view.visibleSelections.some(selection => selectionId(selection) === 'session:legacy:legacy-root'));
-	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
+	assert.ok(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).some(selection => selectionId(selection) === 'session:legacy:legacy-root'));
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:legacy:legacy-root');
 	view.openSession('bound', 'bound-root');
-	assert.equal(selectionId(view.activeSelection), 'session:bound:bound-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:bound:bound-root');
 	await view.openThread('legacy', 'legacy-root');
-	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:legacy:legacy-root');
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:bound:bound-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:bound:bound-root');
 	await view.openNextSession();
-	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:legacy:legacy-root');
 
 	view.setAgentWindowMode('chat');
-	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:legacy:legacy-root');
 });
 
 test('a side Thread retains its source slot and restores both slots from workspace state', async () => {
@@ -427,18 +427,18 @@ test('a side Thread retains its source slot and restores both slots from workspa
 	assert.equal(sourcePane.chat.get()?.threadId, 'source');
 	assert.equal(sidePane.chat.get()?.threadId, 'side');
 	assert.equal(view.panes.get()[0], sourcePane);
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session:source', 'session:session:side']);
-	assert.equal(selectionId(view.activeSelection), 'session:session:side');
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session:source', 'session:session:side']);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session:side');
 
 	view.openSession('session', 'source');
 	await view.openThread('session', 'side');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session:source', 'session:session:side']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session:source', 'session:session:side']);
 	using restored = createView(sessions, storage);
 	await restored.initialize();
-	assert.deepEqual(restored.visibleSelections.map(selectionId), ['session:session:source', 'session:session:side']);
-	assert.equal(selectionId(restored.activeSelection), 'session:session:side');
-	restored.closeVisibleSelection(restored.activeSelection!);
-	assert.deepEqual(restored.visibleSelections.map(selectionId), ['session:session:source']);
+	assert.deepEqual(restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session:source', 'session:session:side']);
+	assert.equal(selectionId(restored.codeHost.selection.get()), 'session:session:side');
+	restored.closeVisibleSelection(restored.codeHost.selection.get()!);
+	assert.deepEqual(restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session:source']);
 });
 
 test('deletion retires every slot and visit for a session and activates the nearest surviving left pane', async () => {
@@ -455,20 +455,20 @@ test('deletion retires every slot and visit for a session and activates the near
 	await view.openThread('target', 'side');
 	assert.ok(view.getLastViewedAt({ sessionId: 'target', threadId: 'side' }));
 	await sessions.deleteSession('target');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', 'session:left:root', 'session:right:root']);
-	assert.equal(selectionId(view.activeSelection), 'session:left:root');
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:first:root', 'session:left:root', 'session:right:root']);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:left:root');
 	assert.equal(sessions.active?.session.sessionId, 'left');
 	assert.equal(view.getLastViewedAt({ sessionId: 'target', threadId: 'main' }), undefined);
 	assert.equal(view.getLastViewedAt({ sessionId: 'target', threadId: 'side' }), undefined);
 	assert.ok(view.getLastViewedAt({ sessionId: 'right', threadId: 'root' }));
 	assert.ok(!view.recentSessions.some(entry => entry.sessionId === 'target'));
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:right:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:right:root');
 	await view.openNextSession();
-	assert.equal(selectionId(view.activeSelection), 'session:left:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:left:root');
 	using restored = createView(sessions, storage);
 	await restored.initialize();
-	assert.equal(selectionId(restored.activeSelection), 'session:left:root');
+	assert.equal(selectionId(restored.codeHost.selection.get()), 'session:left:root');
 	assert.ok(!restored.recentSessions.some(entry => entry.sessionId === 'target'));
 });
 
@@ -481,11 +481,11 @@ test('deleting the last visible session opens a draft without uncovering a custo
 	await view.initialize();
 	custom.showCustomView('automations');
 	await sessions.deleteSession('first');
-	assert.equal(view.activeSelection?.kind, 'untitled');
-	assert.equal(view.visibleSelections.length, 1);
+	assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
+	assert.equal(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).length, 1);
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	await view.reopenLastClosedItem();
-	assert.equal(view.activeSelection?.kind, 'untitled');
+	assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
 });
 
 test('active chat follows the visible mode and retains the session when switching threads', async () => {
@@ -522,7 +522,7 @@ test('confirmed compact deletion recovers the draft without a mounted chat or ch
 	assert.ok(draft?.kind === 'draft');
 	assert.equal(draft.recoveredFromThreadId, 'message');
 	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${draft.id}`)?.text, 'unsent');
-	assert.equal(selectionId(view.activeSelection), 'session:code:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:code:root');
 	assert.equal(sessions.active?.session.sessionId, 'code');
 	assert.ok(!storage.get('sessions.chat.ashSelection', StorageScope.WORKSPACE)?.includes('message'));
 });
@@ -537,13 +537,13 @@ test('a late catalog miss cannot supersede another Chat selection', async () => 
 	using view = createView(sessions, storage);
 	await view.initialize();
 	view.selectChatThread('old', 'first');
-	using mounted = autorun(reader => { view.getChatSelection(reader); });
+	using mounted = autorun(reader => { view.compactPane.selection.read(reader); });
 	sessions.removeSession('old');
 	await lookup.p;
 	view.selectChatThread('new', 'second');
 	await gate.complete();
 	await Promise.resolve();
-	assert.equal(selectionId(view.getChatSelection()), 'session:new:second');
+	assert.equal(selectionId(view.compactPane.selection.get()), 'session:new:second');
 	assert.equal(sessions.untitledSessions.length, 0);
 });
 
@@ -571,12 +571,12 @@ test('a thread read miss removes just that thread and preserves its sibling and 
 	await view.openThread('shared', 'side', { sideBySide: true });
 	assert.equal(view.recoverMissingThread('shared', 'side'), true);
 	assert.equal(view.recoverMissingThread('shared', 'side'), false);
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:shared:main']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:shared:main']);
 	assert.equal(sessions.active?.threadId, 'main');
 	assert.deepEqual(view.recentSessions.map(entry => entry.threadId), ['main']);
 	assert.equal(view.canNavigateBack, false);
 	await view.reopenLastClosedItem();
-	assert.equal(selectionId(view.activeSelection), 'session:shared:main');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:shared:main');
 });
 
 test('Sessions view navigation skips references that are no longer available', async () => {
@@ -590,7 +590,7 @@ test('Sessions view navigation skips references that are no longer available', a
 
 	assert.equal(view.canNavigateBack, false);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:session-2:thread-2');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-2:thread-2');
 });
 
 test('Back skips a Session removed while its history entry is opening', async () => {
@@ -598,7 +598,7 @@ test('Back skips a Session removed while its history entry is opening', async ()
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
-	const first = view.activeSelection!;
+	const first = view.codeHost.selection.get()!;
 	const reveal = new DeferredPromise<void>();
 	let reveals = 0;
 	view.recordEntryNavigation('conversation', async () => {
@@ -615,11 +615,11 @@ test('Back skips a Session removed while its history entry is opening', async ()
 	await reveal.complete();
 	await back;
 
-	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 	assert.equal(view.canNavigateBack, false);
 	assert.equal(view.canNavigateForward, true);
 	await view.openNextSession();
-	assert.equal(selectionId(view.activeSelection), 'session:last:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:last:root');
 });
 
 test('Sessions view records window-local untitled sessions without creating durable state', async () => {
@@ -630,7 +630,7 @@ test('Sessions view records window-local untitled sessions without creating dura
 
 	const draft = view.openNewSession('Draft task');
 
-	assert.equal(selectionId(view.activeSelection), `untitled:${draft.untitledSessionId}`);
+	assert.equal(selectionId(view.codeHost.selection.get()), `untitled:${draft.untitledSessionId}`);
 	assert.equal(sessions.startNewSessionCalls, 0);
 });
 
@@ -643,16 +643,16 @@ test('new Sessions replace the active slot and preserve siblings across navigati
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
-	view.activateSelection(view.visibleSelections[1]!);
-	assert.equal(view.visibleSelections.length, 2);
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[1]!);
+	assert.equal(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).length, 2);
 
 	const first = view.openNewSession('First draft');
 	const second = view.openNewSession('Second draft');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-1:thread-1', `untitled:${second.untitledSessionId}`]);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-1:thread-1', `untitled:${second.untitledSessionId}`]);
 	await view.openPreviousSession();
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-1:thread-1', `untitled:${first.untitledSessionId}`]);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-1:thread-1', `untitled:${first.untitledSessionId}`]);
 	await view.openNextSession();
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-1:thread-1', `untitled:${second.untitledSessionId}`]);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-1:thread-1', `untitled:${second.untitledSessionId}`]);
 });
 
 for (const target of ['active', 'inactive', 'untitled'] as const) {
@@ -669,7 +669,7 @@ for (const target of ['active', 'inactive', 'untitled'] as const) {
 		}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		using view = createView(sessions, storage);
 		await view.initialize();
-		assert.equal(view.visibleSelections.length, 3);
+		assert.equal(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).length, 3);
 
 		if (target === 'untitled') {
 			view.openUntitledSession('saved-draft');
@@ -683,7 +683,7 @@ for (const target of ['active', 'inactive', 'untitled'] as const) {
 			inactive: 'session:session-2:thread-2',
 			untitled: 'untitled:saved-draft',
 		}[target];
-		assert.deepEqual({ visible: view.visibleSelections.map(selectionId), active: selectionId(view.activeSelection) }, {
+		assert.deepEqual({ visible: view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(view.codeHost.selection.get()) }, {
 			visible: ['session:session-1:thread-1', 'session:session-2:thread-2', 'untitled:saved-draft'], active: expected,
 		});
 	});
@@ -698,14 +698,14 @@ test('pane focus and closing a pane preserve the remaining split while history n
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
-	view.activateSelection(view.visibleSelections[1]!);
-	assert.equal(view.visibleSelections.length, 3);
-	view.closeVisibleSelection(view.activeSelection!);
-	assert.deepEqual({ visible: view.visibleSelections.map(selectionId), active: selectionId(view.activeSelection) }, {
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[1]!);
+	assert.equal(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).length, 3);
+	view.closeVisibleSelection(view.codeHost.selection.get()!);
+	assert.deepEqual({ visible: view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(view.codeHost.selection.get()) }, {
 		visible: ['session:session-1:thread-1', 'session:session-3:thread-3'], active: 'session:session-3:thread-3',
 	});
 	await view.openPreviousSession();
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session-1:thread-1', 'session:session-2:thread-2']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session-1:thread-1', 'session:session-2:thread-2']);
 });
 
 test('Recent visits persist as deduplicated conversation identities without changing Back and Forward', async () => {
@@ -718,12 +718,12 @@ test('Recent visits persist as deduplicated conversation identities without chan
 		view.openSession('third', 'root');
 		view.openSession('second', 'root');
 		await view.openPreviousSession();
-		assert.equal(selectionId(view.activeSelection), 'session:third:root');
+		assert.equal(selectionId(view.codeHost.selection.get()), 'session:third:root');
 		await view.openPreviousSession();
-		assert.equal(selectionId(view.activeSelection), 'session:first:root');
+		assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 		view.openSession('first', 'root');
 		await view.openPreviousSession();
-		assert.equal(selectionId(view.activeSelection), 'session:second:root');
+		assert.equal(selectionId(view.codeHost.selection.get()), 'session:second:root');
 		assert.ok(view.getLastViewedAt({ sessionId: 'first', threadId: 'root' }));
 		assert.deepEqual(view.recentSessions, [
 			{ sessionId: 'first', threadId: 'root' },
@@ -773,13 +773,13 @@ test('Restoring a Session window keeps the Forward destination from the saved re
 		view.openSession('first', 'root');
 		view.openSession('second', 'root');
 		await view.openPreviousSession();
-		assert.equal(selectionId(view.activeSelection), 'session:first:root');
+		assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 	}
 	using restored = createView(sessions, storage);
 	await restored.initialize();
 	assert.equal(restored.canNavigateForward, true);
 	await restored.openNextSession();
-	assert.equal(selectionId(restored.activeSelection), 'session:second:root');
+	assert.equal(selectionId(restored.codeHost.selection.get()), 'session:second:root');
 });
 
 test('Back and Forward can revisit a custom page after restoring the window', async () => {
@@ -799,7 +799,7 @@ test('Back and Forward can revisit a custom page after restoring the window', as
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	await restored.openNextSession();
 	assert.equal(custom.activeCustomView.get(), undefined);
-	assert.equal(selectionId(restored.activeSelection), 'session:first:root');
+	assert.equal(selectionId(restored.codeHost.selection.get()), 'session:first:root');
 });
 
 test('Reopen Closed Chat or Session restores the closed pane in place and consumes the entry', async () => {
@@ -816,17 +816,17 @@ test('Reopen Closed Chat or Session restores the closed pane in place and consum
 	await view.initialize();
 	await view.openThread('middle', 'root', { sideBySide: true });
 	await view.openThread('last', 'root', { sideBySide: true });
-	view.activateSelection(view.visibleSelections[1]!);
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[1]!);
 
 	await commands.executeCommand('sessionsViewPane.closeSession');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', 'session:last:root']);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:first:root', 'session:last:root']);
 	await commands.executeCommand('sessions.reopenLastClosedItem');
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', 'session:middle:root', 'session:last:root']);
-	assert.equal(selectionId(view.activeSelection), 'session:middle:root');
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:first:root', 'session:middle:root', 'session:last:root']);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:middle:root');
 
-	view.activateSelection(view.visibleSelections[0]!);
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[0]!);
 	await commands.executeCommand('sessions.reopenLastClosedItem');
-	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 });
 
 test('Reopening a displaced Session restores its pane without replacing the focused sibling', async () => {
@@ -836,14 +836,14 @@ test('Reopening a displaced Session restores its pane without replacing the focu
 	await view.initialize();
 	await view.openThread('second', 'root', { sideBySide: true });
 	view.openNewSession('Replacement draft');
-	view.activateSelection(view.visibleSelections[0]!);
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[0]!);
 
 	await view.reopenLastClosedItem();
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', 'session:second:root']);
-	assert.equal(selectionId(view.activeSelection), 'session:second:root');
-	view.activateSelection(view.visibleSelections[0]!);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:first:root', 'session:second:root']);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:second:root');
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[0]!);
 	await view.reopenLastClosedItem();
-	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 });
 
 test('The Sessions reopen shortcut yields to editor tools and other windows', () => {
@@ -868,7 +868,7 @@ test('Reopening a closed pane leaves later navigation in control and can be retr
 	using view = createView(sessions, storage);
 	await view.initialize();
 	await view.openThread('closed', 'root', { sideBySide: true });
-	view.closeVisibleSelection(view.activeSelection!);
+	view.closeVisibleSelection(view.codeHost.selection.get()!);
 
 	const preparing = new DeferredPromise<void>();
 	sessions.prepareThread = () => preparing.p;
@@ -876,11 +876,11 @@ test('Reopening a closed pane leaves later navigation in control and can be retr
 	const draft = view.openNewSession('New task', { sideBySide: true });
 	await preparing.complete();
 	await reopening;
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', `untitled:${draft.untitledSessionId}`]);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:first:root', `untitled:${draft.untitledSessionId}`]);
 
 	await view.reopenLastClosedItem();
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', 'session:closed:root', `untitled:${draft.untitledSessionId}`]);
-	assert.equal(selectionId(view.activeSelection), 'session:closed:root');
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:first:root', 'session:closed:root', `untitled:${draft.untitledSessionId}`]);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:closed:root');
 });
 
 test('Sessions view replaces a visible draft when it materializes', async () => {
@@ -893,8 +893,8 @@ test('Sessions view replaces a visible draft when it materializes', async () => 
 	const active = await sessions.materializeUntitledSession(draft.untitledSessionId);
 	sessions.promoteUntitledSession(draft.untitledSessionId, active);
 
-	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:materialized-1:materialized-thread-1']);
-	assert.equal(selectionId(view.activeSelection), 'session:materialized-1:materialized-thread-1');
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:materialized-1:materialized-thread-1']);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:materialized-1:materialized-thread-1');
 });
 
 test('closing the last draft does not reopen a previously closed durable Session', async () => {
@@ -907,11 +907,11 @@ test('closing the last draft does not reopen a previously closed durable Session
 	writeNewChatDraftState(storage, { text: 'Unsent draft', contexts: [] }, draftKey);
 	writeNewChatDraftState(storage, { text: 'Durable conversation draft', contexts: [] }, 'thread-1');
 
-	view.closeVisibleSelection(view.visibleSelections.find(selection => selection.kind === 'untitled' && selection.session.untitledSessionId === draft.untitledSessionId)!);
+	view.closeVisibleSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).find(selection => selection.kind === 'untitled' && selection.session.untitledSessionId === draft.untitledSessionId)!);
 
-	assert.equal(view.visibleSelections.length, 1);
-	assert.equal(view.visibleSelections[0]?.kind, 'untitled');
-	assert.notEqual(selectionId(view.visibleSelections[0]), draftKey);
+	assert.equal(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).length, 1);
+	assert.equal(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[0]?.kind, 'untitled');
+	assert.notEqual(selectionId(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[0]), draftKey);
 	assert.equal(readNewChatDraftState(storage, draftKey), undefined);
 	assert.equal(readNewChatDraftState(storage, 'thread-1')?.text, 'Durable conversation draft');
 });
@@ -931,7 +931,7 @@ test('Chat and Code keep only the current empty composers and skip abandoned one
 	assert.deepEqual(sessions.untitledSessions.map(draft => draft.untitledSessionId), [code.untitledSessionId, chat.id]);
 	assert.deepEqual(view.savedDrafts.get(), []);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 	assert.equal(view.canNavigateForward, false);
 	assert.deepEqual(loadSessionGridState(storage)?.drafts.map(draft => draft.untitledSessionId), [chat.id]);
 	assert.equal(sessions.startNewSessionCalls, 0);
@@ -1029,7 +1029,7 @@ test('restore drops abandoned blanks but keeps editor owners, unreadable input a
 	await view.initialize();
 	assert.deepEqual(loadSessionGridState(storage)?.drafts.map(draft => draft.untitledSessionId).sort(), ['editor', 'unreadable', 'visible']);
 	assert.deepEqual(view.savedDrafts.get().map(draft => draft.untitledSessionId), ['unreadable']);
-	assert.equal(selectionId(view.activeSelection), 'untitled:visible');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'untitled:visible');
 });
 
 test('Code releases empty placeholders and keeps occupied drafts when their editor groups close', async () => {
@@ -1039,14 +1039,14 @@ test('Code releases empty placeholders and keeps occupied drafts when their edit
 	await view.initialize();
 	view.setAgentWindowMode('code');
 	const openPlaceholder = (): string => {
-		view.closeVisibleSelection(view.activeSelection!);
-		const selection = view.activeSelection;
+		view.closeVisibleSelection(view.codeHost.selection.get()!);
+		const selection = view.codeHost.selection.get();
 		assert.ok(selection?.kind === 'untitled');
 		return selection.session.untitledSessionId;
 	};
 	const unused = openPlaceholder();
 	view.discardUnusedDraft(unused);
-	assert.equal(view.activeSelection?.kind, 'untitled');
+	assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
 	await view.openSession('session-1', 'thread-1');
 	assert.equal(sessions.untitledSessions.length, 0);
 
@@ -1056,7 +1056,7 @@ test('Code releases empty placeholders and keeps occupied drafts when their edit
 	view.discardUnusedDraft(edited);
 	assert.deepEqual(sessions.untitledSessions.map(draft => draft.untitledSessionId), [edited]);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), `untitled:${edited}`);
+	assert.equal(selectionId(view.codeHost.selection.get()), `untitled:${edited}`);
 });
 
 test('an explicit draft chosen during catalog loading remains active', async () => {
@@ -1070,7 +1070,7 @@ test('an explicit draft chosen during catalog loading remains active', async () 
 	const chosen = view.openNewSession('Chosen draft');
 	await pending.complete();
 	await initializing;
-	assert.deepEqual(view.visibleSelections.map(selectionId), [`untitled:${chosen.untitledSessionId}`]);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), [`untitled:${chosen.untitledSessionId}`]);
 });
 
 test('the session owner keeps one active selection and one navigation history', async () => {
@@ -1081,13 +1081,13 @@ test('the session owner keeps one active selection and one navigation history', 
 	const draft = view.openNewSession('Draft');
 	view.openSession('session-2', 'thread-2');
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.getSelection().activeSelection), `untitled:${draft.untitledSessionId}`);
+	assert.equal(selectionId(view.codeHost.selection.get()), `untitled:${draft.untitledSessionId}`);
 	assert.equal(view.canNavigateForward, true);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:session-1:thread-1');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-1:thread-1');
 	await view.openNextSession();
 	await view.openNextSession();
-	assert.equal(selectionId(view.activeSelection), 'session:session-2:thread-2');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-2:thread-2');
 });
 
 test('background first send materializes its history entry without replacing a later selection', async () => {
@@ -1099,9 +1099,9 @@ test('background first send materializes its history entry without replacing a l
 	const later = view.openNewSession('Later draft');
 	const active = await sessions.materializeUntitledSession(pending.untitledSessionId);
 	sessions.promoteUntitledSession(pending.untitledSessionId, active);
-	assert.deepEqual(view.visibleSelections.map(selectionId), [`untitled:${later.untitledSessionId}`]);
+	assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), [`untitled:${later.untitledSessionId}`]);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), 'session:materialized-1:materialized-thread-1');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:materialized-1:materialized-thread-1');
 });
 
 test('a delayed conversation open does not steal focus from a newer choice', async () => {
@@ -1119,7 +1119,7 @@ test('a delayed conversation open does not steal focus from a newer choice', asy
 	await pending.complete();
 	await opening;
 	assert.equal(sessions.active?.threadId, 'thread-1');
-	assert.equal(selectionId(view.activeSelection), 'session:session-1:thread-1');
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-1:thread-1');
 });
 
 test('catalog notifications do not replace the foreground draft', async () => {
@@ -1127,10 +1127,10 @@ test('catalog notifications do not replace the foreground draft', async () => {
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
-	view.closeVisibleSelection(view.activeSelection!);
-	const draft = selectionId(view.activeSelection);
+	view.closeVisibleSelection(view.codeHost.selection.get()!);
+	const draft = selectionId(view.codeHost.selection.get());
 	sessions.selectThread('session-2', 'thread-2');
-	assert.equal(selectionId(view.activeSelection), draft);
+	assert.equal(selectionId(view.codeHost.selection.get()), draft);
 });
 
 test('Sessions reads the current creationKind field', () => {
@@ -1169,14 +1169,14 @@ test('Sessions restores one order, active selection and draft identities after r
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
-	view.activateSelection(view.visibleSelections[0]!);
-	const expected = { visible: view.visibleSelections.map(selectionId), active: selectionId(view.activeSelection) };
+	view.activateSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[0]!);
+	const expected = { visible: view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(view.codeHost.selection.get()) };
 	assert.deepEqual(expected.visible, ['session:session-1:thread-1', 'untitled:saved-chat', 'session:session-2:thread-2', 'untitled:saved-code-first', 'untitled:saved-code-second']);
 	await storage.flush();
 	using nextCatalog = new FakeSessionService([session('session-2', 'thread-2'), session('session-1', 'thread-1')]);
 	using restored = createView(nextCatalog, storage);
 	await restored.initialize();
-	assert.deepEqual({ visible: restored.visibleSelections.map(selectionId), active: selectionId(restored.activeSelection) }, expected);
+	assert.deepEqual({ visible: restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(restored.codeHost.selection.get()) }, expected);
 	assert.equal(JSON.parse(storage.get('sessions.viewState', StorageScope.WORKSPACE)!).version, 2);
 	assert.deepEqual(nextCatalog.untitledSessions.map(draft => draft.title).sort(), ['Chat draft', 'New code session', 'Second Code draft']);
 	assert.deepEqual(nextCatalog.untitledSessions.find(draft => draft.untitledSessionId === firstCode.session.untitledSessionId), firstCode.session);
@@ -1197,7 +1197,7 @@ test('Sessions restoration prunes unavailable conversations and persists materia
 	using nextCatalog = new FakeSessionService([session('session-1', 'thread-1'), materialized.session]);
 	using restored = createView(nextCatalog, storage);
 	await restored.initialize();
-	assert.deepEqual({ visible: restored.visibleSelections.map(selectionId), active: selectionId(restored.activeSelection), drafts: nextCatalog.untitledSessions }, {
+	assert.deepEqual({ visible: restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(restored.codeHost.selection.get()), drafts: nextCatalog.untitledSessions }, {
 		visible: ['session:session-1:thread-1', 'session:materialized-1:materialized-thread-1'], active: 'session:materialized-1:materialized-thread-1', drafts: [],
 	});
 });
@@ -1222,7 +1222,7 @@ test('a choice during catalog loading supersedes the saved foreground selection'
 	assert.equal(storage.get('sessions.viewState', StorageScope.WORKSPACE), savedRaw);
 	await pending.complete();
 	await initializing;
-	assert.deepEqual({ visible: restored.visibleSelections.map(selectionId), active: selectionId(restored.activeSelection) }, {
+	assert.deepEqual({ visible: restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(restored.codeHost.selection.get()) }, {
 		visible: [`untitled:${choice.untitledSessionId}`], active: `untitled:${choice.untitledSessionId}`,
 	});
 });
@@ -1259,12 +1259,12 @@ test('an unavailable catalog restores local drafts and preserves unresolved conv
 	}([]);
 	using restored = createView(disconnected, storage);
 	await restored.initialize();
-	assert.deepEqual(restored.visibleSelections.map(selectionId), [`untitled:${draft.untitledSessionId}`]);
+	assert.deepEqual(restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), [`untitled:${draft.untitledSessionId}`]);
 	await storage.flush();
 	const saved = JSON.parse(storage.get('sessions.viewState', StorageScope.WORKSPACE)!);
-	assert.deepEqual(saved.visible.map((reference: { kind: string; sessionId?: string; session?: IUntitledChatSession; }) => reference.kind === 'session' ? reference.sessionId : reference.session!.untitledSessionId), ['session-1', draft.untitledSessionId]);
-	assert.doesNotThrow(() => restored.closeVisibleSelection(restored.activeSelection!));
-	assert.equal(restored.activeSelection?.kind, 'untitled');
+	assert.deepEqual(saved.visible.map((reference: { kind: string; sessionId?: string; session?: ISessionComposerState; }) => reference.kind === 'session' ? reference.sessionId : reference.session!.untitledSessionId), ['session-1', draft.untitledSessionId]);
+	assert.doesNotThrow(() => restored.closeVisibleSelection(restored.codeHost.selection.get()!));
+	assert.equal(restored.codeHost.selection.get()?.kind, 'untitled');
 });
 
 class FakeSessionService implements ISessionsManagementService {
@@ -1281,19 +1281,21 @@ class FakeSessionService implements ISessionsManagementService {
 	readonly onDidChangeSessions = Event.None;
 	getDraftSession() { return undefined; }
 	getSessionForChatResource() { return undefined; }
-	createNewSession(): never { throw new Error('Unexpected draft'); }
-	createNewChat(): never { throw new Error('Unexpected chat'); }
+
+	createNewChatInSession(): never { throw new Error('Unexpected chat'); }
 	sendRequest(): never { throw new Error('Unexpected request'); }
 	readonly onDidReplaceSession = Event.None;
 	readonly onDidDeleteSession = this.deleted.event;
 	private _sessions: readonly ISession[];
 	private _active: IActiveSessionThread | undefined;
-	private _untitledSessions: readonly IUntitledChatSession[] = [];
+	private _untitledSessions: readonly ISessionComposerState[] = [];
 	private activeUntitledSessionId: string | undefined;
 	private nextMaterializedId = 1;
 
 	readonly onDidChange = this._onDidChange.event;
-	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
+	private readonly targets = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
+	getSessionReplacement(id: string) { return this.targets.get().get(id); }
+	getReplacedDraft() { return undefined; }
 	readonly state: SessionsManagementState = 'ready';
 	readonly error = undefined;
 	startNewSessionCalls = 0;
@@ -1307,8 +1309,8 @@ class FakeSessionService implements ISessionsManagementService {
 
 	get sessions(): readonly ISession[] { return this._sessions; }
 	get active(): IActiveSessionThread | undefined { return this._active; }
-	get untitledSessions(): readonly IUntitledChatSession[] { return this._untitledSessions; }
-	get activeUntitledSession(): IUntitledChatSession | undefined { return this._untitledSessions.find(session => session.untitledSessionId === this.activeUntitledSessionId); }
+	get untitledSessions(): readonly ISessionComposerState[] { return this._untitledSessions; }
+	get activeUntitledSession(): ISessionComposerState | undefined { return this._untitledSessions.find(session => session.untitledSessionId === this.activeUntitledSessionId); }
 
 	whenDirectoriesReady(): Promise<void> { return Promise.resolve(); }
 
@@ -1329,15 +1331,15 @@ class FakeSessionService implements ISessionsManagementService {
 	}
 	async interruptThread(): Promise<void> { }
 
-	createUntitledSession(...[title, , , activate = true, forkSource, options]: Parameters<ISessionsManagementService['createUntitledSession']>): IUntitledChatSession {
-		const draft: IUntitledChatSession = {
+	createNewSession(...[title, , , activate = true, forkSource, options]: Parameters<ISessionsManagementService['createNewSession']>) {
+		const draft: ISessionComposerState = {
 			untitledSessionId: generateUuid(), title: title ?? 'New session', automaticTitle: title === undefined ? true : undefined,
 			forkSource, projectId: options?.projectId, mode: options?.mode, model: undefined, agent: undefined, workspace: { type: 'current' },
 		};
 		this._untitledSessions = [draft, ...this._untitledSessions];
 		if (activate) this.activeUntitledSessionId = draft.untitledSessionId;
 		this._onDidChange.fire();
-		return draft;
+		return createDraftSession(draft);
 	}
 
 	async resolveNewSessionTarget() { return { providerId: 'test', workspace: { type: 'current' as const } }; }
@@ -1348,7 +1350,7 @@ class FakeSessionService implements ISessionsManagementService {
 		this._onDidChange.fire();
 	}
 
-	restoreUntitledSession(session: IUntitledChatSession): void {
+	restoreUntitledSession(session: ISessionComposerState): void {
 		this._untitledSessions = [session, ...this._untitledSessions];
 		this._onDidChange.fire();
 	}
@@ -1377,7 +1379,7 @@ class FakeSessionService implements ISessionsManagementService {
 		return { session: durable, threadId: durable.chats.get()[0]!.threadId };
 	}
 	promoteUntitledSession(untitledSessionId: string, active: IActiveSessionThread): void {
-		this.materializedSessions.set(new Map([...this.materializedSessions.get(), [untitledSessionId, { sessionId: active.session.sessionId, threadId: active.threadId }]]));
+		this.targets.set(new Map([...this.targets.get(), [untitledSessionId, { sessionId: active.session.sessionId, threadId: active.threadId }]]));
 		this._untitledSessions = this._untitledSessions.filter(session => session.untitledSessionId !== untitledSessionId);
 		this._sessions = [active.session, ...this._sessions];
 		this._active = active;
@@ -1439,8 +1441,8 @@ test('closing a visible sibling supersedes a pending open of that conversation',
 	using view = createView(sessions, storage);
 	await view.initialize();
 	const opening = view.openThread('second', 'second-thread');
-	view.closeVisibleSelection(view.visibleSelections[1]!);
+	view.closeVisibleSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[1]!);
 	await pending.complete();
 	await opening;
-	assert.deepEqual({ visible: view.visibleSelections.map(selectionId), active: selectionId(view.activeSelection) }, { visible: ['session:first:first-thread'], active: 'session:first:first-thread' });
+	assert.deepEqual({ visible: view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), active: selectionId(view.codeHost.selection.get()) }, { visible: ['session:first:first-thread'], active: 'session:first:first-thread' });
 });

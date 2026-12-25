@@ -492,10 +492,10 @@ export abstract class Workbench extends Disposable {
 		await this.showConversation('code');
 		if (options.conversation) {
 			await this.sessionsView.openThread(options.conversation.sessionId, options.conversation.threadId);
-			const selected = this.sessionsView.activeSelection;
+			const selected = this.sessionsView.codeHost.selection.get();
 			if (selected?.kind !== 'session' || selected.active.session.sessionId !== options.conversation.sessionId || selected.active.threadId !== options.conversation.threadId) throw canceled();
 		} else if (options.draft) {
-			const selected = this.sessionsView.activeSelection;
+			const selected = this.sessionsView.codeHost.selection.get();
 			const workspace = this.workspaceSelection();
 			if (selected?.kind !== 'untitled' || !sameWorkspace(selected.session.workspace, workspace)) {
 				this.sessionsView.openNewSession(undefined, { workspace });
@@ -505,7 +505,7 @@ export abstract class Workbench extends Disposable {
 		if (options.conversation?.handoffId) {
 			// The receiver must be able to render a pending interaction before acknowledging.
 			if (await this.sessionsPart.content.didActiveCodeHistoryFail()) throw canceled();
-			const selected = this.sessionsView.activeSelection;
+			const selected = this.sessionsView.codeHost.selection.get();
 			if (selected?.kind !== 'session' || selected.active.session.sessionId !== options.conversation.sessionId || selected.active.threadId !== options.conversation.threadId) throw canceled();
 		}
 		if (options.draft) this.sessionsPart.content.restoreDraft(options.draft);
@@ -1370,7 +1370,7 @@ export abstract class Workbench extends Disposable {
 			await this.restoreSession(agentWindow, contributions, () => {
 				// Terminal editors can wait on PTY recovery during layout restore. Publish the
 				// selected execution directory first, including when the catalog is still hydrating.
-				const selection = view.activeSelection;
+				const selection = view.codeHost.selection.get();
 				if (selection?.kind === 'session') {
 					const { session, threadId } = selection.active;
 					if (session.getChat(threadId)?.ownWorkspace.get() === undefined) {
@@ -1422,7 +1422,7 @@ export abstract class Workbench extends Disposable {
 		if (this.isDisposed) return;
 		await view.initialize();
 		if (this.isDisposed) return;
-		if (!view.activeSelection) view.openNewSession(undefined, { source: 'restore' });
+		if (!view.codeHost.selection.get()) view.openNewSession(undefined, { source: 'restore' });
 		publishWorkspaceReady();
 		await agentWindow.restore();
 		if (this.isDisposed) return;

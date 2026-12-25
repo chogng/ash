@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { copyChat, copySession, createSession as buildSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -312,6 +313,7 @@ class AttentionFixture extends Disposable {
 		} as unknown as IGitHubService);
 		const fixture = this;
 		this.services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			get sessions() { return fixture.sessions; }, state: 'ready', onDidChange: this.changed.event,
 		} as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionsService, {

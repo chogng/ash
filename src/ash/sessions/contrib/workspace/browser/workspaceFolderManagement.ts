@@ -26,7 +26,7 @@ export class WorkspaceFolderManagementContribution extends Disposable {
 	}
 
 	private updateSelection(): void {
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		const target = selected?.kind === 'untitled' ? selected.session.workspace : undefined;
 		if (target?.type !== 'local') this.draftFolder = undefined;
 		if (selected?.kind === 'session') {

@@ -1,3 +1,5 @@
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from './testSessionPanes.js';
 import { copyChat, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -173,7 +175,7 @@ test('Chat and Code use the same project actions for an unbound local conversati
 	const calls: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
 	const menus = new MenuService(listCommands, context);
-	const sessions = { sessions: [{ sessionId: 'root' }], canChangeDirectory: () => true } as unknown as ISessionsManagementService;
+	const sessions = { ...testSessionLookup, sessions: [{ sessionId: 'root' }], canChangeDirectory: () => true } as unknown as ISessionsManagementService;
 	for (const mode of ['chat', 'code'] as const) {
 		const target = { sessionId: 'root', threadId: 'root' };
 		const organization = sessionProjectOrganization(commands, 'root', undefined, [{ id: 'shared', name: 'Shared' }]);
@@ -195,7 +197,7 @@ test('Chat and Code keep working directory actions for remote hosts', async () =
 	const calls: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
 	const menus = new MenuService(commands, context);
-	const sessions = { sessions: [createSession({ sessionId: 'root', title: 'Root', status: 'active', nextApprovalMode: 'manual', chats: [], backendSessionId: 'remote', workspace: { authorityId: 'remote', root: '/repo' } })], canChangeDirectory: () => true, canClearDirectory: () => true } as unknown as ISessionsManagementService;
+	const sessions = { ...testSessionLookup, sessions: [createSession({ sessionId: 'root', title: 'Root', status: 'active', nextApprovalMode: 'manual', chats: [], backendSessionId: 'remote', workspace: { authorityId: 'remote', root: '/repo' } })], canChangeDirectory: () => true, canClearDirectory: () => true } as unknown as ISessionsManagementService;
 	for (const mode of ['chat', 'code'] as const) {
 		const options = mode === 'chat'
 			? { target: { sessionId: 'root' }, catalog: { rootThreadId: 'root', rename: async () => { } } }
@@ -285,7 +287,7 @@ test('Code project actions use the saved workspace and yield to later navigation
 			return projectRead;
 		},
 	} as IProjectService);
-	services.registerInstance(ISessionsService, {
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
 		get navigationRevision() { return revision; },
 		openNewSession: (_title, options) => { opened.push(options); },
 	} as ISessionsService);
@@ -324,6 +326,7 @@ test('Code folder migration waits for the primary catalog and retries when it re
 	let primaryReady = false;
 	let more = true;
 	const management = {
+		...testSessionLookup,
 		hasMoreSessions: () => more,
 		loadMoreSessions: async (archived: boolean) => {
 			assert.equal(archived, false);
@@ -360,7 +363,7 @@ test('Code folder migration waits for the primary catalog and retries when it re
 			return project = { ...value, revision: value.revision + 1, sessionIds: [...value.sessionIds, id], sessionCount: value.sessionCount + 1 };
 		},
 	} as unknown as IProjectService;
-	const view = { onDidChange: Event.None, activeSelection: undefined } as unknown as ISessionsService;
+	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined) }) } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
 		listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage),
@@ -415,8 +418,8 @@ test('Sidebar project load failures offer retry only in notifications', async ()
 			return project;
 		},
 	} as unknown as IProjectService;
-	const management = { pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'loading', onDidChange: Event.None } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None, activeSelection: undefined } as unknown as ISessionsService;
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'loading', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined) }) } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
 		listCommands, listContextMenus, listCustomViews, listMenus, notifications, new SessionsListModelService(storage),
@@ -458,8 +461,8 @@ test('Code sidebar groups and counts project conversations without reading proje
 	using sessionsChanged = new Emitter<void>();
 	let currentSession = session;
 	const pendingArchives = observableValue<ReadonlySet<string>>('pending archives', new Set());
-	const management = { pendingArchives, get sessions() { return [currentSession]; }, untitledSessions: [], state: 'ready', onDidChange: sessionsChanged.event } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None, activeSelection: undefined } as unknown as ISessionsService;
+	const management = { ...testSessionLookup, pendingArchives, get sessions() { return [currentSession]; }, untitledSessions: [], state: 'ready', onDidChange: sessionsChanged.event } as unknown as ISessionsManagementService;
+	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined) }) } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	const listRequests: unknown[][] = [];
 	let detailReads = 0;
@@ -582,10 +585,10 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	const pinned = makeSession('pinned', true);
 	const chat = makeSession('chat', true);
 	let sessions = [waiting, ci, pinned, chat];
-	const management = { pendingArchives: noPendingArchives, get sessions() { return sessions; }, untitledSessions: [], state: 'ready', onDidChange: catalogChanged.event } as unknown as ISessionsManagementService;
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, get sessions() { return sessions; }, untitledSessions: [], state: 'ready', onDidChange: catalogChanged.event } as unknown as ISessionsManagementService;
 	const opened: [string, string | undefined][] = [];
 	const view = {
-		onDidChange: Event.None, getSelection: () => ({ visibleSelections: [] }),
+		onDidChange: Event.None, ...testSessionPanes({ grid: () => ({ visibleSelections: [] }) }),
 		openSession: async (sessionId: string, threadId: string) => { opened.push([sessionId, threadId]); },
 	} as unknown as ISessionsService;
 	let failing = true;
@@ -710,8 +713,8 @@ test('Chat sidebar groups artifacts by type and restores the icon after status c
 	});
 	const snapshot = observableValue('artifactIcons', catalog(row));
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/first.csv') });
-	const management = { pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None } as unknown as ISessionsService;
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
@@ -778,8 +781,8 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 			});
 		},
 	} as IHoverService;
-	const management = { pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None } as unknown as ISessionsService;
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
@@ -940,8 +943,8 @@ test('Conversation branches expand independently and keep their state through re
 	const snapshot = observableValue<SessionsCatalogSnapshot>('testCatalogForks', {
 		sections: [{ key: 'recent', rows: [first, second], projects: [] }], forkEntries: [firstChild, nested, secondChild], loading: false,
 	});
-	const management = { pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None } as unknown as ISessionsService;
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	const makeList = () => new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
@@ -998,6 +1001,7 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 		{ untitledSessionId: 'second', title: 'Second', forkSource },
 	];
 	const sessionService = {
+		...testSessionLookup,
 		pendingArchives: noPendingArchives,
 		get untitledSessions() { return untitledSessions; },
 		get sessions() { return untitledSessions.length ? [source] : []; },
@@ -1006,8 +1010,8 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	} as unknown as ISessionsManagementService;
 	const viewService = {
 		onDidChange: changes.event,
-		activeSelection: undefined,
-		get visibleSelections() { return untitledSessions.map(session => ({ kind: 'untitled', session })); },
+		...testSessionPanes({ code: () => (undefined), visible: () => { return untitledSessions.map(session => ({ kind: 'untitled', session })); } }),
+
 		openNewSession() { },
 		openUntitledSession(id: string) { opened.push(id); },
 	} as unknown as ISessionsService;
@@ -1098,11 +1102,11 @@ for (const mode of ['chat', 'code'] as const) {
 				const saved = createSession({ sessionId: 'saved', title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 				const standalone = copySession(saved, { sessionId: 'standalone', title: 'Standalone conversation', workspace: undefined });
 				const sessions = mode === 'code' ? [saved, standalone] : [saved];
-				const management = { pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, sessions, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
+				const management = { ...testSessionLookup, pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, sessions, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 				const view = {
 					onDidChange: changes.event,
-					activeSelection: { kind: 'untitled', session: blank },
-					visibleSelections: [{ kind: 'untitled', session: blank }],
+					...testSessionPanes({ code: () => ({ kind: 'untitled', session: blank }), visible: () => ([{ kind: 'untitled', session: blank }]) }),
+
 				} as unknown as ISessionsService;
 				const listModel = new SessionsListModelService(storage);
 				using list = new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
@@ -1178,9 +1182,9 @@ test('SessionsList updates passive status without changing row identity or selec
 		],
 		management: { status: 'working', statusChangedAtUnixMs: 10 },
 	});
-	const sessionService = { pendingArchives: noPendingArchives, get sessions() { return [session]; }, untitledSessions: [], state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
+	const sessionService = { ...testSessionLookup, pendingArchives: noPendingArchives, get sessions() { return [session]; }, untitledSessions: [], state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	let activeSelection: SessionsViewSelection | undefined;
-	const viewService = { onDidChange: selectionChanges.event, get activeSelection() { return activeSelection; }, visibleSelections: [], openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
+	const viewService = { onDidChange: selectionChanges.event, ...testSessionPanes({ code: () => { return activeSelection; }, visible: () => ([]) }),  openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
 	const request: IResolvedSessionPullRequest = { uri: URI.parse('https://github.com/fixture/repo/pull/7'), owner: 'fixture', repo: 'repo', number: 7, title: 'Synthetic PR', state: 'open', status: { hasFailingChecks: true }, icon: computePullRequestIcon('open', { hasFailingChecks: true }) };
 	let pullRequestReads = 0;
 	const summaries = new Map<HTMLElement, HoverContent>();
@@ -1327,6 +1331,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	let busy = false;
 	const workspaceChanges: [string, string | null][] = [];
 	const management = {
+		...testSessionLookup,
 		pendingArchives: noPendingArchives,
 		get sessions() { return [source, destination]; },
 		untitledSessions: [], state: 'ready', onDidChange: Event.None,
@@ -1335,7 +1340,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 		changeDirectory: async (id: string, path: string | null) => { workspaceChanges.push([id, path]); },
 		getChatMoveDestinations: (id: string, threadId: string) => id === 'source' && threadId === 'original' ? [destination] : [],
 	} as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None, activeSelection: undefined, visibleSelections: [] } as unknown as ISessionsService;
+	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }),  } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
 	const invoked: unknown[][] = [];
 	let confirmChange = false;
@@ -1460,7 +1465,7 @@ test('Session hover discards Git results after the session moves or disappears',
 	});
 	for (const nextSessions of [[copySession(session, { workspace: { authorityId: 'local', root: '/moved' } })], []]) {
 		let sessions: readonly ISession[] = [session];
-		const management = { pendingArchives: noPendingArchives, get sessions() { return sessions; } } as ISessionsManagementService;
+		const management = { ...testSessionLookup, pendingArchives: noPendingArchives, get sessions() { return sessions; } } as ISessionsManagementService;
 		const git = new DeferredPromise<readonly { head: { type: string; name: string; }; }[]>();
 		const scopes = {
 			getScope: () => ({
@@ -1496,8 +1501,8 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 	});
 	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback', forkSource: { sessionId: 'source', threadId: 'root' } }];
 	const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
-	const sessions = { pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
-	const views = { onDidChange: changes.event, activeSelection: undefined, visibleSelections: [] } as unknown as ISessionsService;
+	const sessions = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
+	const views = { onDidChange: changes.event, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }),  } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
 	const commands = { executeCommand: () => pending.p } as unknown as ICommandService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessions, views,
@@ -1556,8 +1561,8 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	}));
 	let sessions = catalog;
 	const pendingArchives = observableValue<ReadonlySet<string>>('pending archives', new Set());
-	const management = { pendingArchives, get sessions() { return sessions; }, untitledSessions: [], state: 'ready', onDidChange: changed.event } as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None } as unknown as ISessionsService;
+	const management = { ...testSessionLookup, pendingArchives, get sessions() { return sessions; }, untitledSessions: [], state: 'ready', onDidChange: changed.event } as unknown as ISessionsManagementService;
+	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
 	using groupsChanged = new Emitter<void>();
 	let groupEntries = [
 		{ sectionId: 'quality', name: 'Quality', sessionIds: ['one', 'two'], icon: 'chat', color: 'charts.blue' },
@@ -1699,14 +1704,15 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const automated: ISession = copySession(makeSession(remoteId), { source: 'automation' });
 	const catalog = [manual, makeSession('run'), automated];
 	const management = {
+		...testSessionLookup,
 		pendingArchives: noPendingArchives,
 		sessions: catalog, untitledSessions: [], state: 'ready', onDidChange: Event.None,
 		whenDirectoriesReady: async () => {
 			catalog[0] = copySession(manual, { chats: [copyChat(manual.chats.get()[0]!, { workspace: { authorityId: 'local', root: '/worktrees/repo/folder' } })] });
 		},
 	} as unknown as ISessionsManagementService;
-	let activeSelection: ISessionsService['activeSelection'];
-	const view = { onDidChange: selectionChanged.event, get activeSelection() { return activeSelection; } } as unknown as ISessionsService;
+	let activeSelection: ReturnType<ISessionsService['codeHost']['selection']['get']>;
+	const view = { onDidChange: selectionChanged.event, ...testSessionPanes({ code: () => { return activeSelection; } }) } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../../workbench/contrib/sessions/browser/github/githubService.js').IGitHubService;
 	let menu: IContextMenuDelegate | undefined;
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;

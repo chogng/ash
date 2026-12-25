@@ -117,8 +117,8 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 
 		const recap = current.session.getChat(threadId)?.recap.get();
 		const text = continuationPrompt(snapshot, recap);
-		const draft = management.createUntitledSession(undefined, { type: 'local', root: folder.fsPath },
-			LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'code', projectId: project.id });
+		const draft = management.createNewSession(undefined, { type: 'local', root: folder.fsPath },
+			LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'code', projectId: project.id }).composer!;
 		try {
 			writeNewChatDraftState(storage, { text, contexts: [] }, `untitled:${draft.untitledSessionId}`);
 		} catch (error) {

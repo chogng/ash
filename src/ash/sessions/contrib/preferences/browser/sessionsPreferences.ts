@@ -1187,7 +1187,7 @@ registerSettingsSection({
 				onDidChange: sessions.onDidChange,
 				getId: () => {
 					// Settings covers the chat surface while retaining its selected Code session.
-					const selected = sessions.activeSelection;
+					const selected = sessions.codeHost.selection.get();
 					return selected?.kind === 'session'
 						? selected.active.session.sessionId : undefined;
 				},

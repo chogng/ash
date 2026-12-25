@@ -1,3 +1,6 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
+import { submitTestTurn, testRequestTarget } from '../../../../test/browser/testSessionRequests.js';
 import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../browser/agentHostDelegation.js';
 import '../../../sessionComparison/browser/sessionComparison.contribution.js';
@@ -60,7 +63,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	const release = new DeferredPromise<void>();
 	let selection: SessionsViewSelection = { kind: 'session', active: { session: source, threadId: 'source-thread' } };
 	services.registerInstance(ISessionsService, {
-		get activeSelection() { return selection; },
+		...testSessionPanes({ code: () => { return selection; } }),
 		get navigationRevision() { return revision; },
 		async openThread(sessionId: string, threadId: string, options: { sideBySide: boolean; }) {
 			assert.equal(options.sideBySide, true);
@@ -98,8 +101,11 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 		},
 	} as unknown as ISessionGroupsService);
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
+		getSessionForChatResource: testRequestTarget,
+		get sendRequest() { return submitTestTurn(services.get(IChatService)); },
 		sessions: catalog,
-		createUntitledSession() { return { untitledSessionId: `judge-${++judgeCount}` }; },
+		createNewSession() { return { sessionId: `judge-${++judgeCount}` }; },
 		setUntitledSessionAgent() { },
 		async materializeUntitledSession(id: string) { return { session: { sessionId: id }, threadId: `${id}-thread` }; },
 		promoteUntitledSession() { },

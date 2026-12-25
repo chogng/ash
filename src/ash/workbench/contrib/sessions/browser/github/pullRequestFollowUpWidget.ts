@@ -97,11 +97,11 @@ export class PullRequestFollowUpWidget extends Disposable {
 	}
 
 	private get selection() {
-		const active = this.sessions.activeSelection;
+		const active = this.sessions.codeHost.selection.get();
 		if (!this.artifact?.threadId) return active;
 		if (active?.kind === 'session' && active.active.session.sessionId === this.artifact.sessionId
 			&& active.active.threadId === this.artifact.threadId) return active;
-		const chat = this.sessions.getChatSelection();
+		const chat = this.sessions.compactPane.selection.get();
 		return chat?.kind === 'session' && chat.active.session.sessionId === this.artifact.sessionId
 			&& chat.active.threadId === this.artifact.threadId ? chat : undefined;
 	}

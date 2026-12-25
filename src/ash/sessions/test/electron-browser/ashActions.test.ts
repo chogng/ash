@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../browser/testSessionPanes.js';
 import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -82,7 +83,7 @@ suite('Open IDE connection routing', () => {
 		const mode = AgentWindowModeContext.bindTo(services.get(IContextKeyService));
 		mode.set('code');
 		services.registerInstance(ISessionsService, {
-			get activeSelection() { return state.selection; },
+			...testSessionPanes({ code: () => { return state.selection; } }),
 			get navigationRevision() { return state.revision; },
 		} as ISessionsService);
 		services.registerInstance(INativeHostService, { openWindow: async options => { windows.push(options); } } as INativeHostApi);

@@ -122,7 +122,7 @@ export function registerEditorTabActions(
 		const sessions = accessor.get(ISessionsService);
 		const changes = accessor.get(ISessionChangesService);
 		return runCode(async () => {
-			const selection = sessions.activeSelection;
+			const selection = sessions.codeHost.selection.get();
 			const resource = selection ? SessionChangesEditorInput.resourceForSelection(selection).with({ scheme: 'ash-session' }) : URI.parse('ash-session:/draft/empty');
 			await changes.openChangesEditor(resource, { changesetSelection: { kind: 'id', id: undefined } }, editor.resolveAddTabTarget(argument));
 			update();

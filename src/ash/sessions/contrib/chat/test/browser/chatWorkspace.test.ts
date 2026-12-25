@@ -33,7 +33,7 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 			openChatDraft: () => selection.set({ kind: 'draft', id: `draft-${++nextDraft}` }, undefined),
 			restoreChatSelection: async () => { assert.ok(selection.get()); },
 		} as unknown as ISessionsService],
-		[ISessionsManagementService, { materializedSessions: constObservable(new Map()) } as unknown as ISessionsManagementService],
+		[ISessionsManagementService, { getSessionReplacement: () => undefined, getReplacedDraft: () => undefined } as unknown as ISessionsManagementService],
 		[IOpenerService, { registerOpener: () => Disposable.None } as unknown as IOpenerService],
 		[IChatViewFactory, { registerSource: () => Disposable.None } as unknown as IChatViewFactory],
 	));

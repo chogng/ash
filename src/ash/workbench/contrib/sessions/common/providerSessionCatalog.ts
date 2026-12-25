@@ -1,51 +1,103 @@
-import { buildAgentHostSessionWorkspace } from './agentHostSessionWorkspace.js';
+import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
+import { type IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
+import { backendSession, projectSession } from './sessionIdentity.js';
+import { copyChat, copySession, createDraftSession, artifactSource, SessionModel, type ViewedAt } from './sessionModel.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { runWhenGlobalIdle } from '../../../../base/common/async.js';
 import type { SessionArchiveReason, SessionCatalogCursor } from '../../../../platform/agentHost/common/agent.js';
-import type { ISessionChangeEvent, ISessionsProvider } from './sessionsProvider.js';
+import type { ISessionChangeEvent, ISessionsProvider, ISessionReplacement, SessionRequestOptions } from './sessionsProvider.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { transaction } from '../../../../base/common/observable.js';
-import { parseSessionIdentity, sessionResourceId, type ISession, type IUntitledChatSession, type ModelRef, type SessionId, type SessionManagementInfo, type ThreadId } from '../../../services/sessions/common/session.js';
-import { artifactSource, SessionModel, type ViewedAt } from './sessionModel.js';
-import type { IChatService, StartTurnOptions } from '../../../services/chat/common/chatService.js';
+import { parseSessionIdentity, threadIdentity, sessionIdentity, sessionResourceId, type ISession, type ISessionComposerState, type ModelRef, type SessionId, type SessionManagementInfo, type ThreadId } from '../../../services/sessions/common/session.js';
+import { IChatService } from '../../../services/chat/common/chatService.js';
 
-interface CatalogContext {
-	readonly lastViewed: ViewedAt;
+export function sessionFolderKey(id: SessionId): string { return 'sessions.chatFolder.' + id; }
+
+interface ProviderBinding {
 	readonly provider: ISessionsProvider;
 	readonly defaultProviderId: string;
-	project(session: ISession): ISession;
-	backend(session: ISession): ISession;
-	assertCurrent(): void;
-	readCatalog(id: SessionId, previous?: ISession): Promise<ISession | undefined>;
-	subscribe(session: ISession): Promise<ISession>;
-	unsubscribe(id: SessionId): Promise<void>;
-	refreshed(id: SessionId, session: ISession | undefined): void;
-	hydrated(session: ISession): void;
-	error(error: unknown): void;
+	readonly lastViewed: ViewedAt;
+	readonly storage?: IStorageService;
+	readonly services?: import('../../../../platform/instantiation/common/instantiation.js').IInstantiationService;
 }
 
 /** One catalog per provider. Late pages, detail leases and notifications share its generation. */
 export class ProviderSessionCatalog extends Disposable {
+	private readonly refreshed = this._register(new Emitter<{ id: SessionId; session: ISession | undefined }>());
+	readonly onDidRefresh = this.refreshed.event;
+	private readonly hydrated = this._register(new Emitter<ISession>());
+	readonly onDidHydrate = this.hydrated.event;
+	private readonly errors = this._register(new Emitter<unknown>());
+	readonly onDidError = this.errors.event;
+	private loading = true;
+
+	project(session: ISession): ISession {
+		const { provider, storage, defaultProviderId } = this.context;
+		const projected = projectSession(copySession(session, { capabilities: {
+			supportsMultipleChats: !!provider.createNewChat || !!provider.forkChat || session.chats.get().length > 1, supportsIndependentChatReadState: true,
+			supportsRename: true, supportsDelete: true, supportsFork: !!provider.forkChat,
+			supportsMoveChat: !!provider.moveChat, supportsChangeDirectory: !!provider.changeDirectory,
+		} }), provider.id, provider.label, defaultProviderId);
+		const workspace = projected.workspace.get();
+		if (provider.id !== LOCAL_AGENT_HOST_PROVIDER_ID || workspace?.authorityId !== 'local' || workspace.runtime
+			|| storage?.get(sessionFolderKey(projected.sessionId), StorageScope.PROFILE) !== workspace.root) return projected;
+		return copySession(projected, {
+			workspace: null, privateWorkspace: workspace,
+			chats: projected.chats.get().map(chat => {
+				const own = chat.ownWorkspace.get();
+				return own?.authorityId === 'local' && !own.runtime ? copyChat(chat, { privateWorkspace: own, workspace: null }) : chat;
+			}),
+		});
+	}
+
+	async readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined> {
+		const binding = this.context;
+		const { provider, defaultProviderId } = binding;
+		const result = await provider.readCatalog(parseSessionIdentity(sessionId, defaultProviderId).backendSessionId, previous && backendSession(previous, defaultProviderId));
+		if (binding !== this.attached) throw canceled();
+		return result && this.project(result);
+	}
+
+	private async subscribe(session: ISession): Promise<ISession> {
+		const binding = this.context;
+		const { provider, defaultProviderId } = binding;
+		const result = await provider.subscribe(backendSession(session, defaultProviderId));
+		if (binding !== this.attached) throw canceled();
+		return this.project(result);
+	}
+
+	unsubscribe(sessionId: SessionId): Promise<void> {
+		const { provider, defaultProviderId } = this.context;
+		return provider.unsubscribe(parseSessionIdentity(sessionId, defaultProviderId).backendSessionId);
+	}
+
 	private readonly changes = this._register(new Emitter<ISessionChangeEvent>());
 	readonly onDidChangeSessions = this.changes.event;
 	private readonly drafts = new Map<string, SessionModel>();
-	private readonly replacements = this._register(new Emitter<{ readonly from: ISession; readonly to: ISession; }>());
+	private readonly replacements = this._register(new Emitter<ISessionReplacement>());
 	readonly onDidReplaceSession = this.replacements.event;
 
-	getDraft(id: string): ISession | undefined { return this.drafts.get(id); }
+	sendRequest(sessionId: SessionId, resource: URI, options: SessionRequestOptions): Promise<void> {
+		const target = LocalChatSessionUri.parse(resource);
+		const { provider, services, defaultProviderId } = this.context;
+		if (!target || target.sessionId !== sessionId || parseSessionIdentity(sessionId, defaultProviderId).providerId !== provider.id) throw canceled();
+		const scope = services ?? provider.instantiationService;
+		if (!scope) throw canceled();
+		const chat = scope.get(IChatService);
+		const { delivery, ...input } = options;
+		const request = { ...input, sessionId, threadId: target.threadId };
+		if (delivery === 'queue') return chat.queueTurn(request);
+		if (delivery) return chat.steerTurn({ ...request, turnId: delivery.turnId });
+		return chat.startTurn(request);
+	}
 
-	updateDraft(draft: IUntitledChatSession): ISession {
+	updateDraft(draft: ISessionComposerState): ISession {
 		const id = draft.untitledSessionId;
-		const target = draft.workspace.type === 'multiple' ? draft.workspace.folders[0]?.target : draft.workspace;
-		const candidate = new SessionModel({
-			sessionId: id, providerId: this.context.provider.id, title: draft.title, model: draft.model,
-			status: 'active', untitled: true, nextApprovalMode: 'manual',
-			workspace: target?.type === 'current' ? undefined : buildAgentHostSessionWorkspace(target),
-			chats: [{ threadId: id, origin: { type: 'root' }, agentId: draft.agent?.sourceId ?? draft.agent?.name, title: draft.title, status: 'active' }],
-		});
+		const candidate = createDraftSession(draft, this.context.provider.id);
 		const current = this.drafts.get(id);
 		if (current) current.update(candidate);
 		else this.drafts.set(id, candidate);
@@ -54,12 +106,13 @@ export class ProviderSessionCatalog extends Disposable {
 
 	discardDraft(id: string): void { this.drafts.delete(id); }
 
-	promote(id: string, session: ISession): void {
+	promote(id: string, session: ISession, threadId: ThreadId, nested: boolean): void {
 		const from = this.drafts.get(id);
 		this.commit(session, true);
 		const to = this.getSession(session.sessionId);
 		this.drafts.delete(id);
-		if (from && to) this.replacements.fire({ from, to });
+		const chat = to?.getChat(threadId);
+		if (from && to && chat) this.replacements.fire({ from, to, chat, ...(nested && { sideThread: true as const }) });
 	}
 
 	private sessionEntries = new Map<SessionId, SessionModel>();
@@ -71,15 +124,20 @@ export class ProviderSessionCatalog extends Disposable {
 	private readonly hydrating = new Map<SessionId, Promise<void>>();
 	private pages: { active?: SessionCatalogCursor; archived?: SessionCatalogCursor | null; } = {};
 	private catalogGeneration = 0;
-	private attached: CatalogContext | undefined;
-	private get context(): CatalogContext {
+	private attached: ProviderBinding | undefined;
+	private get context(): ProviderBinding {
 		if (!this.attached) throw canceled();
 		return this.attached;
 	}
 
-	attach(context: CatalogContext): IDisposable {
+	attach(context: ProviderBinding): IDisposable {
 		this.attached = context;
+		this.loading = true;
+		const listener = context.provider.onDidChangeSession(({ sessionId, detailChanged }) => {
+			void this.invalidate(sessionIdentity(context.provider.id, sessionId, context.defaultProviderId), detailChanged, this.loading);
+		});
 		return toDisposable(() => {
+			listener.dispose();
 			if (this.attached !== context) return;
 			this.attached = undefined;
 			this.reset();
@@ -144,13 +202,25 @@ export class ProviderSessionCatalog extends Disposable {
 		this.changes.fire({ added: [], changed: [], removed: [session] });
 	}
 
+	async attachCreatedChat(owner: ISession, backendId: ThreadId, result: ISession) {
+		const id = threadIdentity(owner.providerId, backendId, this.context.defaultProviderId);
+		const projected = this.project(result);
+		if (projected.sessionId !== owner.sessionId || !projected.getChat(id)) throw canceled();
+		// The create reply may predate another notification. Keep the existing hydrated siblings.
+		if (!owner.getChat(id)) this.commit(copySession(owner, { chats: [...owner.chats.get(), projected.getChat(id)!] }));
+		await this.hydrateSession(owner.sessionId);
+		const chat = owner.getChat(id);
+		if (!chat || chat.isArchived.get() || this.getSession(owner.sessionId) !== owner) throw canceled();
+		return chat;
+	}
+
 	async prepareThread(sessionId: SessionId, threadId: ThreadId): Promise<void> {
 		const generation = this.catalogGeneration;
 		const current = this.getSession(sessionId);
 		const revision = current?.revision;
 		let listed = current;
 		if (current?.getChat(threadId)?.isArchived.get() !== false) {
-			listed = await this.context.readCatalog(sessionId);
+			listed = await this.readCatalog(sessionId);
 			if (this.isDisposed || generation !== this.catalogGeneration) throw canceled();
 			if (current !== this.getSession(sessionId) || current?.revision !== revision) listed = this.getSession(sessionId);
 		}
@@ -161,29 +231,32 @@ export class ProviderSessionCatalog extends Disposable {
 	}
 
 	async rename(session: ISession, title: string): Promise<void> {
-		const { provider, backend, project, assertCurrent } = this.context;
+		const binding = this.context;
+		const { provider, defaultProviderId } = binding;
 		const generation = this.catalogGeneration;
-		const result = await provider.renameSession(backend(session), title);
-		assertCurrent();
-		if (generation === this.catalogGeneration && this.getSession(session.sessionId) === session) this.commit(project(result));
+		const result = await provider.renameSession(backendSession(session, defaultProviderId), title);
+		if (binding !== this.attached) throw canceled();
+		if (generation === this.catalogGeneration && this.getSession(session.sessionId) === session) this.commit(this.project(result));
 	}
 
 	async restore(session: ISession, ready: () => Promise<void>): Promise<void> {
-		const { provider, backend, project, assertCurrent } = this.context;
-		const result = await provider.unarchiveSession(backend(session));
+		const binding = this.context;
+		const { provider, defaultProviderId } = binding;
+		const result = await provider.unarchiveSession(backendSession(session, defaultProviderId));
 		await ready();
-		assertCurrent();
+		if (binding !== this.attached) throw canceled();
 		const current = this.getSession(session.sessionId);
 		if (!current) throw canceled();
-		if (current.isArchived.get()) this.commit(project(result));
+		if (current.isArchived.get()) this.commit(this.project(result));
 	}
 
 	async finish(session: ISession, state: 'archiving' | 'stopping', reason?: SessionArchiveReason): Promise<void> {
-		const { provider, backend, project, assertCurrent } = this.context;
-		const target = backend(session);
+		const binding = this.context;
+		const { provider, defaultProviderId } = binding;
+		const target = backendSession(session, defaultProviderId);
 		const result = state === 'archiving' ? await provider.archiveSession(target, reason) : await provider.stop(target);
-		assertCurrent();
-		if (this.getSession(session.sessionId) === session) this.commit(project(result));
+		if (binding !== this.attached) throw canceled();
+		if (this.getSession(session.sessionId) === session) this.commit(this.project(result));
 	}
 
 	publishCreated(session: ISession): void {
@@ -200,13 +273,14 @@ export class ProviderSessionCatalog extends Disposable {
 	}
 
 	async reload(active?: ISession): Promise<void> {
+		this.loading = true;
 		this.reset();
 		const generation = this.catalogGeneration;
-		const { provider, project } = this.context;
+		const { provider } = this.context;
 		const versions = new Map(this.getSessions().map(session => [session.sessionId, session.revision]));
 		const first = await (provider.listPage ? provider.listPage({ limit: 50, archived: false }) : provider.list().then(sessions => ({ sessions, nextCursor: undefined })));
 		if (this.isDisposed || generation !== this.catalogGeneration) throw canceled();
-		const sessions = first.sessions.map(project);
+		const sessions = first.sessions.map(session => this.project(session));
 		if (provider.listPage) {
 			const seen = new Set(sessions.map(session => session.sessionId));
 			const missing = this.getSessions().filter(old => !seen.has(old.sessionId) && (old.isArchived.get() === true || first.nextCursor || old.agentTree.get() || active === old));
@@ -245,7 +319,7 @@ export class ProviderSessionCatalog extends Disposable {
 		const generation = this.catalogGeneration;
 		const key = archived ? 'archived' : 'active';
 		const cursor = this.pages[key];
-		const { provider, project } = this.context;
+		const { provider } = this.context;
 		if (cursor === undefined || !provider.listPage) return;
 		const page = await provider.listPage({ limit: 50, archived, ...(cursor && { after: cursor }) });
 		if (generation !== this.catalogGeneration || this.isDisposed) throw canceled();
@@ -253,18 +327,18 @@ export class ProviderSessionCatalog extends Disposable {
 			throw new Error('Session catalog cursor did not advance');
 		}
 		this.pages[key] = page.nextCursor;
-		this.append(page.sessions.map(project));
+		this.append(page.sessions.map(session => this.project(session)));
 	}
 
 	private async lookup(ids: readonly SessionId[]): Promise<ISession[]> {
-		const { provider, defaultProviderId, project, readCatalog } = this.context;
+		const { provider, defaultProviderId } = this.context;
 		if (provider.listByIds && ids.length > 1) {
 			const result = await provider.listByIds(ids.map(id => parseSessionIdentity(id, defaultProviderId).backendSessionId));
-			return result.map(project);
+			return result.map(session => this.project(session));
 		}
 		const found: ISession[] = [];
 		for (const id of ids) {
-			const session = await readCatalog(id);
+			const session = await this.readCatalog(id);
 			if (session?.sessionId === id) found.push(session);
 		}
 		return found;
@@ -291,6 +365,7 @@ export class ProviderSessionCatalog extends Disposable {
 	}
 
 	flush(): void {
+		this.loading = false;
 		for (const id of this.pendingRefreshes) void this.scheduleRefresh(id);
 	}
 
@@ -316,18 +391,18 @@ export class ProviderSessionCatalog extends Disposable {
 				// A newer notification can supersede this read before the catalog record changes.
 				const revision = current?.revision;
 				const superseded = () => this.pendingRefreshes.has(sessionId) || this.getSession(sessionId) !== current || current?.revision !== revision;
-				const listed = await this.context.readCatalog(sessionId, current);
+				const listed = await this.readCatalog(sessionId, current);
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
 				if (superseded()) {
 					this.pendingRefreshes.add(sessionId);
 					continue;
 				}
 				const detailChanged = this.pendingDetailRefreshes.has(sessionId);
-				if (current?.agentTree.get() && listed?.isArchived.get() !== false) await this.context.unsubscribe(sessionId);
+				if (current?.agentTree.get() && listed?.isArchived.get() !== false) await this.unsubscribe(sessionId);
 				const membershipChanged = listed && current && (listed.chats.get().length !== current.chats.get().length
 					|| listed.chats.get().some(chat => !current.getChat(chat.threadId)));
 				const refreshed = listed && (detailChanged || membershipChanged) && current?.agentTree.get() && listed.isArchived.get() === false
-					? await this.context.subscribe(listed)
+					? await this.subscribe(listed)
 					: listed;
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
 				if (superseded()) {
@@ -338,10 +413,10 @@ export class ProviderSessionCatalog extends Disposable {
 				if (this.removedFromGeneration.has(sessionId) || sameSession(current, refreshed)) continue;
 				if (refreshed) this.commit(refreshed);
 				else this.removeSession(sessionId, 'unlisted');
-				this.context.refreshed(sessionId, refreshed);
+				this.refreshed.fire({ id: sessionId, session: refreshed });
 			}
 		} catch (error) {
-			if (generation === this.catalogGeneration && !this.pendingRefreshes.has(sessionId)) this.context.error(error);
+			if (generation === this.catalogGeneration && !this.pendingRefreshes.has(sessionId)) this.errors.fire(error);
 		}
 	}
 
@@ -363,17 +438,17 @@ export class ProviderSessionCatalog extends Disposable {
 			const current = this.activeSession(sessionId);
 			if (!current || current.agentTree.get() && current.chats.get().every(chat => chat.isArchived.get() !== false || chat.ownWorkspace.get() !== undefined)) return;
 			const revision = current.revision;
-			const session = await this.context.subscribe(current);
+			const session = await this.subscribe(current);
 			if (this.isDisposed || generation !== this.catalogGeneration) return;
 			const latest = this.activeSession(sessionId);
 			if (!latest) {
-				await this.context.unsubscribe(sessionId);
+				await this.unsubscribe(sessionId);
 				return;
 			}
 			// A newer catalog update owns membership even if an older detail read finishes later.
 			if (latest !== current || current.revision !== revision) return;
 			this.commit(session);
-			this.context.hydrated(session);
+			this.hydrated.fire(session);
 		})().catch(error => {
 			if (!this.isDisposed && generation === this.catalogGeneration) throw error;
 		});
@@ -391,8 +466,8 @@ export abstract class SessionsProvider extends Disposable {
 	readonly onDidChangeSessions = this.catalog.onDidChangeSessions;
 	readonly onDidReplaceSession = this.catalog.onDidReplaceSession;
 
-	sendRequest(request: StartTurnOptions, chat: IChatService): Promise<void> {
-		return chat.startTurn(request);
+	sendRequest(sessionId: SessionId, resource: URI, options: SessionRequestOptions): Promise<void> {
+		return this.catalog.sendRequest(sessionId, resource, options);
 	}
 	getSessions(): ISession[] { return this.catalog.getSessions(); }
 	getSession(resource: URI | SessionId): ISession | undefined { return this.catalog.getSession(resource); }

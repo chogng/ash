@@ -66,7 +66,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 		this._register(browsers.registerNetworkResolver(resolver));
 		this._register(browsers.registerOpenHandler({
 			onWillCreateBrowserView: (owner, _id, replaces, target) => {
-				const selection = sessions.activeSelection;
+				const selection = sessions.codeHost.selection.get();
 				if (replaces || owner.type !== 'user' || this.contexts.getValue(AgentWindowModeContext.key) === 'chat'
 					|| (typeof target === 'object' && entries.isConversationBrowserGroup(target.groupId))
 					|| selection?.kind !== 'untitled') { return undefined; }
@@ -82,7 +82,6 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 		const catalog = observableSignalFromEvent(this, management.onDidChange);
 		this._register(autorun(reader => {
 			catalog.read(reader);
-			management.materializedSessions.read(reader);
 			this.scheduleMoves();
 		}));
 	}
@@ -101,7 +100,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 			return session ? this.sessionContext(session, owner.sessionId) : null;
 		}
 		if (this.contexts.getValue(AgentWindowModeContext.key) === 'chat') return undefined;
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		return selected?.kind === 'session' ? this.sessionContext(selected.active.session, selected.active.threadId)
 			: selected?.kind === 'untitled' ? this.draftContext(selected.session.workspace, selected.session.providerId) : undefined;
 	}
@@ -167,7 +166,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 			this.movesQueued = false;
 			for (const [input, draftId] of [...this.draftTabs]) {
 				if (this.isDisposed) { return; }
-				const promotion = this.management.materializedSessions.get().get(draftId);
+				const promotion = this.management.getSessionReplacement(draftId);
 				const session = promotion && getSessionById(this.management, promotion.sessionId);
 				const draft = session ? undefined : this.management.untitledSessions.find(draft => draft.untitledSessionId === draftId);
 				if (!session && !draft) {

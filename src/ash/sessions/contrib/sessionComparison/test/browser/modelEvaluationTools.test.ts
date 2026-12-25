@@ -1,3 +1,5 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { submitTestTurn, testRequestTarget } from '../../../../test/browser/testSessionRequests.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -38,12 +40,15 @@ suite('Model evaluation tools', () => {
 		} as unknown as ISessionGroupsService);
 		let next = 0;
 		services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
+			getSessionForChatResource: testRequestTarget,
+			get sendRequest() { return submitTestTurn(services.get(IChatService)); },
 			sessions: [source],
-			createUntitledSession(_title: string, workspace: unknown, providerId: string, activate: boolean) {
+			createNewSession(_title: string, workspace: unknown, providerId: string, activate: boolean) {
 				assert.deepEqual(workspace, { type: 'current' });
 				assert.equal(providerId, LOCAL_AGENT_HOST_PROVIDER_ID);
 				assert.equal(activate, false);
-				return { untitledSessionId: `attempt-${++next}` };
+				return { sessionId: `attempt-${++next}` };
 			},
 			setUntitledSessionAgent() { },
 			materializeUntitledSession: async (id: string) => ({ session: { sessionId: id }, threadId: `${id}-thread` }),

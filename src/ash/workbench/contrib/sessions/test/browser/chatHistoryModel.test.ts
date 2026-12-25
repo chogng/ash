@@ -12,11 +12,11 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ChatHistoryModel } from '../../browser/chatView/chatHistoryModel.js';
 import { getSessionChatWindowChoices, readSessionChatResource } from '../../browser/sessionsChatWindowProvider.js';
 import type { ISessionsService } from '../../browser/sessionsService.js';
-import type { ISession, IUntitledChatSession } from '../../../../services/sessions/common/session.js';
+import type { ISession, ISessionComposerState } from '../../../../services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../browser/sessionGroupsService.js';
 
-function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISessionsService, 'savedDrafts' | 'openUntitledSession'>) {
+function fixture(drafts: readonly ISessionComposerState[] = [], view?: Pick<ISessionsService, 'savedDrafts' | 'openUntitledSession'>) {
 	const resources = new DisposableStore();
 	const changed = resources.add(new Emitter<void>());
 	const storageChanged = resources.add(new Emitter<IStorageValueChangeEvent>());
@@ -62,8 +62,8 @@ function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISess
 
 suite('Shared Agent Sessions catalog', () => {
 	test('Agent Window history lists and reopens saved drafts while IDE history keeps its own composers', async () => {
-		const draft: IUntitledChatSession = { untitledSessionId: 'chat', mode: 'chat', title: '', workspace: { type: 'current' }, model: undefined, agent: undefined };
-		const savedDrafts = observableValue<readonly IUntitledChatSession[]>('saved drafts', []);
+		const draft: ISessionComposerState = { untitledSessionId: 'chat', mode: 'chat', title: '', workspace: { type: 'current' }, model: undefined, agent: undefined };
+		const savedDrafts = observableValue<readonly ISessionComposerState[]>('saved drafts', []);
 		const opened: string[] = [];
 		using agent = fixture([draft], { savedDrafts, openUntitledSession: async id => { opened.push(id); } });
 		using ide = fixture([draft]);

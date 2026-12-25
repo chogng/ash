@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -151,7 +152,7 @@ test('Chinese environment preparation keeps scan scope explicit and saves only r
 	};
 	services.registerInstance(IApprovalEnvironmentService, service);
 	services.registerInstance(IQuickInputService, input);
-	services.registerInstance(ISessionsManagementService, { sessions: [], activeUntitledSession: { workspace: { type: 'local', root: '/other' } }, untitledSessions: [{ untitledSessionId: 'chosen', workspace: { type: 'local', root: '/chosen' } }] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [], activeUntitledSession: { workspace: { type: 'local', root: '/other' } }, untitledSessions: [{ untitledSessionId: 'chosen', workspace: { type: 'local', root: '/chosen' } }] } as unknown as ISessionsManagementService);
 	const notices: string[] = [];
 	services.registerInstance(INotificationService, { info: (message: string) => notices.push(message), error: (error: unknown) => { throw error; } } as unknown as INotificationService);
 	using commands = new CommandService(services);
@@ -178,7 +179,7 @@ test('closing a running environment scan calls the backend cancellation API and 
 		cancel: async id => { cancelledId = id; cancel!(); },
 		save: async () => { assert.fail('cancelled drafts must not be saved'); },
 	} satisfies EnvironmentService);
-	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'chosen', workspace: { authorityId: 'local', root: '/chosen' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread-chosen' }] })], untitledSessions: [] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'chosen', workspace: { authorityId: 'local', root: '/chosen' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread-chosen' }] })], untitledSessions: [] } as unknown as ISessionsManagementService);
 	services.registerInstance(INotificationService, { info() { }, error: (error: unknown) => { throw error; } } as unknown as INotificationService);
 	using commands = new CommandService(services);
 	// After cancellation the next environment picker closes, leaving the existing profile untouched.
@@ -238,6 +239,7 @@ test('review preparation refuses explicit, window and durable remote targets bef
 		} satisfies EnvironmentService);
 		services.registerInstance(INotificationService, {} as INotificationService);
 		services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'remote', workspace: { authorityId: 'ssh+build-host', root: '/same-as-local' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'remote-thread' }] })],
 			untitledSessions: [{
 				untitledSessionId: 'chosen', workspace: scope === 'window' ? { type: 'current' }
@@ -256,6 +258,7 @@ test('shared Guardian command resolves the requesting branch without changing th
 	registerSessionActions(services);
 	const active = { sessionId: 'active-elsewhere', threadId: 'active-thread' };
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		active,
 		sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'requested', workspace: { authorityId: 'remote+parent', root: '/parent' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'branch', workspace: { authorityId: 'local', root: '/branch' } }] })],
 		untitledSessions: [],
@@ -287,6 +290,7 @@ test('Guardian rejects an unavailable or non-filesystem branch instead of using 
 		using services = new InstantiationService();
 		registerSessionActions(services);
 		services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			sessions: [createSession({ sessionId: 'requested', title: 'Parent', nextApprovalMode: 'manual', status: 'active', workspace: { authorityId: 'local', root: '/parent' }, chats: workspace === undefined ? [] : [{ threadId: 'branch', origin: { type: 'root' }, status: 'active', workspace }] })],
 			untitledSessions: [],
 		} as unknown as ISessionsManagementService);
@@ -306,7 +310,7 @@ test('multiple project review selection binds the selected local folder and canc
 		using services = new InstantiationService();
 		registerSessionActions(services);
 		const workspace: SessionWorkspaceSelection = { type: 'multiple', folders: [{ label: 'First', target: { type: 'local', root: '/first' } }, { label: 'Selected', target: { type: 'local', root: '/selected' } }] };
-		services.registerInstance(ISessionsManagementService, { sessions: [], untitledSessions: [{ untitledSessionId: 'chosen', workspace }] } as unknown as ISessionsManagementService);
+		services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [], untitledSessions: [{ untitledSessionId: 'chosen', workspace }] } as unknown as ISessionsManagementService);
 		services.registerInstance(INotificationService, {} as INotificationService);
 		const reads: unknown[] = [];
 		services.registerInstance(IApprovalEnvironmentService, {

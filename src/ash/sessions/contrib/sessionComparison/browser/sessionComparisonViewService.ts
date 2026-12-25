@@ -26,13 +26,15 @@ export class SessionComparisonViewService implements ISessionComparisonViewServi
 
 		// Groups from before comparison records stored the attempts as ordinary members.
 		const attempts: readonly ComparisonThread[] = this.comparisons.getComparison(comparisonId)?.attempts ?? group.sessionIds.flatMap(sessionId => {
-			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.isArchived.get() === false);
+			const session = this.management.getSession(sessionId);
+			if (session?.isArchived.get()) return [];
 			const thread = session?.chats.get().find(chat => chat.isArchived.get() === false && chat.origin.get().type === 'root')
 				?? session?.chats.get().find(chat => chat.isArchived.get() === false);
 			return thread ? [{ sessionId, threadId: thread.threadId }] : [];
 		});
 		for (const { sessionId, threadId } of attempts) {
-			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.isArchived.get() === false);
+			const session = this.management.getSession(sessionId);
+			if (session?.isArchived.get()) continue;
 			if (!session?.chats.get().some(chat => chat.threadId === threadId && chat.isArchived.get() === false)) continue;
 			const revision = this.views.navigationRevision;
 			try {
@@ -42,7 +44,7 @@ export class SessionComparisonViewService implements ISessionComparisonViewServi
 				if (this.views.navigationRevision !== revision + 1) break;
 				continue;
 			}
-			const active = this.views.activeSelection;
+			const active = this.views.codeHost.selection.get();
 			if (active?.kind !== 'session' || active.active.session.sessionId !== sessionId || active.active.threadId !== threadId) break;
 		}
 	}

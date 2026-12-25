@@ -105,7 +105,7 @@ class AgentsLauncherService extends Disposable implements IAgentsLauncherService
 			this.content.setAttribute('aria-labelledby', label.id);
 			const session = this.draft.value ?? this.views.createSessionChatView(this.content, {
 				panelId: 'agents-launcher',
-				selection: { kind: 'untitled', session: this.sessions.createUntitledSession('', undefined, undefined, false) },
+				selection: { kind: 'untitled', session: this.sessions.createNewSession('', undefined, undefined, false).composer! },
 				input: { layout: 'compact-without-footer', draftScope: 'agents-launcher' },
 				createNewSession: () => { void this.hide(); },
 				onDidChangeInfo: () => popup.layout(),

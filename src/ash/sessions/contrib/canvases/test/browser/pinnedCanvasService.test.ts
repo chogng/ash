@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
@@ -360,7 +361,7 @@ function fixture(saved?: string, initial: readonly ICanvas[] | null = Array.from
 			closeCanvas: async (canvas: ICanvas) => { closed.push(canvas.instanceId!); membership.set(membership.get()!.filter(candidate => candidate !== canvas)); },
 		})
 	} as unknown as IAgentHostCanvasCollection;
-	const pins = lifetime.add(new PinnedCanvasService(collection, { onDidChange: catalog.event, state: 'ready', get sessions() { return sessions; } } as unknown as ISessionsManagementService, { openThread: async () => { views.hideCustomView(); } } as unknown as ISessionsService,
+	const pins = lifetime.add(new PinnedCanvasService(collection, { ...testSessionLookup, onDidChange: catalog.event, state: 'ready', get sessions() { return sessions; } } as unknown as ISessionsManagementService, { openThread: async () => { views.hideCustomView(); } } as unknown as ISessionsService,
 		{ onDidChangeProviders: Event.None, getProvider: () => provider } as unknown as ISessionsProvidersService, views, { onDidChangeConfiguration: configurationChanges.event, getValue: (key: string) => key === CanvasesEnabledSettingId ? enabled : false } as unknown as IConfigurationService,
 		storage, { warn: (message: string) => warnings.push(message), error: (message: string) => errors.push(message) } as unknown as INotificationService));
 	lifetime.add(views.registerCustomView({ id: PINNED_CANVAS_PAGE_ID, ctor: new SyncDescriptor(Page), acceptsState: id => pins.entries.get().some(pin => pin.id === id) }, { restore: false }));

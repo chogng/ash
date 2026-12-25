@@ -26,8 +26,7 @@ import { getSessionById, ISessionsManagementService } from '../../../../workbenc
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { type SessionsViewSelection, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
@@ -196,37 +195,37 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		});
 		const workspaceChanged = observableSignalFromEvent(this, this.workspace.onDidChangeWorkspace);
 		const workspaceFolders = observableFromEvent(this, this.workspace.onDidChangeWorkspaceFolders, () => this.workspace.getWorkspace().folders);
-		this._register(autorun(reader => {
-			for (const [draft, created] of this.management.materializedSessions.read(reader)) {
-				const from = `untitled:${draft}`;
-				const to = this.materializedKey(created);
-				if (!to) continue;
-				const saved = this.workingSets.get(from);
-				if (saved) {
-					this.workingSets.set(to, { ...saved, id: to });
-					this.workingSets.delete(from);
-				}
-
-				const visibility = this.partVisibility.get(from);
-				if (visibility) {
-					this.partVisibility.set(to, visibility);
-					this.partVisibility.delete(from);
-				}
-				if (this.activeWorkingSet === from) {
-					this.activeWorkingSet = to;
-					this.revision++;
-				}
-				if (this.requestedWorkingSet === from) {
-					this.requestedWorkingSet = to;
-				}
+		this._register(this.management.onDidReplaceSession(({ from: { sessionId: draft }, to: session, chat }) => {
+			const created = { sessionId: session.sessionId, threadId: chat.threadId };
+			const from = `untitled:${draft}`;
+			const to = this.materializedKey(created);
+			if (!to) return;
+			const saved = this.workingSets.get(from);
+			if (saved) {
+				this.workingSets.set(to, { ...saved, id: to });
+				this.workingSets.delete(from);
 			}
+
+			const visibility = this.partVisibility.get(from);
+			if (visibility) {
+				this.partVisibility.set(to, visibility);
+				this.partVisibility.delete(from);
+			}
+			if (this.activeWorkingSet === from) {
+				this.activeWorkingSet = to;
+				this.revision++;
+			}
+			if (this.requestedWorkingSet === from) {
+				this.requestedWorkingSet = to;
+			}
+		}));
+		this._register(autorun(reader => {
 			const conversation = host.conversation?.read(reader);
-			const selected = conversation ? undefined : this.sessions.getSelection(reader);
-			const selection = selected?.activeSelection;
+			const selection = conversation ? undefined : this.sessions.codeHost.selection.read(reader);
 			const key = conversation ? conversationWorkingSetKey(conversation.id) : selection ? this.sessionKey(selection)
 				: isConversationWorkingSet(this.activeWorkingSet) ? emptyWindowKey : undefined;
 			const owner = selection ? referenceKey(referenceForSelection(selection)) : key;
-			const restoreAllowed = host.restoreEnabled.read(reader) && (!!conversation || selected?.visibleSelections.length === 1 || key === emptyWindowKey);
+			const restoreAllowed = host.restoreEnabled.read(reader) && (!!conversation || this.sessions.codePanes.read(reader).filter(pane => pane.selection.read(reader)).length === 1 || key === emptyWindowKey);
 			if (conversation?.draftId && key) {
 				const from = conversationWorkingSetKey(conversation.draftId);
 				if (from !== key && !this.workingSets.has(key) && (this.activeWorkingSet === from || this.workingSets.has(from))) {
@@ -301,7 +300,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 					}));
 					await this.management.whenDirectoriesReady(signal, needsOtherDirectories ? undefined : [selection.active.session.sessionId]);
 					if (this.isDisposed || revision !== this.revision) { return; }
-					const latest = this.sessions.getSelection().activeSelection;
+					const latest = this.sessions.codeHost.selection.get();
 					if (latest?.kind !== 'session' || latest.active.session.sessionId !== selection.active.session.sessionId || latest.active.threadId !== selection.active.threadId) { throw canceled(); }
 					if (!hasSessionWorkspaceProjection(this.workspace.getWorkspace(), latest.active)) { throw canceled(); }
 				} else if (draftRoot && saved && !enteringEmptyCode) {
@@ -469,7 +468,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		if (selection.kind === 'session') {
 			return this.persistedSessionKey(selection.active.session, selection.active.threadId);
 		}
-		const created = this.management.materializedSessions.get().get(selection.session.untitledSessionId);
+		const created = this.management.getSessionReplacement(selection.session.untitledSessionId);
 		return (created && this.materializedKey(created)) ?? `untitled:${selection.session.untitledSessionId}`;
 	}
 

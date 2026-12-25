@@ -656,14 +656,14 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			// use openEntry with their own target and never inherit a background selection.
 			const entry = this.activeEntry.get();
 			if (mode === 'code' && entry?.chatSource === ASH_CHAT_SOURCE) {
-				const current = this.sessions.getChatSelection();
+				const current = this.sessions.compactPane.selection.get();
 				if (current?.kind === 'session') {
 					const { session, threadId } = current.active;
 					return this.sessions.openThread(session.sessionId, threadId, { reveal: 'code' });
 				}
 			}
 			if (mode === 'chat' && entry?.agentWindowMode === 'code' && !entry.chatSource && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
-				const current = this.sessions.activeSelection;
+				const current = this.sessions.codeHost.selection.get();
 				if (current?.kind === 'session' && current.active.session.backendSessionId === undefined) {
 					this.sessions.selectChatThread(current.active.session.sessionId, current.active.threadId);
 				}
@@ -850,7 +850,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				this.layout.mainContainer.classList.remove('restoring-entry');
 				// Retain the feature's initializer so history restores its selected workspace as well as its host.
 				const destination = inheritsWindowMode ? { ...editorEntry, agentWindowMode: mode } : editorEntry;
-				const selection = this.sessions.activeSelection;
+				const selection = this.sessions.codeHost.selection.get();
 				const navigationId = entry.editorInput
 					? JSON.stringify([entry.id, mode, extUri.getComparisonKey(entry.editorInput.resource)]) : entry.id;
 				if (!this.customViews.activeCustomView.get()) this.sessions.recordEntryNavigation(navigationId, async () => {
@@ -1011,11 +1011,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	}
 
 	private async reconcileDocumentTools(editor: EditorParts, signal?: AbortSignal): Promise<void> {
-		const selection = this.sessions.activeSelection;
+		const selection = this.sessions.codeHost.selection.get();
 		if (!selection) return;
 		const key = referenceKey(referenceForSelection(selection));
 		const isCurrent = (): boolean => {
-			const active = this.sessions.activeSelection;
+			const active = this.sessions.codeHost.selection.get();
 			return !signal?.aborted && !this.isDisposed && this.isDocumentContent && active !== undefined && referenceKey(referenceForSelection(active)) === key;
 		};
 		const groups = editor.documentGroups;

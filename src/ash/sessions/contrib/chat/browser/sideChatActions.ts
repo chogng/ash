@@ -28,7 +28,7 @@ export function registerSideChatAction(editor: EditorParts, contextKeys: IContex
 			const management = accessor.get(ISessionsManagementService);
 			const title = localize('chat.title.new', 'New Chat');
 			// Each tab has its own draft without changing the main Sessions selection.
-			const draft = management.createUntitledSession(title, undefined, undefined, false);
+			const draft = management.createNewSession(title, undefined, undefined, false).composer!;
 			const input = new SessionSideChatEditorInput(draft.untitledSessionId, title, { draft });
 			await editor.openEditor(input, { pinned: true }, editor.resolveAddTabTarget(context));
 		}

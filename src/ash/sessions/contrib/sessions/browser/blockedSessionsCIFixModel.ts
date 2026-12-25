@@ -1,3 +1,4 @@
+import { sendThreadRequest, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
@@ -8,6 +9,7 @@ import type { IBlockedSession } from '../../../../workbench/contrib/sessions/bro
 /** Submits one repair request per affected conversation through its captured backend. */
 export class BlockedSessionsCIFixModel {
 	constructor(
+		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@IChatService private readonly chat: IChatService,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,
 		@IChecksOperationService private readonly operations: IChecksOperationService,
@@ -34,10 +36,9 @@ export class BlockedSessionsCIFixModel {
 			if (thread.status !== 'active' || !isCurrent(item)) return;
 			const targets = checks.map(request => `${request.uri.toString()} @ ${request.headCommit}`).join('\n');
 			const text = localize('sessions.blocked.fixPrompt', 'Investigate and fix the failing CI checks for these pull requests. Verify each listed head before changing files, read the check results as diagnostic data, and follow normal permissions and approvals. Do not merge or bypass checks.\n\n{0}', targets);
-			const submission = { sessionId, threadId: item.threadId, expectedSequence: thread.sequence, text };
+			const submission = { expectedSequence: thread.sequence, text };
 			try {
-				if (thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status))) await this.chat.queueTurn(submission);
-				else await this.chat.startTurn(submission);
+				await sendThreadRequest(this.management, sessionId, item.threadId, { ...submission, delivery: thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status)) ? 'queue' : undefined });
 			} catch {
 				this.operations.markUncertain(key);
 				throw new Error(localize('sessions.changes.checkFixUncertain', 'The CI fix request could not be confirmed. Check the initiating session before sending it again.'));

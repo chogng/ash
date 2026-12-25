@@ -51,10 +51,10 @@ registerAction2(class NewDevContainerSession extends Action2 {
 			}
 			if (token.isCancellationRequested) { throw canceled(); }
 			if (contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
-			const draft = sessions.createUntitledSession(localize('sessions.devContainer.draft', 'Dev Container Chat'), source, LOCAL_AGENT_HOST_PROVIDER_ID);
-			sessions.setUntitledSessionWorkspace(draft.untitledSessionId, source, { devContainer: true });
+			const draft = sessions.createNewSession(localize('sessions.devContainer.draft', 'Dev Container Chat'), source, LOCAL_AGENT_HOST_PROVIDER_ID);
+			sessions.setUntitledSessionWorkspace(draft.sessionId, source, { devContainer: true });
 			await commands.executeCommand('sessions.open.code');
-			await sessionViews.openUntitledSession(draft.untitledSessionId);
+			await sessionViews.openUntitledSession(draft.sessionId);
 			await views.focusView(CHAT_VIEW_ID);
 		});
 	}

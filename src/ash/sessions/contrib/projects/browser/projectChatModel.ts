@@ -11,7 +11,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { AshChatModel } from '../../chat/browser/ashChatModel.js';
 
 /** Keeps the project composer on its own draft until the first submission is accepted. */
@@ -20,7 +20,7 @@ export class ProjectChatModel extends AshChatModel {
 	private readonly reveal: RunOnceScheduler;
 
 	constructor(
-		draft: IUntitledChatSession,
+		draft: ISessionComposerState,
 		@ISessionsManagementService management: ISessionsManagementService,
 		@ISessionPrimaryProviderServices primary: ISessionProviderServices,
 		@IConfigurationService configuration: IConfigurationService,

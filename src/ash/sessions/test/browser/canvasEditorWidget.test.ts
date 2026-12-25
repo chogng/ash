@@ -1,3 +1,4 @@
+import { testSessionPanes } from './testSessionPanes.js';
 import { DOCX_CONTENT_TYPE } from '../../contrib/docs/common/docs.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
@@ -3815,7 +3816,7 @@ test('Artifact creation saves the first content and supports immediate versioned
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
-	fixture.child.registerInstance(ISessionsService, { chatSelection: constObservable(undefined) } as unknown as import('../../../workbench/contrib/sessions/browser/sessionsService.js').ISessionsService);
+	fixture.child.registerInstance(ISessionsService, { ...testSessionPanes({}), chatSelection: constObservable(undefined) } as unknown as import('../../../workbench/contrib/sessions/browser/sessionsService.js').ISessionsService);
 	fixture.child.registerInstance(ICommandService, { executeCommand: unexpected } as unknown as ICommandService);
 	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;

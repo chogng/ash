@@ -148,12 +148,11 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 					}
 				}
 			}
-			sessions.getSelection(reader);
+			sessions.codeHost.selection.read(reader);
 			this.contextChanges.fire();
 		}));
 		this._register(autorun(reader => {
 			catalogChanges.read(reader);
-			management.materializedSessions.read(reader);
 			this.reconcile();
 			this.contextChanges.fire();
 		}));
@@ -168,7 +167,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 	}
 
 	private activeOwner(): BrowserOwner | undefined {
-		if (!this.isChat) return this.reference(this.sessions.activeSelection);
+		if (!this.isChat) return this.reference(this.sessions.codeHost.selection.get());
 		const conversation = this.entries.conversationBrowserContext.get();
 		return conversation && { kind: 'conversation', ...conversation };
 	}
@@ -193,7 +192,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 			reference = this.activeOwner();
 		}
 		if (reference?.kind === 'untitled') {
-			const created = this.management.materializedSessions.get().get(reference.id);
+			const created = this.management.getSessionReplacement(reference.id);
 			if (created) { reference = { kind: 'session', id: created.sessionId }; }
 		}
 		if (reference) { this.ownership.set(input.id, reference); }
@@ -213,7 +212,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		}
 		if (!owner) return pageOwner?.type === 'agent' || this.openings.has(input.id);
 		const active = context.activeSessionId === undefined
-			? this.reference(this.sessions.activeSelection)
+			? this.reference(this.sessions.codeHost.selection.get())
 			: this.findSession(context.activeSessionId);
 		return owner.kind === active?.kind && owner.id === active.id;
 	}

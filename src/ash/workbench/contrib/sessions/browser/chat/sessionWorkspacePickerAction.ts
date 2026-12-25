@@ -42,7 +42,7 @@ import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.j
 import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '../../common/agentHostSessionsProvider.js';
 import { buildAgentHostSessionWorkspace } from '../../common/agentHostSessionWorkspace.js';
 import { selectionFromResource, selectionFromWorkspace, type SessionExecutionTarget } from '../../../../services/sessions/common/workspaceSelection.js';
-import { sessionWorkspaceUri, type IUntitledChatSession } from '../../../../services/sessions/common/session.js';
+import { sessionWorkspaceUri, type ISessionComposerState } from '../../../../services/sessions/common/session.js';
 import { ISessionFolderAuthorizationService } from '../../../../services/sessions/common/sessionFolderAuthorizationService.js';
 import { ISessionsProvidersService } from '../sessionsProvidersService.js';
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
@@ -111,7 +111,7 @@ export class SessionWorkspacePicker extends Disposable {
 	private label = '';
 	private tooltip = '';
 	private enabled = false;
-	private pickerDraft: IUntitledChatSession | undefined;
+	private pickerDraft: ISessionComposerState | undefined;
 	private readonly pending = this._register(new MutableDisposable<DisposableStore>());
 	private readonly trustRetry = this._register(new MutableDisposable<IDisposable & { isCurrent(): boolean; }>());
 	private pendingDraftId: string | undefined;
@@ -189,7 +189,7 @@ export class SessionWorkspacePicker extends Disposable {
 		this.render();
 	}
 
-	private get draft(): IUntitledChatSession | undefined {
+	private get draft(): ISessionComposerState | undefined {
 		return this.sessions.untitledSessions.find(draft => draft.untitledSessionId === this.model.untitledSessionId);
 	}
 
@@ -199,11 +199,11 @@ export class SessionWorkspacePicker extends Disposable {
 		return localize({ bundle: 'ash.sessions', key: 'sessions.project.none' }, 'No project');
 	}
 
-	private usesLocalProjects(draft: IUntitledChatSession): boolean {
+	private usesLocalProjects(draft: ISessionComposerState): boolean {
 		return this.isCode && (!draft.providerId || draft.providerId === LOCAL_AGENT_HOST_PROVIDER_ID);
 	}
 
-	private usesProjectPicker(draft: IUntitledChatSession, source: SessionExecutionTarget | undefined): boolean {
+	private usesProjectPicker(draft: ISessionComposerState, source: SessionExecutionTarget | undefined): boolean {
 		return this.usesLocalProjects(draft) && (!source || source.type === 'local');
 	}
 
@@ -393,13 +393,13 @@ export class SessionWorkspacePicker extends Disposable {
 		this.openPicker();
 	}
 
-	private workspaceSource(draft: IUntitledChatSession): SessionExecutionTarget | undefined {
+	private workspaceSource(draft: ISessionComposerState): SessionExecutionTarget | undefined {
 		if (draft.workspace.type === 'current' && this.sessions.hasDefaultSessionFolder && this.usesLocalProjects(draft)) return undefined;
 		const selected = draft.workspace.type === 'current' ? selectionFromWorkspace(this.workspace.getWorkspace()) : draft.workspace;
 		return selected.type === 'local' || selected.type === 'ssh' || selected.type === 'remote' ? selected : undefined;
 	}
 
-	private prepareContainerAvailability(draft: IUntitledChatSession | undefined): IWorkspaceContainerQuery | undefined {
+	private prepareContainerAvailability(draft: ISessionComposerState | undefined): IWorkspaceContainerQuery | undefined {
 		const source = draft && this.workspaceSource(draft);
 		const provider = draft && this.providers.getProvider(draft.providerId ?? '') as IAgentHostSessionsProvider | undefined;
 		if (!source || !provider?.isDevContainerWorkspaceAvailable) {
@@ -524,7 +524,7 @@ export class SessionWorkspacePicker extends Disposable {
 		return missing ? false : undefined;
 	}
 
-	private prepareWorktrees(draft: IUntitledChatSession | undefined, refresh = false): IWorkspaceWorktreeQuery | undefined {
+	private prepareWorktrees(draft: ISessionComposerState | undefined, refresh = false): IWorkspaceWorktreeQuery | undefined {
 		const source = draft && this.workspaceSource(draft);
 		const provider = draft && this.providers.getProvider(draft.providerId ?? '') as IAgentHostSessionsProvider | undefined;
 		if (!draft || !source || !provider?.getWorktrees) {
@@ -854,7 +854,7 @@ export class SessionWorkspacePicker extends Disposable {
 	}
 
 	private async selectWorkspace(
-		draft: IUntitledChatSession,
+		draft: ISessionComposerState,
 		mode: 'browse' | 'clone' | 'folder' | 'worktree',
 		source: SessionExecutionTarget | undefined,
 		projectId?: string,

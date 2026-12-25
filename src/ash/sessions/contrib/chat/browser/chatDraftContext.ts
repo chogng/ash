@@ -32,7 +32,7 @@ function resolveChatDraft(accessor: ServicesAccessor, origin?: ChatDraftTarget) 
 	let selected = origin?.id;
 	if (source === 'chat') {
 		const view = accessor.get(ISessionsService);
-		const selection = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND) ? view.getChatSelection() : view.activeSelection;
+		const selection = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND) ? view.compactPane.selection.get() : view.codeHost.selection.get();
 		if (selection?.kind !== 'untitled' || (origin && origin.id !== selection.session.untitledSessionId)) return undefined;
 		selected = selection.session.untitledSessionId;
 	}

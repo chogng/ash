@@ -1,10 +1,10 @@
+import { getSessionById, type ISessionsManagementService } from '../common/sessionsManagement.js';
 import { type ISessionsListModelService } from './sessionsListModelService.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
-import type { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { joinContextMenuGroups, MenusRegistry, type IMenuService, type MenuActionGroup, type MenuId } from '../../../../platform/actions/common/actions.js';
 import { menuDeleteKey, Menus } from './menus.js';
@@ -110,7 +110,7 @@ export function conversationMenuActions(
 	const draft = 'untitledSessionId' in target;
 	const threadId = saved && (target.threadId ?? catalog?.rootThreadId);
 	const thread = threadId ? { sessionId: target.sessionId, threadId } : undefined;
-	const local = saved && !sessions.sessions.find(session => session.sessionId === target.sessionId)?.backendSessionId;
+	const local = saved && !getSessionById(sessions, target.sessionId)?.backendSessionId;
 	const workspace = thread && !local ? getSessionWorkspaceMenuState(thread.sessionId, thread.threadId, sessions) : undefined;
 	context.bufferChangeEvents(() => {
 		SessionsMenuActiveConversationContext.bindTo(context).set(saved);
@@ -160,7 +160,7 @@ export function conversationMenuActions(
 
 function getSessionWorkspaceMenuState(sessionId: string, threadId: string, sessions: ISessionsManagementService) {
 	if (threadId !== sessionId) return undefined;
-	const session = sessions.sessions.find(session => session.sessionId === sessionId);
+	const session = getSessionById(sessions, sessionId);
 	if (!session) return undefined;
 	const enabled = sessions.canChangeDirectory?.(sessionId) === true;
 	if (!enabled && !sessions.canChangeDirectory?.(sessionId, { ignoreActivity: true })) return undefined;

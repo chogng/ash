@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -60,6 +61,7 @@ class Fixture extends Disposable {
 		this.services.registerInstance(INotificationService, { info() { } } as unknown as INotificationService);
 		const fixture = this;
 		this.services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			state: 'ready',
 			get primaryCatalogReady() { return fixture.primaryReady; },
 			get sessions() { return fixture.sessions; },

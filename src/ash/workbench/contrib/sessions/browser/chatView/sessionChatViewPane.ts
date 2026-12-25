@@ -1,3 +1,4 @@
+import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { AgentSessionsControl, type IAgentSessionsControlOptions } from '../../../chat/browser/agentSessions/agentSessionsControl.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../../../../services/sessions/browser/sessionOpenTelemetryService.js';
@@ -26,8 +27,7 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import type { IViewPaneOptions } from '../../../../browser/parts/views/viewPane.js';
 import { IWorkbenchLayoutService } from '../../../../services/layout/browser/layoutService.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';
-import { getMainChat, type IActiveSessionThread, type IChat, type ISession, type IUntitledChatSession, type ThreadId } from '../../../../services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { getMainChat, type IActiveSessionThread, type IChat, type ISession, type ISessionComposerState, type ThreadId } from '../../../../services/sessions/common/session.js';
 import { ChatWidget, resolveMarkdownWorkspaceResource } from '../../../chat/browser/widget/chatWidget.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
@@ -132,9 +132,9 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 					this.syncSessions(`untitled:${target.draftId}`);
 					return;
 				}
-				const session = this.sessionService.sessions.find(candidate => candidate.sessionId === target.sessionId && candidate.isArchived.get() === false);
+				const session = getSessionById(this.sessionService, target.sessionId);
 				const chat = session?.getChat(target.threadId);
-				if (!session || !chat || chat.isArchived.get() !== false) return;
+				if (!session || session.isArchived.get() || !chat || chat.isArchived.get() !== false) return;
 				const id = sessionPaneIdFromId(target.sessionId);
 				const pane = this.panes.get(id);
 				// The IDE retains one conversation pane per session. A detached pane keeps its chosen thread.
@@ -147,7 +147,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			resource => {
 				const source = resource && [...this.panes.values()].find(pane => getSessionChatResource(pane.model.selectedSession).toString() === resource.toString());
 				const selection = source?.model.selectedSession;
-				const draft = this.sessionService.createUntitledSession(undefined, selection?.kind === 'untitled' ? selection.session.workspace : undefined, undefined, false);
+				const draft = this.sessionService.createNewSession(undefined, selection?.kind === 'untitled' ? selection.session.workspace : undefined, undefined, false).composer!;
 				this.syncSessions(untitledSessionPaneId(draft));
 				return getSessionChatResource({ kind: 'untitled', session: draft });
 			},
@@ -157,7 +157,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			const target = item.target;
 			const selection = 'untitledSessionId' in target
 				? sessionService.untitledSessions.find(draft => draft.untitledSessionId === target.untitledSessionId)
-				: sessionService.sessions.find(session => session.sessionId === target.sessionId);
+				: getSessionById(sessionService, target.sessionId);
 			if (!selection) return [];
 			let captured: SessionsViewSelection;
 			if ('untitledSessionId' in selection) {
@@ -174,7 +174,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				openInNewWindow: () => this.openInNewWindow(captured),
 			})];
 		};
-		this.initializeSessionsControl(() => { this.sessionService.createUntitledSession(); }, parent => instantiationService.createInstance(AgentSessionsControl, parent, { getActions }), preserveFocus => {
+		this.initializeSessionsControl(() => { this.sessionService.createNewSession(); }, parent => instantiationService.createInstance(AgentSessionsControl, parent, { getActions }), preserveFocus => {
 			const focusChat = !this.sessionsSideBySide || !preserveFocus;
 			this.hideSessionsAfterSelection();
 			if (focusChat) this.focus();
@@ -325,8 +325,8 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		}
 		if (!selection) return;
 		if (selection.kind === 'untitled') {
-			const materialized = this.sessionService.materializedSessions.get().get(selection.session.untitledSessionId);
-			const session = materialized && this.sessionService.sessions.find(session => session.sessionId === materialized.sessionId);
+			const materialized = this.sessionService.getSessionReplacement(selection.session.untitledSessionId);
+			const session = materialized && getSessionById(this.sessionService, materialized.sessionId);
 			if (session && materialized) selection = { kind: 'session', active: { session, threadId: materialized.threadId } };
 		}
 		const paneId = selection.kind === 'untitled' ? untitledSessionPaneId(selection.session) : sessionPaneId(selection.active.session);
@@ -388,7 +388,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 
 	public override createEmbeddedChat(parent: HTMLElement, titleId: string, options: IChatWidgetViewOptions = {}): IQuickChatSession {
 		let disposed = false;
-		const draft = this.sessionService.createUntitledSession(undefined, undefined, undefined, false);
+		const draft = this.sessionService.createNewSession(undefined, undefined, undefined, false).composer!;
 		this.embeddedOptions.set(draft.untitledSessionId, {
 			get showWelcome() { return disposed ? undefined : options.showWelcome; },
 			get agentPicker() { return disposed ? undefined : options.agentPicker; },
@@ -460,7 +460,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				this.paneHost,
 				`ash-chat-pane-${++chatPaneInstanceId}`,
 				model,
-				() => { this.sessionService.createUntitledSession(); },
+				() => { this.sessionService.createNewSession(); },
 				this.contextMenuService,
 				this.contextViewService,
 				this.commandService,
@@ -630,9 +630,9 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 
 	protected override ensureConversationForVisibleChat(): void {
 		if (!this.isBodyVisible() || [...this.panes.values()].some(pane => !this.embeddedChats.has(pane))) return;
-		const session = this.sessionService.createUntitledSession();
+		const session = this.sessionService.createNewSession();
 		if (this.sessionService.state === 'loading' && this.initialUntitledSessionId === undefined) {
-			this.initialUntitledSessionId = session.untitledSessionId;
+			this.initialUntitledSessionId = session.sessionId;
 		}
 	}
 
@@ -655,7 +655,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 	private rekeyMaterializedPanes(): void {
 		for (const [paneId, pane] of [...this.panes]) {
 			const draftId = pane.model.untitledSessionId;
-			const sessionId = pane.sessionId ?? (draftId ? this.sessionService.materializedSessions.get().get(draftId)?.sessionId : undefined);
+			const sessionId = pane.sessionId ?? (draftId ? this.sessionService.getSessionReplacement(draftId)?.sessionId : undefined);
 			if (!sessionId) continue;
 			const materializedPaneId = sessionPaneIdFromId(sessionId);
 			if (paneId === materializedPaneId) continue;
@@ -689,7 +689,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		if (!pane) return;
 		if (pane.model.untitledSessionId) this.sessionService.selectUntitledSession(pane.model.untitledSessionId);
 		else if (pane.sessionId && pane.threadId) {
-			const session = threadId && this.sessionService.sessions.find(candidate => candidate.sessionId === pane.sessionId);
+			const session = threadId && getSessionById(this.sessionService, pane.sessionId);
 			this.sessionService.selectThread(pane.sessionId, session && isActiveThread(session, threadId) ? threadId : pane.threadId);
 		}
 	}
@@ -720,7 +720,7 @@ function isActiveThread(session: ISession, threadId: ThreadId): boolean {
 	return session.chats.get().some((thread) => thread.threadId === threadId && thread.isArchived.get() === false);
 }
 
-function untitledSessionPaneId(session: IUntitledChatSession): string {
+function untitledSessionPaneId(session: ISessionComposerState): string {
 	return `untitled:${session.untitledSessionId}`;
 }
 

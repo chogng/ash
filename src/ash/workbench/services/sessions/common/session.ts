@@ -224,6 +224,7 @@ export interface IChat {
 }
 
 export interface ISession {
+	readonly composer?: ISessionComposerState;
 	/** Changes after an accepted update even when the model retains its identity. */
 	readonly revision: number;
 	readonly memoryNamespace?: 'chat' | 'code';
@@ -363,8 +364,8 @@ export function isChatCreationKind(value: unknown): value is ChatCreationKind {
 	return chatCreationKinds.some(kind => kind === value);
 }
 
-/** An untitled Chat session that has not yet acquired a durable Session identity. */
-export interface IUntitledChatSession {
+/** Serializable input settings for the draft Session. The provider owns its live Session and Chat. */
+export interface ISessionComposerState {
 	readonly providerId?: string;
 	readonly untitledSessionId: string;
 	readonly creationKind?: ChatCreationKind;

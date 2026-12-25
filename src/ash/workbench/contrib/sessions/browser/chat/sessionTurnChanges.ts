@@ -80,8 +80,11 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 			readFiles: () => captures.flatMap((summary): CapturedFileDiff[] => {
 				const details = this.model.requestTurnChangeDetails(summary);
 				if (!details || details.summary.revision !== summary.revision) return [];
-				return details.files.map(file => {
-					const change = createSessionFileChange(summary, file);
+				const set = this.model.host.chat.get()?.changesets.get()?.find(candidate => candidate.id === summary.changeSetId);
+				if (!set || set.isLoadingChanges.get()) return [];
+				const changes = set.changes.get();
+				return details.files.map((file, index) => {
+					const change = changes[index];
 					return {
 						originalURI: change.originalUri,
 						modifiedURI: change.uri,
@@ -105,7 +108,7 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 								revision: summary.revision,
 								read: async (signal: AbortSignal) => {
 									if (!isCurrent()) throw canceled();
-									const contents = await readCapturedTurnFile(this.chat, createSessionFileChange(summary, file), signal);
+									const contents = await readCapturedTurnFile(this.chat, change, signal);
 									if (!isCurrent()) throw canceled();
 									return { beforeContent: contents.before ?? '', afterContent: contents.after ?? '' };
 								},

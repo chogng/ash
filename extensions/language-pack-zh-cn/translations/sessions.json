@@ -1261,6 +1261,7 @@
     "command.MoveChatToNewWindowAction": "将聊天移至新窗口",
     "command.OpenChatSettingsAction": "聊天设置",
     "command.ShowSessionsChatHistoryAction": "显示会话历史",
+    "sessions.newChatInSession": "在当前会话中新建聊天",
     "sessions.picker.placeholder": "选择会话",
     "sessions.mouseNavigation.invalid": "鼠标导航设置必须为布尔值。",
     "sessions.mouseNavigation.title": "鼠标前进与后退",

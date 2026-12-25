@@ -30,8 +30,8 @@ import { DevContainerAgentHostService } from '../../providers/remoteAgentHost/br
 import { SessionsSearchService } from '../../providers/agentHost/browser/sessionsSearchService.js';
 
 class WorkbenchSessionsManagementService extends SessionsManagementService {
-	constructor(@ISessionsProvidersService providers: ISessionsProvidersService) {
-		super(LOCAL_AGENT_HOST_PROVIDER_ID, providers);
+	constructor(@ISessionsProvidersService providers: ISessionsProvidersService, @IInstantiationService services: IInstantiationService) {
+		super(LOCAL_AGENT_HOST_PROVIDER_ID, providers, undefined, undefined, undefined, undefined, undefined, undefined, services);
 	}
 }
 

@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -24,7 +25,7 @@ test('the Sessions application badge deduplicates attention reasons and clears o
 	const theme = { getColorCss: () => undefined };
 	const canvas = { getContext: () => null };
 	using badge = new SessionsApplicationBadge(async value => { published.push(value); },
-		{ get sessions() { return catalog; }, onDidChange: catalogChanged.event } as unknown as ISessionsManagementService,
+		{ ...testSessionLookup, get sessions() { return catalog; }, onDidChange: catalogChanged.event } as unknown as ISessionsManagementService,
 		{ onDidChange: Event.None, getSessionPullRequests: () => [{ state: 'open', status: { hasFailingChecks: true } }] } as unknown as IGitHubService,
 		{
 			onDidChangeConfiguration: settingsChanged.event,

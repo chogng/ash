@@ -13,7 +13,7 @@ import { autorun, observableValue } from '../../../../../base/common/observable.
 import { localize } from '../../../../../nls.js';
 import { toCssContentWidth } from '../../../chat/common/widget/chatLayoutService.js';
 import type { ISessionChatView } from '../chat/chatView.js';
-import type { IActiveSessionThread, IUntitledChatSession } from '../../../../services/sessions/common/session.js';
+import type { IActiveSessionThread, ISessionComposerState } from '../../../../services/sessions/common/session.js';
 import type { SessionsConversationKind } from '../../../../services/sessions/common/sessionsConversation.js';
 import type { ChatContentWidthController } from './chatContentWidth.js';
 
@@ -24,7 +24,7 @@ export interface ISessionsConversationPane extends ISessionChatView {
 	toggleInfo?(): void;
 	readonly model: {
 		selectThread(active: IActiveSessionThread): Promise<void>;
-		selectUntitledSession(session: IUntitledChatSession): void;
+		selectUntitledSession(session: ISessionComposerState): void;
 	};
 }
 

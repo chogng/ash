@@ -61,12 +61,13 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 			suppressEditorPartAutoVisibility: () => layout.suppressEditorPartAutoVisibility(),
 		};
 		const changes = observableSignalFromEvent(this, this.changed.event);
-		const visibleOwners = () => sessions.visibleSelections.map(getCanvasOwner).filter(owner => owner !== undefined);
+		const visibleOwners = () => sessions.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(getCanvasOwner).filter(owner => owner !== undefined);
 		const updateOwners = () => {
 			for (const owner of visibleOwners()) { this.owners.set(canvasOwnerKey(owner), owner); }
 			if (management.state === 'ready') {
 				for (const [key, owner] of this.owners) {
-					const session = management.sessions.find(session => session.sessionId === owner.session.path.slice(1) && (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId);
+					const candidate = management.getSession(owner.session.path.slice(1));
+					const session = (candidate?.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId ? candidate : undefined;
 					if (!session && !this.pins.entries.get().some(pin => isCanvasOwner(pin.identity, owner)) || session?.isArchived.get() === true || session?.agentTree.get() !== undefined && !session.chats.get().some(chat => chat.threadId === owner.chat.path.slice(1) && chat.isArchived.get() !== true)) {
 						this.owners.delete(key);
 						collection.removeOwner(owner);
@@ -101,7 +102,7 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 	}
 	getActiveContext(reader?: IReader) {
 		const contexts = this.contexts.read(reader);
-		const selection = this.sessions.activeSelection;
+		const selection = this.sessions.codeHost.selection.get();
 		const owner = selection && getCanvasOwner(selection);
 		return owner && this.isOwnerVisible(owner) ? contexts.find(context => isCanvasOwner(context.owner, owner)) : undefined;
 	}
@@ -113,7 +114,7 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 		return this.owners.has(canvasOwnerKey(owner))
 			&& this.configuration.getValue<boolean>(CanvasesEnabledSettingId) !== false
 			&& this.configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true
-			&& this.sessions.visibleSelections.some(selection => selection.kind === 'session' && (selection.active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId && selection.active.session.sessionId === owner.session.path.slice(1)
+			&& this.sessions.codePanes.get().flatMap(pane => pane.selection.get() ?? []).some(selection => selection.kind === 'session' && (selection.active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId && selection.active.session.sessionId === owner.session.path.slice(1)
 				&& selection.active.threadId === owner.chat.path.slice(1));
 	}
 

@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -40,7 +41,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/s
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { ISession, ISessionComposerState } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { ISessionWorktreeQueryOptions } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { getSessionsChatAccessibilityHelp } from '../../../../../workbench/contrib/sessions/browser/chat/sessionsChatAccessibilityHelp.js';
@@ -101,7 +102,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 		async cancel(operation: string) { cancelled.push(operation); },
 	} as ILocalGitService);
 	let inputOptions: IInputOptions | undefined;
-	let drafts: readonly IUntitledChatSession[] = ['first', 'second'].map(id => ({
+	let drafts: readonly ISessionComposerState[] = ['first', 'second'].map(id => ({
 		untitledSessionId: id, title: id, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, model: undefined, agent: undefined, workspace: initialWorkspace,
 	}));
 	let items: readonly IActionListItem<IAction>[] = [];
@@ -119,6 +120,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	const errors: unknown[] = [];
 	services.registerInstance(INotificationService, { error: (error: unknown) => { errors.push(error); } } as unknown as INotificationService);
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		get untitledSessions() { return drafts; }, sessions: catalog, onDidChange: changed.event,
 		setUntitledSessionWorkspace(id: string, workspace: SessionWorkspaceSelection, options?: Parameters<ISessionsManagementService['setUntitledSessionWorkspace']>[2]) {
 			drafts = drafts.map(draft => draft.untitledSessionId === id ? { ...draft, workspace, ...options, devContainer: options?.devContainer === true } : draft);

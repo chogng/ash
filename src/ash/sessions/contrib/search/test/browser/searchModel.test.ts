@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
@@ -27,7 +28,7 @@ function fixture() {
 			{ threadId: 'archived', status: 'archived', origin: { type: 'root' } },
 		],
 	});
-	const sessions = { onDidChange: Event.None, sessions: [session, copySession(session, { sessionId: 'old', title: 'Old review', status: 'archived' })], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
+	const sessions = { ...testSessionLookup, onDidChange: Event.None, sessions: [session, copySession(session, { sessionId: 'old', title: 'Old review', status: 'archived' })], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
 		sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,

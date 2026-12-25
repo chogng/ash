@@ -77,7 +77,7 @@ export class SessionEnvironmentActions extends Disposable {
 
 	private get ownsSelection(): boolean {
 		const target = this.model.selectedSession;
-		const active = this.sessions.activeSelection;
+		const active = this.sessions.codeHost.selection.get();
 		return target.kind === 'session' && active?.kind === 'session'
 			&& target.active.session.sessionId === active.active.session.sessionId && target.active.threadId === active.active.threadId;
 	}

@@ -17,7 +17,7 @@ import { IPromptsService } from '../../../../workbench/contrib/chat/common/promp
 import { modelRefIdentity } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { INativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IDocumentControlService } from '../../documentControl/browser/documentControlService.js';
@@ -92,7 +92,7 @@ export class AshChatModel extends ChatWidgetModel {
 		};
 	}
 
-	protected override readDraftModel(draft: IUntitledChatSession) {
+	protected override readDraftModel(draft: ISessionComposerState) {
 		if (this.presentation === 'session') {
 			if (this.sessionDraftModel !== undefined) return { model: this.sessionDraftModel, effort: this.sessionDraftEffort };
 			return { model: this.preferredDraftModel ?? null, effort: this.rememberedEffort(this.preferredDraftModel) };
@@ -107,14 +107,14 @@ export class AshChatModel extends ChatWidgetModel {
 		this.preferredDraftModel = this.preferences?.getDefaultNewChatModel(this.models);
 	}
 
-	protected override selectDraftModel(draft: IUntitledChatSession, model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
+	protected override selectDraftModel(draft: ISessionComposerState, model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
 		if (this.presentation === 'session') {
 			this.sessionDraftModel = model ?? null;
 			this.sessionDraftEffort = effort;
 		} else super.selectDraftModel(draft, model, effort);
 	}
 
-	protected override selectDraftEffort(draft: IUntitledChatSession, effort: ModelReasoningEffort | undefined): void {
+	protected override selectDraftEffort(draft: ISessionComposerState, effort: ModelReasoningEffort | undefined): void {
 		if (this.presentation === 'session') {
 			this.sessionDraftModel = this.selectedModel ?? null;
 			this.sessionDraftEffort = effort;

@@ -67,7 +67,7 @@ export class SessionGitActionsService extends Disposable implements ISessionGitA
 	get hasOpenPicker(): boolean { return this.running && this.input.currentQuickInput !== undefined; }
 
 	private get target() {
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		if (selected?.kind !== 'session') { return undefined; }
 		const { session, threadId } = selected.active;
 		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));

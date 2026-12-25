@@ -35,8 +35,8 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		// app/request arrives on the primary host connection. Never resolve these raw
 		// identities against whichever provider or conversation happens to be selected.
 		const providerId = LOCAL_AGENT_HOST_PROVIDER_ID;
-		const session = this.sessions.sessions.find(session => session.sessionId === caller.sessionId && (session.providerId ?? providerId) === providerId);
-		if (!session || session.isArchived.get() !== false || !session.chats.get().some(chat => chat.threadId === caller.threadId && chat.isArchived.get() === false)) {
+		const session = this.sessions.getSession(caller.sessionId);
+		if (!session || (session.providerId ?? providerId) !== providerId || session.isArchived.get() || session.getChat(caller.threadId)?.isArchived.get() !== false) {
 			throw new Error(localize('sessions.compare.tools.callerUnavailable', 'The session that requested this evaluation is unavailable.'));
 		}
 
@@ -182,8 +182,8 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 	}
 
 	private summarize(comparison: ISessionComparison) {
-		const source = this.sessions.sessions.find(session => session.sessionId === comparison.source.sessionId);
-		const attemptSessions = comparison.attempts.map(attempt => this.sessions.sessions.find(session => session.sessionId === attempt.sessionId));
+		const source = this.sessions.getSession(comparison.source.sessionId);
+		const attemptSessions = comparison.attempts.map(attempt => this.sessions.getSession(attempt.sessionId));
 		return {
 			comparisonId: comparison.id,
 			workspace: comparison.workspace ?? (!comparison.folderless && source?.workspace.get() ? sessionWorkspaceUri(source.workspace.get()!).toString() : null),

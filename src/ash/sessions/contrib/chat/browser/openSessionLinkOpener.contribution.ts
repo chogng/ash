@@ -1,3 +1,4 @@
+import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { constObservable, observableValue } from '../../../../base/common/observable.js';
@@ -119,8 +120,6 @@ function parseSessionLinkTarget(resource: URI): SessionLinkTarget | undefined {
 }
 
 function resolveSessionLink(sessions: ISessionsManagementService, { providerId, sessionId, threadId }: SessionLinkTarget): { session: ISession; chat: IChat; } | undefined {
-	const session = sessions.sessions.find(session => session.sessionId === sessionId
-		&& (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === providerId);
-	const chat = session?.getChat(threadId);
-	return session && chat ? { session, chat } : undefined;
+	const target = sessions.getSessionForChatResource(LocalChatSessionUri.forSession(sessionId, threadId));
+	return target && (target.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === providerId ? target : undefined;
 }

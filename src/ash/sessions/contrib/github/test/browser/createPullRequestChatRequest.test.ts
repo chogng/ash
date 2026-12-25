@@ -1,3 +1,5 @@
+import { submitTestTurn } from '../../../../test/browser/testSessionRequests.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -29,6 +31,7 @@ for (const active of [false, true]) test(`PR agent request ${active ? 'queues be
 		startTurn: async (request: StartTurnOptions) => { calls.push({ action: 'start', request }); },
 		queueTurn: async (request: StartTurnOptions) => { calls.push({ action: 'queue', request }); },
 	} as unknown as IChatService);
+	services.registerInstance(ISessionsManagementService, { sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 	const creation = { prepareChatRequest: async (message: string) => message } as unknown as ISessionPullRequestCreation;
 	await services.createInstance(CreatePullRequestChatRequest).send(session, options, creation, chat);
 	assert.equal(calls.length, 1);
@@ -52,6 +55,7 @@ test('PR agent requests stop before submission for archived Threads or changed p
 		readThread: async () => thread(false, archived),
 		startTurn: async () => assert.fail('Invalid context reached Turn submission'),
 	} as unknown as IChatService);
+	services.registerInstance(ISessionsManagementService, { sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 	const creation = { prepareChatRequest: async () => { prepared++; throw new Error('Repository changed'); } } as unknown as ISessionPullRequestCreation;
 	const request = services.createInstance(CreatePullRequestChatRequest);
 	await assert.rejects(request.send(session, options, creation, chat), /archived/u);
@@ -70,6 +74,7 @@ test('a lost agent submission reply is explicitly uncertain and is never replaye
 		readThread: async () => thread(false),
 		startTurn: async () => { submissions++; throw new Error('Lost connection after sending'); },
 	} as unknown as IChatService);
+	services.registerInstance(ISessionsManagementService, { sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 	const creation = { prepareChatRequest: async (message: string) => message } as unknown as ISessionPullRequestCreation;
 	await assert.rejects(services.createInstance(CreatePullRequestChatRequest).send(session, options, creation, chat), error => {
 		assert.equal(CreatePullRequestChatRequest.isSubmissionUncertain(error), true);
@@ -89,6 +94,7 @@ for (const active of [false, true]) test(`Agent Merge binds the form to the exac
 		readThread: async () => thread(active),
 		[active ? 'queueTurn' : 'startTurn']: async (request: StartTurnOptions) => { submission = request; },
 	} as unknown as IChatService);
+	services.registerInstance(ISessionsManagementService, { sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 	const creation: ISessionPullRequestCreation = {
 		prepare: () => assert.fail(), create: () => assert.fail(),
 		prepareChatRequest: async (text, parameters, command) => { consent = command; assert.equal(parameters.agentMerge, 'never'); return text; },

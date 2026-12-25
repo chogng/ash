@@ -1,3 +1,5 @@
+import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
+import { submitTestTurn, testRequestTarget } from '../../../../../test/browser/testSessionRequests.js';
 import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
 import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
@@ -60,7 +62,7 @@ import type { IContextMenuService } from '../../../../../../platform/contextview
 
 import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../../../workbench/services/sessions/browser/visibleSessions.js';
-import type { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { GitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { attachSessionGitHubReference, SessionChatInputToolbar } from '../../../../../../workbench/contrib/sessions/browser/chat/sessionChatInputToolbar.js';
@@ -268,8 +270,8 @@ const git = {
 	status: async (id: string) => gitStatus(id),
 	graph: async (_query: unknown, id: string) => ({ commits: [], references: [], remotes: [{ name: 'origin', identity: { provider: 'github', host: 'github.com', owner: 'team', repository: id } }], hasMore: false, nextCursor: undefined }),
 };
-const management = { sessions: [session], untitledSessions: [], state: 'ready', onDidChange: Event.None, pendingArchives: constObservable(new Set<string>()) } satisfies Pick<ISessionsManagementService, 'sessions' | 'untitledSessions' | 'state' | 'onDidChange' | 'pendingArchives'> as unknown as ISessionsManagementService;
-const sessions = { get activeSelection() { return selection; }, get visibleSelections() { return selection ? [selection] : []; }, onDidChange: selected.event, openSession: () => { }, openNewSession: () => { } } as unknown as ISessionsService;
+const management = { getSession: (id: string | URI) => id === session.sessionId ? session : undefined, sessions: [session], untitledSessions: [], state: 'ready', onDidChange: Event.None, pendingArchives: constObservable(new Set<string>()) } satisfies Pick<ISessionsManagementService, 'getSession' | 'sessions' | 'untitledSessions' | 'state' | 'onDidChange' | 'pendingArchives'> as unknown as ISessionsManagementService;
+const sessions = { ...testSessionPanes({ code: () => { return selection; }, visible: () => { return selection ? [selection] : []; } }),  onDidChange: selected.event, openSession: () => { }, openNewSession: () => { } } as unknown as ISessionsService;
 resources.add(CommandsRegistry.register('git.getRepositoryContexts', () => undefined));
 const repositoryCommands = { executeCommand: async () => Promise.all(git.repositories.map(async repository => ({ ...repository, root: repository.root.toString(), head: (await git.status(repository.id)).head, remotes: (await git.graph({ limit: 1 }, repository.id)).remotes }))) } as unknown as ICommandService;
 const scm = { onDidAddRepository: Event.None, onDidRemoveRepository: Event.None, repositories: git.repositories.map(repository => ({ provider: { id: repository.id, onDidChangeResources: (listener: () => void) => statusChanged.event(() => listener()) } })) } as unknown as ISCMService;
@@ -364,6 +366,7 @@ if (new URL(location.href).searchParams.has('checks')) {
 		startTurn: async (options: StartTurnOptions) => { submissions.push({ ...options }); },
 		queueTurn: async (options: StartTurnOptions) => { submissions.push({ ...options, queued: true }); },
 	} as unknown as IChatService);
+	services.registerInstance(ISessionsManagementService, { ...management, getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 	services.registerInstance(IChecksOperationService, resources.add(new ChecksOperationService()));
 	resources.add(services.createInstance(ChecksWidget, main));
 }

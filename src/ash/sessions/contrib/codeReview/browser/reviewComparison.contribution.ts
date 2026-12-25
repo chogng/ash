@@ -61,7 +61,7 @@ registerAction2(class OpenReviewComparisonAction extends Action2 {
 
 	public override async run(accessor: ServicesAccessor): Promise<void> {
 		if (!accessor.get(IContextKeyService).contextMatchesRules(canReviewChanges)) return;
-		const selection = accessor.get(ISessionsService).activeSelection;
+		const selection = accessor.get(ISessionsService).codeHost.selection.get();
 		const target = selection?.kind === 'session'
 			? { sessionId: selection.active.session.sessionId, threadId: selection.active.threadId }
 			: undefined;

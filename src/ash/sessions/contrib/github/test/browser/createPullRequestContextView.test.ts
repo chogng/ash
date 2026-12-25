@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -69,7 +70,7 @@ function fixture() {
 	} as unknown as IInstantiationService;
 	const view = new CreatePullRequestContextView(instantiation,
 		{ container: document.body, show: () => true, hide: () => { }, layout: () => { } } as IContextViewService,
-		{ activeSelection: { kind: 'session', active: { session, threadId: 'qualified-thread' } }, onDidChange: Event.None } as unknown as ISessionsService,
+		{ ...testSessionPanes({ code: () => ({ kind: 'session', active: { session, threadId: 'qualified-thread' } }) }), onDidChange: Event.None } as unknown as ISessionsService,
 		{} as IQuickInputService,
 		{ getScope: () => scope, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService,
 		{ info: () => { }, error: () => { } } as unknown as INotificationService);

@@ -1,3 +1,4 @@
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -40,7 +41,6 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { getSelectedChatListEntry, IChatListCatalog, type ChatListEntry } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
@@ -116,7 +116,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const activeKey = () => {
 			const entry = activeChat.get();
 			if (entry) return chatTitleKey(entry);
-			const target = renameTarget(sessions.activeSelection);
+			const target = renameTarget(sessions.codeHost.selection.get());
 			return desktopChat.get() || target === undefined ? undefined : JSON.stringify([mode.get(), target]);
 		};
 		const canAct = (entry: ChatListEntry) => !entry.disabled && !entry.actionsDisabled;
@@ -211,13 +211,13 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const key = activeKey();
 			if (!key || element.hidden || moreButton.hidden) return [];
 			const surface = mode.get();
-			const selection = sessions.activeSelection;
+			const selection = sessions.codeHost.selection.get();
 			const active = selection?.kind === 'session' ? selection.active : undefined;
 			activeMenu = { key, threadId: active?.threadId };
 			let continuation: IAction | undefined;
 			let projectMenu: ConversationMenuOptions['projectMenu'];
 			const sessionId = desktopChat.get() ? activeChat.get()?.sessionId : active?.session.sessionId;
-			if (sessionId && !management.sessions.find(session => session.sessionId === sessionId)?.backendSessionId) {
+			if (sessionId && !getSessionById(management, sessionId)?.backendSessionId) {
 				const revision = sessions.navigationRevision;
 				const available = await raceCancellation(projects.list().catch(() => undefined), token);
 				if (token.isCancellationRequested || revision !== sessions.navigationRevision || activeKey() !== key) return [];
@@ -247,7 +247,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				};
 			}
 			if (desktopChat.get()) return undefined;
-			const selection = sessions.activeSelection;
+			const selection = sessions.codeHost.selection.get();
 			if (mode.get() === 'code' && selection?.kind !== 'session') return undefined;
 			const target = renameTarget(selection);
 			if (target === undefined) return undefined;
@@ -255,7 +255,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		};
 		const getSessionActions = (surface: 'chat' | 'code', key: string, continuation?: IAction, projectMenu?: ConversationMenuOptions['projectMenu']): IAction[] => {
 			const entry = activeChat.get();
-			const selection = sessions.activeSelection;
+			const selection = sessions.codeHost.selection.get();
 			let options: ConversationMenuOptions;
 			if (desktopChat.get()) {
 				if (!entry || !canAct(entry)) return [];
@@ -331,7 +331,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		}));
 		this._register(autorun(reader => {
 			language.read(reader);
-			const selection = sessions.getSelection(reader).activeSelection;
+			const selection = sessions.codeHost.selection.read(reader);
 			const surface = mode.read(reader);
 			const codeMode = surface === 'code';
 			const useDesktopCatalog = desktopChat.read(reader);

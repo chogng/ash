@@ -1,3 +1,4 @@
+import { getActiveSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { IsNewChatSessionContext } from '../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -15,11 +16,9 @@ import { addDisposableListener, Dimension, h, type IDimension } from '../../../.
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { ISessionsService } from '../sessionsService.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../../browser/parts/sessions/sessionsPartContent.js';
-import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
+import { type SessionsViewSelection, sessionViewSelectionKey } from '../../../../services/sessions/browser/visibleSessions.js';
 import type { SessionRecencyEntry } from '../../../../services/sessions/browser/sessionsRecencyHistory.js';
-import { sessionViewSelectionKey } from '../../../../services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../chatWindow/browser/chatWindow.js';
 import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../sessionsChatWindowProvider.js';
 import { ISessionPaneFactory, SessionView, type ISessionPane, type ISessionsConversationPane } from './sessionView.js';
@@ -181,7 +180,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 					const draft = this.sessionService.untitledSessions.find(session => session.untitledSessionId === target.draftId);
 					if (draft) this.getOrCreateView({ kind: 'untitled', session: draft });
 				} else {
-					const session = this.sessionService.sessions.find(session => session.sessionId === target.sessionId && session.isArchived.get() === false);
+					const session = getActiveSessionById(this.sessionService, target.sessionId);
 					if (session?.chats.get().some(chat => chat.threadId === target.threadId && chat.isArchived.get() === false)) {
 						this.getOrCreateView({ kind: 'session', active: { session, threadId: target.threadId }, sideThread: target.sideThread });
 					}
@@ -191,7 +190,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				const source = resource && [...this.entries.values()].find(view => getSessionChatResource(view.currentSelection).toString() === resource.toString());
 				const parent = source?.currentSelection;
 				const workspace = parent?.kind === 'untitled' ? parent.session.workspace : undefined;
-				const draft = this.sessionService.createUntitledSession(undefined, workspace, undefined, false);
+				const draft = this.sessionService.createNewSession(undefined, workspace, undefined, false).composer!;
 				const selection = { kind: 'untitled', session: draft } as const;
 				this.getOrCreateView(selection);
 				return getSessionChatResource(selection);
@@ -457,7 +456,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		for (const [key, view] of [...this.entries]) {
 			const selection = view.currentSelection;
 			if (selection.kind === 'session') continue;
-			const materialized = this.sessionService.materializedSessions.get().get(selection.session.untitledSessionId);
+			const materialized = this.sessionService.getSessionReplacement(selection.session.untitledSessionId);
 			const id = view.activeChat.sessionId ?? materialized?.sessionId;
 			const target = selection.session.forkSource
 				? selections.find(candidate => candidate.kind === 'session' && candidate.active.session.sessionId === id && candidate.active.threadId === materialized?.threadId)
@@ -489,13 +488,11 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				const id =
 					view.activeChat.sessionId ??
 					(current.kind === 'untitled'
-						? this.sessionService.materializedSessions.get().get(current.session.untitledSessionId)
+						? this.sessionService.getSessionReplacement(current.session.untitledSessionId)
 							?.sessionId
 						: undefined);
 				const session = id
-					? this.sessionService.sessions.find(
-						session => session.sessionId === id && session.isArchived.get() === false,
-					)
+					? getActiveSessionById(this.sessionService, id)
 					: undefined;
 				if (session) {
 					const selection = view.currentSelection;

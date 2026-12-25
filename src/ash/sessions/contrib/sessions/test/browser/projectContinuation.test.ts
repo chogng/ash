@@ -1,4 +1,4 @@
-import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { createDraftSession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
@@ -61,18 +61,19 @@ test('project continuation seeds a separate Code draft and preserves the source 
 				return current;
 			}
 		} as IProjectService);
-		const management: Pick<ISessionsManagementService, 'sessions' | 'createUntitledSession'> = {
+		const management: Pick<ISessionsManagementService, 'sessions' | 'getSession' | 'createNewSession'> = {
 			sessions: [session],
-			createUntitledSession(_title, workspace, providerId, activate, forkSource, options) {
+			getSession: id => session.sessionId === id ? session : undefined,
+			createNewSession(_title, workspace, providerId, activate, forkSource, options) {
 				assert.deepEqual(workspace, { type: 'local', root: third.fsPath });
 				assert.equal(providerId, LOCAL_AGENT_HOST_PROVIDER_ID);
 				assert.equal(activate, false);
 				assert.equal(forkSource, undefined);
 				assert.deepEqual(options, { mode: 'code', projectId: initial.id });
-				return {
+				return createDraftSession({
 					untitledSessionId: 'continuation-' + ++drafts, providerId, title: 'New chat', model: undefined,
 					agent: undefined, workspace: workspace ?? { type: 'current' }, mode: 'code'
-				};
+				});
 			},
 		};
 		services.registerInstance(ISessionsManagementService, management as ISessionsManagementService);

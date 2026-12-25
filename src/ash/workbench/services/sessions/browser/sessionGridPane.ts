@@ -6,6 +6,7 @@ import type { SessionsViewSelection } from './visibleSessions.js';
 
 interface ISessionBinding {
 	readonly id: string;
+	readonly selection: IObservable<SessionsViewSelection | undefined>;
 	readonly session: IObservable<ISession | undefined>;
 	readonly chat: IObservable<IChat | undefined>;
 	readonly chatResource: IObservable<URI | undefined>;
@@ -29,14 +30,14 @@ export interface ISessionGridPane extends ISessionBinding {
 /** A pane keeps its identity while its session, selected chat or draft changes. */
 class SessionBinding implements ISessionBinding {
 	readonly id = createUuid();
-	private readonly target = observableValue<SessionsViewSelection | undefined>(this, undefined);
+	readonly selection = observableValue<SessionsViewSelection | undefined>(this, undefined);
 	readonly session = derived(reader => {
-		const selection = this.target.read(reader);
+		const selection = this.selection.read(reader);
 		if (selection?.kind === 'session') return selection.active.session;
 		return selection && this.draft(selection.session.untitledSessionId);
 	});
 	readonly chat = derived(reader => {
-		const selection = this.target.read(reader);
+		const selection = this.selection.read(reader);
 		const session = this.session.read(reader);
 		if (!session) return undefined;
 		if (selection?.kind !== 'session') return session.mainChat.read(reader);
@@ -47,7 +48,7 @@ class SessionBinding implements ISessionBinding {
 	constructor(private readonly draft: (id: string) => ISession | undefined) { }
 
 	show(selection: SessionsViewSelection | undefined, tx?: ITransaction): void {
-		this.target.set(selection, tx);
+		this.selection.set(selection, tx);
 	}
 }
 
@@ -72,11 +73,13 @@ export class SessionGridPane extends SessionBinding implements ISessionGridPane 
 export class SessionGridHost implements ISessionHost {
 	readonly id = createUuid();
 	readonly kind = 'grid';
+	readonly selection;
 	readonly session;
 	readonly chat;
 	readonly chatResource;
 
 	constructor(activePane: IObservable<ISessionGridPane | undefined>) {
+		this.selection = derived(reader => activePane.read(reader)?.selection.read(reader));
 		this.session = derived(reader => activePane.read(reader)?.session.read(reader));
 		this.chat = derived(reader => activePane.read(reader)?.chat.read(reader));
 		this.chatResource = this.chat.map(chat => chat?.resource);

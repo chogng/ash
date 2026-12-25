@@ -1,3 +1,4 @@
+import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -68,7 +69,7 @@ async function runReview(accessor: ServicesAccessor, delivery: 'inline' | 'separ
 	if (signal?.aborted || !contextKeys.contextMatchesRules(canRunCodeReview)) return;
 	const views = accessor.get(ISessionsService);
 	const catalog = accessor.get(ISessionsManagementService);
-	const selection = views.activeSelection;
+	const selection = views.codeHost.selection.get();
 	const active = selection?.kind === 'session' ? selection.active : undefined;
 	let resource: URI | undefined;
 	if (URI.isUri(context)) {
@@ -81,9 +82,10 @@ async function runReview(accessor: ServicesAccessor, delivery: 'inline' | 'separ
 	const sessionId = resource ? /^\/([^/]+)$/u.exec(resource.path)?.[1] : active?.session.sessionId;
 	const threadId = resource ? new URLSearchParams(resource.query).get('thread') : active?.threadId;
 	if (!sessionId || !threadId) return;
-	const session = catalog.sessions.find(session => session.sessionId === sessionId);
-	const thread = session?.chats.get().find(chat => chat.threadId === threadId && chat.isArchived.get() === false);
-	if (session?.isArchived.get() !== false || !thread || !chatExecutionWorkspace(session, thread)) return;
+	const targetChat = catalog.getSessionForChatResource(LocalChatSessionUri.forSession(sessionId, threadId));
+	if (!targetChat) return;
+	const { session, chat: thread } = targetChat;
+	if (session.isArchived.get() || thread.isArchived.get() || !chatExecutionWorkspace(session, thread)) return;
 	const revision = views.navigationRevision;
 	const isCurrent = () => !signal?.aborted && views.navigationRevision === revision && contextKeys.contextMatchesRules(canRunCodeReview);
 	const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, isCurrent,

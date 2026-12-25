@@ -1,16 +1,11 @@
 import { SessionGridPaneKind, SessionGridPane, type ISessionGridPane } from './sessionGridPane.js';
-import { transaction, observableValue, type IReader, type ITransaction } from '../../../../base/common/observable.js';
-import type { ISession, IActiveSessionThread, IUntitledChatSession, SessionId, ThreadId } from '../common/session.js';
+import { transaction, observableValue, type ITransaction } from '../../../../base/common/observable.js';
+import type { ISession, IActiveSessionThread, ISessionComposerState, SessionId, ThreadId } from '../common/session.js';
 
 /** One visible slot in the dedicated Sessions Workbench. */
 export type SessionsViewSelection =
 	| { readonly kind: 'session'; readonly active: IActiveSessionThread; readonly sideThread?: true; }
-	| { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };
-
-export interface SessionsSelection {
-	readonly visibleSelections: readonly SessionsViewSelection[];
-	readonly activeSelection: SessionsViewSelection | undefined;
-}
+	| { readonly kind: 'untitled'; readonly session: ISessionComposerState; };
 
 export type SessionsViewReference =
 	| { readonly kind: 'session'; readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true; }
@@ -23,7 +18,6 @@ export class VisibleSessions {
 	private references: SessionsViewReference[] = [];
 	// Retain an unresolved preferred slot while the catalog is unavailable.
 	private preferred: SessionsViewReference | undefined;
-	private readonly selection = observableValue<SessionsSelection>(this, { visibleSelections: [], activeSelection: undefined });
 
 	private panesByKey = new Map<string, SessionGridPane>();
 	readonly panes = observableValue<readonly ISessionGridPane[]>(this, []);
@@ -31,10 +25,6 @@ export class VisibleSessions {
 
 	constructor(private readonly resolve: (reference: SessionsViewReference) => SessionsViewSelection | undefined,
 		private readonly draft: (id: string) => ISession | undefined = () => undefined) { }
-
-	read(reader?: IReader): SessionsSelection {
-		return this.selection.read(reader);
-	}
 
 	get hasSlots(): boolean { return this.references.length > 0; }
 
@@ -157,7 +147,6 @@ export class VisibleSessions {
 			this.panesByKey = next;
 			this.panes.set(panes, tx);
 			this.activePane.set(active && next.get(sessionViewSelectionKey(active)), tx);
-			this.selection.set({ visibleSelections, activeSelection: active }, tx);
 		};
 		if (tx) update(tx);
 		else transaction(update);

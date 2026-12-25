@@ -31,7 +31,7 @@ registerAction2(class CompareChatVersionResultsAction extends Action2 {
 		if (!(context instanceof ChatResponseActionContext) || !context.visible || context.surface !== 'code' || !context.item.canCompareResults) return;
 		const source = getCompletedChatResponseSource(context.item);
 		if (!source) return;
-		const session = accessor.get(ISessionsManagementService).sessions.find(candidate => candidate.sessionId === source.sessionId);
+		const session = accessor.get(ISessionsManagementService).getSession(source.sessionId);
 		if (!session) return;
 		const chat = accessor.get(IChatService);
 		const quickInput = accessor.get(IQuickInputService);

@@ -133,7 +133,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			if (!focused.read(reader)) return;
 			if (mode.read(reader) === 'code') {
 				if (!codeVisible.read(reader)) return;
-				const selection = sessions.getSelection(reader).activeSelection;
+				const selection = sessions.codeHost.selection.read(reader);
 				if (selection?.kind === 'session') return { sessionId: selection.active.session.sessionId, threadId: selection.active.threadId };
 			} else {
 				const selected = chatEntries.read(reader).find(entry => entry.selectedThreadId !== undefined);

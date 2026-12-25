@@ -14,7 +14,7 @@ import type { TurnCommitSelection } from '../../../../platform/agentHost/common/
 import { IDecorationsService } from '../../../services/decorations/common/decorations.js';
 import { IEditorService, type EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import { IEditorGroupsService, type IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
-import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import {
 	createSessionFileChange, matchesSessionFileChange, SessionChangesetOperationScope, SessionChangesetOperationStatus,
 	type ISessionChangeset, type ISessionFileChange,
@@ -227,9 +227,7 @@ export class SessionChangesService extends Disposable implements ISessionChanges
 	private getConversation(resource: URI): { readonly sessionId: string; readonly threadId: string; } {
 		const sessionId = resource.path.slice(1);
 		const threadId = new URLSearchParams(resource.query).get('thread');
-		const chat = threadId && (this.sessions.getSessionForChatResource
-			? this.sessions.getSessionForChatResource(LocalChatSessionUri.forSession(sessionId, threadId))?.chat
-			: getSessionById(this.sessions, sessionId)?.getChat(threadId));
+		const chat = threadId && this.sessions.getSessionForChatResource(LocalChatSessionUri.forSession(sessionId, threadId))?.chat;
 		if (!threadId || !chat) {
 			throw new Error(localize('sessions.changes.sourceUnavailable', 'The Turn source Session is no longer available.'));
 		}

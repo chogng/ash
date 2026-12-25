@@ -24,7 +24,7 @@ export class NativeChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel
 		container: HTMLElement,
 		panelId: string,
 		model: TModel,
-		createUntitledSession: () => void,
+		openNewComposer: () => void,
 		createInput: (container: HTMLElement, delegate: ChatInputDelegate) => IChatInputPart,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
@@ -39,7 +39,7 @@ export class NativeChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel
 		@IVoiceModeOnboardingService voiceOnboarding: IVoiceModeOnboardingService,
 		@IConfigurationService configuration: IConfigurationService,
 	) {
-		super(container, panelId, model, createUntitledSession, contextMenus, contextViews, commands, accessibleViews, notifications,
+		super(container, panelId, model, openNewComposer, contextMenus, contextViews, commands, accessibleViews, notifications,
 			undefined, undefined, undefined, createInput, { classPrefix: 'ash-native-chat', showWelcome: false, messageActionSurface: 'chat', virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM) },
 			instantiation, dialogs, quickInput, widgets, contextKeys, voiceOnboarding, configuration);
 	}

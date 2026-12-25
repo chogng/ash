@@ -1,3 +1,6 @@
+import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import type { IChatService } from '../../../services/chat/common/chatService.js';
+import { buildAgentHostSessionWorkspace } from './agentHostSessionWorkspace.js';
 import { localize } from '../../../../nls.js';
 import type { TurnChangeDetails, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { constObservable, derived, observableValue, transaction, type IObservable } from '../../../../base/common/observable.js';
@@ -32,6 +35,7 @@ interface ChatInit {
 }
 
 interface SessionInit {
+	readonly composer?: import('../../../services/sessions/common/session.js').ISessionComposerState;
 	/** Memory storage is determined by server access and stays fixed across work modes. */
 	readonly memoryNamespace?: 'chat' | 'code';
 	/** Provenance belongs to the provider registry; sessionId is the window identity. */
@@ -93,6 +97,9 @@ class ChatModel implements IChat {
 	readonly permissionLevel;
 	readonly mode;
 	readonly modelSource;
+	readonly modelChoice = observableValue<{ model: ModelRef | undefined } | undefined>(this, undefined);
+	readonly approvalChoice = observableValue<ApprovalMode | undefined>(this, undefined);
+	readonly turnChanges = new ChatTurnChanges(this);
 	readonly captures = new Map<string, { revision: number; set?: ISessionChangeset }>();
 	readonly changesets = observableValue<readonly ISessionChangeset[] | undefined>(this, undefined);
 	readonly changes = derived(reader => this.changesets.read(reader)?.flatMap(set => set.changes.read(reader)) ?? []);
@@ -137,9 +144,16 @@ class ChatModel implements IChat {
 			};
 		});
 		this.mode = this.data.map(({ agentId }) => agentId ? { id: agentId, kind: 'agent' } : undefined);
-		this.modelSource = derived(reader => this.data.read(reader).modelId ? ChatModelSource.Chosen : parent?.modelId.read(reader) ? ChatModelSource.CarriedOver : undefined);
-		this.modelId = derived(reader => this.data.read(reader).modelId ?? parent?.modelId.read(reader));
-		this.permissionLevel = derived(reader => this.data.read(reader).permissionLevel ?? parent?.permissionLevel.read(reader) ?? 'manual');
+		this.modelSource = derived(reader => {
+			const choice = this.modelChoice.read(reader);
+			if (choice) return choice.model ? ChatModelSource.Chosen : undefined;
+			return this.data.read(reader).modelId ? ChatModelSource.Chosen : parent?.modelId.read(reader) ? ChatModelSource.CarriedOver : undefined;
+		});
+		this.modelId = derived(reader => {
+			const choice = this.modelChoice.read(reader);
+			return choice ? choice.model?.model : this.data.read(reader).modelId ?? parent?.modelId.read(reader);
+		});
+		this.permissionLevel = derived(reader => this.approvalChoice.read(reader) ?? this.data.read(reader).permissionLevel ?? parent?.permissionLevel.read(reader) ?? 'manual');
 		this.isRead = derived(reader => {
 			const seen = parent?.lastViewed.read(reader)?.(this, reader) ?? 0;
 			const activity = this.management.read(reader) ?? (parent?.mainChat.read(reader) === this ? parent.management.read(reader) : undefined);
@@ -158,8 +172,122 @@ class ChatModel implements IChat {
 }
 
 /** Project only captures already loaded by the conversation. Do not trigger file reads for the catalog. */
-export function updateChatChanges(chat: IChat | undefined, summaries: readonly TurnChangeSetSummary[], details: ReadonlyMap<string, TurnChangeDetails>): void {
-	if (!(chat instanceof ChatModel)) return;
+export function chatComposer(chat: IChat | undefined): Pick<ChatModel, 'modelChoice' | 'approvalChoice' | 'ownPermission' | 'ownModelId'> | undefined {
+	return chat instanceof ChatModel ? chat : undefined;
+}
+
+export function chatTurnChanges(chat: IChat | undefined): ChatTurnChanges | undefined {
+	return chat instanceof ChatModel ? chat.turnChanges : undefined;
+}
+
+class ChatTurnChanges {
+	private readonly observers = new Set<() => void>();
+	private listener?: IDisposable;
+
+	private generation = 0;
+	private loading?: TurnChangeSetSummary[];
+	private readonly changeDetails = new Map<string, TurnChangeDetails>();
+	private readonly pendingChangeDetails = new Map<string, { revision: number; result: Promise<void> }>();
+	summaries: readonly TurnChangeSetSummary[] = [];
+
+	constructor(private readonly chat: ChatModel) { }
+
+	observe(service: IChatService, notify: () => void): IDisposable {
+		this.observers.add(notify);
+		if (!this.listener) {
+			this.listener = service.onDidUpdateTurnChanges(update => {
+				if (update.sessionId === this.chat.sessionId && update.threadId === this.chat.threadId) this.accept(update.changeSets);
+			});
+		}
+		return toDisposable(() => {
+			this.observers.delete(notify);
+			if (this.observers.size) return;
+			this.listener?.dispose();
+			this.listener = undefined;
+			this.invalidate();
+		});
+	}
+
+	private invalidate(): void {
+		this.generation++;
+		this.loading = undefined;
+		this.pendingChangeDetails.clear();
+	}
+
+	async refresh(service: IChatService, reset = false): Promise<void> {
+		if (reset) {
+			this.invalidate();
+			this.summaries = [];
+			this.publish();
+		}
+		if (this.loading) return;
+		const updates: TurnChangeSetSummary[] = [];
+		this.loading = updates;
+		try {
+			const list = await service.listTurnChanges(this.chat.sessionId, this.chat.threadId);
+			if (this.loading !== updates) return;
+			// A full list removes absent captures. Replay only deltas received during this read.
+			const retained = new Set(list.map(entry => entry.changeSetId));
+			this.summaries = this.summaries.filter(entry => retained.has(entry.changeSetId));
+			this.loading = undefined;
+			this.accept([...list, ...updates]);
+		} catch {
+			if (this.loading === updates) this.loading = undefined;
+		}
+	}
+
+	accept(updates: readonly TurnChangeSetSummary[]): void {
+		this.loading?.push(...updates);
+		const byId = new Map(this.summaries.map(entry => [entry.changeSetId, entry]));
+		for (const entry of updates) {
+			if (entry.sessionId !== this.chat.sessionId || entry.threadId !== this.chat.threadId) continue;
+			const previous = byId.get(entry.changeSetId);
+			if (!previous || entry.revision >= previous.revision) byId.set(entry.changeSetId, entry);
+		}
+		this.summaries = [...byId.values()];
+		this.publish();
+	}
+
+	private publish(): void {
+		const live = new Map(this.summaries.map(entry => [entry.changeSetId, entry]));
+		for (const id of this.chat.captures.keys()) {
+			const entry = live.get(id);
+			if (!entry) this.chat.captures.delete(id);
+			if (!entry || entry.captureState === 'discarded' || entry.revision !== this.changeDetails.get(id)?.summary.revision) this.changeDetails.delete(id);
+			if (!entry || entry.captureState === 'discarded' || entry.revision !== this.pendingChangeDetails.get(id)?.revision) this.pendingChangeDetails.delete(id);
+		}
+		updateChatChanges(this.chat, this.summaries, this.changeDetails);
+		for (const notify of [...this.observers]) notify();
+	}
+
+	details(id: string): TurnChangeDetails | undefined { return this.changeDetails.get(id); }
+
+	loadDetails(service: IChatService, changeSet: TurnChangeSetSummary): Promise<void> | undefined {
+		const owner = this.chat;
+		const { changeSetId, revision } = changeSet;
+		if (owner.sessionId !== changeSet.sessionId || owner.threadId !== changeSet.threadId
+			|| changeSet.captureState === 'discarded' || this.changeDetails.get(changeSetId)?.summary.revision === revision) return;
+		const pending = this.pendingChangeDetails.get(changeSetId);
+		if (pending && pending.revision >= revision) return pending.result;
+		const generation = this.generation;
+		const result = service.readTurnChange(owner.sessionId, owner.threadId, changeSetId).then(details => {
+			if (generation !== this.generation || this.pendingChangeDetails.get(changeSetId)?.result !== result) return;
+			const current = this.summaries.find(candidate => candidate.changeSetId === changeSetId);
+			if (details.summary.changeSetId !== changeSetId || current?.captureState === 'discarded' || current?.revision !== details.summary.revision
+				|| details.summary.threadId !== owner.threadId || details.summary.sessionId !== owner.sessionId) return;
+			this.changeDetails.set(changeSetId, details);
+			this.publish();
+		}, () => {
+			// A failed file-list read leaves the summary available for the next request.
+		}).finally(() => {
+			if (this.pendingChangeDetails.get(changeSetId)?.result === result) this.pendingChangeDetails.delete(changeSetId);
+		});
+		this.pendingChangeDetails.set(changeSetId, { revision, result });
+		return result;
+	}
+}
+
+function updateChatChanges(chat: ChatModel, summaries: readonly TurnChangeSetSummary[], details: ReadonlyMap<string, TurnChangeDetails>): void {
 	// Two panes can load the same chat at different speeds. Preserve newer revisions and loaded files.
 	for (const summary of summaries) {
 		if (summary.sessionId !== chat.sessionId || summary.threadId !== chat.threadId) continue;
@@ -212,13 +340,24 @@ export function artifactSource(session: ISession) {
 
 function sessionValues(session: ISession): SessionInit {
 	return {
-		sessionId: session.sessionId, providerId: session.providerId, providerLabel: session.providerLabel.get(),
+		composer: session.composer, sessionId: session.sessionId, providerId: session.providerId, providerLabel: session.providerLabel.get(),
 		backendSessionId: session.backendSessionId, memoryNamespace: session.memoryNamespace,
 		application: session.application, source: session.source, title: session.title.get(), status: session.isArchived.get() ? 'archived' : 'active',
 		workspace: session.workspace.get(), privateWorkspace: session.privateWorkspace.get(), fileFolders: session.fileFolders.get(),
 		model: session.model.get(), management: session.management.get(), nextApprovalMode: session.nextApprovalMode.get(),
 		agentTree: session.agentTree.get(), artifacts: artifactSource(session), capabilities: session.capabilities.get(), untitled: session.status.get() === SessionStatus.Untitled, chats: session.chats.get(),
 	};
+}
+
+export function createDraftSession(draft: import('../../../services/sessions/common/session.js').ISessionComposerState, providerId = draft.providerId) {
+	const id = draft.untitledSessionId;
+	const target = draft.workspace.type === 'multiple' ? draft.workspace.folders[0]?.target : draft.workspace;
+	return new SessionModel({
+		composer: draft, sessionId: id, providerId, title: draft.title, model: draft.model,
+		status: 'active', untitled: true, nextApprovalMode: 'manual',
+		workspace: target?.type === 'current' ? undefined : buildAgentHostSessionWorkspace(target),
+		chats: [{ threadId: id, origin: { type: 'root' }, agentId: draft.agent?.sourceId ?? draft.agent?.name, title: draft.title, status: 'active' }],
+	});
 }
 
 export function createSession(input: SessionInit): ISession {
@@ -255,6 +394,7 @@ export class SessionModel implements ISession {
 	readonly mode = derived(reader => this.mainChat.read(reader)?.mode.read(reader));
 	readonly mainChat: IObservable<IChat | undefined> = derived(reader => getMainChat(this, this.chats.read(reader), reader));
 
+	get composer() { return this.data.get().composer; }
 	get memoryNamespace() { return this.data.get().memoryNamespace; }
 	get application() { return this.data.get().application; }
 	get source() { return this.data.get().source; }

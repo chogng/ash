@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { openAutomationToolResult } from '../../browser/openAutomationToolResult.js';
 import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
@@ -515,7 +516,7 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		value.services.registerInstance(ICustomViewService, value.resources.add(new CustomViewService(undefined, new NullLoggerService(), storage)));
 		value.services.registerInstance(IStorageService, storage);
 		value.services.registerInstance(ISessionsListModelService, value.services.createInstance(SessionsListModelService));
-		value.services.registerInstance(ISessionsManagementService, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		value.services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		const chatChanged = value.resources.add(new Emitter<void>());
 		const widgetsChanged = value.resources.add(new Emitter<void>());
 		const identity = (id: string) => `one/${id}`;
@@ -639,7 +640,7 @@ test('Scheduled scopes tasks, history and retained details to the current mode',
 				opened.push([provider, id, thread].join('/'));
 			}
 		} as unknown as IChatSessionNavigationService);
-		value.services.registerInstance(ISessionsManagementService, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		value.services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		value.services.registerInstance(IStorageService, value.resources.add(new BrowserStorageService({ ownerWindow: browserEnvironment.window as unknown as Window, workspaceId: 'scheduled-scopes', flushInterval: 0 })));
 		value.services.registerInstance(ICustomViewService, value.resources.add(new CustomViewService(undefined, new NullLoggerService(), value.services.get(IStorageService))));
 		value.services.registerInstance(ISessionsListModelService, value.services.createInstance(SessionsListModelService));
@@ -739,7 +740,7 @@ test('Recents tracks each enabled plan by provider before any run and preserves 
 		value.services.registerInstance(ISessionsListModelService, list);
 		value.services.registerInstance(IAutomationDialogService, { showAutomationDialog: async () => undefined });
 		value.services.registerInstance(IChatService, { onDidSubmitRequest: Event.None } as unknown as IChatService);
-		value.services.registerInstance(ISessionsManagementService, { sessions: [] } as unknown as ISessionsManagementService);
+		value.services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [] } as unknown as ISessionsManagementService);
 		const first = value.host('one');
 		const second = value.host('two');
 		value.resources.add(value.services.createInstance(AutomationsCustomViewContribution));

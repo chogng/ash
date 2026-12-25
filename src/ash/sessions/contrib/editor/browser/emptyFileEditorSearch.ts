@@ -20,8 +20,7 @@ import { chatExecutionWorkspace, sessionFileWorkspaces, sessionWorkspaceUri } fr
 import { ChatConversationPageContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { type SessionsViewSelection, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 const codeFiles = SessionsCodeEditorContext.isEqualTo(true);
 export const sessionFileSearchWhen = ContextKeyExpr.or(codeFiles, ChatConversationPageContext.isEqualTo(true));
@@ -56,7 +55,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 	show({ groupId, anchor, value = '' }: SearchOptions): IQuickPick<IQuickPickItem> | undefined {
 		if (!this.contextKeys.contextMatchesRules(sessionFileSearchWhen)) return undefined;
 		const code = this.contextKeys.contextMatchesRules(codeFiles);
-		const selection = () => code ? this.sessions.activeSelection : this.sessions.getChatSelection();
+		const selection = () => code ? this.sessions.codeHost.selection.get() : this.sessions.compactPane.selection.get();
 		const selectionKey = (current: SessionsViewSelection | undefined) => current && referenceKey(referenceForSelection(current));
 		const initial = selection();
 		const key = selectionKey(initial);
@@ -105,7 +104,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 		lifetime.add(this.workspace.onDidChangeWorkspaceFolders(closeWhenStale));
 		const modeContextKeys = sessionFileSearchWhen?.keys();
 		lifetime.add(this.contextKeys.onDidChangeContext(event => { if (modeContextKeys && event.affectsSome(modeContextKeys)) closeWhenStale(); }));
-		if (!code) lifetime.add(autorun(reader => { this.sessions.getChatSelection(reader); closeWhenStale(); }));
+		if (!code) lifetime.add(autorun(reader => { this.sessions.compactPane.selection.read(reader); closeWhenStale(); }));
 		lifetime.add(toDisposable(() => openedPicker.hide()));
 		return openedPicker;
 	}

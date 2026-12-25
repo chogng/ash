@@ -1,3 +1,5 @@
+import { testSessionPanes } from '../../../src/ash/sessions/test/browser/testSessionPanes.js';
+import { testSessionLookup } from '../../../src/ash/workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { registerTestWorkbenchHostServices } from '../../../src/ash/workbench/test/common/workbenchHostTestServices.js';
 import { IAppServerApi } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import { Orientation } from '../../../src/ash/base/browser/ui/sash/sash.js';
@@ -295,8 +297,8 @@ function createSessionChangesPane(): SessionChangesEditor {
 		sessionServices.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
 		sessionServices.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 		const sessions = [{ sessionId: 'review', chats: [{ threadId: 'review-thread' }], workspace: { authorityId: 'local', root: '/workspace' } }, { sessionId: 'other', chats: [{ threadId: 'other-thread' }] }];
-		sessionServices.registerInstance(ISessionsManagementService, { sessions } as unknown as ISessionsManagementService);
-		sessionServices.registerInstance(ISessionsService, { onDidChange: Event.None, activeSelection: { kind: 'session', active: { session: sessions[0], threadId: 'review-thread' } } } as unknown as ISessionsService);
+		sessionServices.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions } as unknown as ISessionsManagementService);
+		sessionServices.registerInstance(ISessionsService, { onDidChange: Event.None, ...testSessionPanes({ code: () => ({ kind: 'session', active: { session: sessions[0], threadId: 'review-thread' } }) }) } as unknown as ISessionsService);
 		sessionServices.registerInstance(IEditorService, { ...emptyEditorServiceState, focusActiveEditor() { }, openEditor: async input => { sessionOpenedFiles.push(input.resource.toString()); } } as IEditorService);
 		sessionServices.registerInstance(IEditorPart, { get activePane() { return sessionCommandsActive ? sessionPane.value : undefined; } } as IEditorPart);
 		sessionServices.registerInstance(IEditorGroupsService, { groups: [] } as unknown as IEditorGroupsService);

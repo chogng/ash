@@ -16,7 +16,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { buildAgentHostSessionWorkspace } from '../../common/agentHostSessionWorkspace.js';
 import { selectionFromResource, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../../services/sessions/common/workspaceSelection.js';
-import { sessionWorkspaceUri, type SessionEnvironmentSelection, type IUntitledChatSession } from '../../../../services/sessions/common/session.js';
+import { sessionWorkspaceUri, type SessionEnvironmentSelection, type ISessionComposerState } from '../../../../services/sessions/common/session.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { tunnelEnvironmentLabel } from '../tunnelAgentHostStorage.js';
 import { IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
@@ -235,7 +235,7 @@ export class SessionEnvironmentPicker extends Disposable {
 	}
 
 	private buildItems(
-		draft: IUntitledChatSession,
+		draft: ISessionComposerState,
 		saved: readonly RemoteConnectionDefinition[],
 		distros: readonly string[],
 		openNewEnvironment: () => Promise<void>,
@@ -352,7 +352,7 @@ export class SessionEnvironmentPicker extends Disposable {
 	}
 
 	private async applyEnvironment(
-		draft: IUntitledChatSession,
+		draft: ISessionComposerState,
 		providerId: string,
 		environment: SessionEnvironmentSelection,
 		options: { readonly projectFolder?: SessionExecutionTarget; readonly projectId?: string; readonly signal?: AbortSignal; } = {},
@@ -416,7 +416,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		}
 	}
 
-	private async showNewEnvironment(draft: IUntitledChatSession, catalog: ReturnType<SessionEnvironmentCatalog['load']>): Promise<void> {
+	private async showNewEnvironment(draft: ISessionComposerState, catalog: ReturnType<SessionEnvironmentCatalog['load']>): Promise<void> {
 		if (this.newEnvironment.value || !this.isCurrent(draft)) return;
 		const sourceOf = (provider: ISessionsProvider) => {
 			const workspace = provider.currentWorkspace();
@@ -520,7 +520,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		}
 	}
 
-	private isCurrent(draft: IUntitledChatSession): boolean {
+	private isCurrent(draft: ISessionComposerState): boolean {
 		const current = this.draft;
 		return !this.isDisposed && this.dropdown?.element.disabled === false && current?.untitledSessionId === draft.untitledSessionId
 			&& current.providerId === draft.providerId && current.environment === draft.environment
@@ -528,7 +528,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			&& current.devContainer === draft.devContainer && current.branchName === draft.branchName;
 	}
 
-	private async ensureConnected(draft: IUntitledChatSession, provider: ISessionsProvider): Promise<boolean> {
+	private async ensureConnected(draft: ISessionComposerState, provider: ISessionsProvider): Promise<boolean> {
 		if (!this.isCurrent(draft) || this.providers.getProvider(provider.id) !== provider) return false;
 		const connection = this.catalog.getRemoteConnection(provider);
 		if (connection && (connection.state === 'stopped' || connection.state === 'crashed' || connection.state === 'restarting'
@@ -538,7 +538,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		return this.isCurrent(draft) && this.providers.getProvider(provider.id) === provider && provider.connectionStatus?.get() !== 'disconnected';
 	}
 
-	private async select(draft: IUntitledChatSession, provider: ISessionsProvider): Promise<void> {
+	private async select(draft: ISessionComposerState, provider: ISessionsProvider): Promise<void> {
 		if (!await this.ensureConnected(draft, provider) || (provider.id === draft.providerId && !draft.environment)) return;
 		const remembered = await this.resolveWorkspace(draft, provider);
 		const workspace = remembered?.workspace ?? provider.currentWorkspace();
@@ -551,7 +551,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		});
 	}
 
-	private async resolveWorkspace(draft: IUntitledChatSession, provider: ISessionsProvider, environmentId?: string) {
+	private async resolveWorkspace(draft: ISessionComposerState, provider: ISessionsProvider, environmentId?: string) {
 		const remembered = await this.sessions.resolveUntitledSessionWorkspace(draft.untitledSessionId, provider, environmentId);
 		if (remembered?.projectId && this.contextKeys.getValue(AgentWindowModeContext.key) === 'code') {
 			const projects = await readLocalProjects(this.projects);
@@ -560,7 +560,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		return remembered;
 	}
 
-	private async connect(draft: IUntitledChatSession, target: RemoteConnectionDefinition): Promise<void> {
+	private async connect(draft: ISessionComposerState, target: RemoteConnectionDefinition): Promise<void> {
 		const dropdown = this.dropdown;
 		if (!dropdown || !this.isCurrent(draft)) return;
 		const controller = new AbortController();

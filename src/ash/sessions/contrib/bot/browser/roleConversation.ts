@@ -10,7 +10,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { IChatService, type ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import { type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import type { IChatWidgetRequest } from '../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { sendThreadRequest, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { registerBotItemAction } from './botActions.js';
 import { botDraftSelection, type BotSessionTarget, type IBotEntry, type IBotHost } from './bot.js';
 import { IBotsViewState, type BotsViewState, roleConversation, roleConversationKey } from './botsViewState.js';
@@ -67,8 +67,8 @@ export class RoleConversation extends Disposable {
 			if (!isCurrent()) throw canceled();
 			const { thread } = await this.chat.readThread(active.session.sessionId, active.threadId, { type: 'latest', turnLimit: 1 });
 			if (!isCurrent()) throw canceled();
-			await this.chat.startTurn({
-				sessionId: active.session.sessionId, threadId: active.threadId, expectedSequence: thread.sequence,
+			await sendThreadRequest(this.sessions, active.session.sessionId, active.threadId, {
+				expectedSequence: thread.sequence,
 				isNewSession: true, commandInterpretation: 'literal', modelRouting: 'auto', text, contexts, skills, signal, commandId
 			});
 			this.storage.store(roleConversationKey(bot), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);

@@ -1,4 +1,4 @@
-import type { IActiveSessionThread, IUntitledChatSession } from './session.js';
+import type { IActiveSessionThread, ISessionComposerState } from './session.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
@@ -8,7 +8,7 @@ export type SessionsConversationKind = 'code' | 'chat';
 export interface ISessionsConversationService {
 	readonly hasDesktopChatSource: IObservable<boolean>;
 	isDraftMounted(draftId: string): boolean;
-	openInNewWindow(selection: { readonly kind: 'session'; readonly active: IActiveSessionThread; } | { readonly kind: 'untitled'; readonly session: IUntitledChatSession; }): Promise<void>;
+	openInNewWindow(selection: { readonly kind: 'session'; readonly active: IActiveSessionThread; } | { readonly kind: 'untitled'; readonly session: ISessionComposerState; }): Promise<void>;
 	setConversationKind(kind: SessionsConversationKind): Promise<void>;
 	/** Select the desktop Chat source in the session grid. */
 	setChatSource(sourceId: string | undefined): void;

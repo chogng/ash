@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -29,7 +30,7 @@ suite('Session Git actions', () => {
 			const started = new DeferredPromise<void>();
 			const calls: unknown[] = [];
 			const errors: string[] = [];
-			services.registerInstance(ISessionsService, { onDidChange: changed.event, get activeSelection() { return { kind: 'session', active: { session: createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId, workspace: { authorityId: 'local', root: '/unrelated' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread', workspace: { authorityId: 'local', root: '/session-worktree' } }] }), threadId: 'thread' } }; } } as unknown as ISessionsService);
+			services.registerInstance(ISessionsService, { onDidChange: changed.event, ...testSessionPanes({ code: () => { return { kind: 'session', active: { session: createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId, workspace: { authorityId: 'local', root: '/unrelated' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread', workspace: { authorityId: 'local', root: '/session-worktree' } }] }), threadId: 'thread' } }; } }) } as unknown as ISessionsService);
 			services.registerInstance(ICommandService, {
 				executeCommand: async (command: string, ...args: unknown[]) => {
 					if (command === 'git.getRepositoryContexts') {

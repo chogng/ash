@@ -1,3 +1,5 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IFileService, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
 import { IMenuService, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
@@ -58,9 +60,8 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { IDiffService } from '../../../../../workbench/services/diff/common/diffService.js';
 import { IMultiDiffSourceResolverService, MultiDiffSourceResolverService } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffSourceResolverService.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { SessionChangesetOperationScope, SessionChangesetOperationStatus } from '../../../../../workbench/services/sessions/common/session.js';
+import { SessionChangesetOperationScope, SessionChangesetOperationStatus, createSessionFileChange } from '../../../../../workbench/services/sessions/common/session.js';
 import { constObservable } from '../../../../../base/common/observable.js';
-import { createSessionFileChange } from '../../../../../workbench/services/sessions/common/session.js';
 import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { resetNlsResolver, setNlsMessages, setNlsResolver } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
@@ -141,8 +142,8 @@ test('Changes creates its editor without constructing the standalone Changes vie
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IContextKeyService, context);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
-	services.registerInstance(ISessionsService, { onDidChange: Event.None } as unknown as ISessionsService);
-	services.registerInstance(ISessionsManagementService, { sessions: [] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [] } as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 	services.registerInstance(IChatService, { onDidUpdateThread: Event.None, onDidUpdateTurnChanges: Event.None, onDidBecomeReady: Event.None } as unknown as IChatService);
 	// This editor does not need the view-specific services registered for the Auxiliary Bar.
@@ -168,7 +169,7 @@ suite('Changes editor overlapping opens', () => {
 		let requests = 0;
 		const counts: (number | undefined)[] = [];
 		services.registerInstance(ISessionChangesService, { setChangesCount: (_resource: URI, count: number | undefined) => { counts.push(count); } } as unknown as ISessionChangesService);
-		services.registerInstance(ISessionsManagementService, { sessions: [createSession({ sessionId: 'a', title: 'A', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService);
+		services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ sessionId: 'a', title: 'A', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService);
 		services.registerInstance(IChatService, {
 			onDidUpdateThread: Event.None, onDidUpdateTurnChanges: changes.event, onDidBecomeReady: Event.None,
 			readThreadChanges: async () => ++requests === 1 ? pending.p : emptySummary,
@@ -217,7 +218,7 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IContextKeyService, context);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
-	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ sessionId: 'a', title: 'A', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ sessionId: 'a', title: 'A', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService);
 	services.registerInstance(IChatService, {
 		onDidUpdateThread: Event.None, onDidUpdateTurnChanges: changes.event,
 		onDidBecomeReady: ready.event,
@@ -412,7 +413,7 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 	using changed = new Emitter<void>();
 	const draft = { untitledSessionId: 'draft', projectId: 'project', workspace: { type: 'local', root } };
 	services.registerInstance(ISessionsManagementService, { untitledSessions: [draft] } as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, { onDidChange: changed.event } as unknown as ISessionsService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}), onDidChange: changed.event } as unknown as ISessionsService);
 	services.registerInstance(ISessionChangesService, { setChangesCount() { } } as unknown as ISessionChangesService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IChatService, { onDidUpdateThread: Event.None, onDidUpdateTurnChanges: Event.None, onDidBecomeReady: Event.None } as unknown as IChatService);
@@ -518,7 +519,7 @@ test('Changes follows the selected base ref and cancels a picker when its editor
 			assertCurrent() { }, backendIdentity: () => 'session', services: { host: { localGit } },
 		})
 	} as unknown as ISessionProviderScopeService);
-	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [], workspace: { root, authorityId: 'local' } })] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [], workspace: { root, authorityId: 'local' } })] } as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionChangesService, { setChangesCount() { } } as unknown as ISessionChangesService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IChatService, {
@@ -582,7 +583,7 @@ test('Git Changes keeps all files and reads preview omissions in Simplified Chin
 			{ path: 'small.ts', originalPath: null, original: { kind: 'text', text: 'before' }, modified: { kind: 'text', text: 'after' } },
 		],
 	};
-	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [], workspace: { root, authorityId: 'local' } })] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [], workspace: { root, authorityId: 'local' } })] } as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionChangesService, { setChangesCount: (_resource: URI, count: number | undefined) => counts.push(count) } as unknown as ISessionChangesService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IChatService, {
@@ -643,7 +644,7 @@ async function checkCheckpoint(preview: boolean): Promise<void> {
 		], warnings: []
 	};
 	const counts: (number | undefined)[] = [];
-	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [] })] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [] })] } as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionChangesService, { setChangesCount: (_resource: URI, count: number | undefined) => counts.push(count) } as unknown as ISessionChangesService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IChatService, {
@@ -738,8 +739,8 @@ test('a Turn Changes editor includes every repository capture for that turn and 
 	const fileReads: string[] = [];
 	let unavailable = false;
 	using changes = new Emitter<{ sessionId: string; threadId: string; }>();
-	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread' }] })] } as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, { onDidChange: Event.None } as unknown as ISessionsService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread' }] })] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService);
 	services.registerInstance(IDecorationsService, { registerDecorationsProvider: () => toDisposable(() => { }) } as unknown as IDecorationsService);
 	services.registerInstance(IEditorGroupsService, { groups: [] } as unknown as IEditorGroupsService);
 	services.registerInstance(IQuickInputService, {

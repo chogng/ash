@@ -24,7 +24,7 @@ export class SessionWorkspaceStatus extends Disposable {
 		const hover = this._register(getHoverDelegate().setupHover({ target: status, content: '' }));
 		this._register(toDisposable(() => status.remove()));
 		const update = () => {
-			const session = model.threadId && sessions.sessions.find(candidate => candidate.sessionId === model.sessionId);
+			const session = model.threadId && model.sessionId && sessions.getSession(model.sessionId);
 			const label = session && !session.backendSessionId
 				? projects.state.get().projects.find(project => !project.archived && project.sessionIds?.includes(session.sessionId))?.name ?? ''
 				: '';

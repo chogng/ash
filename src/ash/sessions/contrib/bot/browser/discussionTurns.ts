@@ -9,7 +9,7 @@ import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSe
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { sendThreadRequest, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IDiscussions, type Discussions } from './discussions.js';
 
@@ -95,8 +95,8 @@ export class DiscussionTurns extends Disposable {
 			const read = () => this.chat.readThread(sessionId, threadId, { type: 'latest', turnLimit: 1 });
 			const { thread } = await read();
 			if (token.isCancellationRequested || this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) { this.dismiss(job); return; }
-			await this.chat.startTurn({
-				sessionId, threadId, expectedSequence: thread.sequence, commandId: job.id, isNewSession: true,
+			await sendThreadRequest(this.sessions, sessionId, threadId, {
+				expectedSequence: thread.sequence, commandId: job.id, isNewSession: true,
 				commandInterpretation: 'literal', modelRouting: 'auto', text,
 				// Only an explicit task gets the ordinary approval and tool policy. Tasks receive the typed request alone.
 				...(task ? {} : { toolScope: { allowed: [] }, contexts: context ? [{ name: 'Discussion history (quoted messages)', content: context }] : [] }),

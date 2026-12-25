@@ -1,4 +1,4 @@
-import { SessionStatus } from '../../../services/sessions/common/session.js';
+import { SessionStatus, getMainChat, type ISession, type ThreadId } from '../../../services/sessions/common/session.js';
 import { derived, observableSignalFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { createUuid } from '../../../../base/common/uuid.js';
@@ -6,7 +6,6 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvide
 import { IGitHubService } from './github/githubService.js';
 import { ISessionsService } from './sessionsService.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
-import { getMainChat, type ISession, type ThreadId } from '../../../services/sessions/common/session.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { IResolvedSessionPullRequest } from './github/pullRequestIconStatus.js';
 
@@ -53,7 +52,8 @@ export class BlockedSessions implements IBlockedSessionsIndicatorService {
 			checksChanged.read(reader);
 			ignoredChanged.read(reader);
 			const ignored = this.readIgnored();
-			const { activeSelection, visibleSelections } = sessions.getSelection(reader);
+			const activeSelection = sessions.codeHost.selection.read(reader);
+		const visibleSelections = sessions.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
 			const provider = activeSelection?.kind === 'session'
 				? activeSelection.active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID
 				: undefined;

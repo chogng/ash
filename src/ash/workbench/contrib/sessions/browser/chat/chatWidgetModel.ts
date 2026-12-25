@@ -1,16 +1,17 @@
+import { getSessionById, type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
 import { SessionEditorHost } from '../../../../services/sessions/browser/sessionGridPane.js';
-import { updateChatChanges } from '../../common/sessionModel.js';
+import { chatComposer, chatTurnChanges } from '../../common/sessionModel.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { SessionsRunCodeReviewCommandId } from '../../../../services/sessions/common/configuration.js';
-import { SessionModelSelection } from './sessionModelSelection.js';
-import { findLastIdx } from '../../../../../base/common/arraysFind.js';
+import { ChatInteractivity, isInlineFollowUp } from '../../../../services/sessions/common/session.js';
+import { findLast, findLastIdx } from '../../../../../base/common/arraysFind.js';
 import { equals } from '../../../../../base/common/arrays.js';
 import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand } from '../../../../services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { commitChatSession } from '../../../chat/browser/chatSessions/chatSessionCommit.js';
+import { commitSessionRequest, prepareSessionRequest } from '../sessionRequests.js';
 import type { ChatContextUsage } from '../../../../services/chat/common/chatService.js';
 import { SessionResourceProtection } from '../sessionResourceProtection.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -31,11 +32,9 @@ import type { ResolvedChatContext } from '../../../../services/chat/common/chatC
 import type { SessionHistoryBindingDiagnostic } from '../../../../services/sessions/browser/sessionOpenTelemetryService.js';
 import {
 	chatExecutionWorkspace, findAgentNode, getChatSessionArtifacts, type ChatCreationKind,
-	type IActiveSessionThread, type ISession, type ISessionWorkspace, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId,
+	type IActiveSessionThread, type ISession, type ISessionWorkspace, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId,
 } from '../../../../services/sessions/common/session.js';
-import { type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
 import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem } from '../../../chat/common/model/chatViewModel.js';
-import { isInlineFollowUp } from '../../../../services/sessions/common/session.js';
 import { ChatActivityTitles } from './chatActivityTitles.js';
 import type { IChatToolGroup } from '../../../chat/common/model/chatViewModel.js';
 import { withSessionSubagentActivities } from './sessionSubagentActivity.js';
@@ -82,7 +81,7 @@ export type ChatWidgetSelection =
 		readonly kind: 'session';
 		readonly active: IActiveSessionThread;
 	}
-	| { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };
+	| { readonly kind: 'untitled'; readonly session: ISessionComposerState; };
 
 export interface IChatWidgetRequest {
 	readonly text: string;
@@ -129,10 +128,8 @@ export class ChatWidgetModel extends Disposable {
 	private olderHistoryRequest: Promise<void> | undefined;
 	private olderHistoryError: string | undefined;
 	readonly host = new SessionEditorHost(id => this.sessionService.getDraftSession(id));
-	private currentSelection!: ChatWidgetSelection;
-	private get selection(): ChatWidgetSelection { return this.currentSelection; }
+	private get selection(): ChatWidgetSelection { return this.host.selection.get()!; }
 	private set selection(value: ChatWidgetSelection) {
-		this.currentSelection = value;
 		this.host.show(value);
 	}
 	private readonly requests: IChatWidgetRequestHandler | undefined;
@@ -177,10 +174,14 @@ export class ChatWidgetModel extends Disposable {
 	private queue: Awaited<ReturnType<IChatService['readQueue']>> = [];
 	private readonly historyRedo: ChatHistoryRedoModel;
 	private queueGeneration = 0;
-	private readonly threadModelSelection = new SessionModelSelection();
+	private get composer() { return this.selection.kind === 'session' ? chatComposer(this.host.chat.get()) : undefined; }
+	private get lastCodingTurn() {
+		return this._thread && this._thread.threadId === this.threadId ? findLast(this._thread.turns, turn => turn.kind === 'coding') : undefined;
+	}
+	private get readOnly() { return this._thread?.status === 'archived' || this.selection.kind === 'session' && this.host.chat.get()?.interactivity.get() === ChatInteractivity.ReadOnly; }
 	private readonly defaultApprovalMode = observableValue<ApprovalMode | undefined>(this, undefined);
 	private approvalGeneration = 0;
-	private readonly selectedApprovalModes = observableValue<ReadonlyMap<string, ApprovalMode>>(this, new Map());
+	private readonly draftApprovals = new Map<string, ApprovalMode>();
 	// A New Chat's key is replaced with its Thread ID when the first message materializes it.
 	private readonly selectedReasoningEfforts = new Map<string, { effort: ModelReasoningEffort | undefined; }>();
 	private readonly recapViews = new Map<string, { sessionId: SessionId; threadId: ThreadId; focused: boolean; }>();
@@ -193,10 +194,8 @@ export class ChatWidgetModel extends Disposable {
 	private agentChoicesRequest = 0;
 	private skillCatalogGeneration = 0;
 	private readonly skillSelectorsLoading = observableValue(this, false);
-	private _changeSets: readonly TurnChangeSetSummary[] = [];
-	private readonly changeDetails = new Map<string, TurnChangeDetails>();
-	private readonly pendingChangeDetails = new Map<string, { readonly revision: number; readonly result: Promise<void>; }>();
-	private changesGeneration = 0;
+	private readonly changesListener = this._register(new MutableDisposable());
+	private get turnChanges() { return chatTurnChanges(this.host.chat.get()); }
 	private threadChanges: ThreadChangesSummary | undefined;
 	private threadChangesError: string | undefined;
 	private summaryRequest = 0;
@@ -220,8 +219,10 @@ export class ChatWidgetModel extends Disposable {
 	protected get snapshotHistory(): ThreadSnapshotHistory | undefined {
 		return { type: 'latest', turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true };
 	}
-	protected get submissionApprovalMode(): ApprovalMode | undefined {
-		return this.selectedApprovalModes.get().get(this.composerIdentity) ?? this._thread?.turns.at(-1)?.approvalMode;
+	protected get submissionApprovalMode(): ApprovalMode | undefined { return this.composerApprovalMode; }
+	private get composerApprovalMode(): ApprovalMode | undefined {
+		if (this.selection.kind === 'untitled') return this.draftApprovals.get(this.composerIdentity);
+		return this.composer?.approvalChoice.get() ?? this.lastCodingTurn?.approvalMode ?? this.composer?.ownPermission;
 	}
 
 	/** Only the selected initiating draft can replace an incidental early catalog pane. */
@@ -295,7 +296,6 @@ export class ChatWidgetModel extends Disposable {
 		this._register(chatService.onDidUpdateTurnChanges((update) => {
 			if (update.sessionId === this.sessionId && this.isCodeConversation) this.refreshRequestVersions.schedule();
 			if (update.sessionId !== this.sessionId || update.threadId !== this.threadId) return;
-			this.acceptChangeSets(update.changeSets);
 			void this.refreshChanges();
 		}));
 		this._register(toDisposable(() => {
@@ -319,7 +319,7 @@ export class ChatWidgetModel extends Disposable {
 		const pendingInteraction = activeTurn(this._thread)?.pendingInteraction;
 		const active = this.activeSession;
 		const forkSource = this.selection.kind === 'untitled' ? this.selection.session.forkSource : undefined;
-		const agentSession = forkSource ? this.sessionService.sessions.find(session => session.sessionId === forkSource.sessionId) : active?.session;
+		const agentSession = forkSource ? getSessionById(this.sessionService, forkSource.sessionId) : active?.session;
 		const agentThreadId = forkSource?.threadId ?? active?.threadId;
 		const agentTree = agentSession?.agentTree.get();
 		const modelUnavailableMessage = this.requestHandler ? undefined : this.modelUnavailableMessage;
@@ -328,7 +328,7 @@ export class ChatWidgetModel extends Disposable {
 			draftReferenceProviderId: this.selection.kind === 'untitled' ? this.selection.session.providerId : undefined,
 			queuedMessages: this.queue.filter(message => message.status !== 'rejected').length,
 			phase: this._state,
-			inputBlocked: this._thread?.status === 'archived' || modelUnavailableMessage !== undefined || this.requiresWorkspaceSelection || this.historyStatus !== undefined || this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
+			inputBlocked: this.readOnly || modelUnavailableMessage !== undefined || this.requiresWorkspaceSelection || this.historyStatus !== undefined || this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			status: modelUnavailableMessage,
 			aiDisabled: this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			error: this.historyStatus ? undefined : this.error,
@@ -339,7 +339,7 @@ export class ChatWidgetModel extends Disposable {
 			changesScope: this.supportsConversationChangeReview && this.selection.kind === 'session' ? 'conversation' : undefined,
 			changesError: this.threadChangesError,
 			contextUsage: this.contextUsage,
-			approvalMode: this.selectedApprovalModes.get().get(this.composerIdentity) ?? this._thread?.turns.at(-1)?.approvalMode ?? this.defaultApprovalMode.get() ?? 'manual',
+			approvalMode: this.composerApprovalMode ?? this.defaultApprovalMode.get() ?? 'manual',
 			models: this._models,
 			canSelectModel: this.requestHandler ? false : undefined,
 			modelsError: this.modelsError,
@@ -369,7 +369,7 @@ export class ChatWidgetModel extends Disposable {
 		if (this.selection.kind === 'session' || this.requestHandler || !this.isCodeConversation) return false;
 		const { forkSource } = this.selection.session;
 		if (forkSource) {
-			const session = this.sessionService.sessions.find(candidate => candidate.sessionId === forkSource.sessionId);
+			const session = getSessionById(this.sessionService, forkSource.sessionId);
 			return !session || !chatExecutionWorkspace(session, session.getChat(forkSource.threadId));
 		}
 		const { providerId, workspace } = this.selection.session;
@@ -538,13 +538,13 @@ export class ChatWidgetModel extends Disposable {
 	get selectedModel(): ModelRef | undefined {
 		return this.selection.kind === 'untitled'
 			? this.readDraftModel(this.selection.session).model ?? undefined
-			: this.threadModelSelection.resolveModel(this.selection.active, this._thread);
+			: this.composer?.modelChoice.get()?.model ?? this.lastCodingTurn?.model ?? this.selection.active.session.model.get() ?? undefined;
 	}
 
 	get isAutomaticModel(): boolean {
 		return this.selection.kind === 'untitled'
 			? !this.selectedModel
-			: this.threadModelSelection.isAutomatic(this.selection.active.threadId, this._thread);
+			: this.composer?.modelChoice.get() ? !this.composer.modelChoice.get()?.model : this.lastCodingTurn?.modelRouting !== undefined;
 	}
 
 	private get selectedModelEntry(): ModelCatalogEntry | undefined {
@@ -633,7 +633,7 @@ export class ChatWidgetModel extends Disposable {
 			|| entry.item.sourceUrl || !isChatArtifactInstruction(entry.item.name));
 		let transcript = withSessionSubagentActivities(chatTranscriptListItems(visibleEntries, latestTurnId, thread?.turns, source, {
 			archived: thread?.status === 'archived', hasOlderTurns: this.historyBoundary?.hasOlderTurns,
-		}, this.supportsConversationChangeReview ? this._changeSets : undefined), this.session, thread?.threadId);
+		}, this.supportsConversationChangeReview ? this.changeSets : undefined), this.session, thread?.threadId);
 		if (thread && this.session) {
 			const files = new Map<string, { resource: string; label: string; }[]>();
 			for (const artifact of getChatSessionArtifacts(this.session, thread.threadId, 'reply')) {
@@ -657,9 +657,9 @@ export class ChatWidgetModel extends Disposable {
 				transcript = withWorkspaceChanges(transcript, thread.turns, root);
 			}
 		}
-		if (thread && this.isCodeConversation && (this._changeSets.length || this.comparableVersionTurns.size)) {
+		if (thread && this.isCodeConversation && (this.changeSets.length || this.comparableVersionTurns.size)) {
 			const captured = new Map<string, boolean>();
-			for (const change of this._changeSets) {
+			for (const change of this.changeSets) {
 				if (change.threadId !== thread.threadId) continue;
 				captured.set(change.turnId, captured.get(change.turnId) !== false && change.captureState === 'sealed' && change.terminalState === 'completed');
 			}
@@ -685,7 +685,7 @@ export class ChatWidgetModel extends Disposable {
 	private readInlineFollowUps() {
 		const active = this.activeSession;
 		if (!active) return [];
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === active.session.sessionId) ?? active.session;
+		const session = getSessionById(this.sessionService, active.session.sessionId) ?? active.session;
 		return session.chats.get().filter(chat => {
 			const origin = chat.origin.get();
 			return isInlineFollowUp(origin) && origin.parentThreadId === active.threadId;
@@ -726,7 +726,7 @@ export class ChatWidgetModel extends Disposable {
 
 	private async loadRequestVersions(): Promise<void> {
 		const threadId = this.threadId;
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === this.sessionId);
+		const session = getSessionById(this.sessionService, this.sessionId);
 		const revision = ++this.requestVersionRevision;
 		const pairs = this.isCodeConversation && session && threadId ? await readChatRequestVersions(this.chatService, session, threadId) : [];
 		if (this.isDisposed || this.requestVersionRevision !== revision || threadId !== this.threadId || (session && session.sessionId !== this.sessionId)) return;
@@ -748,17 +748,17 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	get changeSets(): readonly TurnChangeSetSummary[] {
-		return this._changeSets;
+		return this.turnChanges?.summaries ?? [];
 	}
 
 	turnChangeDetails(changeSetId: string): TurnChangeDetails | undefined {
-		return this.changeDetails.get(changeSetId);
+		return this.turnChanges?.details(changeSetId);
 	}
 
 	requestTurnChangeDetails(changeSet: TurnChangeSetSummary): TurnChangeDetails | undefined {
 		const details = this.turnChangeDetails(changeSet.changeSetId);
 		if (details?.summary.revision === changeSet.revision) return details;
-		void this.loadChangeDetails(changeSet);
+		void this.turnChanges?.loadDetails(this.chatService, changeSet);
 		return undefined;
 	}
 
@@ -767,7 +767,7 @@ export class ChatWidgetModel extends Disposable {
 		const operation = this.captureOperation();
 		const changes = await this.chatService.generateTurnChangeMessage(owner.sessionId, owner.threadId, changeSet.changeSetId, changeSet.revision);
 		this.requireCurrentOperation(operation);
-		this.acceptChangeSets(changes);
+		this.turnChanges?.accept(changes);
 	}
 
 	async updateChangeDraft(changeSet: TurnChangeSetSummary, message: string): Promise<void> {
@@ -775,18 +775,18 @@ export class ChatWidgetModel extends Disposable {
 		const operation = this.captureOperation();
 		const changes = await this.chatService.updateTurnChangeDraft(owner.sessionId, owner.threadId, changeSet.changeSetId, changeSet.revision, message);
 		this.requireCurrentOperation(operation);
-		this.acceptChangeSets(changes);
-		const updated = this._changeSets.find(candidate => candidate.changeSetId === changeSet.changeSetId);
-		if (updated) await this.loadChangeDetails(updated);
+		this.turnChanges?.accept(changes);
+		const updated = this.changeSets.find(candidate => candidate.changeSetId === changeSet.changeSetId);
+		if (updated) await this.turnChanges?.loadDetails(this.chatService, updated);
 	}
 
 	async discardChanges(): Promise<void> {
 		const owner = this.requireChangeOwner();
 		const operation = this.captureOperation();
-		const expectedRevision = Math.max(0, ...this._changeSets.map((changeSet) => changeSet.revision));
+		const expectedRevision = Math.max(0, ...this.changeSets.map((changeSet) => changeSet.revision));
 		const changes = await this.chatService.discardThreadChanges(owner.sessionId, owner.threadId, expectedRevision);
 		this.requireCurrentOperation(operation);
-		this.acceptChangeSets(changes);
+		this.turnChanges?.accept(changes);
 	}
 
 	get canInterrupt(): boolean {
@@ -808,7 +808,7 @@ export class ChatWidgetModel extends Disposable {
 	async selectThread(active: IActiveSessionThread): Promise<void> {
 		if (this.selection.kind === 'untitled') {
 			const draft = this.selection.session;
-			const promoted = this.sessionService.materializedSessions.get().get(draft.untitledSessionId);
+			const promoted = this.sessionService.getSessionReplacement(draft.untitledSessionId);
 			if (promoted?.sessionId === active.session.sessionId && promoted.threadId === active.threadId) {
 				this.adoptUntitledSession(draft, active);
 				await this.subscribe(active);
@@ -845,7 +845,7 @@ export class ChatWidgetModel extends Disposable {
 		await this.subscribe(active);
 	}
 
-	selectUntitledSession(session: IUntitledChatSession): void {
+	selectUntitledSession(session: ISessionComposerState): void {
 		if (this.selection.kind !== 'untitled' || this.selection.session.untitledSessionId !== session.untitledSessionId) {
 			throw new Error(`ChatWidgetModel cannot select another Untitled Chat Session: ${session.untitledSessionId}`);
 		}
@@ -896,10 +896,10 @@ export class ChatWidgetModel extends Disposable {
 		const id = this.threadId;
 		if (!id) return;
 		if (model) {
-			this.threadModelSelection.select(id, model);
+			this.composer?.modelChoice.set({ model });
 			this.selectedReasoningEfforts.set(id, { effort });
 		} else {
-			this.threadModelSelection.clear(id);
+			this.composer?.modelChoice.set(undefined);
 			this.selectedReasoningEfforts.delete(id);
 		}
 		this.refreshModelAvailability();
@@ -909,16 +909,16 @@ export class ChatWidgetModel extends Disposable {
 	protected notifyPresentationChanged(): void { this._onDidChange.fire(); }
 
 	/** Presentations own draft defaults. Materialization carries that choice into the durable Thread. */
-	protected readDraftModel(draft: IUntitledChatSession): CodeConversationModel {
+	protected readDraftModel(draft: ISessionComposerState): CodeConversationModel {
 		return { model: draft.model ?? null, effort: draftReasoningEffort(draft) };
 	}
 
-	protected selectDraftModel(draft: IUntitledChatSession, model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
+	protected selectDraftModel(draft: ISessionComposerState, model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
 		this.sessionService.setUntitledSessionModel(draft.untitledSessionId, model, effort ?? null);
 		this.refreshUntitledSelection();
 	}
 
-	protected selectDraftEffort(draft: IUntitledChatSession, effort: ModelReasoningEffort | undefined): void {
+	protected selectDraftEffort(draft: ISessionComposerState, effort: ModelReasoningEffort | undefined): void {
 		this.sessionService.setUntitledSessionReasoningEffort(draft.untitledSessionId, effort ?? null);
 		this.refreshUntitledSelection();
 	}
@@ -942,7 +942,7 @@ export class ChatWidgetModel extends Disposable {
 			this.selectDraftModel(this.selection.session, model, effort);
 		} else {
 			this.selectedReasoningEfforts.set(this.composerIdentity, { effort });
-			this.threadModelSelection.select(this.selection.active.threadId, model);
+			this.composer?.modelChoice.set({ model });
 		}
 		this.refreshModelAvailability();
 		this._onDidChange.fire();
@@ -1013,7 +1013,7 @@ export class ChatWidgetModel extends Disposable {
 	private async delegationSkills(active: IActiveSessionThread, required: readonly string[], selected?: readonly SkillReference[]): Promise<readonly SkillReference[] | undefined> {
 		const sessionId = active.session.sessionId;
 		if (!active.session.agentTree.get()) await this.sessionService.prepareThread(sessionId, active.threadId);
-		const tree = this.sessionService.sessions.find(session => session.sessionId === sessionId)?.agentTree.get() ?? active.session.agentTree.get();
+		const tree = getSessionById(this.sessionService, sessionId)?.agentTree.get() ?? active.session.agentTree.get();
 		const caller = tree && findAgentNode(tree, active.threadId);
 		// A role or child inherits a frozen skill ceiling. Its tool call reports an unavailable target.
 		if (!caller || caller.role) return selected;
@@ -1050,7 +1050,7 @@ export class ChatWidgetModel extends Disposable {
 			await this.initialize();
 			this.requireCurrentOperation(operation);
 			if (this.historyStatus) throw new Error(this.historyStatus.message);
-			if (this._thread?.status === 'archived') {
+			if (this.readOnly) {
 				throw new Error(this.supportsChatCreation
 					? localize('chatReadOnlyBanner.archivedMessage', 'This chat is archived.')
 					: localize('chatReadOnlyBanner.archivedSession', 'This session is archived.'));
@@ -1101,20 +1101,9 @@ export class ChatWidgetModel extends Disposable {
 			let active: IActiveSessionThread;
 			let thread: Thread | undefined;
 			if (draft) {
-				active = await this.sessionService.materializeUntitledSession(draft.untitledSessionId, operation.signal, { deferCatalog: true, folderTitle: text });
-				this.requireCurrentOperation(operation);
-				try {
-					thread = (await this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'latest', turnLimit: 1 })).thread;
-				} catch (error) {
-					if (error instanceof ChatThreadNotFoundError) {
-						this.sessionService.invalidatePreparedThread(draft.untitledSessionId, active);
-					}
-					throw error;
-				}
-				if (thread.turns.length > 0) {
-					if (!backgroundDraftId) await this.commitDraft(draft, operation.generation, async () => active);
-					throw new Error(localize('sessions.chat.backgroundSend.alreadyStarted', 'This session already has a request. Open it from the session list to continue.'));
-				}
+				({ active, thread } = await prepareSessionRequest(this.sessionService, this.chatService,
+					draft.untitledSessionId, text, operation.signal, () => this.requireCurrentOperation(operation),
+					backgroundDraftId ? undefined : target => this.commitDraft(draft, operation.generation, async () => target)));
 			} else {
 				active = await this.ensureActiveSession(operation.signal);
 				if (this.isDisposed || operation.signal?.aborted || operation.generation !== this.composerGeneration || active.session.sessionId !== this.sessionId || active.threadId !== this.threadId) throw canceled();
@@ -1150,10 +1139,10 @@ export class ChatWidgetModel extends Disposable {
 			const artifactContext = !local && thread.turns.length === 0 && creationKind ? getChatCreationContext(creationKind) : undefined;
 			const taskCommand = isTaskSlashCommand(text);
 			const startsSeparateTurn = taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
+			const chat = active.session.getChat(active.threadId);
+			if (!chat) throw canceled();
 			const request = {
 				isNewSession: thread.turns.length === 0,
-				sessionId: active.session.sessionId,
-				threadId: active.threadId,
 				expectedSequence: thread.sequence,
 				// Reference offsets belong to the exact composer text, including leading whitespace.
 				text,
@@ -1174,8 +1163,8 @@ export class ChatWidgetModel extends Disposable {
 				&& (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			const startTurn = async () => {
 				if (pending) writePendingCreationKind(this.storage, active, pending);
-				await this.sessionService.sendRequest(request, this.chatService);
-				if (startsCodeThread) recordCodeArtifactThread(this.storage, request.sessionId, request.threadId);
+				await this.sessionService.sendRequest(active.session, chat, request);
+				if (startsCodeThread) recordCodeArtifactThread(this.storage, active.session.sessionId, active.threadId);
 			};
 			if (draft) {
 				await startTurn();
@@ -1202,12 +1191,12 @@ export class ChatWidgetModel extends Disposable {
 			}
 			if (turn && (options?.queue === ChatRequestQueueKind.Queued || needsNewTurn)) {
 				// A frozen Turn keeps its approach. A new approach gets its own durable submission.
-				await this.chatService.queueTurn(request);
+				await this.sessionService.sendRequest(active.session, chat, { ...request, delivery: 'queue' });
 				if (!this.isCurrentOperation(operation)) { this.recoverCancelledSubmission(operation, stateRequest); return; }
 				await this.loadQueue();
 			} else if (turn) {
 				if (!isSteerableTurn(turn)) throw new Error(localize('chat.steer.unavailable', 'The current request cannot accept steering. Add this message to the queue instead.'));
-				await this.chatService.steerTurn({ ...request, turnId: turn.turnId });
+				await this.sessionService.sendRequest(active.session, chat, { ...request, delivery: { turnId: turn.turnId } });
 			} else {
 				await startTurn();
 				if (!pending && thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
@@ -1251,7 +1240,8 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	selectApprovalMode(mode: ApprovalMode): void {
-		this.selectedApprovalModes.set(new Map(this.selectedApprovalModes.get()).set(this.composerIdentity, mode));
+		if (this.composer) this.composer.approvalChoice.set(mode);
+		else this.draftApprovals.set(this.composerIdentity, mode);
 		this._onDidChange.fire();
 	}
 
@@ -1723,16 +1713,14 @@ export class ChatWidgetModel extends Disposable {
 		this.contextUsageRequest++;
 		this.refreshContextUsage.cancel();
 		this.transcriptRevision = 0;
-		this._changeSets = [];
+		this.changesListener.clear();
 		this.threadChanges = undefined;
 		this.threadChangesError = undefined;
 		this.summaryRequest++;
 		this.queue = [];
 		this.queueGeneration++;
 		this.historyRedo.reset();
-		this.changeDetails.clear();
-		this.pendingChangeDetails.clear();
-		this.changesGeneration++;
+
 	}
 
 	private async performSubscribe(active: IActiveSessionThread): Promise<void> {
@@ -1745,6 +1733,10 @@ export class ChatWidgetModel extends Disposable {
 		const oldThreadId = this._thread?.threadId;
 		const request = ++this.readRequest;
 		this.resetThreadPresentation(oldThreadId === active.threadId);
+		this.changesListener.value = this.turnChanges?.observe(this.chatService, () => {
+			if (this.isCodeConversation) this.refreshRequestVersions.schedule();
+			this._onDidChange.fire();
+		});
 		this.setState('loading');
 		if (oldThreadId && oldThreadId !== active.threadId) {
 			void this.chatService.unsubscribeThread(active.session.sessionId, oldThreadId, this);
@@ -1767,7 +1759,7 @@ export class ChatWidgetModel extends Disposable {
 			else if (snapshot.transcript) this._onDidChange.fire();
 			reconciliationMs = Math.round(performance.now() - subscribedAt);
 			if (snapshot.thread || snapshot.transcript) outcome = 'bound';
-			void this.loadTurnChanges(generation);
+			void this.turnChanges?.refresh(this.chatService);
 			void this.loadQueue();
 			if (currentThread?.status === 'active') void this.historyRedo.refresh(currentThread.sessionId, currentThread.threadId);
 		} catch (error) {
@@ -1800,11 +1792,7 @@ export class ChatWidgetModel extends Disposable {
 			this.summaryRequest++;
 			this.threadChanges = undefined;
 			this.threadChangesError = undefined;
-			this.changesGeneration++;
-			this._changeSets = [];
-			this.changeDetails.clear();
-			this.pendingChangeDetails.clear();
-			void this.loadTurnChanges(this.generation);
+			void this.turnChanges?.refresh(this.chatService, true);
 			this._onDidChange.fire();
 		}
 		if (update.update.event.type === 'turnAccepted') this.historyRedo.reset();
@@ -1886,76 +1874,6 @@ export class ChatWidgetModel extends Disposable {
 			this.threadChangesError = localize('chat.changes.loadFailed', 'Changes are unavailable. Open Changes to retry.');
 		}
 		this._onDidChange.fire();
-	}
-
-	private publishChanges(): void {
-		const active = this.activeSession;
-		if (active) updateChatChanges(active.session.getChat(active.threadId), this._changeSets, this.changeDetails);
-	}
-
-	private async loadTurnChanges(threadGeneration: number): Promise<void> {
-		const owner = this.activeSession;
-		if (!owner) return;
-		const changesGeneration = ++this.changesGeneration;
-		const previous = this._changeSets;
-		try {
-			const changeSets = await this.chatService.listTurnChanges(owner.session.sessionId, owner.threadId);
-			if (this.isDisposed || threadGeneration !== this.generation || changesGeneration !== this.changesGeneration) return;
-			if (this._changeSets === previous) {
-				this._changeSets = changeSets;
-			} else {
-				// Preserve notifications delivered during the list request, even when the
-				// initial list was captured before those edits arrived.
-				const updates = this._changeSets;
-				this._changeSets = changeSets;
-				this.mergeChangeSets(updates);
-			}
-			this.publishChanges();
-			if (this.isCodeConversation) this.refreshRequestVersions.schedule();
-			this._onDidChange.fire();
-		} catch {
-			// Changes are auxiliary to the transcript; the next notification or reconnect retries them.
-		}
-	}
-
-	private acceptChangeSets(updates: readonly TurnChangeSetSummary[]): void {
-		this.mergeChangeSets(updates);
-		this.publishChanges();
-		this._onDidChange.fire();
-	}
-
-	private mergeChangeSets(updates: readonly TurnChangeSetSummary[]): void {
-		const byId = new Map(this._changeSets.map((changeSet) => [changeSet.changeSetId, changeSet]));
-		for (const update of updates) {
-			const previous = byId.get(update.changeSetId);
-			if (!previous || update.revision >= previous.revision) byId.set(update.changeSetId, update);
-		}
-		this._changeSets = [...byId.values()];
-	}
-
-	private loadChangeDetails(changeSet: TurnChangeSetSummary): Promise<void> | undefined {
-		const owner = this.activeSession;
-		const { changeSetId, revision } = changeSet;
-		if (this.isDisposed || !owner || owner.session.sessionId !== changeSet.sessionId || owner.threadId !== changeSet.threadId
-			|| changeSet.captureState === 'discarded' || this.changeDetails.get(changeSetId)?.summary.revision === revision) return;
-		const pending = this.pendingChangeDetails.get(changeSetId);
-		if (pending && pending.revision >= revision) return pending.result;
-		const generation = this.generation;
-		const result = this.chatService.readTurnChange(owner.session.sessionId, owner.threadId, changeSetId).then(details => {
-			if (this.isDisposed || generation !== this.generation || this.pendingChangeDetails.get(changeSetId)?.result !== result) return;
-			const current = this._changeSets.find(candidate => candidate.changeSetId === changeSetId);
-			if (current?.captureState === 'discarded' || current?.revision !== details.summary.revision
-				|| details.summary.threadId !== owner.threadId || details.summary.sessionId !== owner.session.sessionId) return;
-			this.changeDetails.set(changeSetId, details);
-			this.publishChanges();
-			this._onDidChange.fire();
-		}, () => {
-			// A failed file-list read leaves the summary available for the next request.
-		}).finally(() => {
-			if (this.pendingChangeDetails.get(changeSetId)?.result === result) this.pendingChangeDetails.delete(changeSetId);
-		});
-		this.pendingChangeDetails.set(changeSetId, { revision, result });
-		return result;
 	}
 
 	private acceptTranscriptUpdate(update: ThreadTranscriptUpdateEnvelope): void {
@@ -2286,8 +2204,8 @@ export class ChatWidgetModel extends Disposable {
 			() => this.sessionService.materializeUntitledSession(untitledSession.untitledSessionId, signal), forVoice);
 	}
 
-	private commitDraft(untitledSession: IUntitledChatSession, generation: number, resolve: () => Promise<IActiveSessionThread>, forVoice = false): Promise<IActiveSessionThread> {
-		return commitChatSession({
+	private commitDraft(untitledSession: ISessionComposerState, generation: number, resolve: () => Promise<IActiveSessionThread>, forVoice = false): Promise<IActiveSessionThread> {
+		return commitSessionRequest(this.sessionService, untitledSession.untitledSessionId, {
 			resolve,
 			isCurrent: () => !this.isDisposed && this.composerGeneration === generation,
 			adopt: created => {
@@ -2303,7 +2221,6 @@ export class ChatWidgetModel extends Disposable {
 					if (this.materializingComposer === composer) this.materializingComposer = undefined;
 				});
 			},
-			promote: created => this.sessionService.promoteUntitledSession(untitledSession.untitledSessionId, created),
 			subscribe: created => this.subscribe(created),
 		});
 	}
@@ -2315,7 +2232,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	/** Keep this composer's choices when organization gives its draft a durable identity. */
-	private adoptUntitledSession(untitledSession: IUntitledChatSession, created: IActiveSessionThread): void {
+	private adoptUntitledSession(untitledSession: ISessionComposerState, created: IActiveSessionThread): void {
 		const currentDraft = this.sessionService.untitledSessions.find(draft => draft.untitledSessionId === untitledSession.untitledSessionId) ?? untitledSession;
 		const draftModel = this.readDraftModel(currentDraft);
 		if (currentDraft.taskCommand) writePendingTaskCommand(this.storage, created, currentDraft.taskCommand);
@@ -2324,18 +2241,16 @@ export class ChatWidgetModel extends Disposable {
 		// The durable Session may authorize directory Skills absent from the untitled catalog.
 		this._skillSelectors = [];
 		void this.loadSkillSelectors();
-		const approvalModes = new Map(this.selectedApprovalModes.get());
-		const approvalMode = approvalModes.get(untitledSession.untitledSessionId);
-		if (approvalMode) approvalModes.set(created.threadId, approvalMode);
-		approvalModes.delete(untitledSession.untitledSessionId);
-		this.selectedApprovalModes.set(approvalModes);
+		const approvalMode = this.draftApprovals.get(untitledSession.untitledSessionId);
+		if (approvalMode) this.composer?.approvalChoice.set(approvalMode);
+		this.draftApprovals.delete(untitledSession.untitledSessionId);
 		this.selectedReasoningEfforts.set(created.threadId, { effort: draftModel.effort });
-		this.threadModelSelection.select(created.threadId, draftModel.model ?? undefined);
+		this.composer?.modelChoice.set({ model: draftModel.model ?? undefined });
 	}
 
 }
 
-function draftReasoningEffort(draft: IUntitledChatSession): ModelReasoningEffort | undefined {
+function draftReasoningEffort(draft: ISessionComposerState): ModelReasoningEffort | undefined {
 	return draft.reasoningEffortSelection === undefined ? draft.modelDefaults?.effort : draft.reasoningEffortSelection ?? undefined;
 }
 

@@ -1,3 +1,6 @@
+import { canceled } from '../../../../base/common/errors.js';
+import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
+import type { ISessionReplacement, SessionRequestOptions, ISessionCreateOptions, ISessionsProvider } from './sessionsProvider.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -6,10 +9,9 @@ import type { IObservable } from '../../../../base/common/observable.js';
 import type { SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
+import type { IChat, ChatCreationKind, IActiveSessionThread, ISessionComposerState, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 import type { ChatAgent, StartTurnOptions, TaskSlashCommandName, Thread } from '../../../services/chat/common/chatService.js';
-import type { ISessionCreateOptions, ISessionsProvider } from './sessionsProvider.js';
 import type { AgentBot } from './agentBot.js';
 
 /** A feature may own replies to its durable workflow threads. */
@@ -25,19 +27,18 @@ export interface IThreadRequestHandler {
 
 export type SessionsManagementState = 'loading' | 'ready' | 'creating' | 'stopping' | 'archiving' | 'error';
 
-export type UntitledSessionWorkspace = Pick<IUntitledChatSession, 'workspace' | 'projectId' | 'devContainer' | 'branchName'>;
+export type UntitledSessionWorkspace = Pick<ISessionComposerState, 'workspace' | 'projectId' | 'devContainer' | 'branchName'>;
 
 /** Owns canonical Session management, active selection, and window-local untitled Chats. */
 export interface ISessionsManagementService {
 	/** Changes on explicit selection, including leaving and returning to the same Thread. */
 	readonly navigationRevision: number;
 	readonly onDidChange: Event<void>;
-	readonly onDidReplaceSession: Event<{ readonly from: ISession; readonly to: ISession; }>;
+	readonly onDidReplaceSession: Event<ISessionReplacement>;
 	getDraftSession(id: string): ISession | undefined;
-	getSessionForChatResource(resource: URI, reader?: import('../../../../base/common/observable.js').IReader): { session: ISession; chat: import('../../../services/sessions/common/session.js').IChat } | undefined;
-	createNewSession(...args: Parameters<ISessionsManagementService['createUntitledSession']>): ISession;
-	createNewChat(...args: Parameters<ISessionsManagementService['createUntitledSession']>): import('../../../services/sessions/common/session.js').IChat;
-	sendRequest(request: StartTurnOptions, chat: import('../../../services/chat/common/chatService.js').IChatService): Promise<void>;
+	getSessionForChatResource(resource: URI, reader?: import('../../../../base/common/observable.js').IReader): { session: ISession; chat: IChat } | undefined;
+	createNewChatInSession(session: ISession, title?: string): Promise<IChat>;
+	sendRequest(session: ISession, chat: IChat, options: SessionRequestOptions): Promise<void>;
 	readonly onDidChangeSessions: Event<import('./sessionsProvider.js').ISessionChangeEvent>;
 	/** A provider confirmed deletion. Missing rows in a partial catalog do not fire this event. */
 	readonly onDidDeleteSession: Event<SessionId>;
@@ -53,10 +54,11 @@ export interface ISessionsManagementService {
 	/** The primary host returned its initial page. Older records may still be unloaded. */
 	readonly primaryCatalogReady: boolean;
 	readonly active: IActiveSessionThread | undefined;
-	readonly untitledSessions: readonly IUntitledChatSession[];
+	readonly untitledSessions: readonly ISessionComposerState[];
 	/** Keeps draft identity resolvable after materialization, independently of foreground selection. */
-	readonly materializedSessions: IObservable<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true; }>>;
-	readonly activeUntitledSession: IUntitledChatSession | undefined;
+	getSessionReplacement(draftId: string): { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true } | undefined;
+	getReplacedDraft(sessionId: SessionId, threadId: ThreadId, reader?: import('../../../../base/common/observable.js').IReader): string | undefined;
+	readonly activeUntitledSession: ISessionComposerState | undefined;
 	readonly state: SessionsManagementState;
 	readonly error: string | undefined;
 	initialize(): Promise<void>;
@@ -75,18 +77,18 @@ export interface ISessionsManagementService {
 	selectThread(sessionId: SessionId, threadId: ThreadId): void;
 	interruptThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	/** Background presentations can retain a draft without changing foreground selection. */
-	createUntitledSession(title?: string, workspace?: SessionWorkspaceSelection, providerId?: string, activate?: boolean, forkSource?: IUntitledChatSession['forkSource'], options?: { readonly mode?: IUntitledChatSession['mode']; readonly devContainer?: boolean; readonly projectId?: string; }): IUntitledChatSession;
+	createNewSession(title?: string, workspace?: SessionWorkspaceSelection, providerId?: string, activate?: boolean, forkSource?: ISessionComposerState['forkSource'], options?: { readonly mode?: ISessionComposerState['mode']; readonly devContainer?: boolean; readonly projectId?: string; }): ISession;
 	resolveNewSessionTarget(): Promise<{ readonly providerId: string; readonly workspace: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; }>;
-	restoreUntitledSession(session: IUntitledChatSession): void;
+	restoreUntitledSession(session: ISessionComposerState): void;
 	selectUntitledSession(untitledSessionId: string): void;
 	/** Automatic release leaves a foreground draft or pending first materialization alone. */
 	discardUntitledSession(untitledSessionId: string, options?: { readonly onlyIfParked: true; }): void;
 	/** A prepared conversation already has its project, but a retry can change the artifact request. */
 	canEditUntitledSessionContext(untitledSessionId: string, field: 'projectId' | 'creationKind'): boolean;
 	setUntitledSessionCreationKind(untitledSessionId: string, kind: ChatCreationKind | undefined): boolean;
-	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined, effort?: IUntitledChatSession['reasoningEffortSelection']): void;
-	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<IUntitledChatSession['modelDefaults']>, unavailableModel?: ModelRef): void;
-	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<IUntitledChatSession['reasoningEffortSelection']> | null): void;
+	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined, effort?: ISessionComposerState['reasoningEffortSelection']): void;
+	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<ISessionComposerState['modelDefaults']>, unavailableModel?: ModelRef): void;
+	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<ISessionComposerState['reasoningEffortSelection']> | null): void;
 	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void;
 	/** Updates an unsent Ash Chat's project membership independently of its execution workspace. */
 	setUntitledSessionProject(untitledSessionId: string, projectId: string | undefined): boolean;
@@ -128,12 +130,24 @@ export const ISessionsManagementService = createServiceIdentifier<ISessionsManag
 /** An indexed miss is authoritative for the current catalog, even while more pages are loading. */
 export function getSessionById(management: ISessionsManagementService, id: SessionId | undefined): ISession | undefined {
 	if (id === undefined) { return undefined; }
-	return management.getSession ? management.getSession(id) : management.sessions.find(session => session.sessionId === id);
+	return management.getSession(id);
 }
 
 /** A folder allocated at first send is unavailable to pre-send file tools. */
-export function hasSelectedCodeWorkspace({ providerId, projectId, workspace }: IUntitledChatSession): boolean {
+export function hasSelectedCodeWorkspace({ providerId, projectId, workspace }: ISessionComposerState): boolean {
 	return (isWeb || !!projectId || (!!providerId && providerId !== LOCAL_AGENT_HOST_PROVIDER_ID))
 		&& workspace.type !== 'current'
 		&& (workspace.type !== 'multiple' || workspace.folders.length > 0);
+}
+
+export function getActiveSessionById(management: ISessionsManagementService, id: SessionId): ISession | undefined {
+	const session = management.getSession(id);
+	return session?.isArchived.get() ? undefined : session;
+}
+
+/** Resolve a persisted Thread reference before submitting through the live pair. */
+export function sendThreadRequest(management: ISessionsManagementService, sessionId: SessionId, threadId: ThreadId, options: SessionRequestOptions): Promise<void> {
+	const target = management.getSessionForChatResource(LocalChatSessionUri.forSession(sessionId, threadId));
+	if (!target) throw canceled();
+	return management.sendRequest(target.session, target.chat, options);
 }

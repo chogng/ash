@@ -178,7 +178,7 @@ for (const locale of ['en', 'zh-CN']) {
 			initializeTestLocalization(locale);
 			try {
 				using current = await historyFixture(wording);
-				const draft = current.sessions.createUntitledSession('Keep this draft');
+				const draft = current.sessions.createNewSession('Keep this draft').composer!;
 				const history = current.commands.executeCommand(SHOW_CHAT_HISTORY_COMMAND_ID);
 				const picker = await pickerFor(current.quickInput);
 				const section = locale === 'en' ? wording === 'archive' ? 'Archived' : 'Done' : wording === 'archive' ? '已归档' : '已完成';
@@ -271,7 +271,7 @@ for (const locale of ['en', 'zh-CN']) {
 				await commands.executeCommand('agentSession.archive');
 				assert.deepEqual(provider.archived, ['first']);
 				assert.equal(labels[0], locale === 'en' ? wording === 'archive' ? 'Archive' : 'Mark as Done' : wording === 'archive' ? '归档' : '标记为完成');
-				const draft = sessions.createUntitledSession('Preserved draft');
+				const draft = sessions.createNewSession('Preserved draft').composer!;
 				const restore = commands.executeCommand('agentSession.restore');
 				const picker = await pickerFor(quickInput);
 				assert.equal(picker.items[0]?.label, locale === 'en' ? wording === 'archive' ? 'Unarchive All' : 'Restore All' : wording === 'archive' ? '全部取消归档' : '全部恢复');
@@ -408,7 +408,7 @@ for (const locale of ['en', 'zh-CN']) {
 		initializeTestLocalization(locale);
 		try {
 			using current = await fixture('archive', true);
-			const draft = current.sessions.createUntitledSession('Unsent work');
+			const draft = current.sessions.createNewSession('Unsent work').composer!;
 			let confirmed = false;
 			let calls = 0;
 			current.services.registerInstance(IDialogService, {
@@ -603,8 +603,8 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 	test(`unsent item supports ${action} without submitting or changing another chat`, async () => {
 		using current = await fixture('archive');
 		const { sessions, commands, provider, storage, services, quickInput } = current;
-		const draft = sessions.createUntitledSession('Unsent target');
-		const other = sessions.createUntitledSession('Foreground draft');
+		const draft = sessions.createNewSession('Unsent target').composer!;
+		const other = sessions.createNewSession('Foreground draft').composer!;
 		const text = { text: '/plan Do not send this', contexts: [{ id: 'attachment', kind: 'file', name: 'note.txt', content: 'Synthetic attachment' }] };
 		writeNewChatDraftState(storage, text, `untitled:${draft.untitledSessionId}`);
 		services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
@@ -652,7 +652,7 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 
 test('cancelling unsent-item organization leaves its identity and draft untouched', async () => {
 	using current = await fixture('archive');
-	const draft = current.sessions.createUntitledSession('Unsent');
+	const draft = current.sessions.createNewSession('Unsent').composer!;
 	const target = { untitledSessionId: draft.untitledSessionId };
 	current.quickInput.input = async () => undefined;
 	current.services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);

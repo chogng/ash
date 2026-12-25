@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
 import { IHostService } from '../../../../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../../../../workbench/services/host/test/browser/testHostService.js';
@@ -111,7 +112,7 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	lifetime.add(notifications.model.onDidAdd(item => errors.push(String(item.message))));
 	const catalogChanges = lifetime.add(new Emitter<void>());
 	let canonicalSessions: readonly ISession[] = [];
-	services.registerInstance(ISessionsManagementService, { get sessions() { return canonicalSessions; }, onDidChange: catalogChanges.event } as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, get sessions() { return canonicalSessions; }, onDidChange: catalogChanges.event } as ISessionsManagementService);
 	const registry = lifetime.add(new SessionsProvidersService());
 	services.registerInstance(ISessionsProvidersService, registry);
 	services.registerInstance(IRemoteConnectionApi, {

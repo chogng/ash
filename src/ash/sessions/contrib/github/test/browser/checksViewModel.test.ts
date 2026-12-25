@@ -1,3 +1,6 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
+import { submitTestTurn, testRequestTarget } from '../../../../test/browser/testSessionRequests.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { mock } from 'node:test';
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
 import assert from 'node:assert/strict';
@@ -26,12 +29,13 @@ function fixture(api: Partial<IGitHubApi> = {}, chat: Partial<IChatService> = {}
 	if (registerOperations) services.registerSingleton(IChecksOperationService, () => services.createInstance(ChecksOperationService));
 	const selected = resources.add(new Emitter<void>());
 	let sessionId = 'session';
-	services.registerInstance(ISessionsService, { onDidChange: selected.event, get activeSelection() { return { kind: 'session', active: { session: { sessionId }, threadId: 'thread' } }; } } as unknown as ISessionsService);
+	services.registerInstance(ISessionsService, { onDidChange: selected.event, ...testSessionPanes({ code: () => { return { kind: 'session', active: { session: { sessionId }, threadId: 'thread' } }; } }) } as unknown as ISessionsService);
 	services.registerInstance(IGitHubService, {
 		onDidChange: associations.event,
 		getSessionPullRequests: () => [{ uri: URI.parse('https://ghe.example/team/repo/pull/7'), owner: 'team', repo: 'repo', number: 7, state: 'open' }],
 	} as unknown as IGitHubService);
 	services.registerInstance(IChatService, chat as IChatService);
+	services.registerInstance(ISessionsManagementService, { getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 	services.registerInstance(IAccountService, { onDidChangeAccounts: accounts.event } as unknown as IAccountService);
 	services.registerInstance(IGitHubApi, {
 		listAccounts: async () => [{ id: 'enterprise', host: 'ghe.example', login: 'user', status: 'ready', credentialRevision: 1n }],

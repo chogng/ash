@@ -1,3 +1,4 @@
+import { getActiveSessionById, getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
 import { NEXT_SESSION_COMMAND, PREVIOUS_SESSION_COMMAND } from '../parts/sessionSwipeNavigation.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
@@ -21,7 +22,6 @@ import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsMenu
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { pointerNavigation } from '../../../../services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
@@ -82,7 +82,7 @@ registerAction2(class CloseSessionAction extends Action2 {
 	override run(accessor: ServicesAccessor): void {
 		if (!accessor.get(IContextKeyService).contextMatchesRules(canCloseSession)) return;
 		const sessions = accessor.get(ISessionsService);
-		const selection = sessions.activeSelection;
+		const selection = sessions.codeHost.selection.get();
 		if (!selection) return;
 		sessions.closeVisibleSelection(selection);
 	}
@@ -198,7 +198,10 @@ CommandsRegistry.register('agentSession.changeProject', async (accessor, id, fro
 	if (from === to) return;
 	const projects = accessor.get(IProjectService);
 	const sessions = accessor.get(ISessionsManagementService);
-	const current = () => sessions.sessions.find(item => item.sessionId === id && item.isArchived.get() === false && !item.backendSessionId);
+	const current = () => {
+		const target = getActiveSessionById(sessions, id);
+		return target?.backendSessionId ? undefined : target;
+	};
 	const session = current();
 	if (!session) return;
 	const directory = (item: ISession | undefined) => (item?.privateWorkspace.get() ?? item?.workspace.get())?.root;
@@ -306,7 +309,7 @@ async function confirmWorkspaceChange(services: ReturnType<typeof workspaceServi
 async function updateWorkspace(sessions: ISessionsManagementService, services: ReturnType<typeof workspaceServices>, session: ISession, path: string | null): Promise<void> {
 	const id = session.sessionId;
 	const current = () => {
-		const saved = sessions.sessions.find(candidate => candidate.sessionId === id);
+		const saved = getSessionById(sessions, id);
 		return saved && saved.privateWorkspace.get()?.root === session.privateWorkspace.get()?.root && saved.workspace.get()?.root === session.workspace.get()?.root && saved.workspace.get()?.authorityId === session.workspace.get()?.authorityId
 			&& sessions.canChangeDirectory?.(id) && (path !== null || sessions.canClearDirectory?.(id)) ? saved : undefined;
 	};
@@ -340,7 +343,7 @@ registerAction2(class ClearSessionDirectoryAction extends Action2 {
 	override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
 		const sessions = accessor.get(ISessionsManagementService);
 		const id = resolveWorkspaceSessionId(sessions, argument);
-		const session = sessions.sessions.find(candidate => candidate.sessionId === id);
+		const session = getSessionById(sessions, id);
 		if (session?.workspace.get()) await updateWorkspace(sessions, workspaceServices(accessor), session, null);
 	}
 });
@@ -360,7 +363,7 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 		const sessions = accessor.get(ISessionsManagementService);
 		const id = resolveWorkspaceSessionId(sessions, argument);
 		if (!id || !sessions.canChangeDirectory?.(id) || !sessions.changeDirectory) return;
-		const session = sessions.sessions.find(session => session.sessionId === id);
+		const session = getSessionById(sessions, id);
 		if (!session) return;
 		const services = workspaceServices(accessor);
 		const pick = sessions.getDirectoryPicker?.(id);
@@ -398,7 +401,7 @@ registerAction2(class OpenSessionInNewWindowAction extends Action2 {
 		const sessions = accessor.get(ISessionsManagementService);
 		const view = accessor.get(ISessionsService);
 		const conversations = accessor.get(ISessionsConversationService);
-		let selection = view.activeSelection;
+		let selection = view.codeHost.selection.get();
 		if (argument !== undefined) {
 			if (!argument || typeof argument !== 'object') throw new TypeError(localize('chatSession.target.invalid', 'Choose a valid session.'));
 			if (Reflect.get(argument, 'kind') === 'untitled') {
@@ -409,7 +412,7 @@ registerAction2(class OpenSessionInNewWindowAction extends Action2 {
 				const active = Reflect.get(argument, 'active');
 				const id = active && Reflect.get(Reflect.get(active, 'session') ?? {}, 'sessionId');
 				const threadId = active && Reflect.get(active, 'threadId');
-				const session = sessions.sessions.find(candidate => candidate.sessionId === id && candidate.isArchived.get() === false);
+				const session = getActiveSessionById(sessions, id);
 				selection = session?.chats.get().some(chat => chat.threadId === threadId && chat.isArchived.get() === false) ? { kind: 'session', active: { session, threadId } } : undefined;
 			} else selection = resolveSessionThreadSelection(sessions, argument);
 		}

@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../sessions/test/browser/testSessionLookup.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
@@ -25,6 +26,7 @@ for (const locale of ['en', 'zh-CN']) test(`reopened Changes sources retain the 
 		dependencies: [], externalDependencyPaths: [], warnings: [], conflictPaths: [],
 	};
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		sessions: [{ sessionId: 'original' }, { sessionId: 'other' }],
 		active: { session: { sessionId: 'other' }, threadId: 'other-thread' },
 	} as unknown as ISessionsManagementService);

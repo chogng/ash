@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDialogService, type IConfirmationDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IRemoteAgentHostService } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
@@ -90,7 +91,7 @@ function fixture(primaryWorkspace: () => IWorkspace = () => ({ id: 'primary', fo
 	const remote = provider('remote', child);
 	lifetime.add(registry.registerProvider(primary));
 	const registration = lifetime.add(registry.registerProvider(remote));
-	const management = { onDidChange: changed.event, sessions: [] as ISession[] } as unknown as ISessionsManagementService;
+	const management = { ...testSessionLookup, onDidChange: changed.event, sessions: [] as ISession[] } as unknown as ISessionsManagementService;
 	const scopes = lifetime.add(new SessionProviderScopeService('primary', scope => search.forScope(scope),
 		lifetime.add(new SessionProviderServices(primaryChat, models, prompts, execution, primaryHost, tools)), registry, management, root));
 	const search = new SessionsSearchService('primary', primaryWorkspace, scopes, registry);

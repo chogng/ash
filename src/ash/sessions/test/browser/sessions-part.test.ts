@@ -1,4 +1,4 @@
-import { copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { createDraftSession, copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
@@ -79,7 +79,7 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import { IChatService, type ThreadUpdateEnvelope } from '../../../workbench/services/chat/common/chatService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISession, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
+import type { ISession, ISessionComposerState } from '../../../workbench/services/sessions/common/session.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { IChatWindowService } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { registerTestChatWindowParts } from '../../../workbench/contrib/chatWindow/test/browser/chatWindowTestServices.js';
@@ -188,24 +188,24 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	dom.window.document.body.replaceChildren();
 	const onDidChange = resources.add(new Emitter<void>());
 	let catalog: readonly ISession[] = [];
-	let untitledSessions: readonly IUntitledChatSession[] = [];
+	let untitledSessions: readonly ISessionComposerState[] = [];
 	let nextUntitledSessionId = 0;
 	let activeUntitledSessionId: string | undefined;
 	const sessionService: ISessionsManagementService = {
 		getSessions: () => [],
-		getSession: () => undefined,
+		getSession: id => catalog.find(session => session.sessionId === id),
 		pendingArchives: observableValue<ReadonlySet<string>>('pending archives', new Set()),
 		navigationRevision: 0,
 		onDidChange: onDidChange.event,
 		onDidChangeSessions: Event.None,
 		getDraftSession: () => undefined,
 		getSessionForChatResource: () => undefined,
-		createNewSession(): never { throw new Error('Unexpected draft'); },
-		createNewChat(): never { throw new Error('Unexpected chat'); },
+
+		createNewChatInSession(): never { throw new Error('Unexpected chat'); },
 		sendRequest(): never { throw new Error('Unexpected request'); },
 		onDidReplaceSession: Event.None,
 		onDidDeleteSession: Event.None,
-		materializedSessions: observableValue('materialized drafts', new Map()),
+		getSessionReplacement: () => undefined, getReplacedDraft: () => undefined,
 		get sessions() { return catalog; },
 		active: undefined,
 		get untitledSessions() { return untitledSessions; },
@@ -223,12 +223,12 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		async openThread() { },
 		selectThread() { },
 		async interruptThread() { },
-		createUntitledSession() {
+		createNewSession() {
 			const untitledSession = { untitledSessionId: `untitled-${++nextUntitledSessionId}`, title: 'New code session', model: undefined, agent: undefined, workspace: { type: 'current' as const } };
 			untitledSessions = [...untitledSessions, untitledSession];
 			activeUntitledSessionId = untitledSession.untitledSessionId;
 			onDidChange.fire();
-			return untitledSession;
+			return createDraftSession(untitledSession);
 		},
 		async resolveNewSessionTarget() { return { providerId: 'test', workspace: { type: 'current' as const } }; },
 		restoreUntitledSession(session) {
@@ -568,7 +568,8 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	paneServices.registerInstance(ISessionsConversationService, content);
 	using commands = new CommandService(paneServices);
 	using partListener = autorun(reader => {
-		const { visibleSelections, activeSelection } = viewService.getSelection(reader);
+		const activeSelection = viewService.codeHost.selection.read(reader);
+		const visibleSelections = viewService.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
 		content.updateVisibleSessions(visibleSelections, activeSelection);
 	});
 
@@ -611,7 +612,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const retainedInput = part.domNode.querySelector('.ash-chat-input-part');
 	const draft = { text: '/plan Keep this Chat draft chat.txt Tool selection: 1 disabled ', contexts: [{ id: 'chat-file', kind: 'file', name: 'chat.txt', content: 'Chat context', reference: { start: 27, end: 35 } }, { id: 'tool-selection', kind: 'toolSelection', name: 'Tool selection: 1 disabled', content: '["read_file"]', reference: { start: 36, end: 62 } }] };
 	content.restoreDraft(draft);
-	const selected = viewService.activeSelection!;
+	const selected = viewService.codeHost.selection.get()!;
 	assert.equal(selected.kind, 'untitled');
 	part.setVisible(false);
 	assert.equal(part.domNode.hidden, true);
@@ -635,7 +636,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const firstTip = part.domNode.querySelector('.ash-chat-input-tip');
 	assert.ok(firstTip);
 	assert.match(firstTip.textContent ?? '', /Attach text files or images with the \+ button/u);
-	viewService.activateSelection(viewService.activeSelection!);
+	viewService.activateSelection(viewService.codeHost.selection.get()!);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-tip'), firstTip);
 	const configuration = paneServices.get(IConfigurationService);
 	firstTip.querySelector<HTMLButtonElement>('button[aria-label="Dismiss tip"]')!.focus();

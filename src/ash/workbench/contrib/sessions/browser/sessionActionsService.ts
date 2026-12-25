@@ -1,3 +1,4 @@
+import { getActiveSessionById, getSessionById, ISessionsManagementService } from '../common/sessionsManagement.js';
 import { ISessionsListModelService } from './sessionsListModelService.js';
 import { ISessionGroupsService } from './sessionGroupsService.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -11,7 +12,6 @@ import {
 	type IAgentSessionActionTarget,
 	type IAgentSessionReviewEnvironmentTarget,
 } from '../../chat/browser/agentSessions/agentSessionsService.js';
-import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { getMainChat, type ISession } from '../../../services/sessions/common/session.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../common/newChatDraftState.js';
 import type { IWorkspace } from '../../../../platform/workspace/common/workspace.js';
@@ -23,7 +23,7 @@ import type { SessionsViewSelection } from '../../../services/sessions/browser/v
 /** Resolve the exact saved conversation named by a sidebar command. */
 export function resolveSessionThreadSelection(sessions: ISessionsManagementService, argument: unknown): Extract<SessionsViewSelection, { kind: 'session'; }> | undefined {
 	if (!isRecord(argument) || typeof argument.sessionId !== 'string' || typeof argument.threadId !== 'string') return;
-	const session = sessions.sessions.find(session => session.sessionId === argument.sessionId && session.isArchived.get() === false);
+	const session = getActiveSessionById(sessions, argument.sessionId);
 	return session?.chats.get().some(chat => chat.threadId === argument.threadId && chat.isArchived.get() === false)
 		? { kind: 'session', active: { session, threadId: argument.threadId } }
 		: undefined;
@@ -36,7 +36,7 @@ export function captureSessionActionTarget(sessions: ISessionsManagementService,
 		: argument === undefined && useActive ? sessions.activeUntitledSession?.untitledSessionId : undefined;
 	if (draftId !== undefined) {
 		const draft = sessions.untitledSessions.find(session => session.untitledSessionId === draftId);
-		const promoted = sessions.materializedSessions.get().get(draftId);
+		const promoted = sessions.getSessionReplacement(draftId);
 		if (!draft && promoted) return captureSessionActionTarget(sessions, storage, navigation, promoted.sessionId);
 		if (!draft) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
 		return {
@@ -52,12 +52,12 @@ export function captureSessionActionTarget(sessions: ISessionsManagementService,
 					sessions.promoteUntitledSession(draftId, active);
 					writeNewChatDraftState(storage, undefined, key);
 				}
-				return sessions.sessions.find(session => session.sessionId === active.session.sessionId) ?? active.session;
+				return sessions.getSession(active.session.sessionId) ?? active.session;
 			},
 		};
 	}
 	const id = getAgentSessionId(argument) ?? (useActive ? navigation.getActiveConversation()?.sessionId : undefined);
-	const session = sessions.sessions.find(candidate => candidate.sessionId === id);
+	const session = getSessionById(sessions, id);
 	if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
 	return { sessionId: session.sessionId, title: session.title.get(), resolve: async () => session };
 }
@@ -137,7 +137,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 
 	getReviewEnvironmentTargets(target: { readonly sessionId?: string; readonly threadId?: string; readonly untitledSessionId?: string; }, currentWorkspace: IWorkspace): readonly IAgentSessionReviewEnvironmentTarget[] {
 		if (target.threadId) {
-			const session = this.sessionsOwner.sessions.find(session => session.sessionId === target.sessionId);
+			const session = getSessionById(this.sessionsOwner, target.sessionId);
 			const chat = session?.getChat(target.threadId);
 			if (!chat || chat.workspace.get() === null) return [];
 			const workspace = chat.workspace.get() ?? session?.workspace.get();

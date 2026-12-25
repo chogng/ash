@@ -1,3 +1,4 @@
+import { testSessionLookup } from './testSessionLookup.js';
 import { createSession } from '../../common/sessionModel.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { ISessionsManagementService } from '../../common/sessionsManagement.js';
@@ -13,7 +14,7 @@ test('session groups persist moves, validate complete ordering and retain tasks 
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'groups', flushInterval: 0 });
-		using groups = new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		using groups = new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		const first = await groups.createGroup('Review');
 		const second = await groups.createGroup('Release');
 		await groups.move('session-1', first.sectionId);
@@ -24,7 +25,7 @@ test('session groups persist moves, validate complete ordering and retain tasks 
 		await groups.move('session-1', second.sectionId);
 		await groups.setGroupAppearance(second.sectionId, { icon: 'chat', color: 'charts.blue' });
 		assert.deepEqual(groups.getGroups().map(group => group.sessionIds), [['session-2'], ['session-1']]);
-		using restored = new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		using restored = new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		assert.deepEqual(restored.getGroups(), groups.getGroups());
 		assert.equal(restored.getGroups()[1].icon, 'chat');
 		assert.equal(restored.getGroups()[1].color, 'charts.blue');
@@ -56,13 +57,13 @@ test('cancelled group writes leave saved state unchanged', async () => {
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'cancelled-groups', flushInterval: 0 });
-		using groups = new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		using groups = new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		const abort = new AbortController();
 		const created = groups.createGroup('Cancelled', abort.signal);
 		abort.abort();
 		await assert.rejects(created);
 		assert.deepEqual(groups.getGroups(), []);
-		using restored = new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		using restored = new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		assert.deepEqual(restored.getGroups(), []);
 	} finally { dom.window.close(); }
 });
@@ -102,11 +103,11 @@ test('restored group membership removes already archived Sessions before later e
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'restored-archived', flushInterval: 0 });
-		using original = new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		using original = new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		const group = await original.createGroup('Review');
 		await original.move('archived', group.sectionId);
 		await original.move('active', group.sectionId);
-		const management = { sessions: (['archived', 'active'] as const).map(status => createSession({ sessionId: status, title: status, status, chats: [], nextApprovalMode: 'manual' })), onDidChange: Event.None } as unknown as ISessionsManagementService;
+		const management = { ...testSessionLookup, sessions: (['archived', 'active'] as const).map(status => createSession({ sessionId: status, title: status, status, chats: [], nextApprovalMode: 'manual' })), onDidChange: Event.None } as unknown as ISessionsManagementService;
 		using restored = new SessionGroupsService(storage, management);
 		await restored.renameGroup(group.sectionId, 'After restart');
 		assert.deepEqual(restored.getGroups(), [{ sectionId: group.sectionId, name: 'After restart', sessionIds: ['active'] }]);
@@ -117,7 +118,7 @@ test('moving an existing member to the same group retains the saved order', asyn
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'same-group', flushInterval: 0 });
-		using groups = new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
+		using groups = new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		const group = await groups.createGroup('Review');
 		await groups.move('first', group.sectionId);
 		await groups.move('second', group.sectionId);

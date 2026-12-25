@@ -11,7 +11,7 @@ import { localize } from '../../../../../nls.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ISessionChangesService } from '../../../../services/sessions/common/sessionChangesService.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
-import type { IUntitledChatSession } from '../../../../services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../../services/sessions/common/session.js';
 import { getDraftChangesTarget } from '../../../sessionChanges/browser/gitComparisonEditorInput.js';
 
 /** The environment card presents the uncommitted files in this draft's selected checkout. */
@@ -52,7 +52,7 @@ export class DraftWorkspaceChanges extends Disposable {
 		}));
 	}
 
-	update(draft: IUntitledChatSession | undefined): void {
+	update(draft: ISessionComposerState | undefined): void {
 		const target = getDraftChangesTarget(draft);
 		if (structuralEquals(this.target, target)) return;
 		this.target = target;

@@ -1,3 +1,4 @@
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -15,6 +16,7 @@ class UncertainChatRequestError extends Error {
 /** Submits to the initiating Thread through the ordinary Turn/queue permission path. */
 export class CreatePullRequestChatRequest {
 	constructor(
+		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@IChatService private readonly chatService: IChatService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) { }
@@ -37,11 +39,10 @@ export class CreatePullRequestChatRequest {
 			description: options.description, agentMerge: options.draft ? undefined : options.agentMerge, autoMergeMethod: options.draft ? undefined : options.autoMergeMethod
 		};
 		const contexts = [{ name: localize('sessions.changes.prRequestMetadata', 'Pull request parameters'), content: JSON.stringify(request) }];
-		const submission = { sessionId: session.sessionId, threadId: chat.threadId, expectedSequence: thread.sequence, text, contexts, ...(commandId && { commandId }) };
+		const submission = { expectedSequence: thread.sequence, text, contexts, ...(commandId && { commandId }) };
 		const active = thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status));
 		try {
-			if (active) { await this.chatService.queueTurn(submission); }
-			else { await this.chatService.startTurn(submission); }
+			await this.management.sendRequest(session, chat, { ...submission, delivery: active ? 'queue' : undefined });
 		} catch (error) {
 			// The Turn contract does not distinguish a rejected command from a lost reply.
 			// Never invite a retry that could enqueue the same request twice.

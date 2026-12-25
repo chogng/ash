@@ -14,7 +14,7 @@ export function selectedArtifactChat(view: ISessionsService): { sessionId: strin
 		const selected = view.chatSelection.get();
 		return selected?.kind === 'thread' ? selected : undefined;
 	}
-	const selected = view.activeSelection;
+	const selected = view.codeHost.selection.get();
 	return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
 }
 
@@ -48,7 +48,7 @@ export function boundArtifactSessionEntry(accessor: ServicesAccessor, resource: 
 				return ASH_CHAT_SELECTED_CONTEXT;
 			}
 			await view.openThread(binding.sessionId, binding.threadId);
-			const selected = view.activeSelection;
+			const selected = view.codeHost.selection.get();
 			if (selected?.kind !== 'session' || selected.active.session.sessionId !== binding.sessionId || selected.active.threadId !== binding.threadId) return false;
 			selectArtifactBinding(storage, binding);
 			return CHAT_SELECTED_CONTEXT;

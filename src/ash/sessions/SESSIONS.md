@@ -115,7 +115,7 @@ The management service
 
 - aggregates sessions and session types;
 - resolves workspaces and selects providers for new sessions;
-- keeps composer settings and coordinates draft preparation, retry and promotion;
+- orders references to draft models and coordinates preparation, retry and promotion;
 - routes model and lifecycle operations to the owning provider;
 - exposes provider-neutral lookup and recency APIs;
 - emits lifecycle notifications for operations initiated through the service.
@@ -134,7 +134,7 @@ The view service:
 It delegates model lifecycle operations to `ISessionsManagementService`.
 The window checks that its navigation intent is still current after thread
 preparation, then commits the foreground choice. `VisibleSessions` owns slot
-order and the active projection. `sessionGridState.ts` validates and migrates
+order and the active pane. The grid reads each pane’s selection directly. `sessionGridState.ts` validates and migrates
 the saved arrangement, draft catalog, and split geometry.
 
 Visible-session slots have stable identities independent of list position. The view service coordinates membership, activation, directional placement, cancellation, and persisted leaf bindings; the Sessions Part owns rendering and split geometry. Explicit batch opening resolves and prepares its sessions before committing a visibility change. Geometry and layout operations remain independent of providers and comparison membership. See [LAYOUT.md](LAYOUT.md#sessions-part) for the grid and restoration contract.
@@ -167,7 +167,7 @@ and navigation. The same contract reaches Chat and Code. Backend records and
 model construction data stay inside adapters. Consumers keep model references
 and read their observables. Spreading a model into an object loses its behavior.
 
-Each native Thread maps to one `IChat` within a Session. Management qualifies IDs
+Each native Thread maps to one `IChat` within a Session. The provider catalog qualifies IDs
 by provider. `ISession.resource` identifies the catalog entry. `IChat.resource`
 identifies the conversation through `LocalChatSessionUri` with both qualified
 IDs. History and detached windows keep their existing catalog links.
@@ -176,7 +176,8 @@ IDs. History and detached windows keep their existing catalog links.
 
 Each [provider catalog](../workbench/contrib/sessions/common/providerSessionCatalog.ts)
 owns one index of published sessions, paging cursors, pending refreshes and
-detail subscriptions. Management routes reads by provider and caches the
+detail subscriptions. It projects backend identities, binds capabilities and
+handles notifications for its own connection. Management caches the
 ordered list only until the next provider event. Search results stay outside
 the index. Partial pages cannot evict existing entries.
 
@@ -200,8 +201,10 @@ The Session owns the ordered `chats` and `mainChat` observables. The main chat
 matches the Session ID or falls back to the first root. It can be absent while
 loading. Use `getChat(threadId)` to resolve an explicit target.
 
-The window exposes `activePane` and `panes`. Its stable `gridHost` follows the
-selected pane. A detached pane binds just its own chat. Each
+Commands that follow the window use `gridHost`, which follows `activePane`.
+Code rendering observes `codePanes` and `codeHost`. Compact Chat observes
+`compactPane`. Each pane holds a single selection from which its session and
+chat are derived. A detached pane binds just its own chat. Each
 [session host](../workbench/services/sessions/browser/sessionGridPane.ts)
 binds its own `session`, `chat` and `chatResource`. The compact host and the
 Code grid retain independent targets. Selecting a sibling or opening a detached
@@ -219,7 +222,10 @@ workspace's last-viewed state. The chat's `origin` records its relationship to
 other threads. `interactivity` accounts for archive state on either owner.
 Capabilities describe provider support. Commands also check current permissions,
 activity and workspace constraints. A hydrated chat can supply its agent,
-model and approval mode. Absent overrides inherit session defaults.
+model and approval mode. Unsent model and permission choices belong to the
+Chat and survive a pane switch. An explicit Auto choice leaves routing to the
+backend. A routed Turn records execution history and cannot establish a manual
+model choice. Execution policy remains authoritative on the backend.
 
 ### Workspaces
 
@@ -251,7 +257,7 @@ Features may extend individual changeset operation descriptors through contribut
 
 The form also supports requesting creation in the chat whose changes it was opened from, through the normal send lifecycle, without invoking programmatic PR creation. The provider validates the same prepared identity without regenerating details before the message is sent. That message contains the PR details and GitHub merge instructions; submission choices travel separately as provider-owned request metadata. A host chat contribution applies Agent Merge choices only after the creation turn is admitted and while it is still active, so monitoring cannot capture the old branch during client-side request preparation. The Changes contribution remembers form options and the last-used submission method across sessions in profile storage; remembering choices does not itself change session configuration or retain PR content.
 
-Turn-level comparisons use `IChatResponseFileChangesProvider`, queried by canonical Chat resource and request ID. The Sessions provider borrows its conversation model and observes backend captures; it does not persist a second changeset or own editable documents. Comparisons carry frozen before/after resources and become empty when their model generation or capture revision is retired. The widget's separate presentation callbacks open the canonical Changes editor and retain its preview and navigation behavior.
+Turn-level comparisons use `IChatResponseFileChangesProvider`, queried by canonical Chat resource and request ID. The Chat adapter shares the change subscription, revisions and pending detail reads across panes. A full list removes absent captures and replays notifications that arrived during the read. Incremental updates merge by capture ID and revision. Retiring the last observer invalidates pending reads. File rows consume the matching `IChat.changesets` entry. Comparisons carry frozen before/after resources and become empty when their model generation or capture revision is retired. The widget's separate presentation callbacks open the canonical Changes editor and retain its preview and navigation behavior.
 
 The [Changes editor review service](../workbench/contrib/sessionChanges/browser/changesViewService.ts) stores exact-revision read markers in machine-local workspace state. Editor inputs serialize the selected changeset. The Editor Part restores comparison view state, and the shared Multi Diff widget owns the file list.
 
@@ -319,17 +325,41 @@ Registration does not imply backend readiness. Providers publish usable types an
 
 ### New session
 
-`createNewSession` returns an `ISession` and `createNewChat` returns its
-provisional `IChat`. `IUntitledChatSession` holds serializable composer choices
-such as workspace, project and reasoning effort. Provider draft models live
-outside the durable catalog. Concurrent preparations share a creation and
-retry can reuse it. Foreground promotion emits `onDidReplaceSession` with the
-draft and published session. Navigation checks its revision before focusing
-the result. Background sends retain the composer.
+`createNewSession` returns a provider-owned draft `ISession` with a provisional
+`mainChat`. Its `ISessionComposerState` stores workspace, project, agent and
+reasoning choices for persistence. Drafts stay outside the durable catalog.
+
+The [first request](../workbench/contrib/sessions/browser/sessionRequests.ts)
+prepares the native Session and its root Thread together. Concurrent preparations
+share the creation command. A retry checks the prepared Thread for an accepted
+Turn before sending again. If a catalog notification published the same root
+before the creation reply, preparation reuses that live pair. A missing Thread
+invalidates the prepared identity.
+Foreground adoption precedes catalog publication so the initiating pane can
+keep its input. The provider emits `onDidReplaceSession` with the draft, the
+published Session and the exact Chat, including a side Thread when applicable.
+Layout listeners migrate working sets on that event. Late consumers resolve
+a draft ID through `getSessionReplacement`. Navigation checks its revision
+before moving focus.
 
 ### Existing session
 
-Ordinary Turn submissions route through `ISessionsManagementService.sendRequest` to the provider identified by the session. Providers update chat and session observables. Foreground sends may update view state through lifecycle notifications; background sends do not implicitly steal focus. After an explicit background first send is accepted, management publishes the durable session and gives the retained untitled composer a fresh, persisted backend creation identity. The composer keeps its own draft identity, and the confirmation captures the sent Session and Thread for explicit navigation.
+`createNewChatInSession(session, title?)` calls the owning provider’s
+`createNewChat`. App Server uses `session/createThread` for an independent
+root in the same Session. The command palette exposes **New Chat in Current Session** for supported
+sessions. The existing main Chat and siblings retain their
+identities. Branching from a specific Thread still uses the fork operation.
+
+The composer, GitHub, CI, code review, Bot and comparison flows call
+`sendRequest(session, chat, options)`. Commands with stored IDs resolve the pair through
+`getSessionForChatResource`. Management verifies that both objects are current and
+checks interactivity. The owning provider resolves its routed Chat service.
+The provider receives the Session ID and Chat URI. It validates ownership
+and dispatches a start, queue or steer operation. Callers supply content and
+delivery intent. A detached window link retains its layout fragment outside
+the canonical Chat URI.
+
+After an explicit background first send is accepted, management publishes the durable session and gives the retained untitled composer a fresh, persisted backend creation identity. The composer keeps its own draft identity, and the confirmation captures the sent Session and Thread for explicit navigation.
 
 ### Multiple chats
 

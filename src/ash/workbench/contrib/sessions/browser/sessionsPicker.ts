@@ -3,7 +3,7 @@ import { localize } from '../../../../nls.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { sessionManagementLabel } from './sessionManagementLabels.js';
 import { getRecencyEntryKey, type SessionRecencyEntry } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
-import { getMainChat, isInlineFollowUp, type ISession, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
+import { SessionStatus, getMainChat, isInlineFollowUp, type ISession, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
 
 export interface ISessionPickItem extends IQuickPickItem {
 	readonly sessionId: SessionId;
@@ -34,13 +34,14 @@ export function groupSessionsForPicker(sessions: readonly ISession[], history: r
 			const key = getRecencyEntryKey(item);
 			const rank = visits.get(key);
 			const updatedAt = thread.updatedAt.get()?.getTime();
-			const busy = management?.status === 'working' || thread.executionStatus.get() === 'running' || thread.executionStatus.get() === 'queued' || thread.executionStatus.get() === 'waiting';
+			const status = thread.status.get();
+			const busy = status === SessionStatus.InProgress || status === SessionStatus.NeedsInput || management?.status === 'working';
 			let unread = false;
 			if (activeKey !== key && !busy && updatedAt !== undefined && Number.isFinite(updatedAt)) {
 				const lastViewed = getLastViewedAt(item);
-				unread = lastViewed === undefined ? rank === undefined : updatedAt > lastViewed;
+				unread = lastViewed === undefined ? rank === undefined && !thread.isRead.get() : updatedAt > lastViewed;
 			}
-			return { item, needsInput: management?.status === 'needsInput', unread, rank: rank ?? Infinity };
+			return { item, needsInput: status === SessionStatus.NeedsInput || management?.status === 'needsInput', unread, rank: rank ?? Infinity };
 		});
 	});
 	const groups = { needsInput: [] as ISessionPickItem[], unread: [] as ISessionPickItem[], other: [] as ISessionPickItem[] };

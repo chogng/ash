@@ -12,7 +12,7 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 
 // Shared Chat actions reach this window's creation policy through its navigation service.
 export class NewChatInSessionsWindowAction extends Action2 {
@@ -20,7 +20,7 @@ export class NewChatInSessionsWindowAction extends Action2 {
 		super({ id: NEW_SESSION_ACTION_ID, title: localize2({ bundle: 'ash', key: 'chat.sessions.new' }, 'New Session') });
 	}
 
-	override async run(accessor: ServicesAccessor, providerId?: string): Promise<IUntitledChatSession> {
+	override async run(accessor: ServicesAccessor, providerId?: string): Promise<ISessionComposerState> {
 		if (providerId !== undefined && (typeof providerId !== 'string' || !providerId.trim())) {
 			throw new TypeError('Expected a Sessions provider ID');
 		}
@@ -55,7 +55,7 @@ export class NewSessionFromNavigationAction extends Action2 {
 			return;
 		}
 		const layout = accessor.get(ILayoutService);
-		let created: IUntitledChatSession | undefined;
+		let created: ISessionComposerState | undefined;
 		if (mode === 'code') {
 			const sessions = accessor.get(ISessionsService);
 			const revision = sessions.navigationRevision;
@@ -69,7 +69,7 @@ export class NewSessionFromNavigationAction extends Action2 {
 			if (pageChanged || revision !== sessions.navigationRevision || contextKeys.getValue(AgentWindowModeContext.key) !== mode) return;
 			created = sessions.openNewSession(undefined, target);
 		} else {
-			created = await commands.executeCommand<IUntitledChatSession | undefined>(NEW_SESSION_ACTION_ID);
+			created = await commands.executeCommand<ISessionComposerState | undefined>(NEW_SESSION_ACTION_ID);
 		}
 		if (created) {
 			await commands.executeCommand(mode === 'code' ? 'sessions.open.code' : 'sessions.open.chat');

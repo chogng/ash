@@ -1,3 +1,5 @@
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from './testSessionPanes.js';
 import { createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../contrib/docs/browser/docsDrafts.js';
 import '../../contrib/canvasEditor/browser/canvasDrafts.js';
@@ -94,18 +96,18 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	const onDidChange = new Emitter<void>();
 	const created: Array<string | undefined> = [];
 	const viewService: ISessionsService = {
-		gridHost: { kind: 'grid', id: 'test', session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		gridHost: { kind: 'grid', id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
-		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
+		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection: undefined }; }, visible: () => ([]), code: () => (undefined) }), async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,
 		getLastViewedAt: () => undefined,
 		markVisibleThreadViewed() { },
-		getSelection() { return { visibleSelections: [], activeSelection: undefined }; },
+
 		async openThread() { },
 		onDidChange: onDidChange.event,
-		visibleSelections: [],
-		activeSelection: undefined,
+
+
 		canNavigateBack: false,
 		canNavigateForward: false, recentSessions: [], savedDrafts: constObservable([]),
 		async initialize() { },
@@ -162,7 +164,7 @@ test('same-kind artifacts are selected independently by session, thread and reso
 	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IEditorService, { activeEditor: { resource: first } } as IEditorService);
-	services.registerInstance(ISessionsService, { chatSelection: constObservable({ kind: 'thread', ...owner }) } as unknown as ISessionsService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}), chatSelection: constObservable({ kind: 'thread', ...owner }) } as unknown as ISessionsService);
 	services.registerInstance(IArtifactDraftService, { create: async () => ({}), resource: () => second } as unknown as IArtifactDraftService);
 	using chat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
 	const opened: unknown[] = [];
@@ -223,9 +225,9 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 			return true;
 		},
 	} as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, {
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
 		chatSelection: constObservable({ kind: 'thread', sessionId: 'session', threadId: 'thread' }),
-		getChatSelection: () => ({ kind: 'session' }),
+		...testSessionPanes({ compact: () => ({ kind: 'session' }) }),
 		openChatDraft(_model: unknown, prepare: (id: string) => void) { prepare('draft'); },
 	} as unknown as ISessionsService);
 	services.registerInstance(IFileService, {} as IFileService);
@@ -276,7 +278,7 @@ test('Code navigation New creates a Session and opens its workspace without the 
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IContextKeyService, { getValue: () => 'code', onDidChangeContext: contextChanged.event } as unknown as IContextKeyService);
 	services.registerInstance(IAgentWindowService, { newSessionCommand: undefined } as IAgentWindowService);
-	services.registerInstance(ISessionsService, {
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
 		get navigationRevision() { return revision; }, openNewSession: (_title: undefined, options: unknown) => {
 			assert.deepEqual(options, target);
 			calls.push('create');
@@ -308,7 +310,7 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 	const focus: string[] = [];
 	const input = new TestQuickInputService();
 	services.registerInstance(IQuickInputService, input);
-	services.registerInstance(ISessionsService, {
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
 		openNewSession: (_title: string, options?: { providerId?: string; }) => { created.push(options?.providerId); return { untitledSessionId: 'draft' }; },
 		recentSessions: [],
 		openSession: async (sessionId: string, threadId: string, options: { reveal: 'code'; }) => {
@@ -317,6 +319,7 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 		},
 	} as unknown as ISessionsService);
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		resolveNewSessionTarget: async () => ({ providerId: 'test', workspace: { type: 'current' } }),
 		sessions: [
 			createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }] }),
@@ -376,8 +379,8 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 		}),
 	];
 	const services = new InstantiationService();
-	services.registerInstance(ISessionsManagementService, { sessions, onDidChange: Event.None } as ISessionsManagementService);
-	services.registerInstance(ISessionsService, {
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions, onDidChange: Event.None } as ISessionsManagementService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
 		recentSessions: [
 			{ sessionId: 'session-2', threadId: 'thread-3' },
 			{ sessionId: 'recent', threadId: 'root' },
@@ -413,11 +416,12 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IQuickInputService, input);
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		sessions: [chat, copySession(chat, { sessionId: 'code', title: 'Code session' }),
 			copySession(chat, { sessionId: 'mirror', backendSessionId: 'remote', title: 'Contributed chat' })],
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {
-		getChatSelection: () => undefined, recentSessions: [],
+		...testSessionPanes({ compact: () => undefined }), recentSessions: [],
 		openSession: () => assert.fail('Opening an Ash Chat should use the Chat selection'),
 		selectChatThread: (sessionId: string, threadId: string) => calls.push(`${sessionId}/${threadId}`),
 	} as unknown as ISessionsService);
@@ -436,6 +440,7 @@ test('Session History shows each branch management state in Chinese before openi
 	const quickInput = new TestQuickInputService();
 	const opened: string[] = [];
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		sessions: [createSession({
 			sessionId: 'branch-session', title: 'Branch session', status: 'active', nextApprovalMode: 'manual',
 			chats: [
@@ -444,7 +449,7 @@ test('Session History shows each branch management state in Chinese before openi
 			],
 		})], onDidChange: Event.None
 	} as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, { recentSessions: [], openSession: async (_sessionId: string, threadId: string) => { opened.push(threadId); } } as unknown as ISessionsService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}), recentSessions: [], openSession: async (_sessionId: string, threadId: string) => { opened.push(threadId); } } as unknown as ISessionsService);
 	services.registerInstance(IQuickInputService, quickInput);
 	using commands = new CommandService(services);
 	using contexts = new ContextKeyService();
@@ -472,8 +477,8 @@ test('Session History has an unread group for new background activity since the 
 			updatedAt: new Date(200), executionStatus: sessionId === 'working' ? 'running' : 'completed'
 		}],
 	}));
-	services.registerInstance(ISessionsManagementService, { sessions: catalog, onDidChange: Event.None } as unknown as ISessionsManagementService);
-	services.registerInstance(ISessionsService, {
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: catalog, onDidChange: Event.None } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
 		recentSessions: [{ sessionId: 'unread', threadId: 'root' }],
 		getLastViewedAt: (entry: { sessionId: string; }) => entry.sessionId === 'read' ? 300 : 100,
 	} as unknown as ISessionsService);
@@ -498,6 +503,7 @@ test('Session Details opens a localized read-only snapshot of active user sessio
 			workspace: { authorityId: 'local', root: 'C:\\work' },
 		});
 		services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			sessions: [
 				local,
 				copySession(local, { sessionId: 'archived', title: 'Archived task', status: 'archived' }),
@@ -534,9 +540,9 @@ test('Show Conversation Recap opens the latest saved text for the selected branc
 		],
 	});
 	services.registerInstance(ISessionsService, {
-		activeSelection: { kind: 'session', active: { session: copySession(session, { chats: [] }), threadId: 'branch' } },
+		...testSessionPanes({ code: () => ({ kind: 'session', active: { session: copySession(session, { chats: [] }), threadId: 'branch' } }) }),
 	} as unknown as ISessionsService);
-	services.registerInstance(ISessionsManagementService, { sessions: [session] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [session] } as unknown as ISessionsManagementService);
 	services.registerInstance(IEditorService, {
 		openEditor: async (...args: Parameters<IEditorService['openEditor']>) => { opened.push(args); },
 	} as unknown as IEditorService);
@@ -563,7 +569,7 @@ test('Moving a conversation follows its destination only if navigation stayed on
 	let navigateDuringMove = false;
 	services.registerInstance(IQuickInputService, new TestQuickInputService(['Destination', 'Destination']));
 	services.registerInstance(ISessionsService, {
-		activeSelection: { kind: 'session', active: { session: source, threadId: 'thread' } },
+		...testSessionPanes({ code: () => ({ kind: 'session', active: { session: source, threadId: 'thread' } }) }),
 		get navigationRevision() { return navigationRevision; },
 		openThread: async (...ids: string[]) => { calls.push(['open', ...ids]); },
 	} as unknown as ISessionsService);

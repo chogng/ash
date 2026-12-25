@@ -1690,7 +1690,7 @@ window.ashChatTranscriptIntegration = {
 		await lifecycleSessions.initialize();
 		lifecycleServices.registerInstance(ISessionsManagementService, lifecycleSessions);
 		lifecycleServices.registerInstance(IChatSessionNavigationService, {
-			createNewConversation: () => { lifecycleSessions!.createUntitledSession(); },
+			createNewConversation: () => { lifecycleSessions!.createNewSession(); },
 			revision: 0,
 			getConversations: () => [], appendToActiveDraft: () => { }, captureActiveDraft: async () => undefined,
 			startVoiceConversation: async () => { throw new Error('Voice is unavailable in the session lifecycle fixture'); },
@@ -1700,7 +1700,7 @@ window.ashChatTranscriptIntegration = {
 	},
 	runSessionAction: async (command, target) => {
 		const result = await lifecycleCommands!.executeCommand(command, target);
-		if (command === 'agentSession.archive' && result === true) lifecycleSessions!.createUntitledSession('Preserved synthetic draft');
+		if (command === 'agentSession.archive' && result === true) lifecycleSessions!.createNewSession('Preserved synthetic draft');
 		return result;
 	},
 	sessionLifecycleState: () => ({ activeThreadId: lifecycleSessions!.active?.threadId, requests: lifecycleRequests, opened: lifecycleOpened, sessions: lifecycleSessions!.sessions.map(session => ({ id: session.sessionId, status: (session.isArchived.get() ? 'archived' : 'active'), threads: session.chats.get().map(chat => `${chat.threadId}/${(chat.isArchived.get() ? 'archived' : 'active')}`) })), drafts: lifecycleSessions!.untitledSessions.map(session => session.title) }),

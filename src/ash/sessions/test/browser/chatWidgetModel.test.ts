@@ -1,4 +1,6 @@
-import { createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { submitTestTurn } from './testSessionRequests.js';
+import { chatTurnChanges, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import type { ICommandService } from '../../../platform/commands/common/commands.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ChatAIDisabledSettingId, preferredNameInput } from '../../../platform/chat/common/chatSettings.js';
@@ -37,7 +39,7 @@ import type { IAgentSkill, IPromptsService } from '../../../workbench/contrib/ch
 import type { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import type { INativeChatModelPreferencesService } from '../../contrib/chat/browser/nativeChatModelPreferencesService.js';
 import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { type ISession, type IUntitledChatSession, getChatSessionArtifacts, chatCreationKinds, isChatCreationKind, type ChatCreationKind } from '../../../workbench/services/sessions/common/session.js';
+import { type ISession, type ISessionComposerState, getChatSessionArtifacts, chatCreationKinds, isChatCreationKind, type ChatCreationKind } from '../../../workbench/services/sessions/common/session.js';
 import { resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
@@ -336,7 +338,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	const artifacts = observableValue<readonly ISessionArtifact[]>('session artifacts', []);
 	const session: ISession = createSession({ artifacts, sessionId: 'session', title: 'Session', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, nextApprovalMode: 'manual', chats: [{ threadId: 'A', origin: { type: 'root' }, status: 'active' }, { threadId: 'B', origin: { type: 'fork', parentThreadId: 'A', parentSequence: 1 }, status: 'active' }] });
 	// Tests select a thread explicitly. An empty catalog keeps fork-version reads out of transcript tests.
-	const sessions = { sendRequest: submitTestTurn, onDidChange: Event.None, sessions: [], untitledSessions: [] } as unknown as ISessionsManagementService;
+	const sessions = { ...testSessionLookup, sendRequest: submitTestTurn(routedChat), onDidChange: Event.None, sessions: [], untitledSessions: [] } as unknown as ISessionsManagementService;
 	const selection = { kind: 'session' as const, active: { session, threadId: 'A' } };
 	const stored = new Map<string, string>();
 	const storage = {
@@ -418,6 +420,18 @@ test('Chat loads only requested Turn details and ignores a superseded revision',
 	assert.equal(bound.checkpoints.get(), undefined);
 	assert.equal(f.session.getChat('B')?.changesets.get(), undefined);
 	assert.equal(reads, 2);
+	const adapter = chatTurnChanges(bound)!;
+	const pending = new DeferredPromise<{ changeSets: TurnChangeSetSummary[] }>();
+	f.changeApi.list = async () => pending.p;
+	const refresh = adapter.refresh(f.routedChat);
+	f.changeUpdates.fire({ sessionId: 'session', threadId: 'A', changeSets: [newer] });
+	await pending.complete({ changeSets: [] });
+	await refresh;
+	assert.deepEqual(bound.changesets.get()?.map(set => set.id), ['capture']);
+	f.changeApi.list = async () => ({ changeSets: [] });
+	await adapter.refresh(f.routedChat);
+	assert.deepEqual(bound.changesets.get(), []);
+	assert.equal(f.model.turnChangeDetails('capture'), undefined);
 });
 
 test('Code Chat sends an unassigned conversation mention to the exact Agent role', async () => {
@@ -560,13 +574,14 @@ test('context estimates coalesce submission snapshots and retire pending work wi
 function creationDraftFixture(kind: ChatCreationKind = 'docs') {
 	const f = fixture('Cowork');
 	f.model.dispose();
-	const draft: IUntitledChatSession = { untitledSessionId: 'creation-draft', mode: 'chat', title: 'New Chat', creationKind: kind, model: undefined, agent: undefined, workspace: { type: 'current' } };
+	const draft: ISessionComposerState = { untitledSessionId: 'creation-draft', mode: 'chat', title: 'New Chat', creationKind: kind, model: undefined, agent: undefined, workspace: { type: 'current' } };
 	let drafts = [draft];
 	let backgroundSends = 0;
 	const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('creation materialization', new Map());
 	const sessions = {
-		sendRequest: submitTestTurn,
-		onDidChange: Event.None, sessions: [], get untitledSessions() { return drafts; }, materializedSessions: materialized,
+		...testSessionLookup,
+		sendRequest: submitTestTurn(f.routedChat),
+		onDidChange: Event.None, sessions: [], get untitledSessions() { return drafts; }, getSessionReplacement: (id: string) => materialized.get().get(id),
 		materializeUntitledSession: async () => ({ session: f.session, threadId: 'A' }),
 		setUntitledSessionCreationKind: (_id: string, creationKind: ChatCreationKind | undefined) => {
 			drafts = drafts.map(value => ({ ...value, creationKind }));
@@ -647,7 +662,7 @@ test('Compact Ash Chat keeps project drafts ready and reuses catalog setup acros
 	f.models.listModelCatalog = () => { catalogReads++; return catalog.p; };
 	const execution: IAgentExecutionSettingsService = { ...f.execution, read: () => { approvalReads++; return f.execution.read(); } };
 	const entry: ModelCatalogEntry = { model: { provider: 'provider', model: 'chat' }, displayName: 'Chat', longContext: null };
-	const draft: IUntitledChatSession = { untitledSessionId: 'plain', mode: 'chat', title: '', workspace: { type: 'current' }, model: entry.model, agent: undefined };
+	const draft: ISessionComposerState = { untitledSessionId: 'plain', mode: 'chat', title: '', workspace: { type: 'current' }, model: entry.model, agent: undefined };
 	class RetainedChat extends AshChatModel {
 		retarget(selection: ChatWidgetSelection): void { this.bindSelection(selection); }
 	}
@@ -888,7 +903,7 @@ for (const background of [false, true]) {
 		await assert.rejects(send(), /First send failed/);
 		assert.equal(f.sessions.untitledSessions[0]?.untitledSessionId, f.draft.untitledSessionId);
 		assert.equal(f.model.untitledSessionId, f.draft.untitledSessionId);
-		assert.equal(f.sessions.materializedSessions.get().size, 0);
+		assert.equal(f.sessions.getSessionReplacement(f.draft.untitledSessionId), undefined);
 		fail = false;
 		await send();
 		assert.equal(f.starts.length, 2);
@@ -1051,7 +1066,7 @@ for (const kind of ['chat', 'code'] as const) {
 		await cancelled;
 		assert.equal(f.starts.length, 0);
 		assert.equal(model.untitledSessionId, f.draft.untitledSessionId);
-		assert.equal(f.sessions.materializedSessions.get().size, 0);
+		assert.equal(f.sessions.getSessionReplacement(f.draft.untitledSessionId), undefined);
 
 		const accepting = new DeferredPromise<void>();
 		const accept = new DeferredPromise<void>();
@@ -1065,7 +1080,7 @@ for (const kind of ['chat', 'code'] as const) {
 		await accepting.p;
 		assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, 'A'), false);
 		assert.equal(model.untitledSessionId, f.draft.untitledSessionId);
-		assert.equal(f.sessions.materializedSessions.get().size, 0);
+		assert.equal(f.sessions.getSessionReplacement(f.draft.untitledSessionId), undefined);
 		await accept.complete();
 		await sending;
 		assert.equal(model.sessionId, f.session.sessionId);
@@ -1992,7 +2007,7 @@ test('desktop Code can send without choosing a project when a private folder is 
 	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
 	const draft = { untitledSessionId: 'private', providerId: 'local-agent-host', title: 'New Chat', model: undefined, agent: undefined, workspace: { type: 'current' as const } };
 	const sessions = {
-		sendRequest: submitTestTurn,
+		sendRequest: submitTestTurn(f.routedChat),
 		hasDefaultSessionFolder: true, onDidChange: Event.None, untitledSessions: [draft],
 		materializeUntitledSession: async () => ({ session: f.session, threadId: 'A' }),
 		promoteUntitledSession: () => { },
@@ -2011,7 +2026,7 @@ test('Code keeps a directoryless draft editable and blocks sending and voice unt
 	const draft = { untitledSessionId: 'directoryless', title: 'New Chat', model: undefined, agent: undefined, workspace: { type: 'current' as const } };
 	let creations = 0;
 	const sessions = {
-		sendRequest: submitTestTurn,
+		sendRequest: submitTestTurn(f.routedChat),
 		onDidChange: Event.None,
 		untitledSessions: [draft],
 		materializeUntitledSession: async () => { creations++; return { session: f.session, threadId: 'A' }; },
@@ -2093,7 +2108,7 @@ test('voice source preparation materializes the model selected immediately befor
 	let draft = { untitledSessionId: 'voice-draft', title: 'New Chat', model: undefined as typeof selected | undefined, modelSelectionKind: 'manual' as const, modelDefaults: { workspace: codeConversationWorkspaceKey(workspace) ?? null }, agent: undefined, workspace, projectId: 'project' };
 	const materializedModels: (typeof selected | undefined)[] = [];
 	const sessionService = {
-		sendRequest: submitTestTurn,
+		sendRequest: submitTestTurn(f.routedChat),
 		onDidChange: Event.None,
 		get untitledSessions() { return [draft]; }, get activeUntitledSession() { return draft; },
 		setUntitledSessionModel: (_id: string, model: typeof selected) => { draft = { ...draft, model }; },
@@ -2304,7 +2319,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		await f.model.initialize();
 		const draft = { untitledSessionId: 'organized', title: 'Unsent', model: undefined, modelSelectionKind: 'manual' as const, agent: undefined, workspace: { type: 'current' as const } };
 		const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('test materialization', new Map());
-		const sessions = { sendRequest: submitTestTurn, onDidChange: Event.None, untitledSessions: [draft], materializedSessions: materialized } as unknown as ISessionsManagementService;
+		const sessions = { sendRequest: submitTestTurn(f.routedChat), onDidChange: Event.None, untitledSessions: [draft], getSessionReplacement: (id: string) => materialized.get().get(id) } as unknown as ISessionsManagementService;
 		using configuration = new TestConfigurationService();
 		using model = kind === 'Code'
 			? new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, configuration, f.storage, f.commands, f.contextKeys)
@@ -2612,5 +2627,3 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} retains Skill cata
 	await ready;
 	assert.equal(f.model.inputState.skillSelectorsLoading, false);
 });
-
-const submitTestTurn: ISessionsManagementService['sendRequest'] = (request, chat) => chat.startTurn(request);

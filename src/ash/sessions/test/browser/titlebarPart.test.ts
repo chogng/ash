@@ -1,3 +1,6 @@
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from './testSessionPanes.js';
+import { submitTestTurn, testRequestTarget } from './testSessionRequests.js';
 import { createSession as buildSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { constObservable } from '../../../base/common/observable.js';
@@ -73,10 +76,11 @@ test('Batch CI repair submits once per current conversation using its own connec
 	using operations = new ChecksOperationService();
 	const captured: string[] = [];
 	const submitted: { sessionId: string; expectedSequence: number; text: string; }[] = [];
-	const model = new BlockedSessionsCIFixModel({
+	const backend = {
 		readThread: async () => ({ thread: { status: 'active', sequence: 42, turns: [] } }),
 		startTurn: async (request: typeof submitted[number]) => { submitted.push(request); },
-	} as unknown as IChatService, {
+	} as unknown as IChatService;
+	const model = new BlockedSessionsCIFixModel({ getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(backend) } as import('../../../workbench/contrib/sessions/common/sessionsManagement.js').ISessionsManagementService, backend, {
 		captureConnection: (id: string) => {
 			captured.push(id);
 			return Object.assign(toDisposable(() => { }), { generation: 1, assertCurrent: async () => { } });
@@ -109,8 +113,8 @@ test('Sessions titlebar tracks CI status only for open PRs on the active host', 
 	let checkState: IResolvedSessionPullRequest['state'] = 'closed';
 	let headCommit = 'first';
 	const model = new BlockedSessions(
-		{ sessions: [active, background, remote], onDidChange: Event.None } as unknown as ISessionsManagementService,
-		{ getSelection: () => ({ activeSelection, visibleSelections: [activeSelection] }) } as unknown as ISessionsService,
+		{ ...testSessionLookup, sessions: [active, background, remote], onDidChange: Event.None } as unknown as ISessionsManagementService,
+		{ ...testSessionPanes({ grid: () => ({ activeSelection, visibleSelections: [activeSelection] }) }) } as unknown as ISessionsService,
 		{
 			onDidChange: checksChanged.event,
 			getSessionPullRequests: () => [{
@@ -179,8 +183,8 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	const legacyIgnore = JSON.stringify(['ci', [JSON.stringify([pullRequest.toString(), headCommit])]]);
 	storage.store('sessions.blockedIndicator.ignoredOccurrences', JSON.stringify([['first', legacyIgnore]]), StorageScope.PROFILE, StorageTarget.MACHINE);
 	const createIndicator = (): BlockedSessions => new BlockedSessions(
-		{ get sessions() { return sessions; }, onDidChange: catalogChanged.event } as unknown as ISessionsManagementService,
-		{ getSelection: () => ({ visibleSelections: [] }) } as unknown as ISessionsService,
+		{ ...testSessionLookup, get sessions() { return sessions; }, onDidChange: catalogChanged.event } as unknown as ISessionsManagementService,
+		{ ...testSessionPanes({ grid: () => ({ visibleSelections: [] }) }) } as unknown as ISessionsService,
 		{
 			onDidChange: Event.None,
 			getSessionPullRequests: (id: string) => id === 'first' ? [{
@@ -260,18 +264,18 @@ test('Sessions titlebar initializes localized actions and closes the application
 		hideContextMenu() { },
 	};
 	const sessions: ISessionsService = {
-		gridHost: { kind: 'grid', id: 'test', session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		gridHost: { kind: 'grid', id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
-		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
+		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection: undefined }; }, visible: () => ([]), code: () => (undefined) }), async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,
 		getLastViewedAt: () => undefined,
 		markVisibleThreadViewed() { },
-		getSelection() { return { visibleSelections: [], activeSelection: undefined }; },
+
 		async openThread() { },
 		onDidChange: changed.event,
-		visibleSelections: [],
-		activeSelection: undefined,
+
+
 		canNavigateBack: false,
 		canNavigateForward: false, recentSessions: [], savedDrafts: constObservable([]),
 		async initialize() { },

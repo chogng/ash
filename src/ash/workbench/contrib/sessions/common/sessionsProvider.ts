@@ -59,8 +59,8 @@ export interface ISessionsProvider extends IDisposable {
 	getSessions(): ISession[];
 	getSession(resource: URI | SessionId): ISession | undefined;
 	readonly catalog: import('./providerSessionCatalog.js').ProviderSessionCatalog;
-	readonly onDidReplaceSession: Event<{ readonly from: ISession; readonly to: ISession; }>;
-	sendRequest(request: import('../../../services/chat/common/chatService.js').StartTurnOptions, chat: import('../../../services/chat/common/chatService.js').IChatService): Promise<void>;
+	readonly onDidReplaceSession: Event<ISessionReplacement>;
+	sendRequest(sessionId: SessionId, resource: URI, options: SessionRequestOptions): Promise<void>;
 	readonly onDidChangeSessions: Event<ISessionChangeEvent>;
 	/** Borrowed scope used by conversation owners to construct provider-scoped presentation. */
 	readonly instantiationService?: import('../../../../platform/instantiation/common/instantiation.js').IInstantiationService;
@@ -94,6 +94,8 @@ export interface ISessionsProvider extends IDisposable {
 	watchWorktrees?(workspace: SessionExecutionTarget, listener: (event: GitWorktreeWatchEvent) => void): IDisposable | undefined;
 	/** Creation identity is stable across retries; model defaults are applied by the first Turn's owner. */
 	create(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId?: string, options?: ISessionCreateOptions): Promise<IActiveSessionThread>;
+	/** Creates a new root conversation in an existing session. */
+	createNewChat?(sessionId: SessionId, title?: string): Promise<import('../../../services/sessions/common/session.js').IChat>;
 	forkChat?(sessionId: SessionId, threadId: ThreadId, title: string, creationId: string): Promise<IActiveSessionThread>;
 	canMoveChat?(): boolean;
 	pickDirectory?(session: ISession): Promise<string | undefined>;
@@ -108,4 +110,15 @@ export interface ISessionsProvider extends IDisposable {
 	unarchiveSession(session: ISession): Promise<ISession>;
 	stop(session: ISession): Promise<ISession>;
 	interrupt(session: ISession, threadId: ThreadId): Promise<void>;
+}
+
+export type SessionRequestOptions = Omit<import('../../../services/chat/common/chatService.js').StartTurnOptions, 'sessionId' | 'threadId'> & {
+	readonly delivery?: 'queue' | { readonly turnId: string };
+};
+
+export interface ISessionReplacement {
+	readonly from: ISession;
+	readonly to: ISession;
+	readonly chat: import('../../../services/sessions/common/session.js').IChat;
+	readonly sideThread?: true;
 }

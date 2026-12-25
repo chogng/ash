@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import { IContextKeyService, ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -27,7 +28,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 			using services = new InstantiationService();
 			const opened: IAgentWindowEntry[] = [];
 			registerHosts(services, opened);
-			services.registerInstance(ISessionsService, { getSelection: () => ({ activeSelection: { kind: 'session', active: { threadId: 'child', session: { sessionId: 'session', agentTree: constObservable([{ threadId: 'root', currentTurnId: 'root-turn', children: [{ threadId: 'child', currentTurnId: turnId, children: [] }] }]) } } } }) } as unknown as ISessionsService);
+			services.registerInstance(ISessionsService, { ...testSessionPanes({ grid: () => ({ activeSelection: { kind: 'session', active: { threadId: 'child', session: { sessionId: 'session', agentTree: constObservable([{ threadId: 'root', currentTurnId: 'root-turn', children: [{ threadId: 'child', currentTurnId: turnId, children: [] }] }]) } } } }) }) } as unknown as ISessionsService);
 			await services.invokeFunction(CommandsRegistry.getCommand('workbench.action.chat.openAgentDebugPanelForSession')!);
 			const resource = 'ash-agent-trace:/session?threadId=child' + (turnId ? '&turnId=child-turn' : '');
 			assert.deepEqual(opened.map(entry => ({ id: entry.id, content: entry.content, resource: entry.editorInput?.resource.toString() })), [{ id: 'trace', content: 'editor', resource }]);
@@ -44,8 +45,8 @@ suite('Sessions Agent Debug Logs entry', () => {
 		const selected = (id: string) => ({ kind: 'session', active: { session: { sessionId: id, agentTree: constObservable([]) }, threadId: id + '-thread' } });
 		let draft = false;
 		services.registerInstance(ISessionsService, {
-			getSelection: () => ({ activeSelection: selected('code') }),
-			getChatSelection: () => draft ? { kind: 'untitled' } : selected('chat'),
+			...testSessionPanes({ grid: () => ({ activeSelection: selected('code') }), compact: () => draft ? { kind: 'untitled' } : selected('chat') }),
+
 		} as unknown as ISessionsService);
 		const open = CommandsRegistry.getCommand('workbench.action.chat.openAgentDebugPanelForSession')!;
 		mode.set('code');
@@ -68,7 +69,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 		registerHosts(services, opened);
 		let threadId = 'root';
 		services.registerInstance(ISessionsService, {
-			getSelection: () => ({ activeSelection: { kind: 'session', active: { session: { sessionId: 'saved', agentTree: constObservable(undefined) }, threadId } } }),
+			...testSessionPanes({ grid: () => ({ activeSelection: { kind: 'session', active: { session: { sessionId: 'saved', agentTree: constObservable(undefined) }, threadId } } }) }),
 		} as unknown as ISessionsService);
 		services.registerInstance(IAgentSessionService, {
 			read: async () => ({ agentTree: { roots: [{ threadId: 'root', currentTurnId: 'last' }] } }),
@@ -85,7 +86,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 		using services = new InstantiationService();
 		const opened: IAgentWindowEntry[] = [];
 		registerHosts(services, opened);
-		services.registerInstance(ISessionsService, { getSelection: () => ({ activeSelection: undefined }) } as unknown as ISessionsService);
+		services.registerInstance(ISessionsService, { ...testSessionPanes({ grid: () => ({ activeSelection: undefined }) }) } as unknown as ISessionsService);
 		await services.invokeFunction(CommandsRegistry.getCommand('workbench.action.chat.openAgentDebugPanelForSession')!);
 		assert.equal(opened[0].editorInput?.resource.toString(), 'ash-agent-trace:/import');
 	});

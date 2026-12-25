@@ -1,7 +1,7 @@
 import { openAutomationToolResult } from '../../automations/browser/openAutomationToolResult.js';
 import type { IConversationHost } from '../../../browser/windowContributions.js';
 import { SessionConversationLinks } from '../../../../workbench/contrib/sessions/browser/agentHost/sessionConversationLinks.js';
-import { isInlineFollowUp, sessionIdentity, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, sessionIdentity, type ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -35,12 +35,13 @@ export function registerConversationNavigation(services: InstantiationService, l
 		&& contextKeys.getValue(AgentWindowModeContext.key) === 'chat';
 	const isAgentSessionVisible = () => layout.isPartVisible('sessions') && !content.hasDesktopChatSource.get();
 	lifetime.add(autorun(reader => {
-		const { visibleSelections, activeSelection } = view.getSelection(reader);
+		const activeSelection = view.codeHost.selection.read(reader);
+		const visibleSelections = view.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
 		content.updateVisibleSessions(visibleSelections, activeSelection);
 	}));
 	const conversationLinks = services.createInstance(SessionConversationLinks, primaryProviderId);
 	const focusConversation = (sessionId: string, threadId: string): void => {
-		const selected = view.activeSelection;
+		const selected = view.codeHost.selection.get();
 		if (selected?.kind === 'session' && selected.active.session.sessionId === sessionId && selected.active.threadId === threadId) sessionsPart.focus();
 	};
 	services.registerInstance(IChatSessionNavigationService, {
@@ -76,7 +77,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 			}
 			// Select the Agent presentation before creating its mode-scoped draft.
 			if (options?.focus) await commandService.executeCommand('sessions.open.code');
-			const created = await commandService.executeCommand<IUntitledChatSession | undefined>(NEW_SESSION_ACTION_ID, options.providerId);
+			const created = await commandService.executeCommand<ISessionComposerState | undefined>(NEW_SESSION_ACTION_ID, options.providerId);
 			if (!created) return false;
 			if (options?.agent) sessions.setUntitledSessionAgent(created.untitledSessionId, options.agent);
 			if (options?.focus) sessionsPart.focus();
@@ -91,14 +92,14 @@ export function registerConversationNavigation(services: InstantiationService, l
 			const compactChat = isCompactChat();
 			const { sessionId, threadId } = await conversationLinks.open(address, view, { ...options, reveal: compactChat ? 'code' : undefined });
 			if (compactChat) return;
-			const selected = view.activeSelection;
+			const selected = view.codeHost.selection.get();
 			if (selected?.kind !== 'session' || selected.active.session.sessionId !== sessionId || selected.active.threadId !== threadId) return;
 			if (!isAgentSessionVisible()) await host.showConversation();
 			focusConversation(sessionId, threadId);
 		},
 		getActiveConversation: () => {
 			if (!isAgentSessionVisible()) return undefined;
-			const selected = view.activeSelection;
+			const selected = view.codeHost.selection.get();
 			return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
 		},
 		getConversations: () => sessions.sessions.filter(session => session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get())).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title.get() ?? session.title.get() }))),

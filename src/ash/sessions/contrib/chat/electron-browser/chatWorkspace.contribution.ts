@@ -80,7 +80,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		@INativeChatModelPreferencesService modelPreferences: INativeChatModelPreferencesService,
 		@IInstantiationService services: IInstantiationService,
 	) {
-		const initial = view.getChatSelection();
+		const initial = view.compactPane.selection.get();
 		if (!initial) throw new Error('The compact Chat view needs a restored Sessions selection');
 		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, services);
 		this._register(autorun(reader => {
@@ -89,7 +89,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		}));
 		let previous: ReturnType<typeof view.chatSelection.get>;
 		this._register(autorun(reader => {
-			const selection = view.getChatSelection(reader);
+			const selection = view.compactPane.selection.read(reader);
 			const reference = view.chatSelection.read(reader);
 			this.transferringInput = reference?.kind === 'draft' && !!this.threadId && reference.recoveredFromThreadId === this.threadId;
 			if (selection) this.bindSelection(selection);
@@ -217,8 +217,7 @@ export class ChatWorkspaceContribution extends Disposable {
 	) {
 		super();
 		const chatSource = ASH_CHAT_SOURCE;
-		const promotedDraftId = (sessionId: string, threadId: string, reader: IReader) => [...sessions.materializedSessions.read(reader)]
-			.find(([, session]) => session.sessionId === sessionId && session.threadId === threadId)?.[0];
+		const promotedDraftId = (sessionId: string, threadId: string, reader: IReader) => sessions.getReplacedDraft(sessionId, threadId, reader);
 		const documents = this._register(new DocumentConversation(ashDocumentConversationStorageKey, derived(reader => {
 			const selection = view.chatSelection.read(reader);
 			if (!selection) return undefined;

@@ -70,7 +70,7 @@ export class AutomationSessionsListingContribution extends Disposable {
 		this._register(autorun(reader => taskSelected.set(recentItems.read(reader).some(item => item.selected))));
 		this._register(toDisposable(() => taskSelected.reset()));
 		this._register(chat.onDidSubmitRequest(({ sessionId }) => {
-			const session = sessions.sessions.find(candidate => candidate.sessionId === sessionId);
+			const session = sessions.getSession(sessionId);
 			if (session) list.recordAutomationSessionReply(session);
 		}));
 	}

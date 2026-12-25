@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -36,6 +37,7 @@ function fixture(initial: ISession) {
 	let sessions = [initial];
 	let focused = false;
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		get sessions() { return sessions; }, state: 'ready', onDidChange: changed.event,
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IHostService, {

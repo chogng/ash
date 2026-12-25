@@ -1,3 +1,4 @@
+import { testSessionPanes } from './testSessionPanes.js';
 import { copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
@@ -355,8 +356,9 @@ const unavailableFileService = {
 const unavailableAccessibleViewService = { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService;
 const notifications = new TestNotificationService();
 
+const chatByHost = new WeakMap<IWorkbenchHost, IChatService>();
 class SessionsManagementService extends BaseSessionsManagementService {
-	constructor(api: IWorkbenchHost, artifactCatalog = createTestArtifactCatalogService()) {
+	constructor(api: IWorkbenchHost, artifactCatalog = createTestArtifactCatalogService(), backend?: IChatService) {
 		const services = inputResources.add(new InstantiationService());
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
@@ -369,6 +371,7 @@ class SessionsManagementService extends BaseSessionsManagementService {
 		services.registerInstance(IAgentModelsService, api.model);
 		services.registerInstance(IAgentTurnService, api.turn);
 		services.registerInstance(IServerEventApi, api.events);
+		services.registerSingleton(IChatService, () => backend ?? chatByHost.get(api)!);
 		super(services.createInstance(AppServerSessionsProvider, { workspace: () => ({ type: 'current' }), selectWorkspace: async () => undefined }));
 	}
 }
@@ -414,6 +417,7 @@ const { ISessionsChatViewStateService, SessionsChatViewStateService } = await im
 const { ReplyChatInputFactory } = await import('../../../workbench/contrib/sessions/browser/chat/replyChatInput.js');
 
 function createSessionAshChatModel(services: InstantiationService, chat: IChatService, selection: ConstructorParameters<typeof AshChatModel>[0], sessions: ISessionsManagementService): AshChatModel {
+	if (selection.kind === 'session' && sessions instanceof SessionsManagementService) sessions.provider.catalog.publishCreated(selection.active.session);
 	if (!services.has(IChatService)) services.registerInstance(IChatService, chat);
 	if (!services.has(IArtifactCatalogService)) services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
@@ -1159,7 +1163,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 
 	assert.equal(title.querySelector<HTMLElement>('.ash-chat-view-tabs')?.hidden, true);
 	assert.deepEqual(fake.stopRequests, []);
-	const pendingDraft = sessions.createUntitledSession();
+	const pendingDraft = sessions.createNewSession().composer!;
 	const draftInput = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) textarea')!;
 	typeChatText(dom.window, draftInput, 'Unsent draft');
 	pane.addContext({ id: 'unsent-context', kind: 'file', name: 'draft.txt', resolve: async () => ({ name: 'draft.txt', content: 'Draft context' }) });
@@ -1272,7 +1276,7 @@ async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () =
 		const fake = fakeApi({ sessions: [], slashCommands: ['ask', 'plan', 'debug', 'swarm'].map(name => ({ name, description: name, argumentMode: 'optional' })) });
 		const sessions = resources.add(new SessionsManagementService(fake.api));
 		await sessions.initialize();
-		const draft = sessions.createUntitledSession();
+		const draft = sessions.createNewSession().composer!;
 		const chat = resources.add(createChatService(fake.api));
 		const model = resources.add(createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions));
 		await model.initialize();
@@ -1803,7 +1807,7 @@ test('Stop task cancels first-send container preparation while retaining the unt
 		return new Promise(() => { });
 	};
 	using sessions = new SessionsManagementService(fake.api);
-	const draft = sessions.createUntitledSession('Container', { type: 'local', root: '/source' });
+	const draft = sessions.createNewSession('Container', { type: 'local', root: '/source' }).composer!;
 	sessions.setUntitledSessionWorkspace(draft.untitledSessionId, draft.workspace, { devContainer: true });
 	using chat = createChatService(fake.api);
 	using widget = createWidgetModel(chat, { kind: 'untitled', session: sessions.activeUntitledSession! }, sessions);
@@ -1998,7 +2002,7 @@ for (const background of [false, true]) test(background
 		editorServices.registerInstance(ISessionsService, view);
 		await view.initialize();
 		view.openNewSession();
-		const draft = view.activeSelection;
+		const draft = view.codeHost.selection.get();
 		if (draft?.kind !== 'untitled') throw new Error('Expected Code draft');
 		editorServices.registerInstance(IContextViewService, contextViewService);
 		using chat = createChatService(fake.api);
@@ -2074,7 +2078,7 @@ for (const background of [false, true]) test(background
 			assert.equal(fake.turnStartRequests.length, 2);
 			assert.equal(dom.window.document.activeElement, focused);
 			assert.equal(widgetModel.untitledSessionId, draft.session.untitledSessionId);
-			assert.equal(view.activeSelection?.kind, 'untitled');
+			assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
 			assert.equal((await codeView.captureDraft())?.draft.text ?? '', '');
 			assert.deepEqual(sessions.sessions.map(session => session.sessionId), ['session-1']);
 			const sent = notifications.model.getNotifications().at(-1);
@@ -2096,7 +2100,7 @@ for (const background of [false, true]) test(background
 		codeView.addContext({ id: 'code-file', kind: 'file', name: 'code.ts', resolve: () => attachment.p });
 		const sending = widget.acceptInput('Start this work');
 		view.openNewSession();
-		const chatSelection = view.activeSelection;
+		const chatSelection = view.codeHost.selection.get();
 		if (chatSelection?.kind !== 'untitled') throw new Error('Expected Chat draft');
 		using chatWidget = editorServices.createInstance(NewChatView, dom.window.document.body, {
 			panelId: 'separate-chat', selection: chatSelection, createNewSession: () => { view.openNewSession(); }, onDidChangeInfo: () => { },
@@ -2120,14 +2124,14 @@ for (const background of [false, true]) test(background
 		assert.equal(widgetModel.isDisposed, true);
 		assert.equal(widget.input.isDisposed, true);
 		assert.equal(editorServices.get(IChatWidgetService).getAllWidgets().includes(widget), false);
-		assert.equal(view.activeSelection?.kind, 'untitled');
+		assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
 		assert.equal(chatWidget.sessionId, undefined);
 		view.openSession('session-1', 'thread-1');
-		assert.equal(view.activeSelection?.kind, 'session');
+		assert.equal(view.codeHost.selection.get()?.kind, 'session');
 		assert.equal(await widget.captureDraft(), undefined);
 		assert.equal(readNewChatDraftState(composerStorage, 'thread-1'), undefined);
 
-		const selection = view.getSelection().activeSelection;
+		const selection = view.codeHost.selection.get();
 		assert.ok(selection?.kind === 'session');
 		const completed = thread('Finished the work');
 		const turn = completed.turns[0]!;
@@ -2658,7 +2662,7 @@ for (const [locale, wording] of [['en', 'archive'], ['en', 'done'], ['zh-CN', 'a
 			using chat = createChatService(api);
 			services.registerInstance(IChatService, chat);
 			await sessions.initialize();
-			const draft = sessions.createUntitledSession('Unsent draft');
+			const draft = sessions.createNewSession('Unsent draft').composer!;
 			using hidden = new Emitter<IQuickInputHideEvent>();
 			using triggered = new Emitter<{ item: IQuickPickItem; button: IQuickPickItemButton; anchor: HTMLElement; }>();
 			const picker: IQuickPick<IQuickPickItem> = {
@@ -2886,8 +2890,8 @@ test('SessionsManagementService selects another untitled session and permits the
 
 	await service.initialize();
 	assert.equal(service.untitledSessions.length, 0);
-	const initialSession = service.createUntitledSession();
-	const nextSession = service.createUntitledSession();
+	const initialSession = service.createNewSession().composer!;
+	const nextSession = service.createNewSession().composer!;
 
 	service.discardUntitledSession(nextSession.untitledSessionId);
 	assert.equal(service.activeUntitledSession?.untitledSessionId, initialSession.untitledSessionId);
@@ -3334,6 +3338,7 @@ function modelsFor(chat: IChatService): ILanguageModelsService {
 	return modelServices.get(chat)!;
 }
 function createWidgetModel(chat: IChatService, selection: import('../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js').ChatWidgetSelection, sessions: ISessionsManagementService, execution?: IAgentExecutionSettingsService, configuration?: WorkbenchConfigurationService): ChatWidgetModel {
+	if (selection.kind === 'session' && sessions instanceof SessionsManagementService) sessions.provider.catalog.publishCreated(selection.active.session);
 	const services = inputResources.add(new InstantiationService());
 	services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
@@ -3361,6 +3366,7 @@ function createChatService(api: IWorkbenchHost, configurationService?: Workbench
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(ILanguageModelsConfigurationService, inputResources.add(services.createInstance(LanguageModelsConfigurationService, ChatModelPreferences)));
 	const chat = services.createInstance(ChatService);
+	chatByHost.set(api, chat);
 	configurationServices.set(chat, configuration);
 	chatStorages.set(chat, storage);
 	modelServices.set(chat, inputResources.add(services.createInstance(LanguageModelsService)));
@@ -3797,7 +3803,7 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	using chat = createChatService(fake.api, configuration, storage);
 	await modelsFor(chat).rememberSelectedModel(codeModel.model);
 	using sessions = new SessionsManagementService(fake.api);
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	using code = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
@@ -3829,7 +3835,7 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	await cowork.selectModel(codeModel.model);
 	assert.deepEqual([code.selectedReasoningEffort, cowork.selectedReasoningEffort], [undefined, 'high']);
 	await cowork.selectModel(coworkModel.model);
-	const compactDraft = sessions.createUntitledSession('', { type: 'current' }, undefined, false, undefined, { mode: 'chat' });
+	const compactDraft = sessions.createNewSession('', { type: 'current' }, undefined, false, undefined, { mode: 'chat' }).composer!;
 	using compact = services.createInstance(AshChatModel, { kind: 'untitled', session: compactDraft }, 'compact');
 	await compact.initialize();
 	await compact.selectModel(codeModel.model);
@@ -3884,10 +3890,10 @@ test('New chats restore the last picker model across services and remember Auto'
 	using storage = createTestStorage();
 	using chat = createChatService(fake.api, configuration, storage);
 	using sessions = new SessionsManagementService(fake.api);
-	using picker = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using picker = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await picker.initialize();
 	await picker.selectModel(first.model);
-	using remembered = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using remembered = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await remembered.initialize();
 	assert.deepEqual(remembered.selectedModel, first.model);
 	await remembered.send('Use the last picker model');
@@ -3897,17 +3903,17 @@ test('New chats restore the last picker model across services and remember Auto'
 
 	await picker.selectModel(second.model);
 	using restoredChatService = createChatService(fake.api, configuration, storage);
-	using restored = createWidgetModel(restoredChatService, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using restored = createWidgetModel(restoredChatService, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await restored.initialize();
 	assert.deepEqual(restored.selectedModel, second.model);
 	await restored.send('Use the latest picker model after restoring');
 	assert.deepEqual(fake.turnStartRequests.at(-1)?.model, second.model);
 	await picker.selectAutomaticModel();
-	using automatic = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using automatic = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await automatic.initialize();
 	assert.equal(automatic.isAutomaticModel, true);
 	using restoredAutomaticService = createChatService(fake.api, configuration, storage);
-	using restoredAutomatic = createWidgetModel(restoredAutomaticService, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using restoredAutomatic = createWidgetModel(restoredAutomaticService, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await restoredAutomatic.initialize();
 	assert.equal(restoredAutomatic.isAutomaticModel, true);
 });
@@ -3920,21 +3926,21 @@ test('Existing chats keep their choice while new chats follow the last picker se
 	using storage = createTestStorage();
 	using chat = createChatService(fake.api, configuration, storage);
 	using sessions = new SessionsManagementService(fake.api);
-	using firstChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using firstChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await firstChat.initialize();
 	await firstChat.selectModel(first.model);
-	using secondChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using secondChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await secondChat.initialize();
 	assert.deepEqual(secondChat.selectedModel, first.model);
 	await secondChat.selectModel(second.model);
 	assert.deepEqual(firstChat.selectedModel, first.model);
-	using thirdChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using thirdChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await thirdChat.initialize();
 	assert.deepEqual(thirdChat.selectedModel, second.model);
 	await secondChat.selectAutomaticModel();
 	assert.equal(secondChat.isAutomaticModel, true);
 	assert.deepEqual(firstChat.selectedModel, first.model);
-	using fourthChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using fourthChat = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await fourthChat.initialize();
 	assert.equal(fourthChat.isAutomaticModel, true);
 });
@@ -3952,7 +3958,7 @@ test('New Code conversations resolve workspace and profile pairs before the last
 	using chat = createChatService(fake.api, configuration);
 	using sessions = new SessionsManagementService(fake.api);
 	await configuration.updateValue(codeConversationDefaultsSetting, defaults);
-	const start = (folder: typeof target | typeof secondTarget) => createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession(undefined, folder) }, sessions);
+	const start = (folder: typeof target | typeof secondTarget) => createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession(undefined, folder).composer! }, sessions);
 	const pair = (model: ChatWidgetModel) => [model.selectedModel, model.selectedReasoningEffort];
 
 	using existing = start(target);
@@ -3998,7 +4004,7 @@ test('Code drafts drop the previous model effort when the workspace selects anot
 	});
 	using chat = createChatService(fake.api, configuration);
 	using sessions = new SessionsManagementService(fake.api);
-	const draft = sessions.createUntitledSession(undefined, folder);
+	const draft = sessions.createNewSession(undefined, folder).composer!;
 	using widget = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
 	await widget.initialize();
 	assert.deepEqual(widget.selectedModel, first);
@@ -4017,7 +4023,7 @@ test('Code drafts keep manual choices within a host and restore defaults when th
 	await configuration.updateValue(codeConversationDefaultsSetting, { profile: { model, effort: 'medium' }, workspaces: {} });
 	using chat = createChatService(fake.api, configuration);
 	using sessions = new SessionsManagementService(fake.api);
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	using widget = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
 	await widget.initialize();
 	await widget.selectAutomaticModel();
@@ -4053,7 +4059,7 @@ test('New Code defaults save staged model and effort changes for the captured wo
 	const otherWorkspace = { type: 'local', root: '/workspace/second' } as const;
 	const workspaceKey = codeConversationWorkspaceKey(workspace)!;
 	const otherKey = codeConversationWorkspaceKey(otherWorkspace)!;
-	sessions.createUntitledSession(undefined, workspace);
+	sessions.createNewSession(undefined, workspace);
 	using settings = services.createInstance(CodeConversationDefaultsSettings);
 	const select = (id: string) => {
 		const field = settings.fields.find(field => field.id === id);
@@ -4081,7 +4087,7 @@ test('New Code defaults save staged model and effort changes for the captured wo
 		select('profile-model').setValue(lunaOption.value);
 		select('workspace-model').setValue(solOption.value);
 		select('workspace-effort').setValue('high');
-		sessions.createUntitledSession(undefined, otherWorkspace);
+		sessions.createNewSession(undefined, otherWorkspace);
 		assert.ok(settings.description.includes(workspace.root));
 		assert.deepEqual(read(), { workspaces: {} });
 		await configuration.updateValue(codeConversationDefaultsSetting, { workspaces: { [otherKey]: { model: luna, effort: 'low' } } });
@@ -4184,7 +4190,7 @@ test('Code keeps the selected model and its effort when the picker hides it', as
 	await model.selectReasoningEffort('high');
 	assert.equal(model.selectedReasoningEffort, 'high');
 
-	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await draft.initialize();
 	assert.deepEqual(draft.models, []);
 	assert.deepEqual(draft.selectedModel, entry.model);
@@ -4275,7 +4281,7 @@ test('Code falls back for inherited drafts and waits for a replacement in existi
 	await assert.rejects(existing.send('Keep the draft'), { message: retiredMessage });
 	assert.equal(fake.turnStartRequests.length, 0);
 
-	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await draft.initialize();
 	await waitFor(() => draft.selectedModel?.model === fallback.model);
 	assert.deepEqual(draft.selectedModel, fallback);
@@ -4412,7 +4418,7 @@ test('ChatWidgetModel keeps per-chat choices and records the last selection with
 	assert.deepEqual(fake.turnStartRequests.map(request => request.model), [firstModel, secondModel]);
 	assert.deepEqual(model.selectedModel, firstModel);
 	assert.equal((await fake.api.model.readDefaults()).model, null);
-	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await draft.initialize();
 	assert.deepEqual(draft.selectedModel, secondModel);
 });
@@ -4432,7 +4438,7 @@ test('Model efforts survive reopening, clear independently and follow the curren
 		const chat = inputResources.add(createChatService(fake.api, undefined, storage));
 		await modelsFor(chat).setModelVisible(second, true);
 		const sessions = inputResources.add(new SessionsManagementService(fake.api));
-		const model = inputResources.add(createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions));
+		const model = inputResources.add(createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions));
 		await model.initialize();
 		return { model, refresh: () => modelsFor(chat).refreshModels() };
 	};
@@ -4479,7 +4485,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	const reference = { kind: 'thread' as const, sessionId: active.session.sessionId, threadId: active.threadId };
 	const selection = observableValue<StoredChatSelection>('selection', reference);
 	const view = {
-		chatSelection: selection, getChatSelection: () => ({ kind: 'session', active }),
+		chatSelection: selection, ...testSessionPanes({ compact: () => ({ kind: 'session', active }) }),
 		setChatModelPreference: (preference: SessionsChatModelPreference) => selection.set({ ...reference, ...preference }),
 	} as unknown as ISessionsService;
 	services.registerInstance(ISessionsService, view);
@@ -4550,7 +4556,7 @@ test('ChatWidgetModel restores independent efforts across compatible models and 
 	assert.equal((await fake.api.model.readDefaults()).reasoningEffort, null);
 	await model.selectModel(first.model);
 	assert.equal(model.inputState.selectedReasoningEffort, 'high');
-	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await draft.initialize();
 	assert.equal(draft.selectedReasoningEffort, 'high');
 	await model.selectAutomaticModel();
@@ -4586,7 +4592,7 @@ for (const phase of ['creating the Session', 'loading the Thread'] as const) tes
 	}
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	const untitled = sessions.createUntitledSession();
+	const untitled = sessions.createNewSession().composer!;
 	using model = createWidgetModel(chat, { kind: 'untitled', session: untitled }, sessions);
 	await model.initialize();
 
@@ -4641,7 +4647,7 @@ test('ChatWidgetModel sends image-only input using the selected approval mode', 
 	});
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await model.initialize();
 	model.selectApprovalMode('auto');
 	await model.send('', undefined, [{ name: 'image.png', content: 'data:image/png;base64,aGVsbG8=', kind: 'image' }]);
@@ -4713,7 +4719,7 @@ test('History and workflow commands keep an unsent Code draft', async () => {
 	const fake = fakeApi();
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	const untitled = sessions.createUntitledSession();
+	const untitled = sessions.createNewSession().composer!;
 	using model = createWidgetModel(chat, { kind: 'untitled', session: untitled }, sessions);
 	await model.initialize();
 
@@ -5701,7 +5707,7 @@ test('Advisor without a configured model keeps an untitled chat', async () => {
 	const fake = fakeApi();
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	const untitled = sessions.createUntitledSession();
+	const untitled = sessions.createNewSession().composer!;
 	using model = createWidgetModel(chat, { kind: 'untitled', session: untitled }, sessions);
 	await model.initialize();
 	await assert.rejects(model.executeServerCommand('advisor', 'Check cancellation'), /Configure an advisor model in Chat Settings/);
@@ -5718,7 +5724,7 @@ test('Selecting a custom Agent in a new Chat creates the Session with its exact 
 	});
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await model.initialize();
 
 	assert.deepEqual(await model.listAgents(), [agent]);
@@ -5740,7 +5746,7 @@ test('Advisor command selects a model and the off switch preserves its settings'
 	await modelsFor(chat).setModelVisible({ provider: 'google', model: 'flash' }, false);
 	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, true);
 	using sessions = new SessionsManagementService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await model.initialize();
 	await model.executeServerCommand('advisor', 'openai/reviewer');
 	assert.equal(fake.savedAdvisorDefaults[0]?.enabled, true);
@@ -5819,7 +5825,7 @@ test('reconnection keeps a draft and blocks submission until thread subscription
 	const pending = new DeferredPromise<Awaited<ReturnType<typeof fake.api.thread.subscribe>>>();
 	let subscriptions = 0;
 	using chat = createChatService({ ...fake.api, thread: { ...fake.api.thread, subscribe: params => ++subscriptions === 1 ? fake.api.thread.subscribe(params) : pending.p } });
-	using sessions = new SessionsManagementService(fake.api);
+	using sessions = new SessionsManagementService(fake.api, undefined, chat);
 	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
 	await model.initialize();
 	using contextView = new BrowserContextViewService(document.body);
@@ -5985,7 +5991,7 @@ test('ChatWidgetModel inherits profile approval and preserves a conversation ove
 	using changed = new Emitter<void>();
 	let mode: import('../../../platform/agentHost/common/approvalModes.js').ApprovalMode = 'auto';
 	const execution: IAgentExecutionSettingsService = { onDidChange: changed.event, read: async () => ({ revision: 1, settings: { approvalMode: mode, commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' } }), configure: async () => { } };
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions, execution);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions, execution);
 	await model.initialize();
 	assert.equal(model.inputState.approvalMode, 'auto');
 	const updated = new Promise<void>(resolve => { const subscription = model.onDidChange(() => { subscription.dispose(); resolve(); }); });
@@ -6196,7 +6202,7 @@ test('ChatWidgetModel connects agentHost tool transcript updates to a retained c
 
 test('Chat model selection and pending input stay scoped to the originating Thread', async () => {
 	const entry = { model: { provider: 'openai', model: 'gpt-6.1-sol' }, displayName: 'First' };
-	const activeSession = session('session-1');
+	const activeSession = session('session-1', 'thread-1');
 	let currentThread = thread();
 	const fake = fakeApi({ sessions: [activeSession], models: [entry], thread: () => currentThread });
 	using chat = createChatService(fake.api);
@@ -6220,7 +6226,7 @@ test('Chat sends a newly selected effort independently of backend defaults', asy
 	const fake = fakeApi({ models: [entry], createSession: session('created', 'created-thread'), thread: () => ({ ...thread(), threadId: 'created-thread' }) });
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await model.initialize();
 	const defaults = await fake.api.model.readDefaults();
 	await model.selectModel(entry.model);
@@ -6247,7 +6253,7 @@ test('New chat Turns let the backend inherit permission when the default read fa
 	const fake = fakeApi({ createSession: session('created', 'created-thread'), thread: () => ({ ...thread(), threadId: 'created-thread' }) });
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions,
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions,
 		{ onDidChange: Event.None, read: async () => { throw new Error('temporarily unavailable'); }, configure: async () => { } });
 	await model.initialize();
 	await model.send('Inherit server permissions');
@@ -6282,7 +6288,7 @@ test('An unavailable model leaves backend defaults and Auto intact with the gene
 		const fake = fakeApi();
 		using chat = createChatService(fake.api);
 		using sessions = new SessionsManagementService(fake.api);
-		using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+		using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 		await model.initialize();
 		const before = await fake.api.model.readDefaults();
 		await assert.rejects(model.selectModel({ provider: 'missing', model: 'retired' }), { message: '所选模型不可用' });
@@ -6510,7 +6516,7 @@ test('moving Chat cancels when tab navigation returns to the original retained c
 	const snapshot = new DeferredPromise<{ name: string; content: string; }>();
 	pane.addContext({ id: 'tab-navigation', kind: 'file', name: 'moving.txt', resolve: () => snapshot.p });
 	const moving = pane.moveToEditor();
-	sessions.createUntitledSession();
+	sessions.createNewSession();
 	sessions.selectThread(active.session.sessionId, active.threadId);
 	await snapshot.complete({ name: 'moving.txt', content: 'Captured before tab navigation' });
 	await moving;
@@ -6562,7 +6568,7 @@ test('late Chat initialization failure cannot freeze a new explicit selection', 
 	const pending = new DeferredPromise<void>();
 	const fixture = await createNavigationInputPane('{}', undefined, {}, storage, pending.p);
 	using resources = fixture.resources;
-	const next = fixture.sessions.createUntitledSession();
+	const next = fixture.sessions.createNewSession().composer!;
 	fixture.sessions.selectUntitledSession(next.untitledSessionId);
 	await pending.error(new Error('Catalog unavailable'));
 	await nextTask();
@@ -6578,7 +6584,7 @@ test('failed stored Chat selection remains recoverable and a new selection resum
 	using resources = fixture.resources;
 	await nextTask();
 	assert.equal(storage.get('chat.viewState', StorageScope.WORKSPACE), original);
-	const next = fixture.sessions.createUntitledSession();
+	const next = fixture.sessions.createNewSession().composer!;
 	fixture.sessions.selectUntitledSession(next.untitledSessionId);
 	const saved = JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!);
 	assert.deepEqual(saved.active, { kind: 'untitled', id: next.untitledSessionId });
@@ -6630,7 +6636,7 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		assert.equal(host.querySelector('textarea'), input);
 		assert.equal(dom.window.document.activeElement, input);
 		assert.equal(pane.element.querySelectorAll('.ash-chat-view-tabs [role=tab]').length, 0);
-		sessions.createUntitledSession();
+		sessions.createNewSession();
 		await nextTask();
 		const otherInput = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat-pane-host > .ash-chat:not([hidden]) textarea')!;
 		assert.ok(otherInput);
@@ -6653,7 +6659,7 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		await waitFor(() => host.textContent!.includes('Still working after transfer'));
 		editor.setVisible(false);
 		assert.equal(chatPane.hidden, true);
-		sessions.createUntitledSession();
+		sessions.createNewSession();
 		assert.equal(chatPane.hidden, true);
 		editor.setVisible(true);
 		assert.equal(chatPane.hidden, false);
@@ -6718,7 +6724,7 @@ test('a new conversation in a List mode editor preserves the original draft', as
 	editor.setVisible(true);
 	assert.equal(host.querySelector('textarea'), input);
 	assert.equal(input.value, 'Retain this source draft');
-	sessions.createUntitledSession('A separate sidebar draft');
+	sessions.createNewSession('A separate sidebar draft');
 	const replacement = resources.add(pane.createNewChatEditorInput(original));
 	assert.match(replacement.paneId!, /^untitled:/u);
 	assert.equal(host.querySelector('textarea'), input);
@@ -6778,7 +6784,7 @@ test('Chat editor cancellation during catalog restoration leaves the original co
 	dom.window.document.body.append(host);
 	using editor = inputServices.createInstance(ChatEditor);
 	editor.create(host);
-	const unopened = sessions.createUntitledSession('Unopened conversation', undefined, undefined, false);
+	const unopened = sessions.createNewSession('Unopened conversation', undefined, undefined, false).composer!;
 	const draft = resources.add(new ChatEditorInput(`untitled:${unopened.untitledSessionId}`));
 	const opening = editor.setInput(draft, new AbortController().signal);
 	const rejected = assert.rejects(opening);
@@ -6805,7 +6811,7 @@ test('an independent draft editor keeps its widget when the first submission mat
 	});
 	using resources = fixture.resources;
 	const { pane, sessions, dom, inputServices, fake } = fixture;
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	await nextTask();
 	const original = pane.element.querySelector<HTMLElement>('.ash-chat:not([hidden])')!;
 	const composer = original.querySelector<HTMLTextAreaElement>('textarea')!;
@@ -6886,7 +6892,7 @@ test('Chat welcome follows draft navigation in Chinese', async () => {
 		const { resources, pane, sessions, chatPane } = await createNavigationInputPane();
 		using fixture = resources;
 		assert.equal(chatPane.querySelector<HTMLElement>('.ash-chat-welcome')?.hidden, true);
-		const draft = sessions.createUntitledSession();
+		const draft = sessions.createNewSession().composer!;
 		const draftPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
 		const welcome = draftPane.querySelector<HTMLElement>('.ash-chat-welcome')!;
 		assert.equal(draftPane.dataset.untitledSessionId, draft.untitledSessionId);
@@ -7046,7 +7052,7 @@ test('Chat tabs retain independent drafts and closing only removes the opened pr
 	assert.ok(title.querySelector('.ash-workbench-tabs-control'));
 	typeChatText(dom.window, input, 'Keep the first draft');
 	await pane.captureActiveDraft();
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	const second = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 	typeChatText(dom.window, second, 'Keep the second draft');
 	await pane.captureActiveDraft();
@@ -7074,7 +7080,7 @@ for (const locale of ['en', 'zh-CN']) {
 			using resources = f.resources;
 			f.sessions.selectThread('session-1', 'thread-2');
 			await nextTask();
-			const draft = f.sessions.createUntitledSession();
+			const draft = f.sessions.createNewSession().composer!;
 			const title = chatTitleContent(f.pane);
 			const labels = title.querySelectorAll<HTMLButtonElement>('.ash-tab-label');
 			let menu: IContextMenuDelegate | undefined;
@@ -7122,7 +7128,7 @@ for (const command of ['chat.closeTab', 'chat.closeOtherTabs', 'chat.closeTabsTo
 		f.layout.hasFocus = () => false;
 		typeChatText(f.dom.window, f.input, 'Keep original draft');
 		await f.pane.captureActiveDraft();
-		const drafts = [f.sessions.createUntitledSession('Middle'), f.sessions.createUntitledSession('Right')];
+		const drafts = [f.sessions.createNewSession('Middle').composer!, f.sessions.createNewSession('Right').composer!];
 		const input = f.pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 		typeChatText(f.dom.window, input, 'Keep right draft');
 		const title = chatTitleContent(f.pane);
@@ -7168,7 +7174,7 @@ for (const kind of ['session', 'untitled'] as const) {
 			const { pane, sessions, dom, fake, layout, commandServices } = fixture;
 			const title = chatTitleContent(pane);
 			if (kind === 'untitled') {
-				sessions.createUntitledSession();
+				sessions.createNewSession();
 				title.querySelector<HTMLButtonElement>('.ash-tab-label')!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
 				await waitFor(() => title.querySelectorAll('[role=tab]').length === 1);
 			}
@@ -7206,7 +7212,7 @@ test('Chat restores opened tabs and leaves closed sessions available in the cata
 	using storage = createTestStorage();
 	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
 	const { pane, sessions, dom } = fixture;
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	const input = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 	typeChatText(dom.window, input, 'Restore this open draft');
 	await pane.captureActiveDraft();
@@ -7229,7 +7235,7 @@ test('Chat restores the selected fork of an inactive session tab', async () => {
 	using storage = createTestStorage();
 	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
 	fixture.sessions.selectThread('session-1', 'thread-2');
-	const draft = fixture.sessions.createUntitledSession();
+	const draft = fixture.sessions.createNewSession().composer!;
 	await fixture.pane.captureActiveDraft();
 	const saved = JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!);
 	assert.equal(saved.threads['session:session-1'], 'thread-2');
@@ -7706,7 +7712,7 @@ test('composer navigation keeps the first untitled materialization in the same i
 	const fake = fakeApi({ createSession: session('session-1', undefined, 'First request'), createThread: { session: session('session-1', 'thread-1'), threadId: 'thread-1' } });
 	using sessions = new SessionsManagementService(fake.api);
 	using chat = createChatService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	using commands = new CommandService(new InstantiationService());
 	const contextMenus = { showContextMenu: () => { }, hideContextMenu: () => { } } as unknown as IContextMenuService;
 	const services = createInputServices(contextView, chat, undefined, contextMenus);
@@ -8012,7 +8018,7 @@ test('AI preference prevents an Untitled Chat from materializing and follows JSO
 	using configuration = new WorkbenchConfigurationService({ source: '{\n // Keep this comment\n "chat.disableAIFeatures": true,\n "chat.input.fontSize": 17,\n}' });
 	using chat = createChatService(fake.api, configuration);
 	using sessions = new SessionsManagementService(fake.api);
-	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
+	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions);
 	await model.initialize();
 	assert.equal(model.inputState.aiDisabled, true);
 	await assert.rejects(model.send('Preserved draft'), /AI features are disabled/);
@@ -8079,7 +8085,7 @@ for (const kind of ['Chat', 'Cowork']) {
 		services.registerInstance(IStorageService, storage);
 		using preferences = services.createInstance(NativeChatModelPreferencesService);
 		services.registerInstance(INativeChatModelPreferences, preferences);
-		const selection = { kind: 'untitled' as const, session: sessions.createUntitledSession() };
+		const selection = { kind: 'untitled' as const, session: sessions.createNewSession().composer! };
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
@@ -8181,7 +8187,7 @@ test('IDE item organization retains the background composer and never submits it
 	using resources = f.resources;
 	f.commandServices.registerInstance(ISessionsManagementService, f.sessions);
 	f.commandServices.registerInstance(IStorageService, f.storage);
-	const draft = f.sessions.createUntitledSession('Organize before sending');
+	const draft = f.sessions.createNewSession('Organize before sending').composer!;
 	await nextTask();
 	const original = f.pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
 	typeChatText(f.dom.window, original.querySelector<HTMLTextAreaElement>('textarea')!, 'Retained unsent text');
@@ -8220,7 +8226,7 @@ test('IDE item organization retains the background composer and never submits it
 test('IDE background item retains its composer in one light Agent auxiliary window and returns without sending', async () => {
 	const f = await createNavigationInputPane();
 	using resources = f.resources;
-	const draft = f.sessions.createUntitledSession('Open this draft');
+	const draft = f.sessions.createNewSession('Open this draft').composer!;
 	await nextTask();
 	const draftPane = f.pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
 	const draftInput = draftPane.querySelector<HTMLTextAreaElement>('textarea')!;
@@ -8258,7 +8264,7 @@ test('IDE background item retains its composer in one light Agent auxiliary wind
 	await f.pane.openInNewWindow({ kind: 'untitled', session: draft });
 	assert.equal(f.auxiliaryWindows.openCount, 1);
 	assert.ok(popup.focusCount > focusCount);
-	f.sessions.createUntitledSession('Another conversation');
+	f.sessions.createNewSession('Another conversation');
 	assert.equal(popup.container.querySelector('.ash-chat'), draftPane);
 	assert.equal(draftPane.hidden, false);
 	typeChatText(popup.dom.window, draftInput, originalDraft.text + ' Edited in popup');
@@ -8376,7 +8382,7 @@ test('IDE auxiliary opening closes a late window when its owning chat is dispose
 for (const close of ['discard', 'dispose'] as const) test(`IDE auxiliary window closes when its owner is ${close === 'discard' ? 'discarded' : 'disposed'}`, async () => {
 	const f = await createNavigationInputPane();
 	using resources = f.resources;
-	const draft = f.sessions.createUntitledSession('Owned popup');
+	const draft = f.sessions.createNewSession('Owned popup').composer!;
 	await f.pane.openInNewWindow();
 	const popup = f.auxiliaryWindows.windows[0]!;
 	assert.equal(popup.isDisposed, false);
@@ -8401,7 +8407,7 @@ for (const [message, expected] of [
 	using sessions = new SessionsManagementService(fake.api);
 	await sessions.initialize();
 	using chat = createChatService(fake.api);
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	using model = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
 	await model.initialize();
 	using services = createInputServices(contextView, chat);
@@ -8425,7 +8431,7 @@ test('Welcome routes the accepted snapshot before model send and restores a reje
 	using sessions = new SessionsManagementService(fake.api);
 	await sessions.initialize();
 	using chat = createChatService(fake.api);
-	const draft = sessions.createUntitledSession();
+	const draft = sessions.createNewSession().composer!;
 	using model = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
 	await model.initialize();
 	using services = createInputServices(contextView, chat);

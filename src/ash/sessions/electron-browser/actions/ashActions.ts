@@ -53,7 +53,7 @@ export class OpenSessionInAshAction extends Action2 {
 		const context = accessor.get(IContextKeyService);
 		if (context.getValue(AgentWindowModeContext.key) !== 'code') return;
 		const sessions = accessor.get(ISessionsService);
-		const selection = sessions.activeSelection;
+		const selection = sessions.codeHost.selection.get();
 		const revision = sessions.navigationRevision;
 		const host = accessor.get(INativeHostService);
 		const navigation = accessor.get(IChatSessionNavigationService);

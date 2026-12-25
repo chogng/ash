@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
@@ -43,8 +44,8 @@ function setup(resources: DisposableStore) {
 	const commands: { id: string; args: readonly unknown[]; }[] = [];
 	resources.add(CommandsRegistry.register('workbench.action.chat.openAgentDebugPanelForSession', (_accessor, ...args) => { commands.push({ id: 'workbench.action.chat.openAgentDebugPanelForSession', args }); }));
 	owner.registerInstance(ISessionsService, {
-		getSelection: (reader?: IReader) => ({ activeSelection: active.read(reader), visibleSelections: [] }),
-		getChatSelection: (reader?: IReader) => chat.read(reader),
+		...testSessionPanes({ grid: (reader?: IReader) => ({ activeSelection: active.read(reader), visibleSelections: [] }), compact: (reader?: IReader) => chat.read(reader) }),
+
 	} as unknown as ISessionsService);
 	owner.registerInstance(IViewsService, { onDidChangeViewVisibility: visibility.event, isViewVisible: () => visible } as unknown as IViewsService);
 	const events = [record(1, 'turnStarted'), record(2, 'itemCompleted', { item: { type: 'agentMessage', text: 'message body stays in Trace' } }), record(3, 'itemCompleted', { item: { type: 'toolCall', name: 'shell-command', arguments: 'private tool arguments' } }), record(4, 'itemCompleted', { item: { type: 'toolResult', toolCallId: 'call', text: 'private tool result', isError: true } }), record(5, 'turnCompleted')];

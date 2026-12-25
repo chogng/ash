@@ -9,7 +9,7 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation } from '../../../../workbench/contrib/sessions/browser/sessionNavigation.js';
 import { chatDraftStorageKey, hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { type ISessionComposerState, type ModelRef, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../../workbench/services/sessions/common/welcome.js';
@@ -20,7 +20,7 @@ import { ClosedItemHistory } from '../../../../workbench/contrib/sessions/browse
 import { SessionsRecencyHistory, type SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState } from '../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { VisibleSessions, referenceForSelection, referenceKey, type SessionSlotPlacement, type SessionsSelection, type SessionsViewReference, type SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { VisibleSessions, referenceForSelection, referenceKey, type SessionSlotPlacement, type SessionsViewReference, type SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 type SessionPlacement = SessionSlotPlacement | 'focus';
 type ChatThreadSelection = Extract<StoredChatSelection, { kind: 'thread'; }>;
@@ -78,12 +78,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this.sessionService = sessionService;
 		this.compactSelection.set(loadChatSelection(storage), undefined);
 		this.chatCatalog = observableSignalFromEvent(this, sessionService.onDidChange);
-		this._register(autorun(reader => this.compactPane.show(this.getChatSelection(reader))));
+		this._register(autorun(reader => this.compactPane.show(this.resolveCompactSelection(reader))));
 		const editing = derived(reader => {
 			if (!this.conversationVisible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
 			const compact = this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader);
 			if (compact) return compact.kind === 'draft' ? compact.id : undefined;
-			const active = this.getSelection(reader).activeSelection;
+			const active = this.codeHost.selection.read(reader);
 			return active?.kind === 'untitled' ? active.session.untitledSessionId : undefined;
 		});
 		const prefixes = [chatDraftStorageKey('untitled:'), chatDraftStorageKey('ash-chat:untitled:')];
@@ -126,7 +126,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined { return this.recency.getLastViewedAt(entry, reader); }
 
 	markVisibleThreadViewed(entry: SessionRecencyEntry): void {
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === entry.sessionId && candidate.isArchived.get() === false);
+		const session = this.sessionService.getSession(entry.sessionId);
+		if (session?.isArchived.get()) return;
 		const thread = session?.chats.get().find(candidate => candidate.threadId === entry.threadId && candidate.isArchived.get() === false);
 		if (thread) {
 			// Record the activity seen in this window, even when the provider's clock differs from ours.
@@ -135,22 +136,19 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 	}
 	get navigationRevision(): number { return this._navigationRevision; }
-	private readonly compactPane = new SessionGridPane(SessionGridPaneKind.Slot, id => this.sessionService.getDraftSession(id));
+	readonly codeHost = new SessionGridHost(this.slots.activePane);
+	readonly codePanes = this.slots.panes;
+	readonly compactPane = new SessionGridPane(SessionGridPaneKind.Slot, id => this.sessionService.getDraftSession(id));
 	readonly activePane = derived(reader => this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader)
 		? this.compactPane : this.slots.activePane.read(reader));
 	readonly gridHost = new SessionGridHost(this.activePane);
 	readonly panes = derived(reader => this.activePane.read(reader) === this.compactPane ? [this.compactPane] : this.slots.panes.read(reader));
 
-	get visibleSelections(): readonly SessionsViewSelection[] { return this.getSelection().visibleSelections; }
-	get activeSelection(): SessionsViewSelection | undefined { return this.getSelection().activeSelection; }
+	private get activeSelection(): SessionsViewSelection | undefined { return this.slots.activePane.get()?.selection.get(); }
 	get canNavigateBack(): boolean { return this.navigation.canGoBack; }
 	get canNavigateForward(): boolean { return this.navigation.canGoForward; }
 
-	getSelection(reader?: IReader): SessionsSelection {
-		return this.slots.read(reader);
-	}
-
-	getChatSelection(reader?: IReader): SessionsViewSelection | undefined {
+	private resolveCompactSelection(reader?: IReader): SessionsViewSelection | undefined {
 		const reference = this.chatSelection.read(reader);
 		this.chatCatalog.read(reader);
 		if (reference?.kind === 'draft') {
@@ -158,8 +156,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			return session ? { kind: 'untitled', session } : undefined;
 		}
 		if (reference?.kind === 'thread') {
-			const session = this.sessionService.getSession ? this.sessionService.getSession(reference.sessionId)
-				: this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId);
+			const session = this.sessionService.getSession(reference.sessionId);
 			if (session && session.backendSessionId === undefined && session.isArchived.get() === false
 				&& session.chats.get().some(chat => chat.threadId === reference.threadId && chat.isArchived.get() === false)) {
 				return { kind: 'session', active: { session, threadId: reference.threadId } };
@@ -174,12 +171,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (reference?.kind === 'thread') {
 			await this.sessionService.initialize();
 			await this.sessionService.resolveSessions?.([reference.sessionId]);
-			if (this.isDisposed || this.chatSelection.get() !== reference || this.getChatSelection()) return;
+			if (this.isDisposed || this.chatSelection.get() !== reference || this.resolveCompactSelection()) return;
 			if (!this.sessionService.primaryCatalogReady) {
 				throw new Error(this.sessionService.error ?? localize('sessions.chat.ashHistoryUnavailable', 'This chat is unavailable in Ash Chat.'));
 			}
 		}
-		if (this.getChatSelection()) return;
+		if (this.resolveCompactSelection()) return;
 		if (reference?.kind === 'draft') {
 			const stored = this.storedState?.drafts.find(draft => draft.untitledSessionId === reference.id && draft.mode === 'chat');
 			this.sessionService.restoreUntitledSession(stored ?? {
@@ -197,7 +194,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	private createChatDraft(model?: ModelRef, prepare?: (draftId: string) => void, recoverFrom?: ChatThreadSelection): void {
 		if (recoverFrom && this.chatSelection.get() !== recoverFrom) return;
-		const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' });
+		const draft = this.sessionService.createNewSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' }).composer!;
 		try {
 			if (model) this.sessionService.setUntitledSessionModel(draft.untitledSessionId, model);
 			if (recoverFrom?.effort) this.sessionService.setUntitledSessionReasoningEffort(draft.untitledSessionId, recoverFrom.effort);
@@ -344,8 +341,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		await this.openReference({ kind: 'untitled', untitledSessionId }, options);
 	}
-	openNewSession(title?: string, options?: Parameters<ISessionsService['openNewSession']>[1]): IUntitledChatSession {
-		const session = this.sessionService.createUntitledSession(title, options?.workspace, options?.providerId, true, options?.forkSource, options);
+	openNewSession(title?: string, options?: Parameters<ISessionsService['openNewSession']>[1]): ISessionComposerState {
+		const session = this.sessionService.createNewSession(title, options?.workspace, options?.providerId, true, options?.forkSource, options).composer!;
 		this.select({ kind: 'untitled', session }, options?.sideBySide ? 'add' : 'open', options?.source === 'restore' ? 'automatic' : 'explicit');
 		return session;
 	}
@@ -367,7 +364,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		if (wasActive && replacement) this.activate(replacement, 'focus', 'automatic');
 		else if (wasActive) {
-			const session = this.sessionService.createUntitledSession();
+			const session = this.sessionService.createNewSession().composer!;
 			this.select({ kind: 'untitled', session }, 'open', 'automatic');
 		}
 		this.slots.publish(this.catalogUnavailable);
@@ -383,7 +380,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this.isDraftRetained = isRetained;
 	}
 
-	private keepDraft(draft: IUntitledChatSession): boolean {
+	private keepDraft(draft: ISessionComposerState): boolean {
 		const compact = this.chatSelection.get();
 		const input = sessionDraftInputId(draft);
 		// Named tasks and forks have their own navigation targets even before input.
@@ -496,9 +493,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 		try {
 			// Let the catalog observable settle, then resolve rows outside the loaded page.
 			await Promise.resolve();
-			if (this.isDisposed || this.chatSelection.get() !== reference || !this.sessionService.primaryCatalogReady || this.getChatSelection()) return;
+			if (this.isDisposed || this.chatSelection.get() !== reference || !this.sessionService.primaryCatalogReady || this.resolveCompactSelection()) return;
 			await this.sessionService.resolveSessions?.([reference.sessionId]);
-			if (this.isDisposed || this.chatSelection.get() !== reference || !this.sessionService.primaryCatalogReady || this.getChatSelection()) return;
+			if (this.isDisposed || this.chatSelection.get() !== reference || !this.sessionService.primaryCatalogReady || this.resolveCompactSelection()) return;
 			this.createChatDraft(reference.model, undefined, reference);
 		} finally {
 			if (this.checkingChat === reference) this.checkingChat = undefined;
@@ -507,9 +504,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	private syncFromSessionService(): void {
 		const chat = this.chatSelection.get();
-		const promoted = chat?.kind === 'draft' ? this.sessionService.materializedSessions.get().get(chat.id) : undefined;
+		const promoted = chat?.kind === 'draft' ? this.sessionService.getSessionReplacement(chat.id) : undefined;
 		if (promoted) this.setChatSelection({ kind: 'thread', sessionId: promoted.sessionId, threadId: promoted.threadId, model: chat?.model, effort: chat?.effort });
-		if (chat?.kind === 'thread' && this.initialized && this.sessionService.primaryCatalogReady && this.checkingChat !== chat && !this.getChatSelection()) {
+		if (chat?.kind === 'thread' && this.initialized && this.sessionService.primaryCatalogReady && this.checkingChat !== chat && !this.resolveCompactSelection()) {
 			void this.checkChatSelection(chat).catch(onUnexpectedError);
 		}
 		if (this.sessionService.sessions.length && !this.storage.getBoolean(WELCOME_COMPLETE_KEY, StorageScope.PROFILE, false)) {
@@ -539,7 +536,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	private materializedReference(reference: SessionsViewReference): SessionsViewReference {
-		const active = reference.kind === 'untitled' ? this.sessionService.materializedSessions.get().get(reference.untitledSessionId) : undefined;
+		const active = reference.kind === 'untitled' ? this.sessionService.getSessionReplacement(reference.untitledSessionId) : undefined;
 		return active ? { kind: 'session', sessionId: active.sessionId, threadId: active.threadId, ...(active.sideThread ? { sideThread: true } : {}) } : reference;
 	}
 
@@ -556,8 +553,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 			this.navigation.insertBeforeInitialVisit(reference, entry => entry.kind === 'customView');
 		}
 		transaction(tx => {
-			if (intent !== 'automatic') this.customViews.hideCustomView(tx);
 			const displaced = this.slots.select(reference, mode === 'focus' ? 'open' : mode, this.catalogUnavailable, tx);
+			if (intent !== 'automatic') this.customViews.hideCustomView(tx);
 			if (intent === 'explicit' && mode === 'open' && displaced?.reference.kind === 'session') {
 				this.closedItems.recordClosedItem(displaced.reference, displaced.index, reference);
 			}
@@ -627,9 +624,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 			const session = this.sessionService.untitledSessions.find(candidate => candidate.untitledSessionId === reference.untitledSessionId);
 			return session ? { kind: 'untitled', session } : undefined;
 		}
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId && candidate.isArchived.get() === false);
+		const session = this.sessionService.getSession(reference.sessionId);
 		const thread = session?.getChat(reference.threadId);
-		if (!session || !thread || thread.isArchived.get() !== false) return undefined;
+		if (!session || session.isArchived.get() || !thread || thread.isArchived.get() !== false) return undefined;
 		return { kind: 'session', active: { session, threadId: thread.threadId }, ...(reference.sideThread ? { sideThread: true } : {}) };
 	}
 }

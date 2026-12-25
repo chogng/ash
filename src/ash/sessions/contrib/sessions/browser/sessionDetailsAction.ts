@@ -1,3 +1,4 @@
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -13,7 +14,6 @@ import { sessionResource, sessionWorkspaceUri, type ISession } from '../../../..
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
 import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const detailsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.details.editorTitle' }, 'Session Details');
@@ -77,10 +77,10 @@ registerAction2(class ShowConversationRecapAction extends Action2 {
 	override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
 		if (!accessor.get(IContextKeyService).contextMatchesRules(canShowSessionDetails)) return;
 		const sessions = accessor.get(ISessionsManagementService);
-		const target = argument === undefined ? accessor.get(ISessionsService).activeSelection : resolveSessionThreadSelection(sessions, argument);
+		const target = argument === undefined ? accessor.get(ISessionsService).codeHost.selection.get() : resolveSessionThreadSelection(sessions, argument);
 		if (target?.kind !== 'session') { return; }
 		const { session, threadId } = target.active;
-		const current = sessions.sessions.find(item => item.sessionId === session.sessionId) ?? session;
+		const current = getSessionById(sessions, session.sessionId) ?? session;
 		const recap = current.getChat(threadId)?.recap.get();
 		await accessor.get(IEditorService).openEditor({
 			resource: URI.from({ scheme: 'ash-session-details', path: '/recap.txt', query: generateUuid() }),

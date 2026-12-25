@@ -1,3 +1,5 @@
+import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
 import '../../../../../browser/media/style.css';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
@@ -134,7 +136,7 @@ const client = new AppServerProtocolClient(transport);
 resources.add(toDisposable(() => client.dispose()));
 await client.connect();
 const storage = resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'app-tools', flushInterval: 0 }));
-const groups = resources.add(new SessionGroupsService(storage, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService));
+const groups = resources.add(new SessionGroupsService(storage, { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService));
 const changes = resources.add(new Emitter<void>());
 const opened: unknown[] = [];
 const openedUrls: string[] = [];
@@ -162,8 +164,8 @@ const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(i
 		}] : []),
 	],
 }));
-const management = { sessions, untitledSessions: [], state: 'ready', onDidChange: changes.event, pendingArchives: constObservable(new Set<string>()) } as unknown as ISessionsManagementService;
-const view = { activeSelection: undefined, visibleSelections: [], onDidChange: changes.event, openNewSession: () => { }, openSession: (sessionId: string) => opened.push(sessionId) } as unknown as ISessionsService;
+const management = { ...testSessionLookup, sessions, untitledSessions: [], state: 'ready', onDidChange: changes.event, pendingArchives: constObservable(new Set<string>()) } as unknown as ISessionsManagementService;
+const view = { ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }),  onDidChange: changes.event, openNewSession: () => { }, openSession: (sessionId: string) => opened.push(sessionId) } as unknown as ISessionsService;
 const container = document.createElement('main');
 if (fixtureOptions.has('leadingIcons')) container.classList.add('ash-sessions-window');
 document.body.append(container);

@@ -189,7 +189,7 @@ test('materializing a Project draft links the durable session before resolving, 
 		},
 	} as unknown as IProjectService;
 	using management = new SessionsManagementService(primary.id, registry, undefined, undefined, undefined, projects);
-	const draft = management.createUntitledSession();
+	const draft = management.createNewSession().composer!;
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'local', root: '/project' }, { projectId: project.id });
 	const [first, second] = await Promise.all([
 		management.materializeUntitledSession(draft.untitledSessionId),
@@ -230,8 +230,8 @@ test('a remote draft retains its provider through materialization after another 
 	using registration = registry.registerProvider(remote);
 	using management = new SessionsManagementService(primary.id, registry);
 	await management.initialize();
-	const remoteDraft = management.createUntitledSession('Remote draft', undefined, remote.id);
-	management.createUntitledSession('Local draft', undefined, primary.id);
+	const remoteDraft = management.createNewSession('Remote draft', undefined, remote.id).composer!;
+	management.createNewSession('Local draft', undefined, primary.id);
 	const created = await management.materializeUntitledSession(remoteDraft.untitledSessionId);
 	assert.equal(created.session.sessionId, sessionIdentity(remote.id, 'same', primary.id));
 	assert.deepEqual(remote.calls.filter(call => call.startsWith('create:')), ['create:ssh']);
@@ -309,9 +309,9 @@ test('new drafts restore only a selection from their own host', () => {
 	recent.setSelected(primary.id, localFolder);
 	recent.setSelected(remote.id, remoteFolder);
 	using management = new SessionsManagementService(primary.id, registry, storage, undefined, undefined, undefined, undefined, recent);
-	assert.deepEqual(management.createUntitledSession().workspace, localFolder);
-	assert.deepEqual(management.createUntitledSession(undefined, undefined, remote.id).workspace, remoteFolder);
-	assert.deepEqual(management.createUntitledSession(undefined, undefined, primary.id, false).workspace, primary.currentWorkspace());
+	assert.deepEqual(management.createNewSession().composer!.workspace, localFolder);
+	assert.deepEqual(management.createNewSession(undefined, undefined, remote.id).composer!.workspace, remoteFolder);
+	assert.deepEqual(management.createNewSession(undefined, undefined, primary.id, false).composer!.workspace, primary.currentWorkspace());
 	recent.setSelected(remote.id, { ...remoteFolder, host: 'another-host' });
-	assert.deepEqual(management.createUntitledSession(undefined, undefined, remote.id).workspace, remote.currentWorkspace());
+	assert.deepEqual(management.createNewSession(undefined, undefined, remote.id).composer!.workspace, remote.currentWorkspace());
 });

@@ -107,7 +107,7 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 		getRecentlyOpened: async () => ({ workspaces: [], files: [] }),
 		addRecentlyOpened: async (entries: { folderUri: URI; }[]) => { recent.push(...entries.map(entry => entry.folderUri)); },
 	} as unknown as IWorkspacesService);
-	const draft = management.createUntitledSession(undefined, { type: 'local', root: '/repo' });
+	const draft = management.createNewSession(undefined, { type: 'local', root: '/repo' }).composer!;
 	const model = { untitledSessionId: draft.untitledSessionId, inputState: { phase: 'ready' }, onDidChange: Event.None };
 	let persist = async () => { };
 	const picker = lifetime.add(services.createInstance(SessionEnvironmentPicker, model as unknown as IChatWidgetModel, () => persist()));
@@ -120,7 +120,7 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 		picker.showPicker(); await flush(); button(name).click(); await flush();
 	};
 	const newDraft = (workspace: SessionWorkspaceSelection = { type: 'current' }) => {
-		const draft = management.createUntitledSession(undefined, workspace);
+		const draft = management.createNewSession(undefined, workspace).composer!;
 		model.untitledSessionId = draft.untitledSessionId;
 		picker.setVisible(true);
 		return draft;

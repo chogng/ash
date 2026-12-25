@@ -1,3 +1,4 @@
+import { createDraftSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
@@ -55,7 +56,7 @@ import { type IMenu, IMenuService } from '../../../platform/actions/common/actio
 import { IContextViewService, IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import type { ModelCatalogEntry, SlashCommandDefinition, ThreadRead, ThreadSubscription, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope } from '../../../workbench/services/chat/common/chatService.js';
 import { Position, IWorkbenchLayoutService, type WorkbenchPartId, type WorkbenchPartVisibilityChangeEvent } from '../../../workbench/services/layout/browser/layoutService.js';
-import type { ApprovalMode, IActiveSessionThread, ISession, IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
+import type { ApprovalMode, IActiveSessionThread, ISession, ISessionComposerState, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
@@ -181,26 +182,28 @@ class PendingSessionService implements ISessionsManagementService {
 	readonly primaryCatalogReady = false;
 	private readonly _onDidChange = new Emitter<void>();
 	private readonly pendingInitialization = new Promise<void>(() => { });
-	private _untitledSessions: readonly IUntitledChatSession[] = [];
+	private _untitledSessions: readonly ISessionComposerState[] = [];
 	private _activeUntitledSessionId: string | undefined;
 
 	readonly onDidChange = this._onDidChange.event;
 	readonly onDidChangeSessions = Event.None;
 	getDraftSession() { return undefined; }
 	getSessionForChatResource() { return undefined; }
-	createNewSession(): never { throw new Error('Unexpected draft'); }
-	createNewChat(): never { throw new Error('Unexpected chat'); }
+
+	createNewChatInSession(): never { throw new Error('Unexpected chat'); }
 	sendRequest(): never { throw new Error('Unexpected request'); }
 	readonly onDidReplaceSession = Event.None;
 	readonly onDidDeleteSession = Event.None;
-	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
+	private readonly targets = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
+	getSessionReplacement(id: string) { return this.targets.get().get(id); }
+	getReplacedDraft() { return undefined; }
 	readonly sessions: readonly ISession[] = [];
 	readonly active: IActiveSessionThread | undefined = undefined;
 	readonly state: SessionsManagementState = 'loading';
 	readonly error: string | undefined = undefined;
 
-	get untitledSessions(): readonly IUntitledChatSession[] { return this._untitledSessions; }
-	get activeUntitledSession(): IUntitledChatSession | undefined {
+	get untitledSessions(): readonly ISessionComposerState[] { return this._untitledSessions; }
+	get activeUntitledSession(): ISessionComposerState | undefined {
 		return this._untitledSessions.find((session) => session.untitledSessionId === this._activeUntitledSessionId);
 	}
 
@@ -217,18 +220,18 @@ class PendingSessionService implements ISessionsManagementService {
 	selectThread(_sessionId: SessionId, _threadId: ThreadId): void { }
 	interruptThread(_sessionId: SessionId, _threadId: ThreadId): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
 
-	createUntitledSession(title = 'New Chat'): IUntitledChatSession {
+	createNewSession(title = 'New Chat') {
 		const session = { untitledSessionId: `untitled-${this._untitledSessions.length + 1}`, title, model: undefined, agent: undefined, workspace: { type: 'current' as const } };
 		this._untitledSessions = [session, ...this._untitledSessions];
 		this._activeUntitledSessionId = session.untitledSessionId;
 		this._onDidChange.fire();
-		return session;
+		return createDraftSession(session);
 	}
 
 	async resolveNewSessionTarget() { return { providerId: 'test', workspace: { type: 'current' as const } }; }
 
 	selectUntitledSession(untitledSessionId: string): void { this._activeUntitledSessionId = untitledSessionId; }
-	restoreUntitledSession(session: IUntitledChatSession): void { this._untitledSessions = [session, ...this._untitledSessions]; }
+	restoreUntitledSession(session: ISessionComposerState): void { this._untitledSessions = [session, ...this._untitledSessions]; }
 	discardUntitledSession(_untitledSessionId: string): void { }
 	canEditUntitledSessionContext(): boolean { return false; }
 	setUntitledSessionCreationKind(): never { throw new Error('Unexpected artifact draft edit'); }

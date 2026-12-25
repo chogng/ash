@@ -183,7 +183,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		container: HTMLElement,
 		panelId: string,
 		model: TModel,
-		private readonly createUntitledSession: () => void,
+		private readonly openNewComposer: () => void,
 		contextMenuService: IContextMenuService,
 		contextViewService: IContextViewService,
 		private readonly commandService: ICommandService,
@@ -771,7 +771,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				await this.commandService.executeCommand(MANAGE_CHAT_COMMAND_ID);
 				return;
 			case 'startNewChat':
-				this.createUntitledSession();
+				this.openNewComposer();
 				return;
 			case 'revise':
 				this.input.focus();

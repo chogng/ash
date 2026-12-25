@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -99,7 +100,7 @@ test('Conversation link previews follow the matching host catalog for the contri
 	services.registerInstance(ILinkPresentationService, links);
 	services.registerInstance(IOpenerService, { registerOpener: () => toDisposable(() => { }) } as unknown as IOpenerService);
 	services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
-	services.registerInstance(ISessionsManagementService, { get sessions() { return sessions; }, onDidChange: changes.event } as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, get sessions() { return sessions; }, onDidChange: changes.event } as ISessionsManagementService);
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.openSessionLinkOpener']);
 	host.advance(WorkbenchPhase.BlockRestore);
 

@@ -6,9 +6,9 @@ import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEd
 import { buildAgentHostSessionWorkspace } from '../../sessions/common/agentHostSessionWorkspace.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../sessions/common/agentHostSessionsProvider.js';
 import { hasSelectedCodeWorkspace } from '../../sessions/common/sessionsManagement.js';
-import type { IUntitledChatSession } from '../../../services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../services/sessions/common/session.js';
 
-export function getDraftChangesTarget(draft: IUntitledChatSession | undefined) {
+export function getDraftChangesTarget(draft: ISessionComposerState | undefined) {
 	const source = draft?.workspace;
 	if (!draft || !hasSelectedCodeWorkspace(draft) || !source || (source.type !== 'local' && source.type !== 'ssh' && source.type !== 'remote')) return undefined;
 	const workspace = buildAgentHostSessionWorkspace(source);

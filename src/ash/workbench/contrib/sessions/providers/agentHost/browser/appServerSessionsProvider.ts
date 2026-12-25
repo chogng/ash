@@ -1,5 +1,6 @@
+import { findLast } from '../../../../../../base/common/arraysFind.js';
 import { SessionsProvider } from '../../../common/providerSessionCatalog.js';
-import { artifactSource, copySession, createSession } from '../../../common/sessionModel.js';
+import { artifactSource, chatComposer, copySession, createSession } from '../../../common/sessionModel.js';
 import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
@@ -453,6 +454,18 @@ export class AppServerSessionsProvider extends SessionsProvider implements IAgen
 		this.assertCurrentConnection(generation, epoch);
 	}
 
+	async createNewChat(sessionId: SessionId, title = '') {
+		const generation = this.appServer.connectionGeneration;
+		const epoch = this.connectionEpoch;
+		const session = this.getSession(sessionId);
+		if (!session || session.isArchived.get()) throw canceled();
+		const backendId = session.backendSessionId ?? sessionId;
+		const result = await this.sessionApi.createThread({ sessionId: backendId, title, commandId: commandId('create-thread') });
+		this.assertCurrentConnection(generation, epoch);
+		if (result.session.sessionId !== backendId || this.getSession(sessionId) !== session) throw canceled();
+		return this.catalog.attachCreatedChat(session, result.threadId, this.toSession(result.session, this.sessionArtifacts(backendId)));
+	}
+
 	async forkChat(sessionId: SessionId, threadId: ThreadId, title: string, creationId: string): Promise<IActiveSessionThread> {
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
@@ -766,12 +779,14 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 		chats: session.threads.map(thread => {
 			const snapshot = byId.get(thread.threadId);
 			const detail = snapshot?.thread;
+			const lastChoice = detail && findLast(detail.turns, turn => turn.kind === 'coding');
 			const prior = previous?.getChat(thread.threadId);
+			const stored = chatComposer(prior);
 			return {
 				threadId: thread.threadId,
 				agentId: detail?.agentId ?? prior?.mode.get()?.id,
-				modelId: detail ? detail.turns.at(-1)?.model?.model : prior?.modelId.get(),
-				permissionLevel: detail ? detail.turns.at(-1)?.approvalMode : prior?.permissionLevel.get(),
+				modelId: detail ? (lastChoice?.modelRouting ? undefined : lastChoice?.model?.model) : stored?.ownModelId,
+				permissionLevel: detail ? lastChoice?.approvalMode : stored?.ownPermission,
 				createdAt: thread.createdAtUnixMs === undefined ? undefined : new Date(thread.createdAtUnixMs),
 				updatedAt: thread.lastActivityAtUnixMs === undefined ? undefined : new Date(thread.lastActivityAtUnixMs),
 				workspace: snapshot ? buildAgentHostChatWorkspace(snapshot.directory ?? null) : directoryChanged ? undefined : prior?.ownWorkspace.get(),

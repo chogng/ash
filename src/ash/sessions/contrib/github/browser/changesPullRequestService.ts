@@ -31,7 +31,7 @@ export class ChangesPullRequestService implements IChangesPullRequestService {
 		const sessionId = resource.path.slice(1);
 		const threadId = new URLSearchParams(resource.query).get('thread');
 		const current = () => {
-			const selected = this.sessions.activeSelection;
+			const selected = this.sessions.codeHost.selection.get();
 			return selected?.kind === 'session' && selected.active.session.sessionId === sessionId && selected.active.threadId === threadId
 				? selected.active.session : undefined;
 		};

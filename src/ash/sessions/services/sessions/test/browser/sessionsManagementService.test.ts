@@ -31,7 +31,7 @@ import { createDisconnectedRendererApi } from '../../../../../workbench/browser/
 import { isUntitledSession } from '../../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { TestSessionsManagementService as SessionsManagementService } from './testSessionsManagementService.js';
 import { AppServerSessionsProvider } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
-import { chatExecutionWorkspace, type IUntitledChatSession, type ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
+import { chatExecutionWorkspace, type ISessionComposerState, type ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
 import { DevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
@@ -89,7 +89,7 @@ for (const kind of ['chat', 'code'] as const) {
 			assert.equal(title, 'Test');
 			return '/original/' + id;
 		};
-		const draft = management.createUntitledSession('Test', { type: 'current' }, undefined, true, undefined, { mode: kind });
+		const draft = management.createNewSession('Test', { type: 'current' }, undefined, true, undefined, { mode: kind }).composer!;
 		const created = await management.ensureActiveThread();
 		const folder = '/original/' + draft.untitledSessionId;
 		assert.equal(created.session.workspace.get(), null);
@@ -145,7 +145,7 @@ test('a new Code Project session uses its saved primary folder and attaches the 
 	project = { ...project, primaryFolder: docs, revision: 2 };
 	const target = await management.resolveNewSessionTarget();
 	assert.deepEqual(target.workspace, { type: 'local', root: docs.fsPath });
-	const draft = management.createUntitledSession('New', target.workspace, target.providerId, true, undefined, { projectId: target.projectId });
+	const draft = management.createNewSession('New', target.workspace, target.providerId, true, undefined, { projectId: target.projectId }).composer!;
 	const next = await management.materializeUntitledSession(draft.untitledSessionId);
 	assert.equal(next.session.workspace.get()?.root, docs.fsPath);
 	assert.deepEqual(next.session.fileFolders.get(), [{ authorityId: 'local', root: source.fsPath }]);
@@ -256,7 +256,7 @@ test('only the missing prepared thread is retired and retry retains the original
 	};
 	using management = createManagement(fake);
 	await management.initialize();
-	const draft = management.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' });
+	const draft = management.createNewSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' }).composer!;
 	const id = draft.untitledSessionId;
 	const prepare = () => management.materializeUntitledSession(id, undefined, { deferCatalog: true });
 	const first = await prepare();
@@ -310,7 +310,7 @@ test('refresh reloads the catalog while retaining the selected unsent draft', as
 	const fake = sessionHost([session('first', 'first-root')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	const draft = service.createUntitledSession('Keep this draft');
+	const draft = service.createNewSession('Keep this draft').composer!;
 	const revision = service.navigationRevision;
 	fake.sessions.push(session('second', 'second-root'));
 	await service.refresh();
@@ -329,7 +329,7 @@ test('Code New inherits the current Session directory without copying its model'
 	assert.equal(management.active?.session.sessionId, 'existing');
 
 	const target = await management.resolveNewSessionTarget();
-	const draft = management.createUntitledSession(undefined, target.workspace, target.providerId);
+	const draft = management.createNewSession(undefined, target.workspace, target.providerId).composer!;
 	assert.deepEqual(draft.workspace, workspace);
 	assert.equal(draft.model, undefined);
 	assert.equal(draft.agent, undefined);
@@ -381,7 +381,7 @@ test('Code New recovers a remote Dev Container source and defers preparation unt
 	const target = await management.resolveNewSessionTarget();
 	assert.deepEqual(target.workspace, workspace);
 	assert.equal(target.devContainer, true);
-	const draft = management.createUntitledSession(undefined, target.workspace, target.providerId, true, undefined, target);
+	const draft = management.createNewSession(undefined, target.workspace, target.providerId, true, undefined, target).composer!;
 	assert.equal(draft.devContainer, true);
 	assert.deepEqual(operations, [{ operation: 'probe', workspace: '/source' }]);
 	management.selectThread('existing', 'root');
@@ -401,8 +401,8 @@ test('independent conversation drafts create their own root worktree only on mat
 	fake.host.session.createThread = async () => { throw new Error('Independent conversations never create a peer chat'); };
 	using management = createManagement(fake);
 	await management.initialize();
-	const first = management.createUntitledSession('First', { type: 'local', root: '/project' });
-	const second = management.createUntitledSession('Second', { type: 'local', root: '/other' });
+	const first = management.createNewSession('First', { type: 'local', root: '/project' }).composer!;
+	const second = management.createNewSession('Second', { type: 'local', root: '/other' }).composer!;
 	management.setUntitledSessionWorkspace(first.untitledSessionId, first.workspace, { branchName: 'review/topic' });
 	assert.equal(requests.length, 0);
 	const [created, shared] = await Promise.all([
@@ -434,7 +434,7 @@ test('an environment selects the primary folder and grants the additional folder
 	fake.host.session.addWorkspaceFolder = async (sessionId, path) => { grants.push([sessionId, path]); };
 	using management = createManagement(fake);
 	await management.initialize();
-	const draft = management.createUntitledSession('Draft');
+	const draft = management.createNewSession('Draft').composer!;
 	const environment = { id: 'environment', name: 'Development', folders: [primary, additional], hasVariables: false };
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, primary, { environment });
 	assert.equal(management.activeUntitledSession?.environment, environment);
@@ -465,8 +465,8 @@ test('Ash Chat project selection preserves draft execution settings and locks du
 		},
 		addSession: async (_project, id) => project = { ...project, sessionIds: [id] },
 	});
-	const code = management.createUntitledSession('Code');
-	const draft = management.createUntitledSession('Chat', workspace, undefined, true, undefined, { mode: 'chat', projectId: 'old-project' });
+	const code = management.createNewSession('Code').composer!;
+	const draft = management.createNewSession('Chat', workspace, undefined, true, undefined, { mode: 'chat', projectId: 'old-project' }).composer!;
 	const id = draft.untitledSessionId;
 	management.setUntitledSessionWorkspace(id, workspace, { branchName: 'review/topic' });
 	assert.equal(management.setUntitledSessionCreationKind(id, 'design'), true);
@@ -493,7 +493,7 @@ test('an environment requiring variables cannot send when its saved secret is mi
 	using management = createManagement(sessionHost([]));
 	await management.initialize();
 	const folder = { type: 'local', root: '/project' } as const;
-	const draft = management.createUntitledSession('Draft', folder);
+	const draft = management.createNewSession('Draft', folder).composer!;
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, folder, {
 		environment: { id: 'environment', name: 'Development', folders: [folder], hasVariables: true },
 	});
@@ -503,7 +503,7 @@ test('an environment requiring variables cannot send when its saved secret is mi
 
 test('changing a conversation folder clears its pending worktree branch and invalid stored choices are rejected', async () => {
 	using management = createManagement(sessionHost([]));
-	const draft = management.createUntitledSession('First', { type: 'local', root: '/project' });
+	const draft = management.createNewSession('First', { type: 'local', root: '/project' }).composer!;
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, draft.workspace, { branchName: 'review/topic' });
 	const saved = JSON.parse(JSON.stringify(management.untitledSessions[0]));
 	assert.equal(isUntitledSession(saved), true);
@@ -656,7 +656,7 @@ test('a container draft prepares only on materialization and creates on the retu
 	scope.registerInstance(IAgentSessionService, fake.host.session);
 	using containers = scope.createInstance(DevContainerAgentHostService);
 	using management = createManagement(fake, containers);
-	const draft = management.createUntitledSession('Container draft', { type: 'local', root: '/source' });
+	const draft = management.createNewSession('Container draft', { type: 'local', root: '/source' }).composer!;
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, draft.workspace, { devContainer: true });
 	assert.deepEqual(operations, []);
 	const [first, shared] = await Promise.all([
@@ -685,7 +685,7 @@ test('cancelling container materialization preserves its draft and never creates
 	scope.registerInstance(IAgentSessionService, fake.host.session);
 	using containers = scope.createInstance(DevContainerAgentHostService);
 	using management = createManagement(fake, containers);
-	const draft = management.createUntitledSession('Keep me', { type: 'local', root: '/source' });
+	const draft = management.createNewSession('Keep me', { type: 'local', root: '/source' }).composer!;
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, draft.workspace, { devContainer: true });
 	management.discardUntitledSession(draft.untitledSessionId, { onlyIfParked: true });
 	assert.equal(management.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
@@ -693,7 +693,7 @@ test('cancelling container materialization preserves its draft and never creates
 	const pending = management.materializeUntitledSession(draft.untitledSessionId, cancellation.signal);
 	const rejected = assert.rejects(pending, isCancellationError);
 	await entered.p;
-	const next = management.createUntitledSession('Other draft');
+	const next = management.createNewSession('Other draft').composer!;
 	management.discardUntitledSession(draft.untitledSessionId, { onlyIfParked: true });
 	assert.equal(management.activeUntitledSession?.untitledSessionId, next.untitledSessionId);
 	assert.ok(management.untitledSessions.some(session => session.untitledSessionId === draft.untitledSessionId));
@@ -703,7 +703,7 @@ test('cancelling container materialization preserves its draft and never creates
 	await reply.complete({ type: 'target', target: { type: 'provider', providerId: 'ash.dev-containers', workspace: '/source', root: '/workspace' } });
 	assert.equal(creates, 0);
 	assert.equal(management.untitledSessions.find(session => session.untitledSessionId === draft.untitledSessionId)?.devContainer, true);
-	assert.equal(management.materializedSessions.get().size, 0);
+	assert.equal(management.getSessionReplacement(draft.untitledSessionId), undefined);
 });
 
 test('failed container preparation can retry with the same draft without a host fallback', async () => {
@@ -719,7 +719,7 @@ test('failed container preparation can retry with the same draft without a host 
 	scope.registerInstance(IAgentSessionService, fake.host.session);
 	using containers = scope.createInstance(DevContainerAgentHostService);
 	using management = createManagement(fake, containers);
-	const draft = management.createUntitledSession('Retry me', { type: 'local', root: '/source' });
+	const draft = management.createNewSession('Retry me', { type: 'local', root: '/source' }).composer!;
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, draft.workspace, { devContainer: true });
 	for (let attempt = 0; attempt < 2; attempt++) {
 		await assert.rejects(management.materializeUntitledSession(draft.untitledSessionId), /Container build failed/);
@@ -1154,7 +1154,7 @@ test('reconnection restores catalog and loaded details while retaining selection
 	await service.initialize();
 	service.selectThread('session-2', 'thread-2');
 	await waitFor(() => fake.subscribeCount === 2 && service.active?.session.agentTree.get() !== undefined);
-	const draft = service.createUntitledSession('Keep this draft');
+	const draft = service.createNewSession('Keep this draft').composer!;
 	service.setUntitledSessionModel(draft.untitledSessionId, { provider: 'provider', model: 'chosen' });
 	service.selectThread('session-2', 'thread-2');
 	const savedDraft = service.untitledSessions[0];
@@ -1190,7 +1190,7 @@ test('reconnection preserves the active untitled Session and its manually select
 	const fake = sessionHost([session('session-1', 'thread-1')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	const draft = service.createUntitledSession('Unsent');
+	const draft = service.createNewSession('Unsent').composer!;
 	service.setUntitledSessionModel(draft.untitledSessionId, { provider: 'provider', model: 'chosen' });
 	const selected = service.activeUntitledSession;
 	fake.setConnectionState('crashed');
@@ -1313,7 +1313,7 @@ test('background Quick Chat drafts preserve foreground navigation through materi
 	await management.initialize();
 	const active = management.active;
 	const revision = management.navigationRevision;
-	const quick = management.createUntitledSession('Quick Chat', undefined, undefined, false);
+	const quick = management.createNewSession('Quick Chat', undefined, undefined, false).composer!;
 	assert.equal(management.active, active);
 	assert.equal(management.activeUntitledSession, undefined);
 	assert.equal(management.navigationRevision, revision);
@@ -1349,7 +1349,7 @@ test('container drafts preserve their Provider target through first send', async
 	using service = createManagement(fake);
 	await service.initialize();
 	const target = { type: 'provider' as const, providerId: 'ash.dev-containers', workspace: 'C:\\work', root: '/workspace' };
-	const draft = service.createUntitledSession('Container', target);
+	const draft = service.createNewSession('Container', target).composer!;
 	const active = await service.materializeUntitledSession(draft.untitledSessionId);
 	assert.deepEqual(active.session.workspace.get()?.runtime, { providerId: target.providerId, workspace: target.workspace });
 	assert.equal(active.session.workspace.get()?.root, target.root);
@@ -1422,9 +1422,9 @@ test('an untitled Session keeps its selected directory when the Agents window ch
 	};
 	fake.host.session.createThread = async params => ({ session: fake.sessions.find(candidate => candidate.sessionId === params.sessionId)!, threadId: `thread-${created.length}` });
 	using service = createManagement(fake);
-	const first = service.createUntitledSession();
+	const first = service.createNewSession().composer!;
 	selected = { type: 'local', root: '/work/second' };
-	const second = service.createUntitledSession();
+	const second = service.createNewSession().composer!;
 	await service.materializeUntitledSession(first.untitledSessionId);
 	await service.materializeUntitledSession(second.untitledSessionId);
 	assert.deepEqual(created, [
@@ -1436,7 +1436,7 @@ test('an untitled Session keeps its selected directory when the Agents window ch
 test('restoring an untitled identity keeps its workspace, model and Agent without creating a backend Session', () => {
 	const fake = sessionHost([]);
 	using service = createManagement(fake);
-	const draft: IUntitledChatSession = {
+	const draft: ISessionComposerState = {
 		untitledSessionId: 'saved-draft', title: 'Saved task', model: { provider: 'provider', model: 'model' }, modelSelectionKind: 'manual',
 		agent: { name: 'worker', description: 'Implementation', sourceId: 'workspace-agent' }, workspace: { type: 'ssh', host: 'build', root: '/work/project' },
 	};
@@ -1462,7 +1462,7 @@ test('a multi-root Workspace sends the selected folder as the execution target',
 	};
 	fake.host.session.createThread = async () => ({ session: fake.sessions[0]!, threadId: 'thread' });
 	using service = createManagement(fake);
-	const draft = service.createUntitledSession();
+	const draft = service.createNewSession().composer!;
 	const active = await service.materializeUntitledSession(draft.untitledSessionId);
 	assert.deepEqual(receivedFolders, folders);
 	assert.deepEqual(executionTarget, folders[1]!.target);
@@ -1474,7 +1474,7 @@ test('closing the multi-root folder picker leaves the draft ready', async () => 
 	let created = false;
 	fake.host.session.create = async () => { created = true; throw new Error('unexpected'); };
 	using service = createManagement(fake);
-	const draft = service.createUntitledSession();
+	const draft = service.createNewSession().composer!;
 	await assert.rejects(service.materializeUntitledSession(draft.untitledSessionId), isCancellationError);
 	assert.equal(created, false);
 	assert.equal(service.state, 'ready');
@@ -1717,7 +1717,7 @@ test('restoring a Session preserves the foreground draft and only restores the c
 	using service = createManagement(fake);
 	await service.initialize();
 	await service.archiveSession('first');
-	const draft = service.createUntitledSession('Keep this draft');
+	const draft = service.createNewSession('Keep this draft').composer!;
 	service.selectUntitledSession(draft.untitledSessionId);
 	const active = service.active;
 	await service.unarchiveSession('first');
@@ -2097,7 +2097,7 @@ test('a failed post-create subscription retries the same command and uses its ex
 		return subscribe(params);
 	};
 	using management = createManagement(fake);
-	const draft = management.createUntitledSession('Retry detail');
+	const draft = management.createNewSession('Retry detail').composer!;
 	await assert.rejects(management.materializeUntitledSession(draft.untitledSessionId), /Detail unavailable/);
 	const active = await management.materializeUntitledSession(draft.untitledSessionId);
 	assert.deepEqual({ commands, count: fake.sessions.length, thread: active.threadId, state: management.state }, {
@@ -2311,4 +2311,24 @@ test('directory readiness fails on subscription errors and rejects after disposa
 	await assert.rejects(management.whenDirectoriesReady(), /directory detail unavailable/);
 	management.dispose();
 	await assert.rejects(management.whenDirectoriesReady(), isCancellationError);
+});
+
+test('new chat uses session/createThread and preserves the existing root', async () => {
+	const fake = sessionHost([session('parent', 'root')]);
+	fake.host.session.createThread = async params => {
+		assert.equal(params.sessionId, 'parent');
+		const peer = session('parent', 'peer').threads[0]!;
+		const updated = { ...fake.sessions[0]!, threads: [...fake.sessions[0]!.threads, peer] };
+		fake.sessions[0] = updated;
+		return { session: updated, threadId: peer.threadId };
+	};
+	using management = createManagement(fake);
+	await management.initialize();
+	const owner = management.getSession('parent')!;
+	const root = owner.mainChat.get();
+	const peer = await management.createNewChatInSession(owner, 'Independent');
+	assert.equal(owner.mainChat.get(), root);
+	assert.equal(peer.threadId, 'peer');
+	assert.equal(management.getSessionForChatResource(peer.resource)?.session, owner);
+	assert.equal(management.sessions.length, 1);
 });

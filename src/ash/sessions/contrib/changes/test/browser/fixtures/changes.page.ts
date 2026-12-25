@@ -1,3 +1,7 @@
+import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
+import { submitTestTurn, testRequestTarget } from '../../../../../test/browser/testSessionRequests.js';
 import { SymbolKind } from '../../../../../../editor/common/languages.js';
 import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
 import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
@@ -125,13 +129,16 @@ services.registerSingleton(ICodeReviewService, () => services.createInstance(Cod
 services.registerSingleton(IChecksOperationService, () => services.createInstance(ChecksOperationService));
 services.registerSingleton(ISessionGitActionsService, () => services.createInstance(SessionGitActionsService));
 services.registerInstance(ISessionsManagementService, {
+	...testSessionLookup,
+	getSessionForChatResource: testRequestTarget,
+	get sendRequest() { return submitTestTurn(services.get(IChatService)); },
 	get onDidChange() { return changed.event; },
 	get active() {
-		const selection = services.get(ISessionsService).activeSelection;
+		const selection = services.get(ISessionsService).codeHost.selection.get();
 		return selection?.kind === 'session' ? selection.active : undefined;
 	},
 	get sessions() {
-		const selection = services.get(ISessionsService).activeSelection;
+		const selection = services.get(ISessionsService).codeHost.selection.get();
 		return selection?.kind === 'session' ? [selection.active.session] : [];
 	},
 } as unknown as ISessionsManagementService);
@@ -238,7 +245,7 @@ services.registerInstance(ISessionsService, {
 	onDidChange: changed.event,
 	navigationRevision: 0,
 	openThread: async (sessionId: string, threadId: string) => { openedReviewThread = { sessionId, threadId }; },
-	get activeSelection() { return { kind: 'session', active: { session: { sessionId, kind: 'code' as const, status: 'active', title: 'Test changes', chats: [{ threadId, status: 'active', origin: { type: 'root' } }], workspace: { authorityId: 'local', root: '/workspace' } }, threadId } }; },
+	...testSessionPanes({ code: () => { return { kind: 'session', active: { session: createSession({ sessionId, nextApprovalMode: 'manual', status: 'active', title: 'Test changes', chats: [{ threadId, status: 'active', origin: { type: 'root' } }], workspace: { authorityId: 'local', root: '/workspace' } }), threadId } }; } }),
 } as unknown as ISessionsService);
 services.registerInstance(IChatService, {
 	readThread: async (_sessionId: string, id: string) => {
@@ -375,7 +382,7 @@ function openSessionRail(): void {
 		railServices.registerInstance(ISCMService, { repositories: [], onDidAddRepository: Event.None, onDidRemoveRepository: Event.None } as unknown as ISCMService);
 		const model = {
 			onDidChange: changed.event, inputState: {},
-			get selectedSession() { return services.get(ISessionsService).activeSelection; },
+			get selectedSession() { return services.get(ISessionsService).codeHost.selection.get(); },
 		} as unknown as ChatWidgetModel;
 		const host = document.createElement('div');
 		host.style.cssText = 'position:fixed; inset:0 0 0 auto; width:min(100vw, 500px); pointer-events:none;';
@@ -537,7 +544,7 @@ window.ashChangesIntegration = {
 	changesReads: () => changesReads,
 	updateSessionDirectory: () => { changed.fire(); },
 	previewCommit: async () => {
-		const selected = services.get(ISessionsService).activeSelection;
+		const selected = services.get(ISessionsService).codeHost.selection.get();
 		if (selected?.kind !== 'session') return;
 		const { session, threadId } = selected.active;
 		const chat = services.get(IChatService);

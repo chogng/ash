@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
@@ -92,9 +93,9 @@ suite('AgentWindowService lifecycle and focus', () => {
 			chats: ['root', 'peer'].map(threadId => ({ threadId, status: 'active' as const, origin: { type: 'root' as const } })),
 		});
 		using fixture = new EntryFixture(undefined, undefined, {
-			getChatSelection: () => ({ kind: 'session', active: { session, threadId: 'peer' } }),
+			...testSessionPanes({ compact: () => ({ kind: 'session', active: { session, threadId: 'peer' } }), code: () => ({ kind: 'session', active: { session, threadId: 'root' } }) }),
 			openThread: async (id, thread, options) => { opened.push([options?.reveal, id, thread].join('/')); },
-			activeSelection: { kind: 'session', active: { session, threadId: 'root' } },
+
 			selectChatThread: (id, thread) => opened.push(['chat', id, thread].join('/')),
 		});
 		using desktop = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
@@ -1543,8 +1544,8 @@ class EntryFixture extends Disposable {
 			get activeEditor() { return fixture.activeInput; }, visibleEditors: [],
 			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
-		this.services.registerInstance(ISessionsService, { onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, activeSelection: undefined, getSelection: () => ({ activeSelection: undefined, visibleSelections: [] }), ...sessions } as unknown as ISessionsService);
-		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, materializedSessions: observableValue('materialized', new Map()), state: 'loading' } as unknown as ISessionsManagementService);
+		this.services.registerInstance(ISessionsService, { onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }),  ...sessions } as unknown as ISessionsService);
+		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, onDidReplaceSession: Event.None, getSessionReplacement: () => undefined, getReplacedDraft: () => undefined, state: 'loading' } as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => { this.errors.push(message); } } as unknown as INotificationService);
 		this.services.registerInstance(ILogService, new NullLoggerService());

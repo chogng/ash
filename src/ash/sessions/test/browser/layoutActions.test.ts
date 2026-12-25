@@ -1,3 +1,4 @@
+import { testSessionPanes } from './testSessionPanes.js';
 import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
 import { BaseLayoutController } from '../../contrib/layout/browser/baseSessionLayoutController.js';
@@ -144,20 +145,20 @@ test('Sessions layout commands resolve the current window and release its contex
 	services.registerInstance(IAgentWorkbenchLayoutService, layout);
 	services.registerInstance(IEditorPartsService, hosts.editor);
 	let historyIndex = 1;
-	let activeSelection: ISessionsService['activeSelection'];
+	let activeSelection: ReturnType<ISessionsService['codeHost']['selection']['get']>;
 	const sessions: ISessionsService = {
-		gridHost: { kind: 'grid', id: 'test', session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		gridHost: { kind: 'grid', id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
-		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
+		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection }; }, visible: () => ([]), code: () => { return activeSelection; } }), async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,
 		getLastViewedAt: () => undefined,
 		markVisibleThreadViewed() { },
-		getSelection() { return { visibleSelections: [], activeSelection }; },
+
 		async openThread() { },
 		onDidChange: changed.event,
-		visibleSelections: [],
-		get activeSelection() { return activeSelection; },
+
+
 		get canNavigateBack() { return historyIndex === 1; },
 		get canNavigateForward() { return historyIndex === 0; },
 		recentSessions: [], savedDrafts: constObservable([]),

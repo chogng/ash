@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../../sessions/test/browser/testSessionPanes.js';
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
 import { CustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../../contrib/sessions/browser/customView.js';
@@ -111,7 +112,7 @@ services.registerInstance(IAccessibilityService, resources.add(new Accessibility
 services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 services.registerInstance(INotificationService, notifications);
 services.registerInstance(ISessionsService, {
-	activeSelection: { kind: 'session', active: { threadId: 'fixture-thread', session: { sessionId: 'fixture', chats: [] } } },
+	...testSessionPanes({ code: () => ({ kind: 'session', active: { threadId: 'fixture-thread', session: { sessionId: 'fixture', chats: [] } } }) }),
 	onDidChange: Event.None,
 } as unknown as ISessionsService);
 services.registerInstance(ICommandService, { executeCommand: async () => [] } as unknown as ICommandService);

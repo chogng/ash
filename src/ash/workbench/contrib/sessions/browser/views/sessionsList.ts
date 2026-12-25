@@ -1,3 +1,4 @@
+import { getActiveSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { SessionRepositoryGroups } from './sessionRepositoryGroups.js';
 import { artifactBindingKey, artifactSessionBindingKeyPrefix, getThreadArtifactBindings, onDidChangeDraftArtifactBindings } from '../../common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
@@ -32,7 +33,6 @@ import { startRowRename } from '../parts/titlebar/inlineRenameInput.js';
 import { sessionListProjectActions, sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from './sessionProjectActions.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
 import { ISessionsService } from '../sessionsService.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../common/sessionComparisonConstants.js';
 import { IGitHubService } from '../github/githubService.js';
 import { getPullRequestLabel } from '../github/pullRequestIconStatus.js';
@@ -774,7 +774,7 @@ export class SessionsList extends DomWidget {
 		if (external) return external.organization();
 		const id = element.dataset.rowOrderId;
 		if (!id) return;
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === id && candidate.isArchived.get() === false);
+		const session = getActiveSessionById(this.sessionService, id);
 		if (!session) return;
 		const current = element.dataset.parentProjectId ?? this.projects.find(project => project.sessionIds.includes(id))?.id;
 		return {
@@ -794,7 +794,7 @@ export class SessionsList extends DomWidget {
 			const navigation = await row.getActions?.(controller.signal);
 			if (controller.signal.aborted || !item.domNode.isConnected) return [];
 			const project = row.organization()?.project;
-			const session = row.sessionId && this.sessionService.sessions.find(session => session.sessionId === row.sessionId);
+			const session = row.sessionId && this.sessionService.getSession(row.sessionId);
 			return this.getConversationActions(item, {
 				target: row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id },
 				catalog: row, pinned: row.pinned,
@@ -1096,7 +1096,7 @@ export class SessionsList extends DomWidget {
 		const activeContext = this.entry?.activeContext;
 		if (activeContext ? !this.contextKeys?.getValue(activeContext)
 			: this.contextKeys?.getValue(this.mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key) === false) return undefined;
-		return this.viewService.activeSelection;
+		return this.viewService.codeHost.selection.get();
 	}
 
 	private unlistedSessionId(selection: SessionsViewSelection | undefined): string | undefined {

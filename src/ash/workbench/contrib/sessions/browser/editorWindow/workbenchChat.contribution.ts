@@ -103,7 +103,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 
 	async createNewConversation(options?: { readonly focus?: boolean; readonly providerId?: string; readonly agent?: ChatAgent; }): Promise<boolean> {
 		if (options?.providerId !== undefined && options.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This session belongs to another Agent host.'));
-		const draft = this.sessions.createNewChat();
+		const draft = this.sessions.createNewSession();
 		if (options?.agent) this.sessions.setUntitledSessionAgent(draft.sessionId, options.agent);
 		return options?.focus ? this.views.focusView(CHAT_VIEW_ID) : true;
 	}

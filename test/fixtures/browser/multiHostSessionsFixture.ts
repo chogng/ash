@@ -437,14 +437,14 @@ export function installMultiHostSessionsFixture(): {
 		showAttentionDraft() {
 			const view = services.get(ISessionsService);
 			view.openNewSession();
-			for (const selection of view.visibleSelections) {
+			for (const selection of view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])) {
 				if (selection.kind === 'session') view.closeVisibleSelection(selection);
 			}
 		},
 		newChatInSession: () => services.get(ICommandService).executeCommand<void>('sessions.chat.newInSession'),
 		openSideChat: () => services.get(ICommandService).executeCommand<void>('ash.sessions.openSideChat'),
 		async saveLegacyNestedDraft() {
-			const selection = services.get(ISessionsService).activeSelection;
+			const selection = services.get(ISessionsService).codeHost.selection.get();
 			if (selection?.kind !== 'untitled' || !selection.session.forkSource) throw new Error('Expected a nested draft');
 			const storage = services.get(IStorageService);
 			saveSessionGridState(storage, { references: [referenceForSelection(selection)], active: 0 }, [

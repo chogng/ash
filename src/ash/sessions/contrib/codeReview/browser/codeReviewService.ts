@@ -1,3 +1,4 @@
+import { sendThreadRequest, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { derived, observableSignalFromEvent } from '../../../../base/common/observable.js';
@@ -142,6 +143,7 @@ export class CodeReviewService extends Disposable {
 
 	constructor(
 		@IStorageService private readonly storage: IStorageService,
+		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@IChatService private readonly chat: IChatService,
 		@IAgentThreadService private readonly threads: IAgentThreadService,
 	) {
@@ -393,8 +395,8 @@ export class CodeReviewService extends Disposable {
 			const text = batch.threadId
 				? [prompt, ...batch.comments.map((comment, index) => `${index + 1}. ${comment.text}`)].join('\n\n')
 				: prompt;
-			await this.chat.startTurn({
-				...destination, commandId: batch.id, expectedSequence: thread.sequence,
+			await sendThreadRequest(this.sessions, destination.sessionId, destination.threadId, {
+				commandId: batch.id, expectedSequence: thread.sequence,
 				commandInterpretation: 'literal',
 				text,
 				contexts: [{ name: localize('sessions.codeReview.title', 'Code Review'), content: reviewContext(batch) }],

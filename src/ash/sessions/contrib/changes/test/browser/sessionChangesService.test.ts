@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -51,6 +52,7 @@ suite('Session Changes opening and capture contract', () => {
 		services.registerInstance(IEditorGroupsService, { groups: [] } as unknown as IEditorGroupsService);
 		services.registerInstance(IDecorationsService, { registerDecorationsProvider: () => toDisposable(() => { }) } as unknown as IDecorationsService);
 		services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread' }] })],
 		} as unknown as ISessionsManagementService);
 		services.registerInstance(IQuickInputService, { input: async () => assert.fail('Mixed repositories must not open a message prompt') } as unknown as IQuickInputService);
@@ -105,6 +107,7 @@ suite('Session Changes opening and capture contract', () => {
 			openEditor: async (input, options, group) => { opened.push({ input, options, group }); },
 		} as IEditorService);
 		services.registerInstance(ISessionsManagementService, {
+			...testSessionLookup,
 			sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'session', chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread' }] })],
 		} as unknown as ISessionsManagementService);
 		const details: TurnChangeDetails = {
@@ -151,6 +154,7 @@ suite('Session Changes opening and capture contract', () => {
 		using modelChanged = new Emitter<void>();
 		let detailReads = 0;
 		const model = {
+			host: { chat: { get: () => ({ changesets: { get: () => [changeset] } }) } },
 			sessionId: 'session', threadId: 'thread', composerGeneration: 0, changeSets: [details.summary],
 			requestTurnChangeDetails: () => { detailReads++; return currentDetails; },
 			turnChangeDetails: () => currentDetails, onDidChange: modelChanged.event,

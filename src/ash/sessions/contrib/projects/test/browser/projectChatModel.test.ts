@@ -130,6 +130,7 @@ class ProjectChatFixture extends Disposable {
 				this.turns.push(options);
 			},
 		} as unknown as IChatService;
+		this.services.registerInstance(IChatService, chat);
 		const prompts = {
 			onDidChangeSkills: Event.None,
 			findAgentSkills: async () => [],
@@ -195,9 +196,9 @@ class ProjectChatFixture extends Disposable {
 			},
 		};
 		this._register(providers.registerProvider(Object.assign(this._register(new class extends SessionsProvider { readonly id = LOCAL_AGENT_HOST_PROVIDER_ID; }()), provider) as ISessionsProvider));
-		const management = this._register(new SessionsManagementService(LOCAL_AGENT_HOST_PROVIDER_ID, providers, undefined, undefined, undefined, projects));
+		const management = this._register(new SessionsManagementService(LOCAL_AGENT_HOST_PROVIDER_ID, providers, undefined, undefined, undefined, projects, undefined, undefined, this.services));
 		this.services.registerInstance(ISessionsManagementService, management);
-		const draft = management.createUntitledSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat', projectId: this.project.id });
+		const draft = management.createNewSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat', projectId: this.project.id }).composer!;
 		management.setUntitledSessionModel(draft.untitledSessionId, this.preferredModel);
 		this.services.registerInstance(ISessionsService, {} as ISessionsService);
 		this.services.registerInstance(ICommandService, {} as ICommandService);

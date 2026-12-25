@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { TestWorkspaceTrustManagementService } from '../../../../../workbench/test/common/workbenchTestServices.js';
 import assert from 'node:assert/strict';
@@ -25,7 +26,7 @@ import { emptyEditorServiceState } from '../../../../../workbench/test/common/te
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
-import type { AgentTreeNode, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { AgentTreeNode, ISession, ISessionComposerState } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionBrowserNetworkContribution } from '../../browser/sessionBrowserNetwork.js';
@@ -228,7 +229,7 @@ suite('Session browser page policy', () => {
 
 	test('draft promotion preserves browser ownership and an error catalog does not close pages', async () => {
 		using f = fixture();
-		const draft: IUntitledChatSession = { untitledSessionId: 'draft-one', title: 'Draft', model: undefined, agent: undefined, workspace: { type: 'current' } };
+		const draft: ISessionComposerState = { untitledSessionId: 'draft-one', title: 'Draft', model: undefined, agent: undefined, workspace: { type: 'current' } };
 		f.drafts = [draft];
 		f.selection.set({ kind: 'untitled', session: draft });
 		const input = await f.create();
@@ -316,7 +317,7 @@ suite('Session browser networks', () => {
 		f.catalog = [copySession(first, { providerId: 'remote-provider', workspace: null })];
 		f.providerWorkspace = { type: 'ssh', host: 'provider-host', root: '/repo' };
 		assert.deepEqual(f.views.resolveNetwork({ type: 'agent', sessionId: 'thread-one' }), { authority: 'ssh+provider-host', root: '/repo' });
-		const container: IUntitledChatSession = { ...draft('container', 'source-host', '/repo'), workspace: { type: 'provider', providerId: 'container', workspace: 'runtime', root: '/workspace', hostAuthority: 'ssh+source-host' } };
+		const container: ISessionComposerState = { ...draft('container', 'source-host', '/repo'), workspace: { type: 'provider', providerId: 'container', workspace: 'runtime', root: '/workspace', hostAuthority: 'ssh+source-host' } };
 		f.selection.set({ kind: 'untitled', session: container });
 		assert.equal(f.views.resolveNetwork({ type: 'user' })!.authority.startsWith('provider-host+'), true);
 		assert.equal(f.views.resolveNetwork({ type: 'user' })!.root, '/workspace');
@@ -337,7 +338,7 @@ suite('Session browser networks', () => {
 		using f = fixture();
 		f.workbenchState = WorkbenchState.EMPTY;
 		await f.configuration.updateValue('workbench.browser.dataStorage', 'workspace', ConfigurationTarget.MEMORY);
-		const local: IUntitledChatSession = { ...draft('local', 'unused', '/repo'), workspace: { type: 'local', root: '/repo' } };
+		const local: ISessionComposerState = { ...draft('local', 'unused', '/repo'), workspace: { type: 'local', root: '/repo' } };
 		f.drafts = [local]; f.selection.set({ kind: 'untitled', session: local });
 		const input = await f.create();
 		await flush();
@@ -354,7 +355,7 @@ suite('Session browser networks', () => {
 	test('multiple container roots retain a real execution directory and isolate storage by the complete root set', async () => {
 		using f = fixture();
 		const folder = (root: string) => ({ label: root, target: { type: 'provider' as const, providerId: 'container', workspace: 'runtime', root } });
-		const container: IUntitledChatSession = { ...draft('container', 'unused', '/a'), workspace: { type: 'multiple', folders: [folder('/b'), folder('/a')] } };
+		const container: ISessionComposerState = { ...draft('container', 'unused', '/a'), workspace: { type: 'multiple', folders: [folder('/b'), folder('/a')] } };
 		f.drafts = [container]; f.selection.set({ kind: 'untitled', session: container });
 		const input = await f.create();
 		const network = f.views.resolveNetwork({ type: 'user' })!;
@@ -365,7 +366,7 @@ suite('Session browser networks', () => {
 	test('ephemeral container tabs move when the execution root changes within the same runtime', async () => {
 		using f = fixture();
 		await f.configuration.updateValue('workbench.browser.dataStorage', 'ephemeral', ConfigurationTarget.MEMORY);
-		const container: IUntitledChatSession = { ...draft('container', 'unused', '/a'), workspace: { type: 'provider', providerId: 'container', workspace: 'runtime', root: '/a' } };
+		const container: ISessionComposerState = { ...draft('container', 'unused', '/a'), workspace: { type: 'provider', providerId: 'container', workspace: 'runtime', root: '/a' } };
 		f.drafts = [container]; f.selection.set({ kind: 'untitled', session: container });
 		const input = await f.create();
 		f.drafts = [{ ...container, workspace: { type: 'provider', providerId: 'container', workspace: 'runtime', root: '/b' } }];
@@ -463,7 +464,7 @@ suite('Session browser networks', () => {
 	});
 });
 
-function draft(id: string, host: string, root: string): IUntitledChatSession {
+function draft(id: string, host: string, root: string): ISessionComposerState {
 	return { untitledSessionId: id, title: id, model: undefined, agent: undefined, workspace: { type: 'ssh', host, root } };
 }
 
@@ -493,7 +494,7 @@ function fixture() {
 	const chatGroupId = observableValue('Chat browser group', 101);
 	const f = {
 		mode: 'code' as 'chat' | 'code', codeGroupId: 1, chatGroupId, promotedFrom, chatThread, lastOpenOptions: undefined as EditorOpenOptions | undefined,
-		pages: new Map<string, IBrowserViewInfo>(), catalog: [first, second] as readonly ISession[], drafts: [] as readonly IUntitledChatSession[],
+		pages: new Map<string, IBrowserViewInfo>(), catalog: [first, second] as readonly ISession[], drafts: [] as readonly ISessionComposerState[],
 		workbenchState: WorkbenchState.FOLDER, windowRemote: undefined as string | undefined, providerWorkspace: undefined as SessionWorkspaceSelection | undefined,
 		replacements: [] as { from: BrowserEditorInput; to: BrowserEditorInput; }[],
 		state: 'ready' as SessionsManagementState, opened: [] as IResourceEditorInput[], groupInputs: [] as IResourceEditorInput[], destroyed: [] as string[],
@@ -516,13 +517,13 @@ function fixture() {
 		return groups.get(id)!;
 	}
 	const management = {
-		onDidChange: catalogChanged.event, materializedSessions: materialized,
+		onDidChange: catalogChanged.event, getSessionReplacement: (id: string) => materialized.get().get(id),
 		getSession: (id: string) => f.catalog.find(session => session.sessionId === id),
 		get sessions() { return f.catalog; }, get untitledSessions() { return f.drafts; }, get state() { return f.state; },
 	} as unknown as ISessionsManagementService;
 	const sessions = {
-		get activeSelection() { return selection.get(); },
-		getSelection: (reader?: IReader) => { const active = selection.read(reader); return { activeSelection: active, visibleSelections: active ? [active] : [] }; },
+		...testSessionPanes({ code: () => { return selection.get(); }, grid: (reader?: IReader) => { const active = selection.read(reader); return { activeSelection: active, visibleSelections: active ? [active] : [] }; } }),
+
 	} as unknown as ISessionsService;
 	const pages: IBrowserViewService = {
 		controlPage: async () => { },

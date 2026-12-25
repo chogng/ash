@@ -42,7 +42,7 @@ export class CreatePullRequestContextView extends Disposable {
 		this.formContextView = this._register(new ContextView(contextViews.container));
 		this.owner = this.selectionKey();
 		this._register(sessions.onDidChange(() => { if (this.selectionKey() !== this.owner) { this.dispose(); } }));
-		const selected = sessions.activeSelection;
+		const selected = sessions.codeHost.selection.get();
 		this.scope = selected?.kind === 'session' ? scopes.getScope(selected.active.session.sessionId) : undefined;
 		if (this.scope) {
 			const events = this.scope.services.host.events.subscribe(event => { if (event.method === 'account/updated' || event.method === 'account/login/completed') this.dispose(); });
@@ -54,7 +54,7 @@ export class CreatePullRequestContextView extends Disposable {
 	}
 
 	private selectionKey(): string | undefined {
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		if (selected?.kind !== 'session') return undefined;
 		const { session, threadId } = selected.active;
 		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
@@ -76,7 +76,7 @@ export class CreatePullRequestContextView extends Disposable {
 			onCreated: (_options, message) => { if (!this.isDisposed) { this.formContextView.hide(); } this.notifications.info(message); },
 			onDetachedError: error => this.notifications.error(error.message),
 			onSendToChat: operation.prepareChatRequest ? async request => {
-				const selected = this.sessions.activeSelection;
+				const selected = this.sessions.codeHost.selection.get();
 				if (selected?.kind !== 'session' || this.isDisposed) { throw new CancellationError(); }
 				const chat = selected.active.session.getChat(selected.active.threadId);
 				if (!chat) { throw new Error(localize('sessions.changes.prMissingChat', 'The initiating session is no longer available.')); }
@@ -124,7 +124,7 @@ export class CreatePullRequestContextView extends Disposable {
 	}
 
 	private async prepareCreation(repositoryId?: string): Promise<ISessionPullRequestCreation | undefined> {
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		if (selected?.kind !== 'session') { return undefined; }
 		const { session, threadId } = selected.active;
 		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));

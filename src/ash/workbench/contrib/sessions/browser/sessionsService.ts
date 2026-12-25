@@ -3,9 +3,9 @@ import type { Event } from '../../../../base/common/event.js';
 import type { IObservable, IReader } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { SessionsChatModelPreference, StoredChatSelection } from '../../../services/sessions/browser/sessionGridState.js';
-import type { IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
+import type { ISessionComposerState, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionRecencyEntry } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
-import type { SessionsSelection, SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
+import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 
 export type { SessionsChatModelPreference, StoredChatSelection } from '../../../services/sessions/browser/sessionGridState.js';
@@ -17,12 +17,12 @@ export interface IOpenSessionOptions {
 /** Owns window-local visibility, active selection, and navigation history. */
 export interface ISessionsService {
 	readonly onDidChange: Event<void>;
-	getSelection(reader?: IReader): SessionsSelection;
-	readonly visibleSelections: readonly SessionsViewSelection[];
+	readonly codeHost: ISessionHost;
+	readonly codePanes: IObservable<readonly ISessionGridPane[]>;
+	readonly compactPane: ISessionGridPane;
 	readonly gridHost: ISessionHost;
 	readonly activePane: IObservable<ISessionGridPane | undefined>;
 	readonly panes: IObservable<readonly ISessionGridPane[]>;
-	readonly activeSelection: SessionsViewSelection | undefined;
 	/** Changes for explicit conversation and covering Custom View navigation. */
 	readonly navigationRevision: number;
 	/** Entry composition supplies replay operations; this service remains the sole history owner. */
@@ -31,9 +31,8 @@ export interface ISessionsService {
 	readonly canNavigateForward: boolean;
 	readonly recentSessions: readonly SessionRecencyEntry[];
 	/** Unsent input available to the window's search and history pickers. */
-	readonly savedDrafts: IObservable<readonly IUntitledChatSession[]>;
+	readonly savedDrafts: IObservable<readonly ISessionComposerState[]>;
 	readonly chatSelection: IObservable<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>;
-	getChatSelection(reader?: IReader): SessionsViewSelection | undefined;
 	restoreChatSelection(selection?: StoredChatSelection): Promise<void>;
 	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void;
 	/** Retire a confirmed missing thread only if the window is still displaying it. */
@@ -46,7 +45,7 @@ export interface ISessionsService {
 	openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void>;
 	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void>;
 	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;
-	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: IUntitledChatSession['forkSource']; }): IUntitledChatSession;
+	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: ISessionComposerState['forkSource']; }): ISessionComposerState;
 	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
 	closeVisibleSelection(selection: SessionsViewSelection): void;
 	/** Release a displaced empty composer once no other surface needs it. */

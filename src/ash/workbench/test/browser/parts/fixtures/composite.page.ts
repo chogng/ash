@@ -1,3 +1,4 @@
+import { testSessionPanes } from '../../../../../sessions/test/browser/testSessionPanes.js';
 import { createSession } from '../../../../contrib/sessions/common/sessionModel.js';
 import { Orientation } from '../../../../../base/browser/ui/sash/sash.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
@@ -288,7 +289,7 @@ if (new URLSearchParams(location.search).has('output')) {
 				return commands.executeCommand<T>(id, ...args);
 			}
 		});
-		services.registerInstance(ISessionsService, { getSelection: (reader?: IReader) => ({ activeSelection: agentSession.read(reader), visibleSelections: [] }), get activeSelection() { return agentSession.get(); } } as unknown as ISessionsService);
+		services.registerInstance(ISessionsService, { ...testSessionPanes({ grid: (reader?: IReader) => ({ activeSelection: agentSession.read(reader), visibleSelections: [] }), code: () => { return agentSession.get(); } }),  } as unknown as ISessionsService);
 		services.registerInstance(IChatDebugService, {
 		onDidChangeAvailableSessionResources: Event.None,
 		getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,

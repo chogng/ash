@@ -1,3 +1,5 @@
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
+import { submitTestTurn, testRequestTarget } from '../../../../test/browser/testSessionRequests.js';
 import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
@@ -108,8 +110,9 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 	const integrations = resources.add(new ArtifactIntegrationRegistry());
 	const artifactIntegrations = resources.add(new ArtifactIntegrationService(integrations));
 	const service = resources.add(new GitHubService(
-		{ get activeSelection() { return selection; }, onDidChange: selectionChanged.event } as ISessionsService,
+		{ ...testSessionPanes({ code: () => { return selection; } }), onDidChange: selectionChanged.event } as ISessionsService,
 		{
+			getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(chat as unknown as import('../../../../../workbench/services/chat/common/chatService.js').IChatService),
 			getSession: (id: string) => catalog.find(item => item.sessionId === id),
 			get sessions() { throw new Error('GitHub refresh must only look up watched sessions'); },
 		} as unknown as ISessionsManagementService,

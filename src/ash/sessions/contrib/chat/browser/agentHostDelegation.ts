@@ -34,7 +34,7 @@ import { ISessionComparisonService, type ComparisonAttempt, type ComparisonParti
 import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { sendThreadRequest, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const canCompareAgents = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.not(`config.${ChatAIDisabledSettingId}`));
 
@@ -62,7 +62,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 		const notifications = accessor.get(INotificationService);
 		const log = accessor.get(ILogService);
 		const configuration = accessor.get(IConfigurationService);
-		const source = argument === undefined ? views.activeSelection : resolveSessionThreadSelection(sessions, argument);
+		const source = argument === undefined ? views.codeHost.selection.get() : resolveSessionThreadSelection(sessions, argument);
 		if (source?.kind !== 'session' || source.active.session.isArchived.get() !== false) {
 			notifications.warn(localize('sessions.compare.openChat', 'Open an active session to compare agents.'));
 			return;
@@ -161,7 +161,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 						expectedRevision = views.navigationRevision;
 						continue;
 					}
-					const active = views.activeSelection;
+					const active = views.codeHost.selection.get();
 					if (active?.kind !== 'session' || active.active.session.sessionId !== targetSession || active.active.threadId !== targetThread) break;
 					expectedRevision = views.navigationRevision;
 				}
@@ -236,7 +236,7 @@ export async function startSessionComparison(
 				targetSession = fork.sessionId;
 				targetThread = fork.threadId;
 			} else {
-				const { untitledSessionId: id } = sessions.createUntitledSession(title, workspace, providerId, false);
+				const id = sessions.createNewSession(title, workspace, providerId, false).sessionId;
 				draftId = id;
 				sessions.setUntitledSessionAgent(id, agent);
 				const target = await sessions.materializeUntitledSession(id, options.signal);
@@ -249,8 +249,8 @@ export async function startSessionComparison(
 			const send = chat.readThread(targetSession, targetThread).then(async ({ thread }): Promise<ComparisonAttempt> => {
 				if (options.signal) throwIfCancelled(options.signal);
 				if (!threadService && thread.turns.length) throw new Error(localize('sessions.compare.targetUsed', 'The comparison session already has a task.'));
-				await chat.startTurn({
-					sessionId: targetSession, threadId: targetThread, expectedSequence: thread.sequence,
+				await sendThreadRequest(sessions, targetSession, targetThread, {
+					expectedSequence: thread.sequence,
 					...settings, text: isolated ? task : `/ask ${task}`, contexts,
 					commandInterpretation: isolated ? 'literal' : undefined,
 				});
@@ -313,7 +313,7 @@ registerAction2(class EvaluateComparisonAction extends Action2 {
 		const groups = accessor.get(ISessionGroupsService);
 		const comparisons = accessor.get(ISessionComparisonService);
 		const notifications = accessor.get(INotificationService);
-		const active = views.activeSelection;
+		const active = views.codeHost.selection.get();
 		const group = active?.kind === 'session' && groups.getGroups().find(candidate => candidate.kind === 'comparison' && candidate.sessionIds.includes(active.active.session.sessionId));
 		if (!group || !comparisons.getComparison(group.sectionId)) {
 			notifications.warn(localize('sessions.compare.openAttempt', 'Open an attempt from a recorded comparison first.'));
@@ -430,8 +430,8 @@ async function submitComparisonParticipant(dependencies: ComparisonDependencies,
 		? role === 'judge' ? comparison.judgeSettings : comparison.synthesisSettings
 		: undefined;
 	const canEdit = role === 'synthesis' && comparison.isolated;
-	await chat.startTurn({
-		...participant, model: settings?.model, reasoningEffort: settings?.reasoningEffort, approvalMode: settings?.approvalMode,
+	await sendThreadRequest(dependencies.sessions, participant.sessionId, participant.threadId, {
+		model: settings?.model, reasoningEffort: settings?.reasoningEffort, approvalMode: settings?.approvalMode,
 		expectedSequence: thread.sequence, text: canEdit ? prompt : `/ask ${prompt}`,
 		commandInterpretation: canEdit ? 'literal' : undefined,
 		contexts: [{
@@ -532,7 +532,7 @@ export async function readComparisonEvidence(chat: IChatService, comparison: ISe
 
 async function createComparisonParticipant({ sessions, scopes, configuration }: ComparisonDependencies, comparison: ISessionComparison, role: 'judge' | 'synthesis', agent: DirectoryChatAgent): Promise<ComparisonThread> {
 	const title = role === 'judge' ? localize('sessions.compare.judgeTitle', 'Judge · {0}', agent.name) : localize('sessions.compare.synthesisTitle', 'Synthesis · {0}', agent.name);
-	const source = sessions.sessions.find(session => session.sessionId === comparison.source.sessionId);
+	const source = sessions.getSession(comparison.source.sessionId);
 	const sourceWorkspace = source?.workspace.get();
 	if (role === 'synthesis' && comparison.isolated) {
 		const commandId = `compare-synthesis-${createUuid()}`;
@@ -543,7 +543,7 @@ async function createComparisonParticipant({ sessions, scopes, configuration }: 
 		});
 	}
 	const workspace = !comparison.folderless && sourceWorkspace ? selectionFromResource(sessionWorkspaceUri(sourceWorkspace)) : { type: 'current' as const };
-	const { untitledSessionId } = sessions.createUntitledSession(title, workspace, comparison.providerId, false);
+	const untitledSessionId = sessions.createNewSession(title, workspace, comparison.providerId, false).sessionId;
 	try {
 		sessions.setUntitledSessionAgent(untitledSessionId, agent);
 		const target = await sessions.materializeUntitledSession(untitledSessionId);
@@ -642,7 +642,7 @@ export class SessionComparisonControls extends Disposable {
 	}
 
 	private get current(): ISessionComparison | undefined {
-		const selected = this.views.activeSelection;
+		const selected = this.views.codeHost.selection.get();
 		if (selected?.kind !== 'session') return undefined;
 		const group = this.groups.getGroups().find(group => group.kind === 'comparison' && group.sessionIds.includes(selected.active.session.sessionId));
 		return group && this.comparisons.getComparison(group.sectionId);

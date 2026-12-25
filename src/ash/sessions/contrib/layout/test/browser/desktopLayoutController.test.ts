@@ -1,4 +1,4 @@
-import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { createDraftSession, copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { DesktopLayoutController } from '../../browser/desktopLayoutController.js';
 import { DOCS_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -38,7 +38,7 @@ import { FILE_EDITOR_INPUT_ID } from '../../../../../workbench/contrib/files/com
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
-import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { IActiveSessionThread, ISession, ISessionComposerState } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 
 const { isSessionTerminal } = await import('../../../../contrib/terminal/browser/sessionsTerminalContribution.js');
@@ -281,7 +281,7 @@ suite('DesktopLayoutController', () => {
 		await directory.complete();
 		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.editor.applied, [saved]);
-		const selection = fixture.sessions.activeSelection;
+		const selection = fixture.sessions.codeHost.selection.get();
 		assert.equal(selection?.kind === 'session' ? selection.active.threadId : undefined, 'b-second');
 		assert.deepEqual(fixture.errors, []);
 		await fixture.storage.flush();
@@ -557,14 +557,18 @@ class TestEditors extends Disposable {
 }
 
 class TestCatalog extends Disposable {
+	getSession(id: string) { return this.sessions.find(session => session.sessionId === id); }
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	public readonly onDidDeleteSession = Event.None;
-	public readonly materializedSessions = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>(this, new Map());
+	private readonly replaced = this._register(new Emitter<{ from: { sessionId: string }; to: ISession; chat: { threadId: string } }>());
+	public readonly onDidReplaceSession = this.replaced.event;
+	private readonly targets = new Map<string, { sessionId: string; threadId: string }>();
+	getSessionReplacement(id: string) { return this.targets.get(id); }
 	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
-	public untitledSessions: readonly IUntitledChatSession[] = [];
+	public untitledSessions: readonly ISessionComposerState[] = [];
 	public active: IActiveSessionThread | undefined = { session: this.sessions[0]!, threadId: 'a-thread' };
-	public activeUntitledSession: IUntitledChatSession | undefined;
+	public activeUntitledSession: ISessionComposerState | undefined;
 	public readonly state = 'ready';
 	public readonly error = undefined;
 	public directoryReady: Promise<void> | undefined;
@@ -584,17 +588,18 @@ class TestCatalog extends Disposable {
 		this.activeUntitledSession = undefined;
 		this.changed.fire();
 	}
-	public createUntitledSession(title: string, workspace: SessionWorkspaceSelection = { type: 'current' }): IUntitledChatSession {
-		const draft: IUntitledChatSession = { untitledSessionId: `draft-${this.untitledSessions.length}`, title, workspace, model: undefined, agent: undefined };
+	public createNewSession(title: string, workspace: SessionWorkspaceSelection = { type: 'current' }) {
+		const draft: ISessionComposerState = { untitledSessionId: `draft-${this.untitledSessions.length}`, title, workspace, model: undefined, agent: undefined };
 		this.untitledSessions = [...this.untitledSessions, draft];
-		return draft;
+		return createDraftSession(draft);
 	}
 	public selectUntitledSession(id: string): void {
 		this.activeUntitledSession = this.untitledSessions.find(draft => draft.untitledSessionId === id);
 		this.changed.fire();
 	}
 	public promoteUntitledSession(id: string, active: IActiveSessionThread): void {
-		this.materializedSessions.set(new Map([[id, { sessionId: active.session.sessionId, threadId: active.threadId }]]));
+		this.targets.set(id, { sessionId: active.session.sessionId, threadId: active.threadId });
+		this.replaced.fire({ from: { sessionId: id }, to: active.session, chat: active });
 		this.untitledSessions = this.untitledSessions.filter(draft => draft.untitledSessionId !== id);
 		this.activeUntitledSession = undefined;
 		this.active = active;
@@ -658,7 +663,7 @@ class LayoutFixture extends Disposable {
 		} as unknown as ILayoutService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => this.errors.push(message) } as unknown as INotificationService);
 		this._register(this.sessions.onDidChange(() => {
-			const selected = this.sessions.activeSelection;
+			const selected = this.sessions.codeHost.selection.get();
 			if (this.followWorkspace && selected?.kind === 'session') {
 				this.workspace.updateWorkspace({ id: selected.active.session.sessionId, folders: [] });
 			}

@@ -3,12 +3,12 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
-import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { readUntitledSession } from '../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { EditorInputSerializers, requireRecord, requireString } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { IEditorCloseHandler } from '../../../../workbench/common/editor/editorInput.js';
 
-type SideChatReference = { readonly draft: IUntitledChatSession; } | {
+type SideChatReference = { readonly draft: ISessionComposerState; } | {
 	readonly sessionId: string;
 	readonly threadId: string;
 };

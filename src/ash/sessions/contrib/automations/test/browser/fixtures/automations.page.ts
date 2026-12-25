@@ -1,4 +1,5 @@
-import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { createDraftSession, createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { IProjectsViewService } from '../../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { ILanguageModelsService } from '../../../../../../workbench/contrib/chat/common/languageModels.js';
@@ -92,7 +93,7 @@ import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../.
 import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../../workbench/services/sessions/common/session.js';
+import type { IActiveSessionThread, ISession, ISessionComposerState } from '../../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
@@ -380,13 +381,14 @@ const custom = services.get(ICustomViewService);
 const sessionChanged = resources.add(new Emitter<void>());
 let active: IActiveSessionThread | undefined;
 let activeDraft = 'draft';
-const drafts: IUntitledChatSession[] = [{
+const drafts: ISessionComposerState[] = [{
 	untitledSessionId: 'draft', title: 'Draft', model: undefined, agent: undefined,
 	get workspace() { return { type: 'local' as const, root: directory }; }
 }];
 const backgroundSession: ISession = createSession({ providerId: 'host', source: 'automation', sessionId: 'background-session', title: 'Background session', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'background-thread', origin: { type: 'root' }, status: 'active' }] });
 const management = {
-	sessions: [backgroundSession], untitledSessions: drafts, state: 'ready', materializedSessions: observableValue('materialized', new Map()),
+	...testSessionLookup,
+	sessions: [backgroundSession], untitledSessions: drafts, state: 'ready', getSessionReplacement: () => undefined, getReplacedDraft: () => undefined,
 	onDidChange: sessionChanged.event,
 	onDidDeleteSession: Event.None,
 	get active() { return active; },
@@ -402,13 +404,13 @@ const management = {
 		if (sessionId !== backgroundSession.sessionId || threadId !== 'background-thread') throw new Error('Unknown background conversation');
 	},
 	selectUntitledSession(id: string) { active = undefined; activeDraft = id; sessionChanged.fire(); },
-	createUntitledSession(title: string) {
-		const draft: IUntitledChatSession = { untitledSessionId: `draft-${drafts.length}`, title, model: undefined, agent: undefined, workspace: { type: 'local', root: directory } };
+	createNewSession(title: string) {
+		const draft: ISessionComposerState = { untitledSessionId: `draft-${drafts.length}`, title, model: undefined, agent: undefined, workspace: { type: 'local', root: directory } };
 		drafts.push(draft);
 		active = undefined;
 		activeDraft = draft.untitledSessionId;
 		sessionChanged.fire();
-		return draft;
+		return createDraftSession(draft);
 	},
 } as unknown as ISessionsManagementService;
 services.registerInstance(ISessionsManagementService, management);
@@ -579,7 +581,7 @@ window.ashAutomations = {
 	back() { return sessions.openPreviousSession(); },
 	forward() { return sessions.openNextSession(); },
 	openDraft() { sessions.openNewSession('New draft'); },
-	selectedTitle() { return sessions.activeSelection?.kind === 'untitled' ? sessions.activeSelection.session.title : sessions.activeSelection?.active.session.title.get(); },
+	selectedTitle() { const selected = sessions.codeHost.selection.get(); return selected?.kind === 'untitled' ? selected.session.title : selected?.active.session.title.get(); },
 	async remoteEdit() {
 		plans = plans.map(plan => ({ ...plan, revision: plan.revision + 1 }));
 		await services.get(IAutomationService).refresh();

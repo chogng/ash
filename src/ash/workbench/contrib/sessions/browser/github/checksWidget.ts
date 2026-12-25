@@ -42,7 +42,7 @@ export class ChecksWidget extends Disposable {
 		container.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
 		const selectionKey = (): string | undefined => {
-			const selected = sessions.activeSelection;
+			const selected = sessions.codeHost.selection.get();
 			return selected?.kind === 'session' ? checksThreadKey(selected.active.session.sessionId, selected.active.threadId) : undefined;
 		};
 		this.header = this._register(new Button(this.element, {

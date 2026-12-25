@@ -81,7 +81,7 @@ registerAction2(class NewChatInSessionAction extends Action2 {
 	run(accessor: ServicesAccessor): void {
 		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'code') return;
 		const views = accessor.get(ISessionsService);
-		const selection = views.activeSelection;
+		const selection = views.codeHost.selection.get();
 		if (selection?.kind !== 'session' || selection.active.session.isArchived.get() !== false) return;
 		const { session, threadId } = selection.active;
 		const { providerId } = parseSessionIdentity(session.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID);

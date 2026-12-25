@@ -143,7 +143,7 @@ for (const reentrant of [false, true]) {
 		const provider = new Provider();
 		using management = new SessionsManagementService(provider);
 		await management.initialize();
-		const draft = management.createUntitledSession('Send once');
+		const draft = management.createNewSession('Send once').composer!;
 		let repeated: Promise<IActiveSessionThread> | undefined;
 		using listener = management.onDidChange(() => {
 			if (reentrant && management.state === 'creating') repeated = management.materializeUntitledSession(draft.untitledSessionId);
@@ -165,7 +165,7 @@ test('failed draft creation remains editable and can retry with its chosen value
 	provider.create = async (...args) => { if (first) { first = false; throw new Error('Preparation failed'); } return create(...args); };
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const draft = management.createUntitledSession('Retry');
+	const draft = management.createNewSession('Retry').composer!;
 	await assert.rejects(management.materializeUntitledSession(draft.untitledSessionId), /Preparation failed/);
 	assert.equal(management.state, 'error');
 	assert.equal(management.activeUntitledSession, draft);
@@ -184,9 +184,9 @@ test('completion of one draft leaves another pending creation in creating state'
 	provider.create = (...args) => args[0] === 'Held' ? held.p : create(...args);
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const heldDraft = management.createUntitledSession('Held');
+	const heldDraft = management.createNewSession('Held').composer!;
 	const heldCreation = management.materializeUntitledSession(heldDraft.untitledSessionId);
-	const fast = management.createUntitledSession('Fast');
+	const fast = management.createNewSession('Fast').composer!;
 	await management.materializeUntitledSession(fast.untitledSessionId);
 	assert.equal(management.state, 'creating');
 	const result = await create('Held', { type: 'current' });
@@ -199,9 +199,9 @@ test('ensureActiveThread graduates the selected draft instead of returning the p
 	const provider = new Provider();
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const draft = management.createUntitledSession('Selected draft');
+	const draft = management.createNewSession('Selected draft').composer!;
 	const active = await management.ensureActiveThread();
-	assert.deepEqual({ id: active.session.sessionId, selected: management.active?.threadId, draft: management.activeUntitledSession, mapping: management.materializedSessions.get().get(draft.untitledSessionId) }, {
+	assert.deepEqual({ id: active.session.sessionId, selected: management.active?.threadId, draft: management.activeUntitledSession, mapping: management.getSessionReplacement(draft.untitledSessionId) }, {
 		id: 'created-1', selected: 'created-1-thread', draft: undefined, mapping: { sessionId: 'created-1', threadId: 'created-1-thread' },
 	});
 });
@@ -221,7 +221,7 @@ for (const later of ['thread', 'draft'] as const) {
 		await management.initialize();
 		const opening = management.openThread('second', 'second-thread');
 		await subscribed.p;
-		const draft = later === 'draft' ? management.createUntitledSession('Later') : undefined;
+		const draft = later === 'draft' ? management.createNewSession('Later').composer! : undefined;
 		if (later === 'thread') management.selectThread('first', 'first-thread');
 		await held.complete(copySession(provider.items[1]!, { agentTree: [] }));
 		await opening;
@@ -236,7 +236,7 @@ test('a delayed new Session creation does not replace a draft opened during prep
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
 	const creating = management.startNewSession();
-	const draft = management.createUntitledSession('Later');
+	const draft = management.createNewSession('Later').composer!;
 	const created = session('background');
 	await held.complete({ session: created, threadId: created.chats.get()[0]!.threadId });
 	await creating;
@@ -248,8 +248,8 @@ test('releasing parked composers leaves other background drafts unselected', asy
 	provider.items = [];
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const first = management.createUntitledSession('', undefined, provider.id, false);
-	const next = management.createUntitledSession('', undefined, provider.id, false);
+	const first = management.createNewSession('', undefined, provider.id, false).composer!;
+	const next = management.createNewSession('', undefined, provider.id, false).composer!;
 	management.discardUntitledSession(first.untitledSessionId, { onlyIfParked: true });
 	assert.equal(management.activeUntitledSession, undefined);
 	management.discardUntitledSession(next.untitledSessionId, { onlyIfParked: true });
@@ -261,9 +261,9 @@ test('background graduation preserves the later draft when there was no previous
 	provider.items = [];
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const first = management.createUntitledSession('First');
+	const first = management.createNewSession('First').composer!;
 	const created = await management.materializeUntitledSession(first.untitledSessionId);
-	const later = management.createUntitledSession('Later');
+	const later = management.createNewSession('Later').composer!;
 	management.promoteUntitledSession(first.untitledSessionId, created);
 	assert.deepEqual({ active: management.active, draft: management.activeUntitledSession, ids: management.sessions.map(value => value.sessionId) }, { active: undefined, draft: later, ids: ['created-1'] });
 });
@@ -274,7 +274,7 @@ test('disposing during draft preparation cancels completion without publishing a
 	const started = new DeferredPromise<void>();
 	provider.create = async () => { await started.complete(); return held.p; };
 	const management = new SessionsManagementService(provider);
-	const draft = management.createUntitledSession('Closing');
+	const draft = management.createNewSession('Closing').composer!;
 	const creating = management.materializeUntitledSession(draft.untitledSessionId);
 	const rejected = assert.rejects(creating, isCancellationError);
 	await started.p;
@@ -291,7 +291,7 @@ test('cancelled preparation restores ready state and allows retry', async () => 
 	let first = true;
 	provider.create = async (...args) => { if (first) { first = false; throw canceled(); } return create(...args); };
 	using management = new SessionsManagementService(provider);
-	const draft = management.createUntitledSession('Retry cancel');
+	const draft = management.createNewSession('Retry cancel').composer!;
 	await assert.rejects(management.materializeUntitledSession(draft.untitledSessionId), isCancellationError);
 	assert.deepEqual({ state: management.state, error: management.error, draft: management.activeUntitledSession }, { state: 'ready', error: undefined, draft });
 	await management.materializeUntitledSession(draft.untitledSessionId);
@@ -322,12 +322,12 @@ test('closing a sibling while it opens preserves both visible and management sel
 		await view.initialize();
 		const opening = view.openThread('second', 'second-thread');
 		await subscribed.p;
-		view.closeVisibleSelection(view.visibleSelections[1]!);
+		view.closeVisibleSelection(view.codePanes.get().flatMap(pane => pane.selection.get() ?? [])[1]!);
 		await held.complete(copySession(provider.items[1]!, { agentTree: [] }));
 		await opening;
 		assert.equal(management.active?.threadId, 'first-thread');
-		assert.deepEqual(view.visibleSelections.map(selection => selection.kind === 'session' ? selection.active.threadId : selection.session.untitledSessionId), ['first-thread']);
-		assert.equal(view.activeSelection?.kind === 'session' ? view.activeSelection.active.threadId : undefined, 'first-thread');
+		assert.deepEqual(view.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selection => selection.kind === 'session' ? selection.active.threadId : selection.session.untitledSessionId), ['first-thread']);
+		assert.equal(view.codeHost.chat.get()?.threadId, 'first-thread');
 	} finally { dom.window.close(); }
 });
 
@@ -336,7 +336,7 @@ test('graduated draft lookup reads the canonical Session after catalog facts cha
 	const provider = new Provider();
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const draft = management.createUntitledSession('Graduated');
+	const draft = management.createNewSession('Graduated').composer!;
 	const created = await management.materializeUntitledSession(draft.untitledSessionId);
 	management.promoteUntitledSession(draft.untitledSessionId, created);
 	const stored = provider.items.findIndex(value => value.sessionId === created.session.sessionId);
@@ -435,7 +435,7 @@ test('deletion retires an older catalog read without losing another Session or a
 	provider.items[0] = copySession(provider.items[0]!, { status: 'archived' });
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const draft = management.createUntitledSession('Keep this draft');
+	const draft = management.createNewSession('Keep this draft').composer!;
 	hold = true;
 	changes.fire({ sessionId: 'first', detailChanged: false });
 	await started.p;
@@ -524,7 +524,7 @@ test('prepared chat resources resolve before publication and retire when a retry
 	using provider = new Provider();
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
-	const draft = management.createNewChat();
+	const draft = management.createNewSession().mainChat.get()!;
 	const prepared = await management.materializeUntitledSession(draft.sessionId, undefined, { deferCatalog: true });
 	const chat = prepared.session.getChat(prepared.threadId)!;
 	assert.equal(management.getSession(prepared.session.resource), prepared.session);
@@ -533,4 +533,35 @@ test('prepared chat resources resolve before publication and retire when a retry
 	management.invalidatePreparedThread(draft.sessionId, prepared);
 	assert.equal(management.getSessionForChatResource(chat.resource), undefined);
 	assert.equal(management.getSessionForChatResource(draft.resource)?.chat, draft);
+});
+
+test('a new chat in a session keeps its main chat and sends to the new resource', async () => {
+	class MultiChatProvider extends Provider {
+		override async sendRequest(id: string, resource: import('../../../../../base/common/uri.js').URI) {
+			assert.equal(id, 'first');
+			assert.equal(resource.toString(), this.getSession(id)?.getChat('next')?.resource.toString());
+			sent++;
+		}
+		async createNewChat(id: string) {
+			const owner = this.getSession(id)!;
+			const result = createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
+				chats: [{ threadId: 'next', status: 'active', origin: { type: 'root' } }] });
+			this.items[0] = copySession(owner, { chats: [...owner.chats.get(), ...result.chats.get()] });
+			return this.catalog.attachCreatedChat(owner, 'next', result);
+		}
+	}
+	let sent = 0;
+	using provider = new MultiChatProvider();
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const owner = management.getSession('first')!;
+	const main = owner.mainChat.get();
+	const chat = await management.createNewChatInSession(owner);
+	assert.equal(owner.mainChat.get(), main);
+	assert.equal(owner.getChat('next'), chat);
+	assert.equal(provider.createCount, 0);
+	const stale = copySession(owner, { title: 'Earlier result' });
+	await assert.rejects(management.sendRequest(stale, stale.getChat('next')!, { text: 'stale', expectedSequence: 0 }));
+	await management.sendRequest(owner, chat, { text: 'hello', expectedSequence: 0 });
+	assert.equal(sent, 1);
 });

@@ -1,3 +1,5 @@
+import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -37,7 +39,7 @@ suite('Sessions Canvas ownership', () => {
 		const selection = { kind: 'session', active: { session: { sessionId: 'source-session' }, threadId: 'source-thread' } } as SessionsViewSelection;
 		const visibleSelections = [selection];
 		services.registerInstance(ISessionsService, {
-			onDidChange: changed.event, visibleSelections, get activeSelection() { return visibleSelections[0]; },
+			onDidChange: changed.event, ...testSessionPanes({ visible: () => (visibleSelections), code: () => { return visibleSelections[0]; } }),
 		} as unknown as ISessionsService);
 		const backgroundGroup = { id: 1, inputs: [], isLocked: false };
 		const documentGroup = { id: 2, inputs: [] as CanvasInput[], isLocked: false };
@@ -57,7 +59,7 @@ suite('Sessions Canvas ownership', () => {
 			hasDraftEditors: () => false,
 		});
 		services.registerInstance(ILayoutService, { suppressEditorPartAutoVisibility: () => Disposable.None } as unknown as ILayoutService);
-		services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, state: 'loading', sessions: [] } as unknown as ISessionsManagementService);
+		services.registerInstance(ISessionsManagementService, { ...testSessionLookup, onDidChange: Event.None, state: 'loading', sessions: [] } as unknown as ISessionsManagementService);
 		services.registerInstance(IPinnedCanvasService, { entries: constObservable([]), selected: constObservable(undefined) } as unknown as IPinnedCanvasService);
 		const context = resources.add(services.createInstance(SessionCanvasContextService));
 		const owner: ICanvasOwner = { providerId: 'local-agent-host', session: URI.parse('ash-session:/source-session'), chat: URI.parse('ash-thread:/source-thread') };

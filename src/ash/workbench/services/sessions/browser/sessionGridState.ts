@@ -2,7 +2,7 @@ import type { ModelReasoningEffort } from '../../../../platform/models/common/ag
 import { isRecord } from '../../../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
-import { type IUntitledChatSession, type ModelRef, type SessionEnvironmentSelection, isChatCreationKind } from '../common/session.js';
+import { type ISessionComposerState, type ModelRef, type SessionEnvironmentSelection, isChatCreationKind } from '../common/session.js';
 import { isTaskSlashCommandName } from '../../chat/common/chatService.js';
 import type { SessionWorkspaceSelection } from '../common/workspaceSelection.js';
 import { visibilityKey, type SessionsViewReference } from './visibleSessions.js';
@@ -50,7 +50,7 @@ export function loadSessionGridState(storage: IStorageService): ISessionGridStat
 	return parseStoredSessionsViewState(state);
 }
 
-export function saveSessionGridState(storage: IStorageService, snapshot: { readonly references: readonly SessionsViewReference[]; readonly active: number; }, drafts: readonly IUntitledChatSession[]): void {
+export function saveSessionGridState(storage: IStorageService, snapshot: { readonly references: readonly SessionsViewReference[]; readonly active: number; }, drafts: readonly ISessionComposerState[]): void {
 	const visible = snapshot.references.map(reference => reference.kind === 'session' ? reference : {
 		kind: 'untitled' as const,
 		session: drafts.find(draft => draft.untitledSessionId === reference.untitledSessionId)!,
@@ -59,7 +59,7 @@ export function saveSessionGridState(storage: IStorageService, snapshot: { reado
 	storage.store(storageKey, JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
-type StoredSessionsViewReference = Extract<SessionsViewReference, { kind: 'session'; }> | { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };
+type StoredSessionsViewReference = Extract<SessionsViewReference, { kind: 'session'; }> | { readonly kind: 'untitled'; readonly session: ISessionComposerState; };
 
 interface StoredSessionsSelection {
 	readonly visible: readonly StoredSessionsViewReference[];
@@ -68,7 +68,7 @@ interface StoredSessionsSelection {
 
 export interface ISessionGridState extends StoredSessionsSelection {
 	readonly version: 2;
-	readonly drafts: readonly IUntitledChatSession[];
+	readonly drafts: readonly ISessionComposerState[];
 }
 
 export function storedReference(reference: StoredSessionsViewReference): SessionsViewReference {
@@ -124,11 +124,11 @@ function nonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0;
 }
 
-export function readUntitledSession(value: unknown): IUntitledChatSession | undefined {
+export function readUntitledSession(value: unknown): ISessionComposerState | undefined {
 	return isUntitledSession(value) ? value : undefined;
 }
 
-export function isUntitledSession(value: unknown): value is IUntitledChatSession {
+export function isUntitledSession(value: unknown): value is ISessionComposerState {
 	return isRecord(value) && nonEmptyString(value.untitledSessionId) && typeof value.title === 'string'
 		&& (value.mode === undefined || value.mode === 'chat' || value.mode === 'code')
 		&& (value.creationKind === undefined || isChatCreationKind(value.creationKind))

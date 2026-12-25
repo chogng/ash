@@ -10,6 +10,8 @@ and [switches](STYLE.md#开关).
 
 ## Chat providers and catalogs
 
+The [native Sessions lifecycle](SESSIONS.md#principal-lifecycle) covers provider registration, draft promotion, additional chats and request routing.
+
 The [desktop Chat contribution](contrib/chat/electron-browser/chatWorkspace.contribution.ts)
 registers Ash Chat, its native conversation catalog, shared navigation, and
 draft creation. Installed Node extensions can [register a native chat provider](../../../sdk/typescript/README.md#native-session-providers).

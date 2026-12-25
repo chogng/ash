@@ -1,3 +1,5 @@
+import { submitTestTurn, testRequestTarget } from '../../../../test/browser/testSessionRequests.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
@@ -28,6 +30,7 @@ suite('CodeReviewService', () => {
 			readThread: async () => ({ thread: { status: 'active', sequence: 4, turns: running ? [{ status: 'running' }] : [] } }),
 			startReview: async (request: StartReviewOptions) => { submitted.push(request); },
 		} as unknown as IChatService);
+		services.registerInstance(ISessionsManagementService, { getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 		using reviews = services.createInstance(CodeReviewService);
 
 		assert.deepEqual(await reviews.runReview(source, () => true, 'inline'), source);
@@ -72,6 +75,7 @@ suite('CodeReviewService', () => {
 			},
 			startTurn: async (request: StartTurnOptions) => { submissions.push(request); },
 		} as unknown as IChatService);
+		services.registerInstance(ISessionsManagementService, { getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
 		using reviews = services.createInstance(CodeReviewService);
 		const path = 'src/main.ts';
 		for (const { changeSetId } of captures) {

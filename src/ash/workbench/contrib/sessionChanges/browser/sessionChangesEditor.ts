@@ -339,7 +339,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 
 	private updateWorkspaceContext(): void {
 		const selection = this.options.showFileList && this.visible && this.input
-			? this.instantiation.get(ISessionsService).activeSelection : undefined;
+			? this.instantiation.get(ISessionsService).codeHost.selection.get() : undefined;
 		const resource = selection?.kind === 'session' && extUri.isEqual(this.input?.resource, new SessionChangesEditorInput(selection).resource)
 			? this.input?.resource : undefined;
 		if (!extUri.isEqual(resource, this.pullRequestResource)) {

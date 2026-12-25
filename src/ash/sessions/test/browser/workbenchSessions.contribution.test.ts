@@ -1,3 +1,4 @@
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -373,6 +374,7 @@ test('Sessions contributes Turn changes and commit actions to the shared multi-d
 	services.registerInstance(IChatService, chat);
 	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'thread' }] });
 	services.registerInstance(ISessionsManagementService, {
+		...testSessionLookup,
 		onDidChange: Event.None,
 		active: { session, threadId: 'thread' },
 		sessions: [session],
@@ -463,7 +465,7 @@ test('Composer file review opens one exact repository and checkpoint through the
 	} as unknown as IChatService;
 	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'thread' }] });
 	using services = createReviewServices('working-set-review');
-	services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, active: { session, threadId: 'thread' }, sessions: [session] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, onDidChange: Event.None, active: { session, threadId: 'thread' }, sessions: [session] } as unknown as ISessionsManagementService);
 	services.registerInstance(IChatService, chat);
 	const opened: MultiDiffEditorInput[] = [];
 	services.registerInstance(IEditorService, { openEditor: async (input: MultiDiffEditorInput) => { opened.push(input); } } as unknown as IEditorService);
@@ -530,7 +532,7 @@ test('Chat opens the current checkpoint when composer counts arrive before its f
 	} as unknown as IChatService;
 	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'B' }] });
 	using services = createReviewServices('composer-review');
-	services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, active: { session, threadId: 'B' }, sessions: [session] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { ...testSessionLookup, onDidChange: Event.None, active: { session, threadId: 'B' }, sessions: [session] } as unknown as ISessionsManagementService);
 	services.registerInstance(IChatService, chat);
 	const opened: MultiDiffEditorInput[] = [];
 	services.registerInstance(IEditorService, {
@@ -609,7 +611,7 @@ test('A reusable-workflow new Chat reveals the Code conversation through its nav
 	let created = 0;
 	const selected: unknown[] = [];
 	const focused: string[] = [];
-	services.registerInstance(ISessionsManagementService, { createNewChat: () => { created++; return { sessionId: `draft-${created}` }; }, setUntitledSessionAgent: (id: string, agent: unknown) => { selected.push([id, agent]); } } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { createNewSession: () => { created++; return { sessionId: `draft-${created}` }; }, setUntitledSessionAgent: (id: string, agent: unknown) => { selected.push([id, agent]); } } as unknown as ISessionsManagementService);
 	services.registerInstance(IViewsService, { focusView: async (id: string) => { focused.push(id); return true; } } as unknown as IViewsService);
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerInstance(IChatService, {} as IChatService);

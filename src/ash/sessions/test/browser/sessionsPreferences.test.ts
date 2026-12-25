@@ -1,3 +1,6 @@
+import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { testSessionPanes } from './testSessionPanes.js';
+import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { IDocumentControlService, type DocumentControlService } from '../../contrib/documentControl/browser/documentControlService.js';
 import { isWindows } from '../../../base/common/platform.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
@@ -129,7 +132,8 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 		worktreeAvailableBytes: 1024, worktrees: [{ sessionId: 'session', threadId: 'thread', revision: 1, path: '/worktrees/one', title: 'Archived', sizeBytes: 1024 }],
 	};
 	const sessions = {
-		state: 'ready', sessions: [{ status: 'archived', workspace: { authorityId: 'local' } }], onDidChange: Event.None,
+		...testSessionLookup,
+		state: 'ready', sessions: [{ isArchived: constObservable(true), workspace: constObservable({ authorityId: 'local' }) }], onDidChange: Event.None,
 	} as unknown as ISessionsManagementService;
 	const notices: INotification[] = [];
 	const notifications = {
@@ -587,7 +591,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		list: async () => ({ sessions: [{ sessionId: 'trace-1', title: 'Review changes', status: 'active', manager: { statusChangedAtUnixMs: 1000 } }] }),
 	} as unknown as IAgentSessionService);
 	services.registerInstance(ITeamsManagementService, { teams: constObservable([]), refresh: async () => { } } as unknown as ITeamsManagementService);
-	services.registerInstance(ISessionsService, { onDidChange: Event.None, openThread: async () => { throw new Error('Unexpected team conversation navigation'); } } as unknown as ISessionsService);
+	services.registerInstance(ISessionsService, { ...testSessionPanes({}), onDidChange: Event.None, openThread: async () => { throw new Error('Unexpected team conversation navigation'); } } as unknown as ISessionsService);
 	const archived = [
 		{ sessionId: 'archived-chat', title: 'Archived Chat fixture', status: 'archived' },
 		{ sessionId: 'archived-code', title: 'Archived Code fixture', status: 'archived' },
@@ -631,7 +635,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		attach: () => toDisposable(() => { }),
 	});
 	services.registerInstance(ISessionsManagementService, {
-		onDidChange: Event.None, sessions: archived, primaryCatalogReady: true, initialize: async () => { }, refresh: async () => { },
+		...testSessionLookup,
+		onDidChange: Event.None,
+		get sessions() {
+			return archived.filter(item => item.status !== 'deleted').map(item => createSession({
+				sessionId: item.sessionId, title: item.title, status: item.status === 'archived' ? 'archived' : 'active',
+				nextApprovalMode: 'manual', chats: [],
+			}));
+		},
+		primaryCatalogReady: true, initialize: async () => { }, refresh: async () => { },
 		deleteSession: async (id: string) => {
 			bulkLocalRemoved.push(id);
 			archived.find(entry => entry.sessionId === id)!.status = 'deleted';

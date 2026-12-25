@@ -10,7 +10,7 @@ import { KeybindingWeight } from '../../../../platform/keybinding/common/keybind
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -38,17 +38,20 @@ export function registerSessionSelectionActions(
 	const backEnabled = CanGoBackContext.bindTo(contextKeys);
 	const forwardEnabled = CanGoForwardContext.bindTo(contextKeys);
 	const isNewSession = IsNewChatSessionContext.bindTo(contextKeys);
+	const canCreateChat = CanCreateChat.bindTo(contextKeys);
 	const hasUsableWorkspace = NewSessionHasUsableWorkspaceContext.bindTo(contextKeys);
 	const updateContext = (): void => contextKeys.bufferChangeEvents(() => {
 		backEnabled.set(sessions.canNavigateBack);
 		forwardEnabled.set(sessions.canNavigateForward);
-		const selection = sessions.activeSelection;
+		const selection = sessions.codeHost.selection.get();
 		isNewSession.set(!hasDesktopChatSource.get() && layout.isPartVisible('sessions') && selection?.kind === 'untitled' && !selection.session.forkSource);
 		hasUsableWorkspace.set(selection?.kind === 'untitled' && hasSelectedCodeWorkspace(selection.session)
 			&& workspace.getWorkspace().folders.length > 0);
 	});
 	disposables.add(autorun(reader => {
-		hasDesktopChatSource.read(reader);
+		const external = hasDesktopChatSource.read(reader);
+		const session = sessions.gridHost.session.read(reader);
+		canCreateChat.set(!external && !!session && !session.composer && !session.isArchived.read(reader) && session.capabilities.read(reader).supportsMultipleChats);
 		updateContext();
 	}));
 	disposables.add(sessions.onDidChange(updateContext));
@@ -59,6 +62,7 @@ export function registerSessionSelectionActions(
 		backEnabled.reset();
 		forwardEnabled.reset();
 		isNewSession.reset();
+		canCreateChat.reset();
 		hasUsableWorkspace.reset();
 	})));
 	disposables.add(CommandsRegistry.register('ash.sessions.back', () => sessions.openPreviousSession()));
@@ -105,7 +109,7 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 	picker.placeholder = localize({ bundle: 'ash.sessions', key: 'sessions.picker.placeholder' }, 'Select a session');
 	picker.ariaLabel = picker.placeholder;
 	picker.sortByLabel = false;
-	const selected = nativeChat ? sessions.getChatSelection() : sessions.activeSelection;
+	const selected = nativeChat ? sessions.compactPane.selection.get() : sessions.codeHost.selection.get();
 	const candidates = catalog.sessions.filter(session => {
 		if (mode === 'code') return true;
 		if (nativeChat) return session.backendSessionId === undefined;
@@ -203,5 +207,30 @@ registerAction2(class MoveChatToSessionAction extends Action2 {
 			destinations.map(session => ({ label: session.title.get(), id: session.sessionId, description: session.workspace.get()?.root })));
 		if (!selected) return;
 		await runSessionsListMove(view, sessionId, threadId, selected.id, moveChat);
+	}
+});
+
+const CanCreateChat = new RawContextKey<boolean>('sessions.canCreateChatInSession', false);
+
+registerAction2(class CreateChatInSessionAction extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.createNewChatInSession',
+			title: localize2({ bundle: 'ash.sessions', key: 'sessions.newChatInSession' }, 'New Chat in Current Session'),
+			f1: true,
+			precondition: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), CanCreateChat.isEqualTo(true)),
+		});
+	}
+
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		const view = accessor.get(ISessionsService);
+		const session = view.gridHost.session.get();
+		if (!session || session.composer || session.isArchived.get() || !session.capabilities.get().supportsMultipleChats) return;
+		const pane = view.activePane.get();
+		const revision = view.navigationRevision;
+		const chat = await accessor.get(ISessionsManagementService).createNewChatInSession(session);
+		if (revision !== view.navigationRevision || view.activePane.get() !== pane || view.gridHost.session.get() !== session) return;
+		if (pane === view.compactPane) view.selectChatThread(session.sessionId, chat.threadId);
+		else await view.openThread(session.sessionId, chat.threadId);
 	}
 });

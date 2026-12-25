@@ -24,7 +24,7 @@ import type { GitRepositoryContext } from '../../../../../platform/git/common/lo
 type RepositoryIdentity = NonNullable<GitRepositoryContext['remotes'][number]['identity']>;
 import { getPullRequestResourceStatus } from '../../../github/browser/githubResourceHover.js';
 import { ISessionsService } from '../sessionsService.js';
-import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { sendThreadRequest, getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../sessionProviderScope.js';
 import { linkKey } from '../../common/sessionLinks.js';
 import { agentHostSessionWorkspaceKey } from '../../common/agentHostSessionWorkspace.js';
@@ -142,7 +142,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			if (!scope) return true;
 			try { scope.backendIdentity(id); return true; } catch { return false; }
 		};
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		const refresh = (selected?.kind === 'session' && affected(selected.active.session.sessionId))
 			|| [...this.watched.keys()].some(affected);
 		if (refresh) this.operation.value?.cancel();
@@ -218,10 +218,10 @@ export class GitHubService extends Disposable implements IGitHubService {
 		}
 		const scope = this.capture(sessionId);
 		const readSelection = () => {
-			const active = this.sessions.activeSelection;
+			const active = this.sessions.codeHost.selection.get();
 			if (active?.kind === 'session' && active.active.session.sessionId === sessionId
 				&& (threadId === undefined || active.active.threadId === threadId)) return active;
-			return threadId === undefined ? undefined : this.sessions.getChatSelection?.();
+			return threadId === undefined ? undefined : this.sessions.compactPane.selection.get();
 		};
 		const initial = readSelection();
 		if (initial?.kind !== 'session' || initial.active.session.sessionId !== sessionId
@@ -250,9 +250,8 @@ export class GitHubService extends Disposable implements IGitHubService {
 			const { thread } = await chat.readThread(sessionId, threadId);
 			scope.assertCurrent();
 			if (token.isCancellationRequested || !isCurrent() || thread.threadId !== threadId || thread.status === 'archived') throw new CancellationError();
-			const submission = { sessionId, threadId, text, expectedSequence: thread.sequence };
-			if (thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status))) await chat.queueTurn(submission);
-			else await chat.startTurn(submission);
+			const submission = { text, expectedSequence: thread.sequence };
+			await sendThreadRequest(this.management, initial.active.session.sessionId, initial.active.threadId, { ...submission, delivery: thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status)) ? 'queue' : undefined });
 		});
 	}
 
@@ -430,7 +429,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 				if (remaining) this.watched.set(id, remaining);
 				else this.watched.delete(id);
 			}
-			if (!this.watched.size && this.sessions.activeSelection?.kind !== 'session') {
+			if (!this.watched.size && this.sessions.codeHost.selection.get()?.kind !== 'session') {
 				this.operation.value?.cancel();
 				this.refresh.cancel();
 			} else if (this.resolvingSession && !this.watched.has(this.resolvingSession) && !this.isSelected(this.resolvingSession)) {
@@ -504,7 +503,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			this.issues.set(retainedIssues, undefined);
 			this.changed.fire();
 		}
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		const key = selected?.kind === 'session' ? `${selected.active.session.sessionId}:${directoryKey(selected.active.session)}` : undefined;
 		if (key === this.selectionKey) {
 			return;
@@ -519,13 +518,13 @@ export class GitHubService extends Disposable implements IGitHubService {
 
 	private invalidateSelection(): void {
 		this.operation.value?.cancel();
-		if (this.sessions.activeSelection?.kind === 'session' || this.watched.size) {
+		if (this.sessions.codeHost.selection.get()?.kind === 'session' || this.watched.size) {
 			this.refresh.schedule(100);
 		}
 	}
 
 	private isSelected(id: SessionId): boolean {
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		return selected?.kind === 'session' && selected.active.session.sessionId === id;
 	}
 
@@ -536,7 +535,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			this.refreshQueued = true;
 			return;
 		}
-		const selected = this.sessions.activeSelection;
+		const selected = this.sessions.codeHost.selection.get();
 		const active = selected?.kind === 'session' ? selected.active.session : undefined;
 		if (!active && !this.watched.size) {
 			return;
@@ -558,7 +557,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 		} finally {
 			this.resolving = false;
 			this.resolvingSession = undefined;
-			if (!this.isDisposed && (this.sessions.activeSelection?.kind === 'session' || this.watched.size)) {
+			if (!this.isDisposed && (this.sessions.codeHost.selection.get()?.kind === 'session' || this.watched.size)) {
 				if (this.refreshQueued) this.refresh.schedule(0);
 				else if (!token.isCancellationRequested) this.refresh.schedule();
 			}
