@@ -5,7 +5,7 @@ import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, AnchorPosition, ContextViewFocusRestore } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../../../base/common/errors.js';
 import { localize } from '../../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
@@ -57,7 +57,7 @@ export class ChatContextUsageWidget extends Disposable {
 		this.hover = this._register(getHoverDelegate().setupHover({ target: this.domNode, content: this.hoverContent }));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
-				type, priority: 95, name: `chatContextUsage-${type}-${createUuid()}`,
+				type, priority: 95, name: `chatContextUsage-${type}-${generateUuid()}`,
 				getProvider: () => {
 					const details = this.details.value?.domNode;
 					const focused = document.activeElement;

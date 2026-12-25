@@ -3,7 +3,7 @@ import './media/modelPicker.css';
 import { addDisposableListener, h, stopEvent } from '../../../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../../../nls.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
@@ -22,7 +22,7 @@ import { ChatInputModelSelectionController } from '../chatInputModelSelectionCon
 
 /** Toolbar controls project the delegate and choose a presentation for the model picker panel. */
 export class ModelPickerWidget extends Disposable {
-	private readonly hoverGroupId = createUuid();
+	private readonly hoverGroupId = generateUuid();
 	private nameButton: HTMLElement | undefined;
 	private effortLabel: HTMLElement | undefined;
 	private configurationButton: HTMLElement | undefined;

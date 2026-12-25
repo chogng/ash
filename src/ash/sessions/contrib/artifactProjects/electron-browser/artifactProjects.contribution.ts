@@ -10,7 +10,7 @@ import { PICK_WORKSPACE_FOLDER_COMMAND_ID } from '../../../../workbench/browser/
 import { ResourceSchemeContext, WorkspaceFolderCountContext } from '../../../../workbench/common/contextkeys.js';
 import { ExplorerRootContext } from '../../../../workbench/contrib/files/common/files.js';
 import { resolveFileResource } from '../../../../workbench/contrib/files/browser/fileCommands.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -24,7 +24,7 @@ registerArtifactCatalogSource(accessor => accessor.get(IArtifactProjectService))
 
 CommandsRegistry.register('sessions.artifacts.openProjectInCode', async (accessor, id) => {
 	const context = accessor.get(IContextKeyService);
-	if (!isUuid(id) || context.getValue(AgentWindowModeContext.key) !== 'chat') return;
+	if (typeof id !== 'string' || !isUUID(id) || context.getValue(AgentWindowModeContext.key) !== 'chat') return;
 	const commands = accessor.get(ICommandService);
 	const folder = await accessor.get(IArtifactProjectService).folder(id);
 	if (context.getValue(AgentWindowModeContext.key) !== 'chat') return;

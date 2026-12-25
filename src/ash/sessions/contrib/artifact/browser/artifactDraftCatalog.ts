@@ -1,7 +1,7 @@
 import { rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Event } from '../../../../base/common/event.js';
 import { activeDraftKey } from './artifactStorage.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -84,7 +84,7 @@ async function resolveDraft(store: IArtifactDraftService, kind: ArtifactDraft['k
 	await catalog.ready;
 	const drafts = catalog.drafts.get();
 	const id = value.startsWith(kind + ':') ? value.slice(kind.length + 1) : value;
-	if (isUuid(id)) return drafts.get(id);
+	if (isUUID(id)) return drafts.get(id);
 	let resource: URI;
 	try { resource = URI.parse(value); } catch { return undefined; }
 	return [...drafts.values()].find(draft => extUri.isEqual(store.resource(draft), resource));

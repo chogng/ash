@@ -25,7 +25,7 @@ import { ILifecycleService } from '../../../../services/lifecycle/common/lifecyc
 import { pendingChatDrafts, readNewChatDraftState, writeNewChatDraftState } from '../../common/newChatDraftState.js';
 import { status as announceStatus } from '../../../../../base/browser/ui/aria/aria.js';
 import { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { createCompletionRequest, CompletionItemKind } from '../../../../../editor/common/languages.js';
@@ -174,7 +174,7 @@ export class SharedChatInputComposer extends Disposable {
 		const text = editor.getModel();
 		if (!text) return;
 		this._register(languageFeatures.completionProvider.register({
-			id: `ash.chat.agents.${createUuid()}`, languageIds: [CHAT_INPUT_LANGUAGE_ID], triggerCharacters: ['@'],
+			id: `ash.chat.agents.${generateUuid()}`, languageIds: [CHAT_INPUT_LANGUAGE_ID], triggerCharacters: ['@'],
 			provideCompletionItems: async (document, position, context, cancellation) => {
 				const request = createCompletionRequest(document, position, context);
 				const isCurrent = () => !cancellation.isCancellationRequested && !this.isDisposed && !text.isDisposed()

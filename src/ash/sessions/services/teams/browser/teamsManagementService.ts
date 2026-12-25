@@ -1,5 +1,5 @@
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { Team, TeamCommand, TeamMember, TeamMessage, TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import type { ITeamsProvider } from '../common/teamsProvider.js';
@@ -50,7 +50,7 @@ export class TeamsManagementService implements ITeamsManagementService {
 			// Create the entire roster at revision zero. Another window may win the
 			// race, including one using a different language. Never reset an existing team.
 			try {
-				const created = await this.provider.apply(`team-command:${createUuid()}`, softwareTeamId, 0, softwareDevelopmentTeam());
+				const created = await this.provider.apply(`team-command:${generateUuid()}`, softwareTeamId, 0, softwareDevelopmentTeam());
 				teams = [...teams, created];
 			} catch (error) {
 				teams = await this.provider.list();
@@ -66,8 +66,8 @@ export class TeamsManagementService implements ITeamsManagementService {
 	read(teamId: string): Promise<Team> { return this.provider.read(teamId); }
 
 	async create(name: string, description: string, coordinatorName: string, responsibility: string, role: TeamRole = { type: 'default' }): Promise<Team> {
-		const coordinator: TeamMember = { agentId: `agent:${createUuid()}`, name: coordinatorName, responsibility, role };
-		const team = await this.provider.apply(`team-command:${createUuid()}`, `team:${createUuid()}`, 0, {
+		const coordinator: TeamMember = { agentId: `agent:${generateUuid()}`, name: coordinatorName, responsibility, role };
+		const team = await this.provider.apply(`team-command:${generateUuid()}`, `team:${generateUuid()}`, 0, {
 			type: 'create', name, description, coordinatorId: coordinator.agentId, members: [coordinator],
 		});
 		await this.refresh();
@@ -75,7 +75,7 @@ export class TeamsManagementService implements ITeamsManagementService {
 	}
 
 	async addMember(team: Team, name: string, responsibility: string, role: TeamRole = { type: 'default' }): Promise<Team> {
-		const member: TeamMember = { agentId: `agent:${createUuid()}`, name, responsibility, role };
+		const member: TeamMember = { agentId: `agent:${generateUuid()}`, name, responsibility, role };
 		return this.apply(team, { type: 'addMember', member });
 	}
 
@@ -87,17 +87,17 @@ export class TeamsManagementService implements ITeamsManagementService {
 	async restore(team: Team): Promise<Team> { return this.apply(team, { type: 'restore' }); }
 
 	async startRun(team: Team, objective: string): Promise<TeamRun> {
-		return this.provider.startRun(`team-command:${createUuid()}`, `team-run:${createUuid()}`, team.teamId, team.revision, objective);
+		return this.provider.startRun(`team-command:${generateUuid()}`, `team-run:${generateUuid()}`, team.teamId, team.revision, objective);
 	}
 
 	listRuns(teamId: string): Promise<readonly TeamRun[]> { return this.provider.listRuns(teamId); }
 	listMessages(teamId: string, readerId: string): Promise<readonly TeamMessage[]> { return this.provider.listMessages(teamId, readerId); }
 	postMessage(teamId: string, runId: string | null, senderId: string, receiverId: string | null, text: string): Promise<TeamMessage> {
-		return this.provider.postMessage(`team-message:${createUuid()}`, teamId, runId, senderId, receiverId, text);
+		return this.provider.postMessage(`team-message:${generateUuid()}`, teamId, runId, senderId, receiverId, text);
 	}
 
 	private async apply(team: Team, command: Parameters<ITeamsProvider['apply']>[3]): Promise<Team> {
-		const changed = await this.provider.apply(`team-command:${createUuid()}`, team.teamId, team.revision, command);
+		const changed = await this.provider.apply(`team-command:${generateUuid()}`, team.teamId, team.revision, command);
 		await this.refresh();
 		return changed;
 	}

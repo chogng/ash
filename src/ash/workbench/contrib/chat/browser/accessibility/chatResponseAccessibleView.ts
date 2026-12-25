@@ -1,5 +1,5 @@
 import type { Event } from '../../../../../base/common/event.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import type { IAccessibleViewImplementation } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -20,7 +20,7 @@ interface ChatResponseSource {
 /** Reads the owning transcript projection, including content outside rendered editor viewports. */
 export class ChatResponseAccessibleView implements IAccessibleViewImplementation {
 	public readonly priority = 100;
-	public readonly name = `chatTranscript-${AccessibleViewType.View}-${createUuid()}`;
+	public readonly name = `chatTranscript-${AccessibleViewType.View}-${generateUuid()}`;
 	public readonly type = AccessibleViewType.View;
 	private readonly labels = new ChatAccessibilityProvider();
 

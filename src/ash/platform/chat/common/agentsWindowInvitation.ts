@@ -1,7 +1,7 @@
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { URI, type UriComponents } from '../../../base/common/uri.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 
 export const EDITOR_AGENT_HOST_SESSIONS_STORAGE_KEY = 'chat.editorUsage.agentHostSessions';
 export const AGENTS_WINDOW_TOTAL_SESSIONS_STORAGE_KEY = 'agentSessions.telemetry.totalSessions';
@@ -121,7 +121,7 @@ export class AgentsWindowInvitationState extends Disposable {
 			&& (this.state.lastAgentsWindowSessionCreated === undefined || this.now() - this.state.lastAgentsWindowSessionCreated < 30 * day);
 		if (!activity || this.state.invitation || activeAgentsUser || !hasAgentsWindowInvitationSessionCooldownElapsed(this.state)
 			|| this.state.lastShown && this.now() - this.state.lastShown.timestamp < day) return undefined;
-		const invitation: IAgentsWindowInvitation = { id: createUuid(), revision: this.state.revision + 1, windowId, resource: resource.toJSON(), shown: false };
+		const invitation: IAgentsWindowInvitation = { id: generateUuid(), revision: this.state.revision + 1, windowId, resource: resource.toJSON(), shown: false };
 		this.publish({ ...this.state, invitation });
 		return invitation;
 	}

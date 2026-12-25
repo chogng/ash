@@ -1,32 +1,27 @@
-declare const uuidBrand: unique symbol;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A validated RFC 9562 UUID string in lowercase canonical form. */
-export type UUID = string & { readonly [uuidBrand]: 'UUID'; };
-
-const UUID_PATTERN =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-/** Returns whether an unknown value is a non-nil RFC 9562 UUID. */
-export function isUuid(value: unknown): value is UUID {
-	return typeof value === 'string' && UUID_PATTERN.test(value);
+export function isUUID(value: string): boolean {
+	return uuidPattern.test(value);
 }
 
-/** Validates an external UUID value and returns its canonical representation. */
-export function parseUuid(value: unknown): UUID {
-	if (!isUuid(value)) {
-		throw new TypeError('Expected a valid UUID');
+function generateUuidFromRandomValues(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	bytes[6] = (bytes[6] & 0x0f) | 0x40;
+	bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+	let result = '';
+	for (let i = 0; i < bytes.length; i++) {
+		if (i === 4 || i === 6 || i === 8 || i === 10) {
+			result += '-';
+		}
+		result += bytes[i].toString(16).padStart(2, '0');
 	}
-	return value.toLowerCase() as UUID;
+	return result;
 }
 
-/** Creates a cryptographically random UUID. */
-export function createUuid(): UUID {
-	return globalThis.crypto.randomUUID() as UUID;
-}
-
-export function generateUuid(): UUID {
-	return createUuid();
-}
+export const generateUuid: () => string = typeof crypto.randomUUID === 'function'
+	? crypto.randomUUID.bind(crypto)
+	: generateUuidFromRandomValues;
 
 /** Namespace should be 3 letters, e.g. `abc-<uuid>`. */
 export function prefixedUuid(namespace: string): string {

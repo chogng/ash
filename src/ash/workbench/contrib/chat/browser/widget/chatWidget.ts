@@ -58,7 +58,6 @@ import { Button } from '../../../../../base/browser/ui/button/button.js';
 import type { IChatSessionHistoryStatus } from '../../../../../platform/chat/common/chatSessionHistory.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
 import type { ChatContextAttachment, ChatImageCapture } from '../../../../services/chat/common/chatContextService.js';
 import { extractSelection, type IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import type { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -282,7 +281,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			size: 'small',
 		}));
 		this._register(this.historyAction.onDidClick(() => void this.recoverHistory()));
-		const historyAccessibilityId = createUuid();
+		const historyAccessibilityId = generateUuid();
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
 				type, priority: 100, name: `chatHistory-${type}-${historyAccessibilityId}`,

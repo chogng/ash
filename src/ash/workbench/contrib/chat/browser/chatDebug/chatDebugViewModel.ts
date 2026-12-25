@@ -1,6 +1,6 @@
 import type { ChatDebugFilterState } from './chatDebugFilters.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { isUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ObjectTreeElement } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { diagnosticPayload, performanceKey, type InvocationPerformance, type PerformanceDuration, type PerformanceUnknownReason, type AgentTrace, type AgentTraceEvent, type AgentTraceDiagnosticEvent, type AgentTraceNode, type AgentTracePayloadRef } from '../../common/chatDebugEvents.js';
@@ -10,7 +10,7 @@ export function traceIdLabel(id: string): string {
 	const prefix = 'thread:desktop-session-';
 	if (!id.startsWith(prefix)) { return id; }
 	const uuid = id.slice(prefix.length);
-	return isUuid(uuid) ? uuid : id;
+	return isUUID(uuid) ? uuid : id;
 }
 
 export interface ChatDebugRelation {

@@ -1,4 +1,4 @@
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { IImageEditorService } from '../../../../services/imageEditor/common/imageEditorService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ATTACH_SCREENSHOT_COMMAND_ID } from '../../common/constants.js';
@@ -113,7 +113,7 @@ export function registerChatContextActions(): IDisposable {
 			const resource = withSelection(model.uri, selection);
 			const content = `Source: ${resource.toString()}\n\n${code}`;
 			const target = await accessor.get(IViewsService).openView<IView & IChatContextTarget>(CHAT_VIEW_ID);
-			target?.addContext({ id: `code-selection:${createUuid()}`, kind: 'codeSelection', name, resource, resolve: async () => ({ name, content }) });
+			target?.addContext({ id: `code-selection:${generateUuid()}`, kind: 'codeSelection', name, resource, resolve: async () => ({ name, content }) });
 		}
 	});
 }

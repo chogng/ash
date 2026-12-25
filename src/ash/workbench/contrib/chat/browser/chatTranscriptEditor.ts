@@ -1,5 +1,5 @@
 import { URI } from '../../../../base/common/uri.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { ChatShareMessage } from '../../../../platform/chat/common/chatShare.js';
 import type { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -15,7 +15,7 @@ export async function openChatTranscript(
 		return `## ${role}${partial}\n\n${message.text}`;
 	}).join('\n\n');
 	await editors.openEditor({
-		resource: URI.from({ scheme: 'ash-chat-transcript', path: `/${createUuid()}.md` }),
+		resource: URI.from({ scheme: 'ash-chat-transcript', path: `/${generateUuid()}.md` }),
 		label, languageId: 'markdown', readOnly: true, showBreadcrumbs: false,
 		initialText: `# ${transcript.title}\n\n${content}`,
 	}, { pinned: true });

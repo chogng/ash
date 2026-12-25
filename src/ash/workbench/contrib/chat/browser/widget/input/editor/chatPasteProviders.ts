@@ -10,7 +10,7 @@ import { URI, isUriComponents } from '../../../../../../../base/common/uri.js';
 import { basename } from '../../../../../../../base/common/resources.js';
 import { withSelection } from '../../../../../../../platform/opener/common/opener.js';
 import { IOutputService } from '../../../../../../services/output/common/output.js';
-import { createUuid } from '../../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { Mimes } from '../../../../../../../base/common/mime.js';
 import { localize } from '../../../../../../../nls.js';
 import { IChatPasteTargetService, type IChatPasteTarget } from '../../../chat.js';
@@ -362,7 +362,7 @@ async function resolveReferencePasteEdit(
 					...reference,
 					// Serialized clipboard data may come from another application.
 					localAttachment: undefined,
-					id: createUuid(),
+					id: generateUuid(),
 					reference: { start, end: start + reference.name.length },
 				}));
 			}
@@ -396,7 +396,7 @@ function parseCopiedCode(raw: string | undefined, clipboardText: string | undefi
 		return {
 			text: name,
 			contexts: [{
-				id: createUuid(),
+				id: generateUuid(),
 				kind: 'codeSelection',
 				name,
 				resource,

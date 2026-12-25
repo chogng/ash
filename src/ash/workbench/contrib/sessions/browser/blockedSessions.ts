@@ -1,7 +1,7 @@
 import { SessionStatus, getMainChat, type ISession, type ThreadId } from '../../../services/sessions/common/session.js';
 import { derived, observableSignalFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvider.js';
 import { IGitHubService } from './github/githubService.js';
 import { ISessionsService } from './sessionsService.js';
@@ -53,7 +53,7 @@ export class BlockedSessions implements IBlockedSessionsIndicatorService {
 			ignoredChanged.read(reader);
 			const ignored = this.readIgnored();
 			const activeSelection = sessions.codeHost.selection.read(reader);
-		const visibleSelections = sessions.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
+			const visibleSelections = sessions.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
 			const provider = activeSelection?.kind === 'session'
 				? activeSelection.active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID
 				: undefined;
@@ -89,7 +89,7 @@ export class BlockedSessions implements IBlockedSessionsIndicatorService {
 	ignore(items: readonly IBlockedSession[]): (() => void) | undefined {
 		const ignored = this.readIgnored();
 		const previous = new Map<string, IgnoredOccurrence | undefined>();
-		const operationId = createUuid();
+		const operationId = generateUuid();
 		for (const item of items) {
 			const { session: { sessionId }, reason, occurrence } = item;
 			const key = ignoreKey(sessionId, reason);

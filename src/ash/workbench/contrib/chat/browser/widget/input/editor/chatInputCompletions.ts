@@ -3,7 +3,7 @@ import { ITextModel, TrackedRangeStickiness } from '../../../../../../../editor/
 import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { canceled } from '../../../../../../../base/common/errors.js';
 import { withAbortSignal, CancellationToken, CancellationTokenSource } from '../../../../../../../base/common/cancellation.js';
-import { createUuid } from '../../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { basename, dirname, extUri } from '../../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { getNLSLanguage, localize } from '../../../../../../../nls.js';
@@ -84,7 +84,7 @@ export class ChatConversationCompletions extends Disposable {
 		const isCurrent = (resource: string | undefined, version: number) => !this.isDisposed && !model.isDisposed()
 			&& resource === model.uri.toString() && version === model.getVersionId() && !editor.getOption(EditorOption.readOnly);
 		this._register(features.completionProvider.register({
-			id: `ash.chat.conversationReference.${createUuid()}`,
+			id: `ash.chat.conversationReference.${generateUuid()}`,
 			languageIds: [CHAT_INPUT_LANGUAGE_ID],
 			triggerCharacters: ['@', '#'],
 			provideCompletionItems: (document, position, context, _token) => {
@@ -135,7 +135,7 @@ export class ChatConversationCompletions extends Disposable {
 					const source = getSources(destination, selection.mention).find(item => item.sessionId === selection.sessionId && item.threadId === selection.threadId);
 					if (!source) return;
 					const attachment = createChatReferenceVariableEntry(source.sessionId, source.threadId, conversationCompletionTitle(source.title));
-					await host.accept(selection, { ...attachment, id: `${attachment.id}:${createUuid()}` }, signal);
+					await host.accept(selection, { ...attachment, id: `${attachment.id}:${generateUuid()}` }, signal);
 				});
 			},
 		}));
@@ -284,7 +284,7 @@ export class BuiltinDynamicCompletions extends Disposable {
 		if (!model) { return; }
 		const lifetime = new AbortController();
 		this._register(toDisposable(() => lifetime.abort()));
-		const id = `ash.chat.context.${createUuid()}`;
+		const id = `ash.chat.context.${generateUuid()}`;
 		this._register(features.completionProvider.register({
 			id,
 			languageIds: [CHAT_INPUT_LANGUAGE_ID],

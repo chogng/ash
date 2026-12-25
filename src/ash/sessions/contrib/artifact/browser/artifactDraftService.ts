@@ -13,7 +13,7 @@ import { observableValue, type IObservable } from '../../../../base/common/obser
 import { isRecord } from '../../../../base/common/types.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { URI } from '../../../../base/common/uri.js';
-import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -137,7 +137,7 @@ class DraftStore extends Disposable {
 			if (this.isDisposed) { return; }
 			if (entry.kind !== FileKind.File || !entry.name.endsWith('.json')) { continue; }
 			const id = entry.name.slice(0, -'.json'.length);
-			if (!isUuid(id)) { continue; }
+			if (!isUUID(id)) { continue; }
 			try {
 				const { content: raw, revision } = await this.files.readFile(entry.resource);
 				const value: unknown = JSON.parse(raw);

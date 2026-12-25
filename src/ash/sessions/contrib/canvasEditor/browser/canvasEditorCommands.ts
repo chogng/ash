@@ -1,4 +1,4 @@
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { entryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { activeCanvasKey } from '../../artifact/browser/artifactStorage.js';
 import { openCanvasDocument, restoreCanvasCommand } from './canvasOpener.js';
@@ -9,7 +9,7 @@ import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 
 CommandsRegistry.register(openArtifactCommands.canvas, async (accessor, id, source) => {
-	if (!isUuid(id)) return false;
+	if (typeof id !== 'string' || !isUUID(id)) return false;
 	const canvases = accessor.get(ICanvasWorkingCopyService);
 	const instantiation = accessor.get(IInstantiationService);
 	const document = await canvases.resolveArtifactDocument(id);

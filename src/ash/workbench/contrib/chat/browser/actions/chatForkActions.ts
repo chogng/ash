@@ -1,4 +1,4 @@
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
@@ -105,7 +105,7 @@ export class ForkConversationAction extends Action2 {
 			const title = localize('chat.forked.title', 'Forked: {0}', thread.title);
 			const result = await (checkpoint
 				? chat.restoreCheckpoint({ sessionId, threadId, ...checkpoint, title })
-				: threads.fork({ sessionId, threadId, commandId: createUuid(), target: this.target, title }));
+				: threads.fork({ sessionId, threadId, commandId: generateUuid(), target: this.target, title }));
 			const active = navigation.getActiveConversation();
 			if (navigation.revision === revision && active?.sessionId === sessionId && active.threadId === threadId) {
 				if (toSide && navigation.openSideConversation) {

@@ -3,7 +3,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, AnchorPosition, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -34,7 +34,7 @@ export class ImagePreviewInfo extends Disposable {
 		super();
 		const document = anchor.ownerDocument;
 		const root = this.domNode = h(document, 'div', { className: 'ash-image-preview-info' });
-		root.id = createUuid();
+		root.id = generateUuid();
 		root.tabIndex = -1;
 		root.setAttribute('role', 'dialog');
 		root.setAttribute('aria-modal', 'false');

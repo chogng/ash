@@ -1,6 +1,6 @@
 import { h } from '../../../base/browser/dom.js';
 import { Emitter } from '../../../base/common/event.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import { MenuId } from '../../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { IActivityService } from '../../../workbench/services/activity/common/activity.js';
@@ -97,7 +97,7 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 		if (side) {
 			this.domNode.classList.add('ash-sessions-auxiliarybar-embedded');
 			this.domNode.dataset.side = side;
-			this.domNode.id = `${id}-${createUuid()}`;
+			this.domNode.id = `${id}-${generateUuid()}`;
 			this.domNode.setAttribute('role', 'complementary');
 		}
 	}

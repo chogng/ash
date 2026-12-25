@@ -5,7 +5,7 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '..
 import { observableValue } from '../../../../../../base/common/observable.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { URI } from '../../../../../../base/common/uri.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { ILanguageService } from '../../../../../../editor/common/languages/language.js';
 import { localize } from '../../../../../../nls.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -36,7 +36,7 @@ export class ChatTextEditContentPart extends Disposable {
 		this.status = h(document, 'p', { className: 'ash-chat-edit-preview-status', attributes: { role: 'status' } });
 		this.host = h(document, 'div', { className: 'ash-chat-edit-preview-editor' });
 		this.panel = h(document, 'div', { className: 'ash-chat-edit-preview' }, this.status, this.host);
-		this.panel.id = createUuid();
+		this.panel.id = generateUuid();
 		this.panel.hidden = true;
 		this.button.element.setAttribute('aria-controls', this.panel.id);
 		this.button.element.setAttribute('aria-expanded', 'false');

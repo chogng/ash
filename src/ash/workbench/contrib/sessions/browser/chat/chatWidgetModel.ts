@@ -66,7 +66,7 @@ import { SessionArtifactType } from '../../../../../platform/agentHost/common/se
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import type { AgentBot } from '../../common/agentBot.js';
 import { agentDelegationContext, resolveAgentBotMention } from '../agentBotRequest.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { CHAT_HISTORY_PAGE_TURNS } from './chatPresentation.js';
 
 export type ChatWidgetState =
@@ -1080,7 +1080,7 @@ export class ChatWidgetModel extends Disposable {
 				this.setState('submitting');
 				this.requireCurrentOperation(operation);
 				await roleHandler.submit(currentThread, {
-					text, commandId: options?.commandId ?? createUuid(),
+					text, commandId: options?.commandId ?? generateUuid(),
 				});
 				if (this.isCurrentOperation(operation)) await this.refreshThread();
 				else this.recoverCancelledSubmission(operation, stateRequest);

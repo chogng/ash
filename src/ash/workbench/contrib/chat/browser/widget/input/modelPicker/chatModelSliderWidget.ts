@@ -2,7 +2,7 @@ import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../
 import { Separator, type Action, type IAction } from '../../../../../../../base/common/actions.js';
 import { groupByMap } from '../../../../../../../base/common/collections.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../../../base/common/layout.js';
-import { createUuid } from '../../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { clamp } from '../../../../../../../base/common/numbers.js';
 import { toErrorMessage } from '../../../../../../../base/common/errorMessage.js';
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../../../base/browser/dom.js';
@@ -228,7 +228,7 @@ export class ChatModelSliderWidget extends Disposable {
 		const document = container.ownerDocument;
 		const root = h(document, 'div', { className: 'ash-chat-model-slider-widget' });
 		root.classList.toggle('menu-only', !!this.delegate.menuOnly);
-		const drawerId = `ash-chat-slider-models-${createUuid()}`;
+		const drawerId = `ash-chat-slider-models-${generateUuid()}`;
 		const effortLabelId = `${drawerId}-effort`;
 		container.classList.add('ash-chat-model-slider-dialog');
 		container.append(root);

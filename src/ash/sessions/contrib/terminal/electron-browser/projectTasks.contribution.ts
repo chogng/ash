@@ -2,7 +2,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { removeAnsiEscapeCodes } from '../../../../base/common/strings.js';
 import { URI } from '../../../../base/common/uri.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { BrowserViewStorageScope, IBrowserViewService } from '../../../../platform/browserView/common/browserView.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -19,7 +19,7 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 
 CommandsRegistry.register('sessions.artifacts.runProjectTask', async (accessor, id) => {
 	const context = accessor.get(IContextKeyService);
-	if (!isUuid(id) || context.getValue(AgentWindowModeContext.key) !== 'chat') return;
+	if (typeof id !== 'string' || !isUUID(id) || context.getValue(AgentWindowModeContext.key) !== 'chat') return;
 	const workspace = accessor.get(IWorkspaceContextService);
 	const tasks = accessor.get(ITaskService);
 	const services = accessor.get(IInstantiationService);

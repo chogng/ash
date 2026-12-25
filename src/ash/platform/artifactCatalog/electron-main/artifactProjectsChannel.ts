@@ -1,7 +1,7 @@
 import { isAbsolute, parse, resolve } from 'node:path';
 import { type BrowserWindow, dialog } from 'electron/main';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
-import { isUuid } from '../../../base/common/uuid.js';
+import { isUUID } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { ArtifactFilesChannel } from './artifactFilesChannel.js';
 import { saveProject, listProjects, projectDirectory } from './artifactProjectStore.js';
@@ -15,7 +15,7 @@ export class ArtifactProjectsChannel implements IServerChannel<string> {
 		const parent = this.owner(context);
 		if (!parent || parent.isDestroyed()) throw new Error('Library unavailable');
 		if (command === 'list' && value === undefined) return await this.files.withDirectory(listProjects) as T;
-		if (command === 'directory' && isUuid(value)) return await this.files.withDirectory(root => projectDirectory(root, value)) as T;
+		if (command === 'directory' && typeof value === 'string' && isUUID(value)) return await this.files.withDirectory(root => projectDirectory(root, value)) as T;
 		if ((command === 'link' || command === 'copy') && typeof value === 'string' && isAbsolute(value) && !/[\u0000-\u001f]/u.test(value)) {
 			const source = resolve(value);
 			if (source === parse(source).root || source.startsWith('\\\\')) throw new TypeError('Expected a local project folder');

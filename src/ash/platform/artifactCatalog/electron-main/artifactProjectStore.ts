@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { isUuid } from '../../../base/common/uuid.js';
+import { isUUID } from '../../../base/common/uuid.js';
 import type { ArtifactProject } from '../common/artifactProjects.js';
 
 const skipped = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'target', 'venv', '__pycache__', 'id_rsa', 'id_ed25519', 'credentials.json', 'secrets.json']);
@@ -40,7 +40,7 @@ async function copySources(source: string, destination: string): Promise<void> {
 }
 
 async function readProject(root: string, id: string) {
-	if (!isUuid(id)) throw new TypeError('Invalid project ID');
+	if (!isUUID(id)) throw new TypeError('Invalid project ID');
 	const projects = join(root, 'projects');
 	await directory(projects);
 	const entry = join(projects, id);
@@ -67,7 +67,7 @@ async function entries(root: string) {
 	}
 	const result: Awaited<ReturnType<typeof readProject>>[] = [];
 	for (const name of await readdir(projects)) {
-		if (!isUuid(name)) continue;
+		if (!isUUID(name)) continue;
 		try { result.push(await readProject(root, name)); }
 		catch { /* An incomplete external edit must not hide other projects. */ }
 	}

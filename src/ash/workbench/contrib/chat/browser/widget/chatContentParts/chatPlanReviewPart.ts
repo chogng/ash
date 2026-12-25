@@ -2,7 +2,7 @@ import { addDisposableListener, h } from '../../../../../../base/browser/dom.js'
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../../base/common/uri.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import type { AgentInteractionDecision, RequestUserInput } from '../../../../../../platform/agentHost/common/agent.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -72,7 +72,7 @@ export class ChatPlanReviewPart extends Disposable {
 				addComment: (range, body) => {
 					const text = body.trim();
 					if (responding || !text) return false;
-					const id = createUuid();
+					const id = generateUuid();
 					draft.comments.set(id, { id, resource: draft.resource, range, body: text });
 					change.fire();
 					return true;

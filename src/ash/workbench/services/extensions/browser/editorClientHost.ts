@@ -27,7 +27,7 @@ import { clamp, isFiniteNumber, isNonNegativeSafeInteger, isSafeInteger } from '
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { assertDefined, isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
-import { createUuid, generateUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { EditorDom } from '../../../../editor/browser/editorDom.js';
 import { createLineDocumentSnapshot, linePoint } from '../../../../editor/common/model/lineDocument.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
@@ -72,7 +72,7 @@ export const editorClientHost = Object.freeze({
 	'base/common/platform.js': Object.freeze({ isMacintosh }),
 	'base/common/types.js': Object.freeze({ assertDefined, isRecord }),
 	'base/common/uri.js': Object.freeze({ URI }),
-	'base/common/uuid.js': Object.freeze({ createUuid, generateUuid }),
+	'base/common/uuid.js': Object.freeze({ generateUuid }),
 	'editor/browser/editorDom.js': Object.freeze({ EditorDom }),
 	'editor/common/model/lineDocument.js': Object.freeze({ createLineDocumentSnapshot, linePoint }),
 	'editor/common/model/textModel.js': Object.freeze({ TextModel }),

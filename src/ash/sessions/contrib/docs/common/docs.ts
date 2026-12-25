@@ -1,5 +1,5 @@
 import { basename, dirname, extUri } from '../../../../base/common/resources.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -19,6 +19,6 @@ export function isLocalDocx(resource: URI): boolean {
 
 export function isBoundDocsDraft(profileLocation: URI, resource: URI): boolean {
 	const documentId = basename(dirname(resource));
-	return isUuid(documentId) && extUri.isEqual(resource,
+	return isUUID(documentId) && extUri.isEqual(resource,
 		URI.joinPath(artifactFilesRoot(profileLocation), 'docs', documentId, 'document.docx'));
 }

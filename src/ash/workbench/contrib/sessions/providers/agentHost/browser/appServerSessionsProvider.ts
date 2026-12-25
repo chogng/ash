@@ -11,7 +11,7 @@ import { canceled } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import type { GitRepositoryContext, GitWorktreeWatchEvent } from '../../../../../../platform/git/common/localGitService.js';
 import { raceCancellationError, TaskQueue } from '../../../../../../base/common/async.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { IAppServerApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentModelsService } from '../../../../../../platform/models/common/agentModels.js';
 import { findAgentNode, type AgentThreadExecutionStatus, type AgentTreeNode, type IActiveSessionThread, type ISession, type ISessionGitBranch, type ISessionWorkspace, type ModelRef, type SessionGitBranch, type SessionId, type ThreadId, sessionWorkspaceUri } from '../../../../../services/sessions/common/session.js';
@@ -481,7 +481,7 @@ export class AppServerSessionsProvider extends SessionsProvider implements IAgen
 		return { session, threadId: target.threadId };
 	}
 
-	async create(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId: string = createUuid(), options?: ISessionCreateOptions): Promise<IActiveSessionThread> {
+	async create(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId: string = generateUuid(), options?: ISessionCreateOptions): Promise<IActiveSessionThread> {
 		this.assertNotDisposed();
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
@@ -845,4 +845,4 @@ function canInterrupt(node: AgentTreeNode): boolean {
 	return node.membershipStatus === 'active' && (node.executionStatus === 'queued' || node.executionStatus === 'running' || node.executionStatus === 'waiting');
 }
 
-function commandId(kind: string): string { return `desktop-${kind}-${createUuid()}`; }
+function commandId(kind: string): string { return `desktop-${kind}-${generateUuid()}`; }

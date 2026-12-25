@@ -1,4 +1,4 @@
-import { isUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { parseCanvasDocument, type CanvasDocument, type CanvasMotion } from '../../common/model/canvasDocument.js';
@@ -37,7 +37,7 @@ export function canvasEdits(serialized: string, edits: readonly ArtifactCanvasEd
 	for (const edit of edits) {
 		switch (edit.type) {
 			case 'add': {
-				if (!isUuid(edit.id) || Object.hasOwn(objects, edit.id)) throw invalidObject();
+				if (!isUUID(edit.id) || Object.hasOwn(objects, edit.id)) throw invalidObject();
 				const children = edit.parent == null ? roots : find(edit.parent).children;
 				if (!children) throw invalidObject();
 				const { shape } = edit;

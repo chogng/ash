@@ -10,7 +10,7 @@ import { ILayoutService } from '../../../../../platform/layout/browser/layoutSer
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IWorkspacesService } from '../../../../../platform/workspaces/common/workspaces.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
@@ -456,7 +456,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			}),
 			worktrees: async (providerId, target) => await this.providers.getProvider(providerId)?.getWorktrees?.(target, CancellationToken.None) ?? [],
 			create: async (name, providerId, folders, variables) => {
-				const key = 'sessions.environment.profile.' + createUuid();
+				const key = 'sessions.environment.profile.' + generateUuid();
 				const parsed = parseEnvFile(variables);
 				const environment = {
 					id: key, name, folders: folders.map(folder => folder.worktree ?? folder.target),

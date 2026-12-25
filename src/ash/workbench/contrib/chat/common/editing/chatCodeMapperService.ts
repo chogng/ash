@@ -4,7 +4,7 @@ import type { CancellationToken } from '../../../../../base/common/cancellation.
 import { canceled } from '../../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import type { TextEdit } from '../../../../../editor/common/languages.js';
@@ -117,7 +117,7 @@ class ChatCodeMapperProvider {
 			...source,
 			sourceTurnId: sourceTurn.turnId,
 			title: localize('chat.code.mappingTitle', 'Apply code: {0}', block.resource.path.split('/').at(-1) ?? block.resource.path),
-			commandId: createUuid(),
+			commandId: generateUuid(),
 		});
 		await assertCurrent();
 		const owner = {};
@@ -133,7 +133,7 @@ class ChatCodeMapperProvider {
 			existing = new Set(initial.thread.turns.map(turn => turn.turnId));
 			submitted = true;
 			await this.chat.startTurn({
-				...branch, commandId: createUuid(), expectedSequence: initial.thread.sequence,
+				...branch, commandId: generateUuid(), expectedSequence: initial.thread.sequence,
 				model: sourceTurn.model ?? undefined, signal: abort.signal,
 				text: '/ask Apply the supplied code to the supplied current file. Preserve unrelated code. '
 					+ 'Return only the complete updated file, without Markdown fences, explanations, or tool calls. '

@@ -5,7 +5,7 @@ import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW } from '../common/agentModels.js';
 import type { ModelInvalidation } from '../common/agentModels.js';
 import { Event } from '../../../base/common/event.js';
 import { localize } from '../../../nls.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import type {
 	ProviderConfigDto,
 	ProviderModelsListFailureCodeDto
@@ -95,7 +95,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 		},
 		configureDefaults: async (update, expectedRevision) => {
 			await appServerRequest(connection, 'config/update', {
-				commandId: createUuid(), expectedRevision,
+				commandId: generateUuid(), expectedRevision,
 				...(update.commitMessageEnabled !== undefined ? { commitMessageEnabled: update.commitMessageEnabled } : {}),
 				...(update.commitMessageInstructions !== undefined ? { commitMessageInstructions: update.commitMessageInstructions } : {}),
 				...(update.commitMessageModel !== undefined ? { commitMessageModel: update.commitMessageModel } : {}),
@@ -121,7 +121,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 		setApprovalReviewModel: async (selection) => {
 			const config = await appServerRequest(connection, 'config/read', {});
 			await appServerRequest(connection, 'config/update', {
-				commandId: createUuid(),
+				commandId: generateUuid(),
 				expectedRevision: config.revision,
 				approvalReviewModel: selection
 			});
@@ -129,7 +129,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 		setModelPreferences: async (model, update) => {
 			const snapshot = await appServerRequest(connection, 'config/read', {});
 			await appServerRequest(connection, 'model/preferences/update', {
-				command_id: createUuid(),
+				command_id: generateUuid(),
 				expected_revision: snapshot.revision,
 				model,
 				...(update.acceleration !== undefined ? { acceleration: update.acceleration } : {}),
@@ -165,7 +165,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			const snapshot = await appServerRequest(connection, 'config/read', {});
 			const config = customProviderConfig(provider);
 			await appServerRequest(connection, 'provider/configure', {
-				commandId: createUuid(),
+				commandId: generateUuid(),
 				expectedRevision: snapshot.revision,
 				config: {
 					...snapshot.connections[provider.id],
@@ -198,7 +198,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 		removeCustomProvider: async (provider) => {
 			const snapshot = await appServerRequest(connection, 'config/read', {});
 			if (!provider.startsWith('custom-') || !snapshot.connections[provider]?.custom) { throw new TypeError(localize('models.provider.removeCustomOnly', 'Only a configured custom provider can be removed.')); }
-			await withSecretStorageErrors(appServerRequest(connection, 'provider/remove', { commandId: createUuid(), expectedRevision: snapshot.revision, connection: provider }));
+			await withSecretStorageErrors(appServerRequest(connection, 'provider/remove', { commandId: generateUuid(), expectedRevision: snapshot.revision, connection: provider }));
 		},
 		testProviderConnection: async target => {
 			let config: ProviderConfigDto;
@@ -209,7 +209,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 				config = snapshot.connections[target.connection] ?? { connection: target.connection, provider: target.provider };
 			} else {
 				// A fresh connection ID keeps a blank draft key independent of saved credentials.
-				const id = `custom-${createUuid()}`;
+				const id = `custom-${generateUuid()}`;
 				config = customProviderConfig({ id, name: id, baseUrl: target.baseUrl, apiFormat: target.apiFormat, order: 0, models: [] });
 				apiKey = target.apiKey || null;
 			}

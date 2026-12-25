@@ -1,6 +1,6 @@
 import { Event } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
 import { FileKind, FileSystemProviderCapabilities, FileSystemProviderError, FileSystemProviderErrorCode, IFileService, type IFileBytes, type IFileEntry, type IFileStat, type IFileSystemProvider } from '../../../../../platform/files/common/files.js';
@@ -46,12 +46,12 @@ export class ChatResponseResourceFileSystemProvider extends Disposable implement
 
 	public associate(data: Uint8Array, options: IChatResourceAssociateOptions = {}): IChatResourceAssociation {
 		this.assertNotDisposed();
-		const id = options.id ?? createUuid();
+		const id = options.id ?? generateUuid();
 		let entry = this.entries.get(id);
 		if (!entry) {
 			const name = (options.name ?? 'resource').replace(/[\\/]/gu, '_');
-			const resource = URI.from({ scheme, authority: createUuid(), path: `/${name === '.' || name === '..' ? 'resource' : name}` });
-			entry = { resource, data: data.slice(), revision: createUuid(), references: 0 };
+			const resource = URI.from({ scheme, authority: generateUuid(), path: `/${name === '.' || name === '..' ? 'resource' : name}` });
+			entry = { resource, data: data.slice(), revision: generateUuid(), references: 0 };
 			this.entries.set(id, entry);
 		}
 		entry.references++;

@@ -4,7 +4,7 @@ import { type Event } from '../../../../../../../base/common/event.js';
 import { MarkdownString } from '../../../../../../../base/common/htmlContent.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { Schemas } from '../../../../../../../base/common/network.js';
-import { createUuid } from '../../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { basename } from '../../../../../../../base/common/resources.js';
 import { ContentWidgetPositionPreference, MouseTargetType, type ICodeEditor, type IContentWidget } from '../../../../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../../../../editor/browser/services/codeEditorService.js';
@@ -225,7 +225,7 @@ export class ChatInlineAttachments extends Disposable {
 			let resource = this.snapshotResources.get(context.resolve);
 			if (!resource) {
 				// Separate resource identity keeps snapshots independent of the live source and of each other.
-				resource = URI.from({ scheme: 'chat-context-snapshot', path: `/${createUuid()}/${context.resource ? basename(context.resource) : 'snapshot.txt'}` });
+				resource = URI.from({ scheme: 'chat-context-snapshot', path: `/${generateUuid()}/${context.resource ? basename(context.resource) : 'snapshot.txt'}` });
 				this.snapshotResources.set(context.resolve, resource);
 			}
 			await this.editors.openEditor({

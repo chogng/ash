@@ -1,7 +1,7 @@
 import { h } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute } from '../../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { ChatPillsWidget, createChatPillButton, type IChatPill } from '../../../../browser/chatPills.js';
 
 export interface IArtifactButton {
@@ -37,7 +37,7 @@ export class ArtifactButtons extends Disposable {
 		const element = h(document, 'div', { className: 'ash-session-artifact-button' });
 		const button = lifetime.add(createChatPillButton(element, { label: action.label, presentation: 'secondary', size: 'standard' }));
 		const description = h(document, 'p');
-		description.id = createUuid();
+		description.id = generateUuid();
 		element.append(description);
 		lifetime.add(button.onDidClick(() => {
 			if (button.enabled) action.run(button.element);

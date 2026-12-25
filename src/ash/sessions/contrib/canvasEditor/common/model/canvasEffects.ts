@@ -1,5 +1,5 @@
 import { isRecord } from '../../../../../base/common/types.js';
-import { generateUuid, isUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { canvasBlendModes, canvasPaints, type CanvasBlendMode } from './canvasPaint.js';
 import type { CanvasShape } from './canvasDocument.js';
@@ -128,7 +128,7 @@ export function parseCanvasEffects(
 	const ids = new Set<string>();
 	const effects: CanvasEffect[] = [];
 	for (const entry of value) {
-		if (!isRecord(entry) || !isUuid(entry.id) || ids.has(entry.id) ||
+		if (!isRecord(entry) || typeof entry.id !== 'string' || !isUUID(entry.id) || ids.has(entry.id) ||
 			!['drop-shadow', 'inner-shadow', 'layer-blur', 'background-blur'].includes(String(entry.type)) ||
 			!finite(entry.blur) || entry.blur < 0 || entry.visible !== undefined && typeof entry.visible !== 'boolean') {
 			return fail();

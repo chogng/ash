@@ -1,5 +1,5 @@
 import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
@@ -38,7 +38,7 @@ export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArt
 // Links name only a catalog ID. Never interpret a URL parameter as a document path.
 CommandsRegistry.register(openArtifactCommands.docs, async (accessor, id) => {
 	if (typeof id !== 'string') return false;
-	if (isUuid(id)) {
+	if (isUUID(id)) {
 		const docs = accessor.get(IDocsService);
 		const open = createDocsOpener(accessor);
 		await docs.refreshDrafts();
@@ -122,7 +122,7 @@ registerArtifactCatalogSource(accessor => {
 	function documentCard(card: ArtifactCard): ArtifactCard {
 		const resource = card.resource!;
 		const id = basename(dirname(resource));
-		const draft = isUuid(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
+		const draft = isUUID(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
 		return {
 			...card, watchPreviewResource: true, createPreview, rename, duplicate,
 			title: storage.get(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE) ?? card.title,

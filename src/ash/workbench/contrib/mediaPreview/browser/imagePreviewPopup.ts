@@ -12,7 +12,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { extname } from '../../../../base/common/path.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -161,7 +161,7 @@ export class ImagePreviewPopup {
 		const viewport = h(document, 'div', { className: 'ash-image-preview-popup-viewport' });
 		frame.append(header, viewport);
 		const viewer = this.renderPreview(source, actions, viewport, resources, target, hide);
-		const accessibleViewName = `imagePreviewPopup-${createUuid()}`;
+		const accessibleViewName = `imagePreviewPopup-${generateUuid()}`;
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			resources.add(AccessibleViewRegistry.register({
 				name: accessibleViewName, type, priority: 100,

@@ -5,7 +5,7 @@ import { Color } from '../../../../base/common/color.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 
 type AnnotationShape = 'rectangle' | 'ellipse' | 'line';
@@ -34,7 +34,7 @@ export class ScreenshotAnnotationControls extends Disposable {
 	constructor(document: Document) {
 		super();
 		this.element = h(document, 'div', { className: 'ash-screenshot-options', attributes: { role: 'group', 'aria-label': localize('screenshot.annotationOptions', 'Annotation options') } });
-		this.element.id = `screenshot-options-${createUuid()}`;
+		this.element.id = `screenshot-options-${generateUuid()}`;
 		const group = (container: HTMLElement) => {
 			const group = h(document, 'div', { className: 'ash-screenshot-option-group' });
 			container.append(group);

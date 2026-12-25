@@ -50,7 +50,7 @@ import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
 import type { IChatMcpAppDelegate } from './chatContentParts/toolInvocationParts/chatMcpAppModel.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { localize } from '../../../../../nls.js';
@@ -489,7 +489,7 @@ export class ChatListWidget extends DomWidget {
 				if (this.virtualRows) this.refreshSelection.schedule();
 			}));
 		}
-		const accessibilityId = createUuid();
+		const accessibilityId = generateUuid();
 		this._register(AccessibleViewRegistry.register({
 			type: AccessibleViewType.Help, priority: 100, name: `chatTranscript-${AccessibleViewType.Help}-${accessibilityId}`,
 			getProvider: () => {

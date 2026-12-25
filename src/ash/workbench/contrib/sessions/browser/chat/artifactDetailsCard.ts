@@ -3,7 +3,7 @@ import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, observableValue, type ISettableObservable } from '../../../../../base/common/observable.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import './media/artifactDetailsCard.css';
 
 /** Keeps a binding's card expansion across openings of its details panel. */
@@ -30,10 +30,10 @@ export class ArtifactDetailsCard extends Disposable {
 		const section = h(document, 'section');
 		const heading = h(document, 'h3', { className: 'ash-session-artifact-card-heading' });
 		const disclosure = this._register(new Button(heading, { label, size: 'small' }));
-		disclosure.element.id = createUuid();
+		disclosure.element.id = generateUuid();
 		section.setAttribute('aria-labelledby', disclosure.element.id);
 		this.content = h(document, 'div', { className: 'ash-session-artifact-card-content' });
-		this.content.id = createUuid();
+		this.content.id = generateUuid();
 		disclosure.element.setAttribute('aria-controls', this.content.id);
 		section.append(heading, this.content);
 		container.append(section);

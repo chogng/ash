@@ -9,7 +9,7 @@ import { DndCssClasses } from '../dnd/dnd.js';
 import { Emitter, type Event } from '../../../common/event.js';
 import { DropdownMenuActionViewItem } from '../dropdown/dropdownMenuActionViewItem.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
-import { createUuid } from '../../../common/uuid.js';
+import { generateUuid } from '../../../common/uuid.js';
 
 export type ActionBarOrientation = 'horizontal' | 'vertical';
 export type ActionBarDropPosition = 'before' | 'after';
@@ -122,7 +122,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		this.actionRunner = options.actionRunner ?? this._register(new ActionRunner());
 		this.actionViewItemOptions = {
 			...options.actionViewItemOptions,
-			hoverGroupId: options.actionViewItemOptions?.hoverGroupId ?? createUuid(),
+			hoverGroupId: options.actionViewItemOptions?.hoverGroupId ?? generateUuid(),
 		};
 		this.dragAndDrop = options.dragAndDrop;
 		element.classList.toggle('ash-action-bar-dnd', this.dragAndDrop !== undefined);

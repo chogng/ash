@@ -1,7 +1,7 @@
 import { invoke } from '../../../../platform/ipc/electron-browser/rendererIpc.js';
 import { SCREENSHOT_OPEN_CHANNEL, SCREENSHOT_CANCEL_CHANNEL, SCREENSHOT_PIN_CHANNEL } from '../../../../platform/screenshot/common/screenshot.js';
 import { validatePngImage } from '../../../../platform/imageResize/common/imageData.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import type { JsonValue } from '../../../../base/common/jsonValue.js';
@@ -43,7 +43,7 @@ export class NativeScreenshotToolService extends ScreenshotToolService {
 	protected override async openEditor(options: IScreenshotToolOptions, signal: AbortSignal): Promise<VSBuffer | undefined> {
 		if (options.image || options.code) { return super.openEditor(options, signal); }
 		signal.throwIfAborted();
-		const id = createUuid();
+		const id = generateUuid();
 		const appearance = this.presentation(options);
 		const input = { canAttach: appearance.canAttach, theme: appearance.theme, colorScheme: appearance.colorScheme, accessibilityHints: appearance.state?.accessibilityHints !== false, help: appearance.state?.help ?? '' };
 		using cancellation = addDisposableListener(signal, 'abort', () => { void invoke(SCREENSHOT_CANCEL_CHANNEL, id).catch(() => { }); }, { once: true });

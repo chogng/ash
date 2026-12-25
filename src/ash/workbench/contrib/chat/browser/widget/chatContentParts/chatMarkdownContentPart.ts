@@ -43,7 +43,7 @@ import type { IChatListItem } from '../../../common/model/chatViewModel.js';
 import type { ChatMarkdownRichContent } from '../../../common/model/chatMarkdownRichContent.js';
 import type { IChatContentPart } from './chatContentParts.js';
 import type { IChatCodeBlockInfo } from '../../chat.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { ChatMermaidRenderer, isClosedMermaidFence } from './chatMermaidRenderer.js';
 import { ImagePreviewPopup } from '../../../../mediaPreview/browser/imagePreviewPopup.js';
 import { localize } from '../../../../../../nls.js';
@@ -127,7 +127,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	public readonly domNode: HTMLElement;
 	private readonly changedHeight = this._register(new Emitter<void>());
 	public readonly onDidChangeHeight = this.changedHeight.event;
-	public readonly codeblocksPartId = `ash-chat-markdown-${createUuid()}`;
+	public readonly codeblocksPartId = `ash-chat-markdown-${generateUuid()}`;
 	private readonly markdownRenderer: ChatContentMarkdownRenderer;
 	private readonly fileReferences?: ChatMarkdownFileReferences;
 	private readonly decorations: ChatMarkdownDecorationsRenderer;

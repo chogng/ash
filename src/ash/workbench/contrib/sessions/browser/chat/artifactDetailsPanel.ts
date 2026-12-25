@@ -1,6 +1,6 @@
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ArtifactAction, IArtifactIntegrationBinding } from '../../../../../platform/artifactIntegrations/common/artifactIntegration.js';
 import { ArtifactButtons } from './artifactButtons.js';
@@ -21,7 +21,7 @@ export class ArtifactDetailsPanel extends Disposable {
 		super();
 		const element = this.element = h(document, 'section', { className: 'ash-session-artifact-details' });
 		const title = this.title = h(document, 'h2');
-		title.id = createUuid();
+		title.id = generateUuid();
 		title.textContent = binding.details?.title ?? binding.artifact.label;
 		title.tabIndex = -1;
 		element.setAttribute('role', 'dialog');

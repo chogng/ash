@@ -4,7 +4,7 @@ import { Emitter } from '../../../base/common/event.js';
 import { canceled } from '../../../base/common/errors.js';
 import { localize } from '../../../nls.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import { ExtensionIdentifier } from '../../../platform/extensions/common/extensions.js';
 import { IExtensionHostApi, type ExtensionHostFleetSnapshot, type JsonValue } from '../../../platform/extensions/common/extensionHostApi.js';
 import {
@@ -92,7 +92,7 @@ class SpeechClientSession extends Disposable {
 	public readonly onKeywordRecognition = this.keyword.event;
 	private terminalDelivered = false;
 	private readonly controller = new AbortController();
-	private readonly id = createUuid();
+	private readonly id = generateUuid();
 	private readonly starting: Promise<void>;
 	private ended = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;

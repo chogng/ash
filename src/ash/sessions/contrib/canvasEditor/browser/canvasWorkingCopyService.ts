@@ -5,7 +5,7 @@ import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
-import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -112,7 +112,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		for (const entry of entries) {
 			if (this.isDisposed) { return; }
 			const id = entry.name.slice(0, -'.ash-design'.length);
-			if (entry.kind !== FileKind.Directory || !entry.name.endsWith('.ash-design') || !isUuid(id) || this.artifacts.get().has(id)) { continue; }
+			if (entry.kind !== FileKind.Directory || !entry.name.endsWith('.ash-design') || !isUUID(id) || this.artifacts.get().has(id)) { continue; }
 			const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource: entry.resource });
 			await document.ready;
 			if (this.isDisposed || document.needsSaveRetry || this.artifacts.get().has(id)) {

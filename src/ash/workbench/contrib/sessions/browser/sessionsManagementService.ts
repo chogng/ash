@@ -23,7 +23,7 @@ import { CancellationToken, CancellationTokenSource, throwIfCancelled } from '..
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { observableSignalFromEvent, observableValue, type IReader } from '../../../../base/common/observable.js';
 import {
 	getMainChat,
@@ -101,7 +101,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	getDraftSession(id: string): ISession | undefined { return this.draftModels.get(id); }
 
-	getSessionForChatResource(resource: URI, reader?: IReader): { session: ISession; chat: IChat } | undefined {
+	getSessionForChatResource(resource: URI, reader?: IReader): { session: ISession; chat: IChat; } | undefined {
 		const target = LocalChatSessionUri.parse(resource);
 		if (!target) return undefined;
 		this.resourcesChanged.read(reader);
@@ -159,7 +159,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	readonly onDidChange = this._onDidChange.event;
 	private readonly _onDidDeleteSession = this._register(new Emitter<SessionId>());
 	readonly onDidDeleteSession = this._onDidDeleteSession.event;
-	private readonly replacedDrafts = new Map<string, { sessionId: SessionId; threadId: ThreadId; sideThread?: true }>();
+	private readonly replacedDrafts = new Map<string, { sessionId: SessionId; threadId: ThreadId; sideThread?: true; }>();
 	getSessionReplacement(id: string) { return this.replacedDrafts.get(id); }
 	getReplacedDraft(sessionId: SessionId, threadId: ThreadId, reader?: import('../../../../base/common/observable.js').IReader): string | undefined {
 		this.resourcesChanged.read(reader);
@@ -451,7 +451,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				? { type: 'current' } : (activate && !forkSource ? this.recentWorkspaces?.getSelected(provider.id, current) : undefined) ?? current;
 		}
 		const session: ISessionComposerState = {
-			untitledSessionId: createUuid(),
+			untitledSessionId: generateUuid(),
 			providerId: provider.id,
 			title: title ?? localize('chat.title.new', 'New Chat'),
 			model: undefined,
@@ -863,7 +863,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		// A retry needs a new creation command, but the composer and its draft keep their identity.
 		this.materializations.delete(untitledSessionId);
 		this.untitledSessions = this.untitledSessions.map(draft => draft.untitledSessionId === untitledSessionId
-			? { ...draft, creationId: createUuid() } : draft);
+			? { ...draft, creationId: generateUuid() } : draft);
 		this._onDidChange.fire();
 	}
 
@@ -875,7 +875,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (this.isDisposed) return;
 		this.materializations.delete(untitledSessionId);
 		this.untitledSessions = this.untitledSessions.map(draft => draft.untitledSessionId === untitledSessionId
-			? { ...draft, creationId: createUuid(), creationKind: undefined } : draft);
+			? { ...draft, creationId: generateUuid(), creationKind: undefined } : draft);
 		// Catalog refresh may already contain a newer projection of the accepted request.
 		if (!this._sessions.some(session => session.sessionId === active.session.sessionId)) {
 			this.owner(active.session.sessionId).catalog.publishCreated(active.session);
@@ -899,7 +899,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const provider = this.creationProvider(background?.workspace, background?.providerId);
 		const current = provider.currentWorkspace();
 		const workspace = background?.workspace ?? (this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && current.type === 'local' ? { type: 'current' } : current);
-		const active = await this.createSession(title, workspace, background?.agent, background?.creationId ?? createUuid(), background?.providerId, background?.creation);
+		const active = await this.createSession(title, workspace, background?.agent, background?.creationId ?? generateUuid(), background?.providerId, background?.creation);
 		this.owner(active.session.sessionId).catalog.publishCreated(active.session);
 		if (revision === this.selectionRevision) {
 			this._active = active;
@@ -958,7 +958,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			root = await this.getPrivateSessionFolder(sessionId) ?? null;
 			if (root === expectedRoot) return;
 		}
-		await provider.changeDirectory!(parseSessionIdentity(sessionId, this.defaultProviderId).backendSessionId, root, createUuid(), signal, expectedRoot);
+		await provider.changeDirectory!(parseSessionIdentity(sessionId, this.defaultProviderId).backendSessionId, root, generateUuid(), signal, expectedRoot);
 		this.assertCurrentProvider(provider);
 		await this.refresh();
 	}
@@ -997,7 +997,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 		const provider = this.owner(sessionId);
 		const identity = (id: string) => parseSessionIdentity(id, this.defaultProviderId).backendSessionId;
-		await provider.moveChat!(identity(sessionId), identity(threadId), identity(destination), createUuid());
+		await provider.moveChat!(identity(sessionId), identity(threadId), identity(destination), generateUuid());
 		for (; ;) {
 			// A catalog already being replaced may hold a snapshot from before the move.
 			if (this._state === 'loading' && this.initializePromise) await this.initializePromise;
@@ -1088,7 +1088,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	private async createSession(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId: string = createUuid(), providerId?: string, options?: ISessionCreateOptions, forkSource?: ISessionComposerState['forkSource'], folderTitle?: string): Promise<IActiveSessionThread> {
+	private async createSession(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId: string = generateUuid(), providerId?: string, options?: ISessionCreateOptions, forkSource?: ISessionComposerState['forkSource'], folderTitle?: string): Promise<IActiveSessionThread> {
 		this.pendingCreations++;
 		this.setState('creating');
 		try {

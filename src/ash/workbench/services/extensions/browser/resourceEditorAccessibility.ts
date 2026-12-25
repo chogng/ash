@@ -1,6 +1,6 @@
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -25,7 +25,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 /** The host owns help presentation and focus; the resource editor supplies its own text. */
 export function registerResourceEditorAccessibility(container: HTMLElement, configuration: IConfigurationService, content: () => string, help: () => string, containsFocus: (element: HTMLElement) => boolean = element => container.contains(element)): DisposableStore {
 	const lifetime = new DisposableStore();
-	const name = `resource-editor-${createUuid()}`;
+	const name = `resource-editor-${generateUuid()}`;
 	for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		lifetime.add(AccessibleViewRegistry.register({
 			name, type, priority: 115,

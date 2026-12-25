@@ -14,7 +14,7 @@ import type { VoiceStatus } from '../../../../../.build/protocol/typescript/inde
 import type { IAgentHostInputCompletionService, IAgentVoiceService } from '../common/agentService.js';
 import type { AgentVoiceSource, AgentVoiceSelection, AgentVoiceSessionState, AgentVoiceTaskRequest, AgentVoiceConnectionChoice } from '../common/agent.js';
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import { CancellationError, canceled } from '../../../base/common/errors.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { createAppServerResourceApi, readAppServerResource } from './appServerApi.js';
@@ -237,7 +237,7 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 				if (request.operation === 'probe') { return { type: 'availability', available: false }; }
 				throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.runtime.unavailable' }, 'Session runtime Providers are unavailable on this connection.'));
 			}
-			const operationId = createUuid();
+			const operationId = generateUuid();
 			const generation = connection.generation;
 			let retired = false;
 			using state = connection.onStateChange(value => {
@@ -424,7 +424,7 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 async function readToolResource(connection: AppServerProtocolClient, source: Parameters<IAgentThreadService['readToolResource']>[0], selection: { readonly type: 'linked'; } | { readonly type: 'app'; readonly uri: string; }, signal?: AbortSignal): ReturnType<IAgentThreadService['readToolResource']> {
 	if (signal?.aborted) throw canceled();
 	const generation = connection.generation;
-	const operationId = createUuid();
+	const operationId = generateUuid();
 	const request = selection.type === 'linked'
 		? appServerRequest(connection, 'tool/resource/open', { ...source, operationId })
 		: appServerRequest(connection, 'tool/app/resource/open', { ...source, uri: selection.uri, operationId });
@@ -556,7 +556,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 		invokeAppTool: async (source, name, argumentsJson, signal) => {
 			if (signal?.aborted) throw canceled();
 			const generation = connection.generation;
-			const operationId = createUuid();
+			const operationId = generateUuid();
 			const request = connection.request(APP_SERVER_METHODS['tool/app/call'], { ...source, remoteName: name, argumentsJson, operationId }, { timeoutMs: 240_000 });
 			let cancellation: Promise<unknown> | undefined;
 			const cancel = (): void => { if (connection.generation === generation) { cancellation ??= appServerRequest(connection, 'tool/app/cancel', { sessionId: source.sessionId, threadId: source.threadId, operationId }); void cancellation.catch(() => undefined); } };
@@ -1287,7 +1287,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 	public readonly onDidChange = this.changed.event;
 	private readonly tasks = this._register(new Emitter<AgentVoiceTaskRequest>());
 	public readonly onDidRequestTask = this.tasks.event;
-	private readonly device = createUuid();
+	private readonly device = generateUuid();
 	private resource: string | undefined;
 	private source: AgentVoiceSource | undefined;
 	private current: AgentVoiceSessionState | undefined;
@@ -1335,7 +1335,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 		if (signal?.aborted) throw canceled();
 		if (this.starting || this.current && !['ended', 'failed'].includes(this.current.state)) throw new Error(localize('chat.voice.alreadyActive', 'Stop the current voice chat first.'));
 		const generation = this.client.generation;
-		const resourceId = createUuid(); const operationId = createUuid();
+		const resourceId = generateUuid(); const operationId = generateUuid();
 		this.resource = resourceId; this.source = { ...source }; this.current = undefined;
 		let cancellation: Promise<void> | undefined;
 		const cancel = (): Promise<void> => {
@@ -1382,7 +1382,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 		}
 		const current = this.current;
 		if (!current || current.state === 'ended' || current.state === 'failed' || this.client.state !== 'ready') return;
-		const status = await this.client.request(APP_SERVER_METHODS['voice/stop'], { resourceId: current.resourceId, mediaEpoch: current.mediaEpoch, operationId: createUuid() });
+		const status = await this.client.request(APP_SERVER_METHODS['voice/stop'], { resourceId: current.resourceId, mediaEpoch: current.mediaEpoch, operationId: generateUuid() });
 		if (generation === this.client.generation) this.accept(status);
 	}
 
@@ -1391,7 +1391,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 		const current = this.current;
 		if (!current || current.state !== 'connected') return;
 		const generation = this.client.generation;
-		const status = await this.client.request(APP_SERVER_METHODS['voice/interrupt'], { resourceId: current.resourceId, mediaEpoch: current.mediaEpoch, operationId: createUuid() });
+		const status = await this.client.request(APP_SERVER_METHODS['voice/interrupt'], { resourceId: current.resourceId, mediaEpoch: current.mediaEpoch, operationId: generateUuid() });
 		if (generation === this.client.generation) this.accept(status);
 	}
 
@@ -1493,7 +1493,7 @@ export function createAppServerAgentHostInputCompletionService(connection: AppSe
 			let retired = false;
 			using state = connection.onStateChange(value => { if (value !== 'ready') retired = true; });
 			const current = () => !retired && connection.state === 'ready' && connection.generation === generation;
-			const operationId = createUuid();
+			const operationId = generateUuid();
 			const result = appServerRequest(connection, 'chat/input/completions', {
 				operationId, text: request.text, offset: request.offset, directories: request.directories.map(directory => directory.target),
 				...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),

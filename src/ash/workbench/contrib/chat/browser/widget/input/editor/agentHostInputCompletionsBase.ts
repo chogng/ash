@@ -2,7 +2,7 @@ import { throwIfCancelled, CancellationTokenSource, CancellationToken } from '..
 import { raceCancellationError } from '../../../../../../../base/common/async.js';
 import { isCancellationError } from '../../../../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { createCompletionRequest, type CompletionProviderRegistrationOptions, LanguageCompletionProviderRegistration, LanguageCompletionProviderRequest, CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
@@ -12,7 +12,7 @@ import { isAtTriggerCharacterToken } from './chatInputCompletionUtils.js';
 /** Registers host-backed candidates for one input model and its current draft lifetime. */
 export abstract class AgentHostInputCompletionsBase extends Disposable {
 	private readonly lifetime = new AbortController();
-	private readonly providerId = `ash.chat.agentHost.${createUuid()}`;
+	private readonly providerId = `ash.chat.agentHost.${generateUuid()}`;
 	private readonly registration: LanguageCompletionProviderRegistration;
 
 	constructor(

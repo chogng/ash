@@ -3,7 +3,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -73,7 +73,7 @@ export class AgentSessionsWelcomePage extends EditorPane {
 
 	public override create(parent: HTMLElement): void {
 		this.root = h(parent.ownerDocument, 'section', {
-			className: 'ash-agent-sessions-welcome', attributes: { id: `ash-agent-sessions-welcome-${createUuid()}` },
+			className: 'ash-agent-sessions-welcome', attributes: { id: `ash-agent-sessions-welcome-${generateUuid()}` },
 		});
 		this.root.tabIndex = -1;
 		this.root.setAttribute('aria-label', localize('agentSessionsWelcome.title', 'Agent Sessions Welcome'));

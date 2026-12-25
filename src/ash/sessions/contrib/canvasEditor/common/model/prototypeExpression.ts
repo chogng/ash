@@ -1,5 +1,5 @@
 import { isRecord } from '../../../../../base/common/types.js';
-import { isUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { CanvasVariable, CanvasVariableType } from './canvasResources.js';
 
@@ -20,7 +20,7 @@ export function readPrototypeExpression(value: unknown): PrototypeExpression {
 		if (!isRecord(raw) || ++count > 256 || depth > 32) { return invalidPrototypeExpression(); }
 		const only = (keys: readonly string[]): boolean => Object.keys(raw).every(key => keys.includes(key));
 		if (raw.kind === 'literal' && only(['kind', 'value']) && (typeof raw.value === 'boolean' || typeof raw.value === 'number' && Number.isFinite(raw.value) || typeof raw.value === 'string' && raw.value.length <= 4096)) { return { kind: 'literal', value: raw.value as PrototypeValue }; }
-		if (raw.kind === 'variable' && only(['kind', 'id']) && isUuid(raw.id)) { return { kind: 'variable', id: raw.id }; }
+		if (raw.kind === 'variable' && only(['kind', 'id']) && typeof raw.id === 'string' && isUUID(raw.id)) { return { kind: 'variable', id: raw.id }; }
 		if (raw.kind === 'unary' && only(['kind', 'operator', 'operand']) && (raw.operator === '-' || raw.operator === 'not')) { return { kind: 'unary', operator: raw.operator, operand: visit(raw.operand, depth + 1) }; }
 		if (raw.kind === 'binary' && only(['kind', 'operator', 'left', 'right']) && typeof raw.operator === 'string' && Object.hasOwn(prototypeOperatorPrecedence, raw.operator)) { return { kind: 'binary', operator: raw.operator as PrototypeOperator, left: visit(raw.left, depth + 1), right: visit(raw.right, depth + 1) }; }
 		return invalidPrototypeExpression();

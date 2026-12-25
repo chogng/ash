@@ -3,7 +3,7 @@ import './media/chatContextUsageDetails.css';
 import { h } from '../../../../../../base/browser/dom.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import { getContextInputBudget, type ChatContextUsage } from '../../../../../services/chat/common/chatService.js';
 
@@ -17,7 +17,7 @@ export class ChatContextUsageDetails extends Disposable {
 		const root = h(document, 'div');
 		this.domNode = root;
 		root.className = 'ash-chat-context-details';
-		root.id = createUuid();
+		root.id = generateUuid();
 		root.tabIndex = 0;
 		root.setAttribute('role', 'dialog');
 		root.setAttribute('aria-modal', 'false');

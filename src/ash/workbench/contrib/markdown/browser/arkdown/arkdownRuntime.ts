@@ -1,6 +1,6 @@
 import type { BufferAction, CollabBuffer } from '../../../../services/collab/common/bufferCollabService.js';
 import { toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
-import { isUuid, parseUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 
 /** Browser boundary for the Rust core. Workbench text models remain the only
  * writable source and history owner; Arkdown caches are disposable read-only projections. */
@@ -151,7 +151,11 @@ function decodeNodes(value: unknown, length: number, depth = 0): readonly Arkdow
 		const source = object(node.source);
 		if (node.kind === 'text_color' && !arkdownTextColors.some(color => color === node.color)) throw new TypeError('Invalid Arkdown text color');
 		if (node.kind === 'table_cell' && typeof node.missing !== 'boolean') throw new TypeError('Invalid Arkdown table cell');
-		if (node.kind === 'comment' && !isUuid(node.thread_id)) throw new TypeError('Invalid Arkdown comment anchor');
+		let threadId: string | undefined;
+		if (node.kind === 'comment') {
+			if (typeof node.thread_id !== 'string' || !isUUID(node.thread_id)) throw new TypeError('Invalid Arkdown comment anchor');
+			threadId = node.thread_id.toLowerCase();
+		}
 		const children = decodeNodes(node.children ?? [], length, depth + 1);
 		const table = node.kind === 'table' ? decodeTable(node, children.length) : undefined;
 		const result: ArkdownNode = {
@@ -161,7 +165,7 @@ function decodeNodes(value: unknown, length: number, depth = 0): readonly Arkdow
 			...(Number.isInteger(node.start) ? { start: node.start as number } : {}),
 			...(typeof node.checked === 'boolean' ? { checked: node.checked } : {}),
 			...(node.kind === 'text_color' ? { color: node.color as ArkdownTextColor } : {}),
-			...(node.kind === 'comment' ? { threadId: parseUuid(node.thread_id) } : {}),
+			...(threadId !== undefined ? { threadId } : {}),
 			...(node.kind === 'table_cell' && node.missing === true ? { tableCellMissing: true } : {}),
 			...table,
 			...(typeof node.destination === 'string' ? { destination: node.destination } : {}),

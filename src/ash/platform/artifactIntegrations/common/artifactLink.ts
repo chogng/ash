@@ -1,5 +1,5 @@
 import { URI } from '../../../base/common/uri.js';
-import { isUuid } from '../../../base/common/uuid.js';
+import { isUUID } from '../../../base/common/uuid.js';
 import { getWorkspaceRemoteAuthority, parseWorkspaceIdentifier, type IAnyWorkspaceIdentifier, type IWorkspace } from '../../workspace/common/workspace.js';
 
 export type ArtifactIdentity = { readonly type: 'canvas' | 'sheet' | 'data' | 'docs'; readonly id: string; };
@@ -11,8 +11,8 @@ export interface ArtifactLink {
 
 export function parseArtifactKey(key: string): ArtifactIdentity | undefined {
 	const [type, id, extra] = key.split(':');
-	if (extra === undefined && type === 'docs' && (isUuid(id) || /^[a-f0-9]{64}$/u.test(id))) return { type, id };
-	return extra === undefined && (type === 'canvas' || type === 'sheet' || type === 'data') && isUuid(id) ? { type, id } : undefined;
+	if (extra === undefined && type === 'docs' && (isUUID(id) || /^[a-f0-9]{64}$/u.test(id))) return { type, id };
+	return extra === undefined && (type === 'canvas' || type === 'sheet' || type === 'data') && isUUID(id) ? { type, id } : undefined;
 }
 
 export function buildArtifactLink(identity: ArtifactIdentity, workspace: IWorkspace): URI {

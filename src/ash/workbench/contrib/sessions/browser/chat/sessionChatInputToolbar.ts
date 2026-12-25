@@ -1,6 +1,6 @@
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ChatPillsWidget, chatPillButtonClassName, chatPillsRowClassName, createChatPillButton, type IChatPill } from '../../../../browser/chatPills.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -104,7 +104,7 @@ export class SessionChatInputToolbar extends Disposable {
 		}));
 		this._register(autorun(reader => this.renderIssues(reader)));
 		this._register(AccessibleViewRegistry.register({
-			name: `sessionIssues-${createUuid()}`, type: AccessibleViewType.View, priority: 95,
+			name: `sessionIssues-${generateUuid()}`, type: AccessibleViewType.View, priority: 95,
 			getProvider: () => {
 				const focused = this.element.ownerDocument.activeElement as HTMLElement | null;
 				if (!focused || !this.issuesDomNode.contains(focused)) { return undefined; }

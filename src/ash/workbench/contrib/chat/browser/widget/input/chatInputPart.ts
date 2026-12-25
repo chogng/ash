@@ -77,7 +77,7 @@ import { localize, localize2 } from '../../../../../../nls.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../../platform/actions/browser/toolbar.js';
 import { MenuEntryActionViewItem } from '../../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import type { IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
@@ -334,7 +334,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	public readonly attachmentHintContainerElement: HTMLElement;
 	public get inputUri(): URI { return this.input.getModel?.().uri ?? this.notificationUri; }
 	readonly noticeHost = this._register(new ChatInputNoticeHost(() => { if (!this.isDisposed && this.visible) this.focus(); }));
-	private readonly notificationUri = URI.from({ scheme: 'ash-chat-input', path: `/${createUuid()}` });
+	private readonly notificationUri = URI.from({ scheme: 'ash-chat-input', path: `/${generateUuid()}` });
 	private readonly notificationVisible = observableValue(this, true);
 	private readonly noticeRegistration = this._register(new MutableDisposable());
 	private readonly voiceOnboardingContainer: HTMLElement;
@@ -687,7 +687,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
-				type, priority: 95, name: `chatAttachments-${type}-${createUuid()}`,
+				type, priority: 95, name: `chatAttachments-${type}-${generateUuid()}`,
 				getProvider: () => {
 					const focused = this.element.ownerDocument.activeElement as HTMLElement | null;
 					const plan = this.state.interaction?.request;
@@ -2623,7 +2623,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				if (plan && draft.plan?.markdown !== plan.markdown) {
 					draft.plan = {
 						markdown: plan.markdown,
-						resource: URI.from({ scheme: 'ash-plan-review', path: `/${createUuid()}/plan` }),
+						resource: URI.from({ scheme: 'ash-plan-review', path: `/${generateUuid()}/plan` }),
 						comments: new Map(),
 					};
 				}
@@ -2724,7 +2724,7 @@ class StagedFileList extends Disposable {
 
 	/** The preparing operation owns this row until it accepts or discards the file. */
 	showPreparingImage(name: string, image: Blob): IDisposable {
-		const file: StagedFile = { id: createUuid(), name, status: 'preparing' };
+		const file: StagedFile = { id: generateUuid(), name, status: 'preparing' };
 		const row = new StagedFileRow(this.list.ownerDocument, file, this.instantiation, { readImage: async () => image });
 		row.update(file, true);
 		this.list.append(row.domNode);
@@ -2898,7 +2898,7 @@ export class ChatQueueEditor extends Disposable {
 		hint.textContent = replyOnly
 			? localize({ bundle: 'ash.workbench', key: 'chat.queue.replyEditHint' }, 'The message is paused while editing. Press Ctrl or Command+Enter to save, or Escape to cancel. Attached inputs and the unsent draft are kept. Previously paused or failed messages stay paused when cancelled.')
 			: localize('chat.queue.editHint', 'The message is paused while editing. Enter keeps its queue or steering action; Alt+Enter uses the other action. Ctrl or Command+Enter saves. Escape cancels. Attached inputs and the unsent draft are kept. Previously paused or failed messages stay paused when cancelled.');
-		hint.id = createUuid();
+		hint.id = generateUuid();
 		input.inputElement.setAttribute('aria-describedby', hint.id);
 		const feedback = h(content.ownerDocument, 'p');
 		feedback.setAttribute('role', 'alert');

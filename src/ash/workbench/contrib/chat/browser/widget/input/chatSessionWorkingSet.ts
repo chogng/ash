@@ -2,7 +2,7 @@ import { addDisposableListener, h } from '../../../../../../base/browser/dom.js'
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
@@ -30,7 +30,7 @@ export class ChatSessionWorkingSet extends Disposable {
 	) {
 		super();
 		const document = actions.ownerDocument;
-		const id = `chat-changed-files-${createUuid()}`;
+		const id = `chat-changed-files-${generateUuid()}`;
 		const label = localize('chat.changes.reviewFiles', 'Review changed files');
 		this.domNode = h(document, 'div', {
 			className: `ash-chat-session-working-set ${chatInputStackSlotClass}`,

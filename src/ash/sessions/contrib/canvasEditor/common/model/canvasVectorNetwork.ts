@@ -1,5 +1,5 @@
 import { isRecord } from '../../../../../base/common/types.js';
-import { generateUuid, isUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { canvasEndpointStyles, type CanvasEndpoint, type CanvasPathNode } from './canvasDocument.js';
@@ -32,7 +32,7 @@ export function parseCanvasVectorNetwork(value: unknown): CanvasVectorNetwork {
 		return { ...point({ x: vertex.x, y: vertex.y }), ...(vertex.mirroring ? { mirroring: vertex.mirroring as CanvasPathNode['mirroring'] } : {}), ...(vertex.cornerRadius !== undefined ? { cornerRadius: vertex.cornerRadius as number } : {}), ...(vertex.endpoint !== undefined ? { endpoint: vertex.endpoint as CanvasEndpoint } : {}) };
 	}), ids = new Set<string>();
 	const edges = value.edges.map(edge => {
-		if (!isRecord(edge) || Object.keys(edge).some(key => !['id', 'start', 'end', 'outgoing', 'incoming'].includes(key)) || !isUuid(edge.id) || ids.has(edge.id) || !Number.isInteger(edge.start) || !Number.isInteger(edge.end) || Number(edge.start) < 0 || Number(edge.end) < 0 || Number(edge.start) >= vertices.length || Number(edge.end) >= vertices.length || edge.start === edge.end) { return fail(); }
+		if (!isRecord(edge) || Object.keys(edge).some(key => !['id', 'start', 'end', 'outgoing', 'incoming'].includes(key)) || typeof edge.id !== 'string' || !isUUID(edge.id) || ids.has(edge.id) || !Number.isInteger(edge.start) || !Number.isInteger(edge.end) || Number(edge.start) < 0 || Number(edge.end) < 0 || Number(edge.start) >= vertices.length || Number(edge.end) >= vertices.length || edge.start === edge.end) { return fail(); }
 		ids.add(edge.id);
 		return { id: edge.id, start: Number(edge.start), end: Number(edge.end), outgoing: point(edge.outgoing), incoming: point(edge.incoming) };
 	});

@@ -3,7 +3,7 @@ import { parseCanvasPaints, canvasPaints, withCanvasPaintColor, type CanvasPaint
 import { canvasTextStyleKeys, parseCanvasTextStyle, updateCanvasText, type CanvasTextStyle } from './canvasText.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { isUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 import type { CanvasDocument, CanvasShape } from './canvasDocument.js';
 
 export type CanvasVariableType = 'color' | 'number' | 'string' | 'boolean';
@@ -201,9 +201,9 @@ export function parseCanvasResourceProperties(value: Record<string, unknown>): P
 	for (const key of ['fontWeight', 'lineHeight', 'letterSpacing']) { if (value[key] !== undefined && (value.kind !== 'text' || !number(value[key]) || (key === 'fontWeight' && value[key] <= 0) || (key === 'lineHeight' && (value[key] as number) < 0) || (key === 'fontWeight' && value[key] > 1000))) { fail(); } }
 	if (value.effects !== undefined) { parseCanvasEffects(value.effects); }
 	if (value.layoutGuide !== undefined && (value.kind !== 'frame' || !isRecord(value.layoutGuide) || !keys(value.layoutGuide, ['size', 'color']) || !number(value.layoutGuide.size) || value.layoutGuide.size <= 0 || !color(value.layoutGuide.color))) { fail(); }
-	if (value.bindings !== undefined && (!isRecord(value.bindings) || Object.entries(value.bindings).some(([property, id]) => !Object.hasOwn(canvasPropertyTypes, property) || !isUuid(id) || !supportsCanvasProperty(value as unknown as CanvasShape, property as CanvasBindableProperty)))) { fail(); }
-	if (value.styleBindings !== undefined && (!isRecord(value.styleBindings) || Object.entries(value.styleBindings).some(([kind, id]) => !Object.hasOwn(canvasStyleFields, kind) || !isUuid(id) || (kind === 'text' && value.kind !== 'text') || (kind === 'grid' && value.kind !== 'frame')))) { fail(); }
-	if (value.variableModes !== undefined && (!isRecord(value.variableModes) || Object.entries(value.variableModes).some(([id, mode]) => !isUuid(id) || !isUuid(mode)))) { fail(); }
+	if (value.bindings !== undefined && (!isRecord(value.bindings) || Object.entries(value.bindings).some(([property, id]) => !Object.hasOwn(canvasPropertyTypes, property) || typeof id !== 'string' || !isUUID(id) || !supportsCanvasProperty(value as unknown as CanvasShape, property as CanvasBindableProperty)))) { fail(); }
+	if (value.styleBindings !== undefined && (!isRecord(value.styleBindings) || Object.entries(value.styleBindings).some(([kind, id]) => !Object.hasOwn(canvasStyleFields, kind) || typeof id !== 'string' || !isUUID(id) || (kind === 'text' && value.kind !== 'text') || (kind === 'grid' && value.kind !== 'frame')))) { fail(); }
+	if (value.variableModes !== undefined && (!isRecord(value.variableModes) || Object.entries(value.variableModes).some(([id, mode]) => !isUUID(id) || typeof mode !== 'string' || !isUUID(mode)))) { fail(); }
 	return Object.fromEntries(Object.entries(value).filter(([key]) => resourceShapeKeys.includes(key))) as Partial<CanvasShape>;
 }
 export const resourceShapeKeys = ['opacity', 'visible', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'effects', 'layoutGuide', 'bindings', 'styleBindings', 'variableModes'];
@@ -211,18 +211,18 @@ export const resourceShapeKeys = ['opacity', 'visible', 'fontFamily', 'fontWeigh
 export function parseCanvasResources(value: unknown, readLibraryDocument: (value: unknown) => CanvasDocument): CanvasResources {
 	if (!isRecord(value) || !keys(value, ['collections', 'variables', 'styles', 'libraries', 'modes']) || !Array.isArray(value.collections) || !Array.isArray(value.variables) || !Array.isArray(value.styles) || !Array.isArray(value.libraries)) { fail(); }
 	const collections = value.collections.map((entry: unknown): CanvasVariableCollection => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'modes', 'defaultMode']) || !isUuid(entry.id) || !name(entry.name) || !Array.isArray(entry.modes) || !entry.modes.length || !isUuid(entry.defaultMode)) { fail(); }
-		const modes = entry.modes.map((mode: unknown) => { if (!isRecord(mode) || !keys(mode, ['id', 'name']) || !isUuid(mode.id) || !name(mode.name)) { fail(); } return { id: mode.id, name: mode.name }; });
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'modes', 'defaultMode']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || !Array.isArray(entry.modes) || !entry.modes.length || typeof entry.defaultMode !== 'string' || !isUUID(entry.defaultMode)) { fail(); }
+		const modes = entry.modes.map((mode: unknown) => { if (!isRecord(mode) || !keys(mode, ['id', 'name']) || typeof mode.id !== 'string' || !isUUID(mode.id) || !name(mode.name)) { fail(); } return { id: mode.id, name: mode.name }; });
 		if (new Set(modes.map(mode => mode.id)).size !== modes.length || new Set(modes.map(mode => mode.name)).size !== modes.length || !modes.some(mode => mode.id === entry.defaultMode)) { fail(); }
 		return { id: entry.id, name: entry.name, modes, defaultMode: entry.defaultMode };
 	});
 	const variables = value.variables.map((entry: unknown): CanvasVariable => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'collectionId', 'type', 'values']) || !isUuid(entry.id) || !name(entry.name) || !isUuid(entry.collectionId) || !['color', 'number', 'string', 'boolean'].includes(entry.type as string) || !isRecord(entry.values)) { fail(); }
-		for (const [id, val] of Object.entries(entry.values)) { if (!isUuid(id) || !(isRecord(val) ? keys(val, ['alias']) && isUuid(val.alias) : entry.type === 'color' ? color(val) : entry.type === 'number' ? number(val) : entry.type === 'string' ? typeof val === 'string' : typeof val === 'boolean')) { fail(); } }
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'collectionId', 'type', 'values']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || typeof entry.collectionId !== 'string' || !isUUID(entry.collectionId) || !['color', 'number', 'string', 'boolean'].includes(entry.type as string) || !isRecord(entry.values)) { fail(); }
+		for (const [id, val] of Object.entries(entry.values)) { if (!isUUID(id) || !(isRecord(val) ? keys(val, ['alias']) && typeof val.alias === 'string' && isUUID(val.alias) : entry.type === 'color' ? color(val) : entry.type === 'number' ? number(val) : entry.type === 'string' ? typeof val === 'string' : typeof val === 'boolean')) { fail(); } }
 		return entry as unknown as CanvasVariable;
 	});
 	const styles = value.styles.map((entry: unknown): CanvasStyle => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'kind', 'values', 'bindings']) || !isUuid(entry.id) || !name(entry.name) || !Object.hasOwn(canvasStyleFields, entry.kind as string) || !isRecord(entry.values) || !keys(entry.values, canvasStyleFields[entry.kind as CanvasStyleKind])) { fail(); }
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'kind', 'values', 'bindings']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || !Object.hasOwn(canvasStyleFields, entry.kind as string) || !isRecord(entry.values) || !keys(entry.values, canvasStyleFields[entry.kind as CanvasStyleKind])) { fail(); }
 		const values = entry.values;
 		if (entry.kind === 'text') { parseCanvasTextStyle(values); }
 		parseCanvasResourceProperties({ ...values, kind: entry.kind === 'text' ? 'text' : 'frame', bindings: entry.bindings });
@@ -233,12 +233,12 @@ export function parseCanvasResources(value: unknown, readLibraryDocument: (value
 		return entry as unknown as CanvasStyle;
 	});
 	const libraries = value.libraries.map((entry: unknown): CanvasLibrary => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'uri', 'version', 'enabled', 'document']) || !isUuid(entry.id) || !name(entry.name) || typeof entry.uri !== 'string' || !entry.uri || typeof entry.version !== 'string' || !/^[a-f0-9]{64}$/u.test(entry.version) || typeof entry.enabled !== 'boolean') { fail(); }
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'uri', 'version', 'enabled', 'document']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || typeof entry.uri !== 'string' || !entry.uri || typeof entry.version !== 'string' || !/^[a-f0-9]{64}$/u.test(entry.version) || typeof entry.enabled !== 'boolean') { fail(); }
 		const document = readLibraryDocument(entry.document);
 		if (document.documentId !== entry.id || document.resources?.libraries.length) { fail(); }
 		return { id: entry.id, name: entry.name, uri: entry.uri, version: entry.version, enabled: entry.enabled, document };
 	});
-	if (value.modes !== undefined && (!isRecord(value.modes) || Object.entries(value.modes).some(([id, mode]) => !isUuid(id) || !isUuid(mode)))) { fail(); }
+	if (value.modes !== undefined && (!isRecord(value.modes) || Object.entries(value.modes).some(([id, mode]) => !isUUID(id) || typeof mode !== 'string' || !isUUID(mode)))) { fail(); }
 	const resources: CanvasResources = { collections, variables, styles, libraries, ...(value.modes ? { modes: value.modes as Record<string, string> } : {}) };
 	validateCanvasResources(resources);
 	return resources;

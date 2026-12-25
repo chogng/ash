@@ -1,7 +1,7 @@
 import './media/workspaceTrustDialog.css';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -67,7 +67,7 @@ class WorkspaceStatusContribution extends Disposable {
 		@ISessionFolderTrustRetryService folderTrustRetry: ISessionFolderTrustRetryService,
 	) {
 		super();
-		const scope = createUuid();
+		const scope = generateUuid();
 		const retryScope = folderTrustRetryScope.bindTo(contextKeys);
 		this._register(toDisposable(() => retryScope.reset()));
 		this._register(autorun(reader => {

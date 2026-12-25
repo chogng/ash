@@ -45,7 +45,7 @@ import { ChatToolGroupPart } from './chatContentParts/chatToolGroupPart.js';
 import { ChatToolInvocationPart } from './chatContentParts/toolInvocationParts/chatToolInvocationPart.js';
 import type { IChatContentPart } from './chatContentParts/chatContentParts.js';
 import type { IChatMcpAppDelegate } from './chatContentParts/toolInvocationParts/chatMcpAppModel.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { ChatAccessibilityProvider } from '../accessibility/chatAccessibilityProvider.js';
 import { ChatHookContentPart } from './chatContentParts/chatHookContentPart.js';
@@ -764,7 +764,7 @@ export class ChatListItemRenderer extends Disposable {
 			input.value = item.text;
 			input.setAttribute('aria-label', localize('chat.edit.input', 'Edit request'));
 			const explanation = h(document, 'span');
-			explanation.id = createUuid();
+			explanation.id = generateUuid();
 			explanation.hidden = true;
 			explanation.textContent = localize('chat.edit.description', 'Sending creates a new chat from before this request. Its context and attachments are kept; the original chat and draft stay available.');
 			input.setAttribute('aria-describedby', explanation.id);
@@ -826,7 +826,7 @@ export class ChatListItemRenderer extends Disposable {
 					feedback.textContent = localize('chat.edit.blocked', 'The chat is currently unavailable for editing.');
 					return;
 				}
-				if (attempt?.text !== text) attempt = { text, commandId: createUuid() };
+				if (attempt?.text !== text) attempt = { text, commandId: generateUuid() };
 				pending = true;
 				input.readOnly = true;
 				input.setAttribute('aria-busy', 'true');

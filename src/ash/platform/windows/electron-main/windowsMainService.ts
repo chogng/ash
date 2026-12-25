@@ -15,7 +15,7 @@ import { WINDOW_CLOSE_RESPONSE_CHANNEL, WINDOW_FULLSCREEN_CHANGED_CHANNEL, WINDO
 import { focusWindow, type IFocusableWindow, type WorkspaceContextMainService } from '../../window/electron-main/window.js';
 import type { WindowsStateHandler } from './windowsStateHandler.js';
 import { CodeWindow, type ICodeWindowHandle, type IWindowCreationOptions, type IWindowConstructorOptions, type IWindowWebPreferences } from './windowImpl.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import type { AgentsWindowHandoff, IAgentsWindowHandoffResult } from '../../window/common/window.js';
 import { WINDOW_CLIENT_SIZE_CHANGED_CHANNEL, type IWindowClientSize } from '../../window/common/window.js';
 import type { IOpenConfiguration, IWindowsMainService } from './windows.js';
@@ -105,7 +105,7 @@ class ManagedWindowHandoffs<TWindow extends IWorkbenchWindow<TWindow>> extends D
 
 	public enqueue(options: AgentsWindowHandoff): Promise<void> {
 		this.assertNotDisposed();
-		const id = createUuid();
+		const id = generateUuid();
 		return new Promise<void>((resolve, reject) => {
 			this.pending.set(id, { options, resolve, reject });
 			this.queue.push(id);

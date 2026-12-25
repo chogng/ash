@@ -3,7 +3,7 @@ import { registerSettingsSection, type SettingsHost, type SettingsSectionContrib
 import { ILanguageModelsService } from '../../common/languageModels.js';
 import { MANAGE_CHAT_COMMAND_ID, MODELS_SETTINGS_SECTION } from '../../common/constants.js';
 import { addDisposableListener, getWindow } from '../../../../../base/browser/dom.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, type CustomModelProvider, type ModelProviderApiFormat, type ModelProviderConnectionTestResult } from '../../../../../platform/models/common/agentModels.js';
@@ -274,7 +274,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 	}
 
 	private addProvider(): void {
-		const id = `custom-${createUuid()}`;
+		const id = `custom-${generateUuid()}`;
 		const card = this.instantiation.createInstance(ProviderSettingsModel, { id, name: '', baseUrl: '', apiFormat: 'responses', order: Date.now(), models: [] }, false, true);
 		this.trackProvider(id, card);
 		card.setCredentialStorageAvailable(this.storageAvailable);
@@ -648,7 +648,7 @@ export class ModelProviderForm extends Disposable implements ManagementFormModel
 	}
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
-	private readonly providerId = `custom-${createUuid()}`;
+	private readonly providerId = `custom-${generateUuid()}`;
 	private readonly order = Date.now();
 	private name = '';
 	private baseUrl = '';

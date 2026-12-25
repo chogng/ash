@@ -1,5 +1,5 @@
 import { isRecord } from '../../../../../base/common/types.js';
-import { isUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 import { readPrototypeExpression, prototypeExpressionType, type PrototypeExpression } from './prototypeExpression.js';
 import { getCanvasResourceCatalog, type CanvasResources } from './canvasResources.js';
 import { localize } from '../../../../../nls.js';
@@ -91,15 +91,15 @@ export function parsePrototypeProperties(value: Record<string, unknown>): Pick<C
 		return value.map(raw => {
 			if (++actionCount > 1000 || !isRecord(raw) || !only(raw, ['action', 'destination', 'url', 'transition', 'overlay', 'variableId', 'value', 'collectionId', 'modeId', 'branches', 'resetScroll']) || !['navigate', 'back', 'overlay', 'swap', 'close', 'url', 'changeTo', 'setVariable', 'setMode', 'conditional', 'scrollTo'].includes(String(raw.action))) { return invalid(); }
 			const { transition, overlay } = raw;
-			if (raw.destination !== undefined && !isUuid(raw.destination) || ['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'].includes(String(raw.action)) && !isUuid(raw.destination)) { invalid(); }
+			if (raw.destination !== undefined && (typeof raw.destination !== 'string' || !isUUID(raw.destination)) || ['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'].includes(String(raw.action)) && (typeof raw.destination !== 'string' || !isUUID(raw.destination))) { invalid(); }
 			if (raw.url !== undefined && (typeof raw.url !== 'string' || raw.url.length > 2048 || raw.url !== '' && !isPrototypeUrl(raw.url)) || raw.action === 'url' && raw.url === undefined) { invalid(); }
 			if (!isRecord(transition) || !only(transition, ['type', 'duration', 'easing', 'direction', 'spring']) || !['instant', 'dissolve', 'smart', 'moveIn', 'moveOut', 'push', 'slideIn', 'slideOut', 'scroll'].includes(String(transition.type)) || !finite(transition.duration, 1, transition.easing === 'spring' ? 60000 : 10000) || !['linear', 'easeIn', 'easeOut', 'easeInOut', 'spring'].includes(String(transition.easing)) || !['left', 'right', 'top', 'bottom'].includes(String(transition.direction))) { return invalid(); }
 			if (raw.resetScroll !== undefined && (typeof raw.resetScroll !== 'boolean' || !['navigate', 'overlay', 'swap'].includes(String(raw.action))) || (raw.action === 'scrollTo' ? !['instant', 'scroll'].includes(String(transition.type)) : transition.type === 'scroll')) { invalid(); }
 			const spring = transition.spring;
 			if (spring !== undefined && (!isRecord(spring) || !only(spring, ['mass', 'stiffness', 'damping', 'initialVelocity']) || !finite(spring.mass, 0.1, 100) || !finite(spring.stiffness, 1, 10000) || !finite(spring.damping, 0.1, 1000) || !finite(spring.initialVelocity, -100, 100)) || transition.easing === 'spring' && spring === undefined) { invalid(); }
 			if (overlay !== undefined && (!isRecord(overlay) || !only(overlay, ['position', 'closeOutside', 'background']) || !['center', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'].includes(String(overlay.position)) || typeof overlay.closeOutside !== 'boolean' || typeof overlay.background !== 'boolean')) { invalid(); }
-			if (raw.variableId !== undefined && !isUuid(raw.variableId) || raw.collectionId !== undefined && !isUuid(raw.collectionId) || raw.modeId !== undefined && !isUuid(raw.modeId)) { invalid(); }
-			if (raw.action === 'setVariable' && (!isUuid(raw.variableId) || raw.value === undefined) || raw.action === 'setMode' && (!isUuid(raw.collectionId) || !isUuid(raw.modeId))) { invalid(); }
+			if (raw.variableId !== undefined && (typeof raw.variableId !== 'string' || !isUUID(raw.variableId)) || raw.collectionId !== undefined && (typeof raw.collectionId !== 'string' || !isUUID(raw.collectionId)) || raw.modeId !== undefined && (typeof raw.modeId !== 'string' || !isUUID(raw.modeId))) { invalid(); }
+			if (raw.action === 'setVariable' && (typeof raw.variableId !== 'string' || !isUUID(raw.variableId) || raw.value === undefined) || raw.action === 'setMode' && (typeof raw.collectionId !== 'string' || !isUUID(raw.collectionId) || typeof raw.modeId !== 'string' || !isUUID(raw.modeId))) { invalid(); }
 			const expression = raw.value === undefined ? undefined : readPrototypeExpression(raw.value);
 			let branches: PrototypeStep['branches'];
 			if (raw.branches !== undefined) {
@@ -118,7 +118,7 @@ export function parsePrototypeProperties(value: Record<string, unknown>): Pick<C
 		const ids = new Set<string>();
 		interactions = value.interactions.map(raw => {
 			if (!isRecord(raw) || !only(raw, ['id', 'trigger', 'actions', 'action', 'destination', 'delay', 'key', 'url', 'transition', 'overlay'])) { return invalid(); }
-			if (!isUuid(raw.id) || ids.has(raw.id) || !['click', 'hover', 'press', 'drag', 'enter', 'leave', 'down', 'up', 'key', 'delay'].includes(String(raw.trigger))) { return invalid(); }
+			if (typeof raw.id !== 'string' || !isUUID(raw.id) || ids.has(raw.id) || !['click', 'hover', 'press', 'drag', 'enter', 'leave', 'down', 'up', 'key', 'delay'].includes(String(raw.trigger))) { return invalid(); }
 			ids.add(raw.id);
 			if (raw.delay !== undefined && !finite(raw.delay, 1, 60000) || raw.trigger === 'delay' && raw.delay === undefined) { invalid(); }
 			if (raw.key !== undefined && (typeof raw.key !== 'string' || !raw.key || raw.key.length > 64) || raw.trigger === 'key' && raw.key === undefined) { invalid(); }

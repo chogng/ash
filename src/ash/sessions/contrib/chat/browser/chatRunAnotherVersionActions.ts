@@ -1,4 +1,4 @@
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -45,7 +45,7 @@ registerAction2(class RunAnotherChatVersionAction extends Action2 {
 			if (!completedTurnChangeSets(changes, target).length) {
 				throw new Error(localize('sessions.requestVersions.unavailable', 'The completed Git checkpoint for this request is unavailable.'));
 			}
-			const result = await chat.rewriteRequest({ sessionId, threadId, turnId, itemId, commandId: createUuid() });
+			const result = await chat.rewriteRequest({ sessionId, threadId, turnId, itemId, commandId: generateUuid() });
 			if (isCurrent()) await navigation.openConversation(result.sessionId, result.threadId);
 		} finally {
 			this.pending.delete(key);

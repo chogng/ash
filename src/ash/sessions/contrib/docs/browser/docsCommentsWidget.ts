@@ -8,7 +8,7 @@ import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { generateUuid, isUuid, parseUuid } from '../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -55,8 +55,12 @@ export class DocsCommentsWidget extends Disposable {
 	) {
 		super();
 		const saved = storage.get('sessions.docs.commentAuthor', StorageScope.PROFILE);
-		this.authorId = isUuid(saved) ? parseUuid(saved) : generateUuid();
-		if (!isUuid(saved)) storage.store('sessions.docs.commentAuthor', this.authorId, StorageScope.PROFILE, StorageTarget.MACHINE);
+		if (saved !== undefined && isUUID(saved)) {
+			this.authorId = saved.toLowerCase();
+		} else {
+			this.authorId = generateUuid();
+			storage.store('sessions.docs.commentAuthor', this.authorId, StorageScope.PROFILE, StorageTarget.MACHINE);
+		}
 		const document = container.ownerDocument;
 		this.root = h(document, 'aside', { className: 'ash-docs-comments', attributes: { 'aria-label': localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), hidden: '' } });
 		DocsCommentsFocused.bindTo(this._register(contextKeys.createScoped(this.root))).set(true);

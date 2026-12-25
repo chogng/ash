@@ -6,7 +6,7 @@ import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -27,7 +27,7 @@ export class ChatInlineFollowUpPart extends Disposable {
 	private readonly submitButton: Button;
 	private readonly rendered = this._register(new MutableDisposable<DisposableStore>());
 	private readonly contentChanged = this._register(new Emitter<void>());
-	private readonly accessibleViewName = `chat.inlineFollowUp.${createUuid()}`;
+	private readonly accessibleViewName = `chat.inlineFollowUp.${generateUuid()}`;
 	private readonly controller = new AbortController();
 	private readonly refresh = this._register(new RunOnceScheduler(() => void this.load(false), 160));
 	private snapshot: ThreadRead | undefined;
@@ -159,7 +159,7 @@ export class ChatInlineFollowUpPart extends Disposable {
 		const previous = this.turns.at(-1);
 		const sequence = this.snapshot.thread.sequence;
 		const request = this.pending?.text === text && this.pending.sequence === sequence
-			? this.pending : { text, commandId: createUuid(), sequence };
+			? this.pending : { text, commandId: generateUuid(), sequence };
 		this.pending = request;
 		this.sending = true;
 		this.status.textContent = localize('chat.btw.running', 'Waiting for a reply…');

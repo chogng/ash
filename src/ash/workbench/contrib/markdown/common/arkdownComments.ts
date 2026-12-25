@@ -1,4 +1,4 @@
-import { isUuid, parseUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 
 export const DOCS_COMMENT_MAX_LENGTH = 8000;
 export const DOCS_COMMENTS_MAX_SOURCE_LENGTH = 1024 * 1024;
@@ -45,23 +45,23 @@ export function writeDocsCommentEvent(event: DocsCommentEvent): string {
 }
 
 function decode(value: unknown): DocsCommentEvent | undefined {
-	if (!record(value) || value.version !== 1 || !isUuid(value.id) || !isUuid(value.threadId)
+	if (!record(value) || value.version !== 1 || typeof value.id !== 'string' || !isUUID(value.id) || typeof value.threadId !== 'string' || !isUUID(value.threadId)
 		|| !Number.isSafeInteger(value.clock) || (value.clock as number) < 1 || (value.clock as number) >= Number.MAX_SAFE_INTEGER) return undefined;
-	const base = { version: 1 as const, id: parseUuid(value.id), threadId: parseUuid(value.threadId), clock: value.clock as number };
+	const base = { version: 1 as const, id: value.id.toLowerCase(), threadId: value.threadId.toLowerCase(), clock: value.clock as number };
 	switch (value.op) {
 		case 'create': case 'reply': {
 			const message = value.message;
-			if (!record(message) || !isUuid(message.id) || !isUuid(message.authorId) || !body(message.body) || !timestamp(message.createdAt)) return undefined;
+			if (!record(message) || typeof message.id !== 'string' || !isUUID(message.id) || typeof message.authorId !== 'string' || !isUUID(message.authorId) || !body(message.body) || !timestamp(message.createdAt)) return undefined;
 			if (value.op === 'create' && value.quote !== undefined && (typeof value.quote !== 'string' || value.quote.length > 1000)) return undefined;
 			return {
-				...base, op: value.op, message: { id: parseUuid(message.id), authorId: parseUuid(message.authorId), body: message.body, createdAt: message.createdAt },
+				...base, op: value.op, message: { id: message.id.toLowerCase(), authorId: message.authorId.toLowerCase(), body: message.body, createdAt: message.createdAt },
 				...(value.op === 'create' && typeof value.quote === 'string' ? { quote: value.quote } : {})
 			};
 		}
 		case 'edit':
-			return isUuid(value.messageId) && body(value.body) && timestamp(value.editedAt) ? { ...base, op: 'edit', messageId: parseUuid(value.messageId), body: value.body, editedAt: value.editedAt } : undefined;
+			return typeof value.messageId === 'string' && isUUID(value.messageId) && body(value.body) && timestamp(value.editedAt) ? { ...base, op: 'edit', messageId: value.messageId.toLowerCase(), body: value.body, editedAt: value.editedAt } : undefined;
 		case 'delete_message':
-			return isUuid(value.messageId) ? { ...base, op: 'delete_message', messageId: parseUuid(value.messageId) } : undefined;
+			return typeof value.messageId === 'string' && isUUID(value.messageId) ? { ...base, op: 'delete_message', messageId: value.messageId.toLowerCase() } : undefined;
 		case 'state':
 			return value.state === DocsCommentState.Open || value.state === DocsCommentState.Resolved ? { ...base, op: 'state', state: value.state } : undefined;
 		case 'delete_thread': return { ...base, op: 'delete_thread' };

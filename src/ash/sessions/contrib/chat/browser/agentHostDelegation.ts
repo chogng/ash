@@ -7,7 +7,7 @@ import { isPreferredNameContext } from '../../../../platform/chat/common/chatSet
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import type { ServicesAccessor } from '../../../../editor/browser/editorExtensions.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
@@ -215,7 +215,7 @@ export async function startSessionComparison(
 		...(history ? [{ name: localize('sessions.compare.history', 'Source session'), content: history }] : []),
 		{ name: localize('sessions.compare.evidence', 'Comparison evidence'), content: '{"schema":"ash.attempt-comparison.v1","role":"attempt"}' },
 	];
-	const batch = createUuid();
+	const batch = generateUuid();
 	const threadService = isolated ? scopes.getScope(session.sessionId).thread : undefined;
 	const branchPrefix = isolated ? worktreeBranchPrefix(configuration, sessionWorkspace ? sessionWorkspaceUri(sessionWorkspace) : undefined) : '';
 	const results = await Promise.all(options.attempts.map(async ({ agent, settings }, index) => {
@@ -535,7 +535,7 @@ async function createComparisonParticipant({ sessions, scopes, configuration }: 
 	const source = sessions.getSession(comparison.source.sessionId);
 	const sourceWorkspace = source?.workspace.get();
 	if (role === 'synthesis' && comparison.isolated) {
-		const commandId = `compare-synthesis-${createUuid()}`;
+		const commandId = `compare-synthesis-${generateUuid()}`;
 		const prefix = worktreeBranchPrefix(configuration, sourceWorkspace ? sessionWorkspaceUri(sourceWorkspace) : undefined);
 		return scopes.getScope(comparison.source.sessionId).thread.fork({
 			...comparison.source, title, target: 'session', commandId,

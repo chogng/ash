@@ -6,7 +6,7 @@ import type { Event } from '../../../base/common/event.js';
 import { DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { dirname } from '../../../base/common/resources.js';
 import { isRecord } from '../../../base/common/types.js';
-import { isUuid } from '../../../base/common/uuid.js';
+import { isUUID } from '../../../base/common/uuid.js';
 import { FILE_DOWNLOAD_CHUNK_BYTES } from '../common/diskFileSystemProviderClient.js';
 import { AbstractDiskFileSystemProviderChannel } from '../node/diskFileSystemProviderServer.js';
 import { DiskFileSystemProvider } from '../node/diskFileSystemProvider.js';
@@ -32,7 +32,7 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
 		if (event !== 'download') return super.listen(context, event, value);
 		this.assertNotDisposed();
 		const chooseTarget = this.chooseDownloadTarget;
-		if (!chooseTarget || !isRecord(value) || !isUuid(value.id)
+		if (!chooseTarget || !isRecord(value) || typeof value.id !== 'string' || !isUUID(value.id)
 			|| typeof value.name !== 'string' || value.name.length > 255) {
 			throw new TypeError('Invalid file download request');
 		}
@@ -79,7 +79,7 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
 		this.assertNotDisposed();
 		if (command === 'downloadChunk' || command === 'finishDownload' || command === 'cancelDownload') {
 			if (token.isCancellationRequested) throw canceled();
-			if (!isRecord(value) || !isUuid(value.id)) throw new TypeError('Invalid download operation');
+			if (!isRecord(value) || typeof value.id !== 'string' || !isUUID(value.id)) throw new TypeError('Invalid download operation');
 			const lifetime = this.downloads.get(`${context}:${value.id}`);
 			const download = lifetime?.download;
 			if (command === 'cancelDownload') {

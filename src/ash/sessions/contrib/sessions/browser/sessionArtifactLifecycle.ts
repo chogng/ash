@@ -2,7 +2,7 @@ import { isUntitledArtifact, resolveUntitledArtifact } from '../../../../workben
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -45,11 +45,11 @@ function managedDraft(profile: URI, binding: ArtifactSessionBinding): boolean {
 	if (kind === 'docs') return isBoundDocsDraft(profile, resource);
 	if (kind === 'sheet' || kind === 'data') {
 		const file = basename(resource);
-		return file.endsWith('.json') && isUuid(file.slice(0, -5))
+		return file.endsWith('.json') && isUUID(file.slice(0, -5))
 			&& extUri.isEqual(resource, URI.joinPath(getRegisteredDraftHome(profile, kind), file));
 	}
 	const id = basename(resource);
-	return isUuid(id) && extUri.isEqual(resource, URI.from({ scheme: 'ash-artifacts', path: `/${kind}/${id}` }));
+	return isUUID(id) && extUri.isEqual(resource, URI.from({ scheme: 'ash-artifacts', path: `/${kind}/${id}` }));
 }
 
 /** Capture ownership before the provider removes the session. A mode switch never transfers ownership. */

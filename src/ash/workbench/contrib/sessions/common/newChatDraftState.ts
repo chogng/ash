@@ -1,5 +1,5 @@
 import { isRecord } from '../../../../base/common/types.js';
-import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { validateOpenAgentsWindow, type IOpenAgentsWindowOptions } from '../../../../platform/native/common/nativeHost.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isChatCreationKind, type ChatCreationKind, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
@@ -17,7 +17,7 @@ interface StoredInput {
 function storedInput(value: unknown): StoredInput | undefined {
 	if (!isRecord(value) || typeof value.state !== 'string'
 		|| Object.keys(value).some(key => key !== 'state' && key !== 'attachments')
-		|| value.attachments !== undefined && !isUuid(value.attachments)) return undefined;
+		|| value.attachments !== undefined && (typeof value.attachments !== 'string' || !isUUID(value.attachments))) return undefined;
 	return value as unknown as StoredInput;
 }
 

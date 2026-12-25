@@ -6,7 +6,7 @@ import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/input
 import { Switch } from '../../../../../base/browser/ui/toggle/toggle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { equals } from '../../../../../base/common/objects.js';
 import { localize } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -179,7 +179,7 @@ export class ChatModelsWidget extends Disposable {
 		this.completions = completions;
 		this.list = h(document, 'div');
 		this.list.className = 'ash-chat-models-list ash-settings-item-list';
-		this.list.id = `model-list-${createUuid()}`;
+		this.list.id = `model-list-${generateUuid()}`;
 		this.anchor = h(document, 'div');
 		this.anchor.hidden = true;
 		this.expansionButton = this._register(new Button(h(document, 'div'), {
@@ -220,7 +220,7 @@ export class ChatModelsWidget extends Disposable {
 		}));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
-				type, priority: 110, name: `chat-models-${type}-${createUuid()}`,
+				type, priority: 110, name: `chat-models-${type}-${generateUuid()}`,
 				getProvider: () => {
 					const focused = document.activeElement;
 					if (this.element.hidden || !this.element.isConnected || !isHTMLElement(focused) || !this.element.contains(focused)) { return undefined; }
@@ -246,7 +246,7 @@ export class ChatModelsWidget extends Disposable {
 		input.inputElement.setAttribute('aria-autocomplete', 'list');
 		const completions = h(document, 'div');
 		completions.className = 'ash-model-search-completions';
-		completions.id = `model-search-${createUuid()}`;
+		completions.id = `model-search-${generateUuid()}`;
 		completions.setAttribute('role', 'listbox');
 		completions.setAttribute('aria-label', localize('models.catalog.suggestions', 'Model search suggestions'));
 		completions.hidden = true;
@@ -618,7 +618,7 @@ export class ChatModelsWidget extends Disposable {
 		}));
 		const details = h(document, 'div');
 		details.className = 'ash-model-details';
-		details.id = `model-settings-${createUuid()}`;
+		details.id = `model-settings-${generateUuid()}`;
 		details.hidden = true;
 		element.append(details);
 		const row: ModelRow = {

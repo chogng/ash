@@ -7,7 +7,7 @@ import { canvasTextKeys, parseCanvasTextProperties, type CanvasTextProperties } 
 import { ArtifactWorkspaceId, isArtifactName } from '../../../artifact/common/artifactWorkspace.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { generateUuid, isUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { canvasPropertyTypes, canvasStyleFields, freezeCanvasResources, parseCanvasResources, parseCanvasResourceProperties, resourceShapeKeys, validateCanvasShapeResources, getCanvasLibraryShapes, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
 import { parsePrototypeProperties, prototypeFrames, prototypeScrollScope, flattenPrototypeActions, validatePrototypeExpressions, type PrototypeInteraction } from './prototype.js';
 import type { CanvasFrame, CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
@@ -68,7 +68,7 @@ function isCanvasOverride(value: unknown): value is CanvasOverride {
 	if (typeof value !== 'string') { return false; }
 	if ((canvasOverrideFields as readonly string[]).includes(value)) { return true; }
 	const [group, key, extra] = value.split(':');
-	return extra === undefined && !!key && (group === 'bindings' ? Object.hasOwn(canvasPropertyTypes, key) : group === 'styleBindings' ? Object.hasOwn(canvasStyleFields, key) : group === 'variableModes' && isUuid(key));
+	return extra === undefined && !!key && (group === 'bindings' ? Object.hasOwn(canvasPropertyTypes, key) : group === 'styleBindings' ? Object.hasOwn(canvasStyleFields, key) : group === 'variableModes' && isUUID(key));
 }
 export type CanvasComponent = { readonly kind: 'main'; readonly variant?: Readonly<Record<string, string>>; } | { readonly kind: 'set'; readonly properties: readonly string[]; };
 
@@ -244,7 +244,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 		if (flattenCanvasShapes(shapes).some(shape => shape.kind === 'frame' || shape.kind === 'image')) { throw new TypeError(localize('sessions.design.invalidUnsupportedVersion1Object', 'Unsupported version 1 object')); }
 		return documentFromShapes(shapes);
 	}
-	if (value.schemaVersion !== 2 || !isUuid(value.documentId) || !Array.isArray(value.artifactOrder) || value.artifactOrder.length !== 1 || !isUuid(value.artifactOrder[0]) || !isRecord(value.artifacts) || !isRecord(value.assets)
+	if (value.schemaVersion !== 2 || typeof value.documentId !== 'string' || !isUUID(value.documentId) || !Array.isArray(value.artifactOrder) || value.artifactOrder.length !== 1 || typeof value.artifactOrder[0] !== 'string' || !isUUID(value.artifactOrder[0]) || !isRecord(value.artifacts) || !isRecord(value.assets)
 		|| value.title !== undefined && !isArtifactName(value.title)
 		|| value.createdAt !== undefined && (!isFiniteNumber(value.createdAt) || value.createdAt < 0)
 		|| Object.keys(value).some(key => !['schemaVersion', 'documentId', 'title', 'createdAt', 'artifactOrder', 'artifacts', 'assets', 'resources'].includes(key))) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }
@@ -259,7 +259,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	const objects = artifact.objects;
 	const visited = new Set<string>();
 	function readObject(id: unknown): unknown {
-		if (!isUuid(id) || visited.has(id)) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
+		if (typeof id !== 'string' || !isUUID(id) || visited.has(id)) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
 		visited.add(id);
 		const object = objects[id];
 		if (!isRecord(object) || object.id !== id) { throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference')); }
@@ -273,9 +273,9 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	if (visited.size !== Object.keys(objects).length) { throw new TypeError(localize('sessions.design.invalidUnownedDesignObject', 'Unowned design object')); }
 	const versionIds = new Set<string>();
 	const assets = Object.entries(value.assets).map(([id, asset]): CanvasAsset => {
-		if (!isUuid(id) || !isRecord(asset) || asset.id !== id || typeof asset.name !== 'string' || !Array.isArray(asset.versions) || asset.versions.length === 0 || Object.keys(asset).some(key => !['id', 'name', 'versions'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAsset', 'Invalid design asset')); }
+		if (!isUUID(id) || !isRecord(asset) || asset.id !== id || typeof asset.name !== 'string' || !Array.isArray(asset.versions) || asset.versions.length === 0 || Object.keys(asset).some(key => !['id', 'name', 'versions'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAsset', 'Invalid design asset')); }
 		const versions = asset.versions.map((version: unknown): CanvasAssetVersion => {
-			if (!isRecord(version) || !isUuid(version.id) || versionIds.has(version.id) || typeof version.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(version.sha256) || !['image/png', 'image/jpeg', 'image/webp'].includes(String(version.mediaType)) || !Number.isSafeInteger(version.width) || !isPositiveNumber(version.width) || !Number.isSafeInteger(version.height) || !isPositiveNumber(version.height)
+			if (!isRecord(version) || typeof version.id !== 'string' || !isUUID(version.id) || versionIds.has(version.id) || typeof version.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(version.sha256) || !['image/png', 'image/jpeg', 'image/webp'].includes(String(version.mediaType)) || !Number.isSafeInteger(version.width) || !isPositiveNumber(version.width) || !Number.isSafeInteger(version.height) || !isPositiveNumber(version.height)
 				|| version.path !== `assets/${version.sha256}` || Object.keys(version).some(key => !['id', 'sha256', 'path', 'mediaType', 'width', 'height', 'video'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAssetVersion', 'Invalid design asset version')); }
 			let video: CanvasVideoSource | undefined;
 			if (version.video !== undefined) {
@@ -337,14 +337,14 @@ function parsePoint(value: unknown): CanvasPoint {
 }
 
 function parseShape(value: unknown, ids: Set<string>): CanvasShape {
-	if (!isRecord(value) || !isUuid(value.id) || ids.has(value.id)
+	if (!isRecord(value) || typeof value.id !== 'string' || !isUUID(value.id) || ids.has(value.id)
 		|| !isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.rotation)
 		|| !isPositiveNumber(value.width) || !isPositiveNumber(value.height)
 		|| typeof value.fill !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value.fill)) {
 		throw new TypeError(localize('sessions.design.invalidShape', 'Invalid design shape'));
 	}
 	ids.add(value.id);
-	if ((value.sourceId !== undefined && !isUuid(value.sourceId)) || (value.overrides !== undefined && (!Array.isArray(value.overrides) || new Set(value.overrides).size !== value.overrides.length || value.overrides.some(field => !isCanvasOverride(field))))) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
+	if ((value.sourceId !== undefined && (typeof value.sourceId !== 'string' || !isUUID(value.sourceId))) || (value.overrides !== undefined && (!Array.isArray(value.overrides) || new Set(value.overrides).size !== value.overrides.length || value.overrides.some(field => !isCanvasOverride(field))))) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
 	if (value.blendMode !== undefined && value.blendMode !== 'pass-through' && !canvasBlendModes.includes(value.blendMode as CanvasBlendMode)) { throw new TypeError(localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode')); }
 	const geometry: CanvasShapeGeometry = { ...(value.fills !== undefined ? { fills: parseCanvasPaints(value.fills) } : {}), ...(value.blendMode !== undefined ? { blendMode: value.blendMode as CanvasShapeGeometry['blendMode'] } : {}), id: value.id, x: value.x, y: value.y, width: value.width, height: value.height, rotation: value.rotation, fill: value.fill, ...(value.sourceId === undefined ? {} : { sourceId: value.sourceId as string }), ...(value.overrides === undefined ? {} : { overrides: value.overrides as CanvasOverride[] }), ...(value.motion === undefined ? {} : { motion: parseMotion(value.motion) }), ...parseLayoutProperties(value), ...parseCanvasResourceProperties(value), ...parsePrototypeProperties(value) };
 	const keys = ['id', 'kind', 'x', 'y', 'width', 'height', 'rotation', 'fill', 'fills', 'blendMode', ...resourceShapeKeys];
@@ -371,7 +371,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			const properties: Record<string, unknown> = {};
 			if (value.connector !== undefined) {
 				const connector = value.connector;
-				if (!isRecord(connector) || !isUuid(connector.from) || !isUuid(connector.to) || connector.from === connector.to || Object.keys(connector).length !== 2 || value.network || value.closed || value.subpaths) {
+				if (!isRecord(connector) || typeof connector.from !== 'string' || !isUUID(connector.from) || typeof connector.to !== 'string' || !isUUID(connector.to) || connector.from === connector.to || Object.keys(connector).length !== 2 || value.network || value.closed || value.subpaths) {
 					throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path'));
 				}
 				keys.push('connector');
@@ -387,7 +387,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 				const ids = new Set<string>();
 				if (!Array.isArray(value.widthPoints) || value.widthPoints.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
 				properties.widthPoints = value.widthPoints.map(point => {
-					if (!isRecord(point) || Object.keys(point).some(key => !['id', 'contour', 'position', 'width', 'slope'].includes(key)) || !isUuid(point.id) || ids.has(point.id) || !Number.isInteger(point.contour) || Number(point.contour) < 0 || !isFiniteNumber(point.position) || point.position < 0 || point.position > 1 || !isFiniteNumber(point.width) || point.width < 0 || point.width > 10000 || point.slope !== undefined && !isFiniteNumber(point.slope)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+					if (!isRecord(point) || Object.keys(point).some(key => !['id', 'contour', 'position', 'width', 'slope'].includes(key)) || typeof point.id !== 'string' || !isUUID(point.id) || ids.has(point.id) || !Number.isInteger(point.contour) || Number(point.contour) < 0 || !isFiniteNumber(point.position) || point.position < 0 || point.position > 1 || !isFiniteNumber(point.width) || point.width < 0 || point.width > 10000 || point.slope !== undefined && !isFiniteNumber(point.slope)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
 					ids.add(point.id); return { id: point.id, contour: Number(point.contour), position: point.position, width: point.width, ...(point.slope !== undefined ? { slope: point.slope } : {}) };
 				});
 			}
@@ -405,7 +405,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			break;
 		}
 		case 'image': {
-			if (!isUuid(value.assetId) || !isUuid(value.assetVersionId) || !isRecord(value.crop)) { throw new TypeError(localize('sessions.design.invalidImage', 'Invalid design image')); }
+			if (typeof value.assetId !== 'string' || !isUUID(value.assetId) || typeof value.assetVersionId !== 'string' || !isUUID(value.assetVersionId) || !isRecord(value.crop)) { throw new TypeError(localize('sessions.design.invalidImage', 'Invalid design image')); }
 			const crop = value.crop;
 			if (!isFiniteNumber(crop.x) || !isFiniteNumber(crop.y) || !isPositiveNumber(crop.width) || !isPositiveNumber(crop.height) || crop.x < 0 || crop.y < 0 || crop.x + crop.width > 1 || crop.y + crop.height > 1 || Object.keys(crop).some(key => !['x', 'y', 'width', 'height'].includes(key))) { throw new TypeError(localize('sessions.design.invalidImageCrop', 'Invalid design image crop')); }
 			keys.push('assetId', 'assetVersionId', 'crop');
@@ -418,7 +418,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			if (value.autoLayout !== undefined) { keys.push('autoLayout'); }
 			if (value.component !== undefined) { keys.push('component'); }
 			if (value.instance !== undefined) { keys.push('instance'); }
-			if (value.instance !== undefined && (!isRecord(value.instance) || !isUuid(value.instance.componentId) || Object.keys(value.instance).length !== 1 || value.component !== undefined)) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
+			if (value.instance !== undefined && (!isRecord(value.instance) || typeof value.instance.componentId !== 'string' || !isUUID(value.instance.componentId) || Object.keys(value.instance).length !== 1 || value.component !== undefined)) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
 			shape = { ...geometry, kind: 'frame', clip: value.clip, children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
 			break;
 		case 'group':

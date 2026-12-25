@@ -3,7 +3,7 @@ import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHi
 import { DocsWorkingCopy } from './docsWorkingCopy.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { isUuid } from '../../../../base/common/uuid.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -70,7 +70,7 @@ export class DocsService extends Disposable implements IDocsService {
 		const drafts: URI[] = [];
 		for (const folder of await read(this.draftHome)) {
 			if (this.isDisposed || generation !== this.scanGeneration) return;
-			if (folder.kind !== FileKind.Directory || !isUuid(folder.name)) continue;
+			if (folder.kind !== FileKind.Directory || !isUUID(folder.name)) continue;
 			for (const entry of await read(folder.resource)) {
 				if (entry.kind === FileKind.File && /\.(?:docx|md)$/iu.test(entry.name)) drafts.push(entry.resource);
 			}

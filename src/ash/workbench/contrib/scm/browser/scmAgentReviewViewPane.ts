@@ -9,7 +9,7 @@ import { cancelOnDispose } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { AgentReviewTarget } from '../../../../platform/agentHost/common/agent.js';
 import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
@@ -138,7 +138,7 @@ export class ScmAgentReviewViewPane extends ViewPane {
 			this.message.hidden = false;
 			this.message.textContent = localize('scm.review.starting', 'Starting review...');
 			const created = await this.sessionService.create({
-				commandId: createUuid(), title: localize('scm.review.sessionTitle', 'Code Review: {0}', provider.activeRepositoryName ?? provider.label),
+				commandId: generateUuid(), title: localize('scm.review.sessionTitle', 'Code Review: {0}', provider.activeRepositoryName ?? provider.label),
 				access: 'workspace', executionTarget: { type: 'local', root: root.fsPath }, agent: { type: 'default' },
 			});
 			if (this.isDisposed) {

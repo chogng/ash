@@ -1,4 +1,4 @@
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import {
 	AccessibleContentProvider,
 	AccessibleViewProviderId,
@@ -72,7 +72,7 @@ export class SessionInfoRail extends Disposable {
 		const header = h(document, 'header', { className: 'ash-session-info-header' });
 		const titleLabel = localize('sessions.info.title', 'Session information');
 		const title = h(document, 'h2', { className: 'ash-session-info-title' });
-		title.id = `session-info-${createUuid()}`;
+		title.id = `session-info-${generateUuid()}`;
 		title.textContent = titleLabel;
 		this._register(getHoverDelegate().setupHover({
 			target: title,
@@ -147,7 +147,7 @@ export class SessionInfoRail extends Disposable {
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View])
 			this._register(
 				AccessibleViewRegistry.register({
-					name: 'sessionInfo-' + createUuid(),
+					name: 'sessionInfo-' + generateUuid(),
 					type,
 					priority: 95,
 					getProvider: () => {

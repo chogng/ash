@@ -4,7 +4,7 @@ import { UriList } from '../../../../base/common/dataTransfer.js';
 import { ResourceSet } from '../../../../base/common/map.js';
 import { Mimes } from '../../../../base/common/mime.js';
 import { URI } from '../../../../base/common/uri.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { getPathForFile } from '../../../../platform/dnd/browser/dnd.js';
 
 /** Returns whether a native drag exposes resources the editor can open. */
@@ -30,7 +30,7 @@ export async function extractExternalEditorInputs(dataTransfer: DataTransfer): P
 		const nativePath = getPathForFile(file);
 		const resource = nativePath
 			? URI.file(nativePath)
-			: URI.parse(`untitled:/dropped/${createUuid()}/${encodeURIComponent(file.name || 'Dropped file')}`);
+			: URI.parse(`untitled:/dropped/${generateUuid()}/${encodeURIComponent(file.name || 'Dropped file')}`);
 		if (resources.has(resource)) continue;
 		resources.add(resource);
 		inputs.push({

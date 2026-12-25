@@ -5,7 +5,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../base/common/
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import type { LanguageServerControl } from '../../../../platform/language/common/languageServerService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { localize } from '../../../../nls.js';
@@ -103,14 +103,14 @@ class ServerMenuActionViewItem extends SubmenuMenuActionViewItem {
 		this.button.element.classList.add('ash-language-server-summary');
 		this.button.element.setAttribute('aria-label', localize('languageServer.serverActions', 'Actions for {0}', this.server.status.id));
 		this.state = h(document, 'span', { className: 'ash-language-server-state' });
-		this.state.id = createUuid();
+		this.state.id = generateUuid();
 		this.state.setAttribute('role', 'status');
 		this.state.setAttribute('aria-atomic', 'true');
 		this.detail = h(document, 'div', { className: 'ash-language-server-detail' });
-		this.detail.id = createUuid();
+		this.detail.id = generateUuid();
 		this.detail.setAttribute('aria-live', 'polite');
 		this.progress = h(document, 'div', { className: 'ash-language-server-progress-text' });
-		this.progress.id = createUuid();
+		this.progress.id = generateUuid();
 		container.append(this.state, this.detail, this.progress);
 		this.button.element.setAttribute('aria-describedby', `${this.state.id} ${this.detail.id} ${this.progress.id}`);
 		this.statusHover = this._register(getHoverDelegate().setupHover({ target: this.button.element, content: '' }));

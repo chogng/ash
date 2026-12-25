@@ -1,7 +1,7 @@
 import { IImageResizeService } from '../../../../../platform/imageResize/common/imageResizeService.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { getMediaMime, Mimes } from '../../../../../base/common/mime.js';
 import { getPathForFile } from '../../../../../platform/dnd/browser/dnd.js';
 import { Range, type IRange } from '../../../../../editor/common/core/range.js';
@@ -340,7 +340,7 @@ export async function createChatFileAttachments(
 		try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
 		catch { throw new Error(localize('chat.attach.binary', '{0} must be a UTF-8 text file or a PNG, JPEG, GIF, or WebP image', file.name)); }
 		if (content.includes('\0') || !content.trim()) throw new Error(localize('chat.context.invalidText', '{0} must contain nonempty UTF-8 text', file.name));
-		return { id: createUuid(), kind: 'file', name: file.name, ...source, resolve: async () => ({ name: file.name, content }) };
+		return { id: generateUuid(), kind: 'file', name: file.name, ...source, resolve: async () => ({ name: file.name, content }) };
 	}));
 	// A text read can outlive image decoding; apply the current policy to the complete batch.
 	if (signal.aborted) throw new CancellationError();

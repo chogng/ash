@@ -17,7 +17,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { TreeItemCollapsibleState, ViewsRegistry, type ITreeItem, type ITreeViewDataProvider, type ITreeViewOptions, type ITreeViewDragAndDropController } from '../../../common/views.js';
 import { CancellationTokenSource, cancelOnDispose } from '../../../../base/common/cancellation.js';
 import { VSDataTransfer, createStringDataTransferItem, matchesMimeType } from '../../../../base/common/dataTransfer.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { ITreeViewsDnDService } from '../../../../editor/common/services/treeViewsDndService.js';
 import { Action, type IAction } from '../../../../base/common/actions.js';
 import { CheckboxStateHandler, TreeItemCheckbox } from './checkbox.js';
@@ -179,7 +179,7 @@ export class TreeView extends Disposable {
 					if (!controller || !event.dataTransfer) { return; }
 					const lifetime = dragging.value = new DisposableStore();
 					const cancellation = new CancellationTokenSource(token);
-					const uuid = createUuid();
+					const uuid = generateUuid();
 					const handles = data.elements.map(node => node.handle);
 					event.dataTransfer.setData(dragMime, JSON.stringify({ uuid, treeId: this.id, handles }));
 					for (const mime of controller.dragMimeTypes) { event.dataTransfer.setData(mime, ''); }

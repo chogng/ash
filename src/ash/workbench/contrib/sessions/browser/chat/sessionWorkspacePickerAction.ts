@@ -9,7 +9,7 @@ import { SessionWorkspaceFallback } from './sessionWorkspaceFallback.js';
 import { createProjectForSelection } from '../projects/projectsActions.js';
 import { newProjectLabel, projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { autorun, observableValue, type IObservable, type ISettableObservable } from '../../../../../base/common/observable.js';
 import { disposableTimeout, raceCancellation, RunOnceScheduler } from '../../../../../base/common/async.js';
@@ -744,7 +744,7 @@ export class SessionWorkspacePicker extends Disposable {
 								this.sessions.setUntitledSessionWorkspace(current.untitledSessionId, workspace, {
 									projectId: current.projectId,
 									devContainer: current.devContainer,
-									branchName: checked ? current.branchName ?? `${worktreeBranchPrefix(this.configuration, folderUri(source))}${createUuid()}` : undefined,
+									branchName: checked ? current.branchName ?? `${worktreeBranchPrefix(this.configuration, folderUri(source))}${generateUuid()}` : undefined,
 								});
 							} catch (error) {
 								if (this.pickerDraft === draft) this.pickerDraft = previous;

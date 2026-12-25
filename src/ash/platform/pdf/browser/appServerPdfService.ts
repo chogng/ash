@@ -1,7 +1,7 @@
 import { raceCancellationError } from '../../../base/common/async.js';
 import { decodeBase64, encodeBase64, VSBuffer } from '../../../base/common/buffer.js';
 import { CancellationError } from '../../../base/common/errors.js';
-import { createUuid } from '../../../base/common/uuid.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
@@ -25,7 +25,7 @@ export class AppServerPdfService implements IPdfService {
 		const generation = this.connection.generation;
 		const snapshot = await acquire(this.resource);
 		if (!snapshot) { return undefined; }
-		const id = createUuid();
+		const id = generateUuid();
 		const document = new AppServerPdfDocument(this.connection, id, generation, this.readLocalRaster);
 		try {
 			document.check(signal);
@@ -47,7 +47,7 @@ export class AppServerPdfService implements IPdfService {
 		if (this.connection.capabilities?.contracts.pdf?.version !== 1) {
 			throw new Error(localize('pdf.unavailable', 'Connect to an aspdf service that supports version 1.'));
 		}
-		const id = createUuid();
+		const id = generateUuid();
 		const document = new AppServerPdfDocument(this.connection, id, this.connection.generation, this.readLocalRaster);
 		try {
 			document.check(signal);
@@ -91,7 +91,7 @@ class AppServerPdfDocument implements IPdfDocument {
 	public async outline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {
 		this.check(signal);
 		if (this.connection.capabilities?.contracts.pdfOutline?.version !== 1) { return []; }
-		const operationId = createUuid();
+		const operationId = generateUuid();
 		const abort = () => {
 			if (!this.isStale && !this.disposed) {
 				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);
@@ -158,7 +158,7 @@ class AppServerPdfDocument implements IPdfDocument {
 		this.check(signal);
 		if (!(region ? this.supportsRegionPrefetch : this.supportsPagePrefetch)) { return; }
 		const revision = this.revision;
-		const operationId = createUuid();
+		const operationId = generateUuid();
 		const abort = () => {
 			if (!this.isStale && !this.disposed) {
 				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);
@@ -186,7 +186,7 @@ class AppServerPdfDocument implements IPdfDocument {
 
 	private async requestPage(page: number, dimension: number, signal: AbortSignal, { edit, region, rasterOnly, clipToEdit, historyRaster, localRaster }: { rasterOnly?: boolean; edit?: PdfAnnotationEdit; region?: PdfRasterRegion; clipToEdit?: boolean; historyRaster?: PdfHistoryRaster; localRaster?: boolean; }): Promise<PdfPage & { localRaster?: string; }> {
 		this.check(signal);
-		const operationId = !edit && !historyRaster && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
+		const operationId = !edit && !historyRaster && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? generateUuid() : undefined;
 		const abort = () => {
 			if (operationId && !this.isStale && !this.disposed) {
 				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);

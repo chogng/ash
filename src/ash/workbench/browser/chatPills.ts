@@ -3,7 +3,7 @@ import { getActiveElement, isHTMLElement } from '../../base/browser/dom.js';
 import type { HoverContent } from '../../base/browser/ui/hover/hover.js';
 import { Disposable, DisposableMap, type IDisposable } from '../../base/common/lifecycle.js';
 import type { URI } from '../../base/common/uri.js';
-import { createUuid } from '../../base/common/uuid.js';
+import { generateUuid } from '../../base/common/uuid.js';
 import { Button, type IButtonOptions } from '../../base/browser/ui/button/button.js';
 import { defaultButtonStyles } from '../../platform/theme/browser/defaultStyles.js';
 import { createChatImageHoverContent } from './chatImagePreview.js';
@@ -78,7 +78,7 @@ export function createChatPillImagePreview(
 	entry: { readonly label: string; readonly resource?: URI; readonly loadedImage: HTMLImageElement; readonly image: () => Blob; },
 	ownerDocument: Document,
 ): HoverContent {
-	const cacheKey = createUuid();
+	const cacheKey = generateUuid();
 	return createChatPillHover({
 		fallback: entry.label,
 		sizing: 'preview',

@@ -3,7 +3,7 @@ import { localize } from '../../../../../nls.js';
 import { addDisposableListener, isHTMLElement, stopEvent } from '../../../../../base/browser/dom.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
@@ -144,7 +144,7 @@ export class ChatDynamicVariableModel extends Disposable {
 		// share its acquisition, while failed acquisitions remain explicitly retryable.
 		let snapshot: ReturnType<ChatContextAttachment['resolve']> | undefined;
 		const resolve = context.lifetime === 'source' ? context.resolve : () => snapshot ??= context.resolve().catch(error => { snapshot = undefined; throw error; });
-		const entry = { ...context, resolve, id: this.references.some(entry => entry.id === context.id) ? `${context.id}:${createUuid()}` : context.id, reference };
+		const entry = { ...context, resolve, id: this.references.some(entry => entry.id === context.id) ? `${context.id}:${generateUuid()}` : context.id, reference };
 		this.references = [...this.references, entry].sort((a, b) => a.reference.start - b.reference.start);
 		this.refresh();
 		if (focus) this.input.focus();

@@ -1,5 +1,5 @@
 import { isRecord } from '../../../../../base/common/types.js';
-import { generateUuid, isUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
@@ -57,7 +57,7 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 	const ids = new Set<string>();
 	return value.map(paint => {
 		if (!isRecord(paint) ||
-			!isUuid(paint.id) ||
+			typeof paint.id !== 'string' || !isUUID(paint.id) ||
 			ids.has(paint.id) ||
 			!['solid', 'linear', 'radial', 'angular', 'diamond'].includes(String(paint.type)) ||
 			Object.keys(paint).some(key => !['id', 'type', 'visible', 'opacity', 'blendMode', ...(paint.type === 'solid' ? ['color'] : ['stops', 'handles'])].includes(key)) ||
@@ -99,7 +99,7 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 		const stops = paint.stops.map(stop => {
 			if (!isRecord(stop) ||
 				Object.keys(stop).some(key => !['id', 'position', 'color'].includes(key)) ||
-				!isUuid(stop.id) ||
+				typeof stop.id !== 'string' || !isUUID(stop.id) ||
 				stopIds.has(stop.id) ||
 				!finite(stop.position) ||
 				stop.position < position ||

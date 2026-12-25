@@ -1,6 +1,6 @@
 import { URI } from './uri.js';
 import { splitLines } from './strings.js';
-import { createUuid } from './uuid.js';
+import { generateUuid } from './uuid.js';
 
 export interface IDataTransferFile {
 	readonly id: string;
@@ -27,7 +27,7 @@ export function createStringDataTransferItem(value: string | Promise<string>, id
 
 export function createFileDataTransferItem(name: string, uri: URI | undefined, data: () => Promise<Uint8Array>, id?: string): IDataTransferItem {
 	const file: IDataTransferFile = {
-		id: createUuid(),
+		id: generateUuid(),
 		name,
 		...(uri === undefined ? {} : { uri }),
 		data,

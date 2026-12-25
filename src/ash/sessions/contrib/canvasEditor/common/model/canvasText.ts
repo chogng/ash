@@ -1,6 +1,6 @@
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { isUuid } from '../../../../../base/common/uuid.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
 import type { CanvasShape } from './canvasDocument.js';
 
 /** Offsets use UTF-16, matching DOM Selection and JavaScript strings. Ranges never overlap. */
@@ -80,7 +80,7 @@ export function parseCanvasTextProperties(value: Record<string, unknown>): Canva
 		for (const run of value.textRuns) {
 			if (!isRecord(run) || Object.keys(run).some(key => !['start', 'end', 'style', 'styleId', 'overrides'].includes(key)) || !Number.isInteger(run.start) || !Number.isInteger(run.end) || (run.start as number) < end || (run.end as number) <= (run.start as number) || (run.end as number) > value.text.length || !boundary(value.text, run.start as number) || !boundary(value.text, run.end as number)) { invalid(); }
 			parseCanvasTextStyle(run.style);
-			if (run.styleId !== undefined && !isUuid(run.styleId)) { invalid(); }
+			if (run.styleId !== undefined && (typeof run.styleId !== 'string' || !isUUID(run.styleId))) { invalid(); }
 			if (run.overrides !== undefined && (!run.styleId || !Array.isArray(run.overrides) || run.overrides.some(key => !(canvasTextStyleKeys as readonly unknown[]).includes(key)))) { invalid(); }
 			end = run.end as number;
 		}

@@ -1,7 +1,7 @@
 import { localize } from '../../../../../nls.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { projectFolders, type IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
 
@@ -32,12 +32,12 @@ export async function projectForFolder(service: IProjectService, projects: reado
 	const id = `folder-${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
 	const name = basename(resource) || resource.fsPath;
 	const materials = [{ kind: 'folder', resource, name }] as const;
-	const created = await service.create(projects.some(project => project.id === id) ? createUuid() : id, name, '', materials, 'code');
+	const created = await service.create(projects.some(project => project.id === id) ? generateUuid() : id, name, '', materials, 'code');
 	if (intent === 'migration') return created;
 	// Creation receipts outlive their projects. An explicit open can start a fresh project for the same folder.
 	const current = (await service.list()).find(project => !project.archived
 		&& (project.id === created.id || projectFolders(project).some(folder => extUriBiasedIgnorePathCase.isEqual(folder, resource))));
-	return current ? service.read(current.id) : service.create(createUuid(), name, '', materials, 'code');
+	return current ? service.read(current.id) : service.create(generateUuid(), name, '', materials, 'code');
 }
 
 export const newProjectLabel = () => localize('sessions.list.newProject', 'New project');

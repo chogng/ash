@@ -1,5 +1,5 @@
 import type { Icon } from '../../../../../base/common/icon.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 
 export const EDIT_CHAT_WRITING_COMMAND_ID = 'chat.response.editWriting';
 
@@ -46,7 +46,7 @@ export class ChatMarkdownRichContentBuilder {
 	constructor(source: string) {
 		const prefix = '<:ash-rich:';
 		// Keep references stable across streamed snapshots unless the input already uses this prefix.
-		this.markerPrefix = source.includes(prefix) ? '<:ash-rich-' + createUuid() + ':' : prefix;
+		this.markerPrefix = source.includes(prefix) ? '<:ash-rich-' + generateUuid() + ':' : prefix;
 	}
 
 	public add(part: ChatMarkdownRichPart): string {

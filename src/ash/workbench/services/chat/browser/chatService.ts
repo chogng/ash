@@ -8,7 +8,7 @@ import { localize } from '../../../../nls.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
@@ -180,7 +180,7 @@ export class ChatService extends Disposable implements IChatService {
 	}
 
 	async renameThread(sessionId: SessionId, threadId: ThreadId, title: string): Promise<void> {
-		await this.threadApi.rename({ sessionId, threadId, title, source: 'manual', commandId: createUuid() });
+		await this.threadApi.rename({ sessionId, threadId, title, source: 'manual', commandId: generateUuid() });
 	}
 
 	async readHistoryState(sessionId: SessionId, threadId: ThreadId) {
@@ -222,11 +222,11 @@ export class ChatService extends Disposable implements IChatService {
 	}
 
 	async moveHistory(options: { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly direction: 'undo' | 'redo'; }): Promise<void> {
-		await this.threadApi.moveHistory({ ...options, commandId: createUuid() });
+		await this.threadApi.moveHistory({ ...options, commandId: generateUuid() });
 	}
 
 	async restoreCheckpoint(options: RestoreChatCheckpointOptions): Promise<{ readonly sessionId: SessionId; readonly threadId: ThreadId; }> {
-		return this.threadApi.restoreMessage({ ...options, commandId: createUuid() });
+		return this.threadApi.restoreMessage({ ...options, commandId: generateUuid() });
 	}
 
 	async readContextUsage(sessionId: SessionId, threadId: ThreadId): Promise<ChatContextUsage> {
@@ -607,4 +607,4 @@ function messageInput(text: string, contexts: readonly ResolvedChatContext[] = [
 	return [...linked, ...input];
 }
 
-function commandId(kind: string): string { return `desktop-${kind}-${createUuid()}`; }
+function commandId(kind: string): string { return `desktop-${kind}-${generateUuid()}`; }

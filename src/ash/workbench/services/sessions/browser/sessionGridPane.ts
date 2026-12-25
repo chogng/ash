@@ -1,5 +1,5 @@
 import { derived, observableValue, type IObservable, type ITransaction } from '../../../../base/common/observable.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { IChat, ISession } from '../common/session.js';
 import type { SessionsViewSelection } from './visibleSessions.js';
@@ -29,7 +29,7 @@ export interface ISessionGridPane extends ISessionBinding {
 
 /** A pane keeps its identity while its session, selected chat or draft changes. */
 class SessionBinding implements ISessionBinding {
-	readonly id = createUuid();
+	readonly id = generateUuid();
 	readonly selection = observableValue<SessionsViewSelection | undefined>(this, undefined);
 	readonly session = derived(reader => {
 		const selection = this.selection.read(reader);
@@ -71,7 +71,7 @@ export class SessionGridPane extends SessionBinding implements ISessionGridPane 
 
 /** Commands bound to the window follow the selected pane without rebinding their host. */
 export class SessionGridHost implements ISessionHost {
-	readonly id = createUuid();
+	readonly id = generateUuid();
 	readonly kind = 'grid';
 	readonly selection;
 	readonly session;

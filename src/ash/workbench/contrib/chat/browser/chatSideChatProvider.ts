@@ -2,7 +2,7 @@ import { canceled } from '../../../../base/common/errors.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { observableFromEvent, type IObservable } from '../../../../base/common/observable.js';
-import { createUuid } from '../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { IAgentThreadService } from '../../../../platform/agentHost/common/agentService.js';
 import { localize } from '../../../../nls.js';
@@ -71,7 +71,7 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		const { source, isCurrent } = this.captureSource(resource);
 		const revision = this.navigation.revision;
 		const branch = await this.threads.createSideChat({
-			...source, sourceTurnId, commandId: createUuid(),
+			...source, sourceTurnId, commandId: generateUuid(),
 			title: localize('chat.btw.draftTitle', 'Side Chat'),
 		});
 		if (!isCurrent() || revision !== this.navigation.revision) throw canceled();
@@ -115,7 +115,7 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		}
 		const title = Array.from(query.trim().replace(/\s+/gu, ' ')).slice(0, 100).join('');
 		const branch = await this.threads.createSideChat({
-			...source, sourceTurnId, commandId: createUuid(),
+			...source, sourceTurnId, commandId: generateUuid(),
 			title: localize('chat.btw.title', 'Side question: {0}', title),
 			...(selection?.text.trim() ? { selection: selection.text } : {}),
 		});
@@ -126,7 +126,7 @@ export class ChatSideChatProvider extends Disposable implements IChatSideChatPro
 		const input = applyDefaultTaskCommand(query, codeWorkflow ? undefined : widget.defaultTaskCommand, contexts);
 		// Submit to the captured branch before navigation can replace the source composer's lifetime.
 		await this.chat.startTurn({
-			...branch, ...modelOptions, commandId: createUuid(), expectedSequence: thread.sequence, ...input,
+			...branch, ...modelOptions, commandId: generateUuid(), expectedSequence: thread.sequence, ...input,
 			...(!isTaskSlashCommand(input.text) && model.commandInterpretation && { commandInterpretation: model.commandInterpretation }),
 		});
 		current();

@@ -1,7 +1,7 @@
 import { CancellationError } from '../../../../../base/common/errors.js';
 import { AbstractDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import type { IRange } from '../../../../../editor/common/core/range.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatPasteTargetService, type IChatPasteTarget } from '../chat.js';
@@ -22,7 +22,7 @@ export class ChatWidgetPasteTarget extends AbstractDisposable implements IChatPa
 		@IChatPasteTargetService private readonly targets: IChatPasteTargetService,
 	) {
 		super();
-		this.inputUri = input.getModel?.().uri ?? URI.from({ scheme: 'ash-chat-input', path: `/${createUuid()}` });
+		this.inputUri = input.getModel?.().uri ?? URI.from({ scheme: 'ash-chat-input', path: `/${generateUuid()}` });
 		this.registration = targets.registerTarget(this.inputUri, this);
 	}
 
