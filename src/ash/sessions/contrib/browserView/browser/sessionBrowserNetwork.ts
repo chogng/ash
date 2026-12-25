@@ -107,7 +107,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 	}
 
 	private sessionContext(session: ISession, threadId: string): BrowserNetworkContext {
-		const directory = session.chats.find(chat => chat.threadId === threadId)?.workspace ?? session.workspace;
+		const directory = session.getChat(threadId)?.workspace.get() ?? session.workspace.get();
 		return directory ? { authority: directory.authorityId, root: directory.root }
 			: this.draftContext({ type: 'current' }, session.providerId);
 	}

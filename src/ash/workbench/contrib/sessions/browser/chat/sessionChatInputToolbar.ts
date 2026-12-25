@@ -146,7 +146,8 @@ export class SessionChatInputToolbar extends Disposable {
 	}
 
 	private renderIssues(reader?: IReader): void {
-		const issues = this.sessionContext.sessionId ? this.github.getSessionIssues(this.sessionContext.sessionId, reader) : [];
+		const id = this.sessionContext.host?.session.read(reader)?.sessionId ?? this.sessionContext.sessionId;
+		const issues = id && this.sessionContext.sessionId ? this.github.getSessionIssues(id, reader) : [];
 		const focused = this.element.ownerDocument.activeElement;
 		const focusWithin = this.issuesDomNode.contains(focused);
 		this.issuesDomNode.hidden = issues.length === 0;

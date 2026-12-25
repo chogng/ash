@@ -14,27 +14,27 @@ export function groupSessionsForPicker(sessions: readonly ISession[], history: r
 	const visits = new Map(history.map((entry, index) => [getRecencyEntryKey(entry), index]));
 	const activeKey = active && getRecencyEntryKey(active);
 	const items = sessions.flatMap(session => {
-		if (session.status !== 'active') return [];
-		const threads = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
+		if (session.isArchived.get() !== false) return [];
+		const threads = session.chats.get().filter(thread => thread.isArchived.get() === false && !isInlineFollowUp(thread.origin.get()));
 		const main = getMainChat(session, threads);
 		return threads.map((thread, index) => {
-			const management = thread.management ?? (thread === main ? session.management : undefined);
+			const management = thread.management.get() ?? (thread === main ? session.management.get() : undefined);
 			const item: ISessionPickItem = {
 				sessionId: session.sessionId,
 				threadId: thread.threadId,
-				label: session.title.trim() || localize('sessions.list.untitled', 'Untitled Session'),
+				label: session.title.get().trim() || localize('sessions.list.untitled', 'Untitled Session'),
 				description: [
-					session.application?.label ?? session.providerLabel,
+					session.application?.label ?? session.providerLabel.get(),
 					threads.length > 1 ? localize('sessions.history.thread', 'Thread {0}', index + 1) : undefined,
-					thread !== main && thread.title?.trim() !== session.title.trim() ? thread.title?.trim() : undefined,
+					thread !== main && thread.title.get()?.trim() !== session.title.get().trim() ? thread.title.get()?.trim() : undefined,
 					sessionManagementLabel(management),
 				].filter(Boolean).join(' · ') || undefined,
-				detail: management?.activity?.text ?? management?.summary ?? thread.workspace?.root ?? session.workspace?.root ?? undefined,
+				detail: management?.activity?.text ?? management?.summary ?? thread.workspace.get()?.root ?? session.workspace.get()?.root ?? undefined,
 			};
 			const key = getRecencyEntryKey(item);
 			const rank = visits.get(key);
-			const updatedAt = thread.updatedAt?.getTime();
-			const busy = management?.status === 'working' || thread.executionStatus === 'running' || thread.executionStatus === 'queued' || thread.executionStatus === 'waiting';
+			const updatedAt = thread.updatedAt.get()?.getTime();
+			const busy = management?.status === 'working' || thread.executionStatus.get() === 'running' || thread.executionStatus.get() === 'queued' || thread.executionStatus.get() === 'waiting';
 			let unread = false;
 			if (activeKey !== key && !busy && updatedAt !== undefined && Number.isFinite(updatedAt)) {
 				const lastViewed = getLastViewedAt(item);

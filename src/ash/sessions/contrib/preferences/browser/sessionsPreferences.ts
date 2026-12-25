@@ -2075,7 +2075,7 @@ export class CodeConversationDefaultsSettings extends Disposable implements Mana
 		super();
 		// Keep the target shown in the form stable until the dialog closes.
 		const draft = sessions.activeUntitledSession;
-		const workspace = sessions.active?.session.workspace;
+		const workspace = sessions.active?.session.workspace.get();
 		this.workspace = draft
 			? { key: codeConversationWorkspaceKey(draft.workspace), path: 'root' in draft.workspace ? draft.workspace.root : undefined }
 			: { key: agentHostSessionWorkspaceKey(workspace), path: workspace?.root };

@@ -117,10 +117,10 @@ export function activeCodeThread(sessions: ISessionsManagementService): IActiveS
 		return undefined;
 	}
 	const active = sessions.active;
-	if (active?.session.status !== 'active') {
+	if (active?.session.isArchived.get() !== false) {
 		return undefined;
 	}
-	return active.session.chats.some(chat => chat.threadId === active.threadId && chat.status === 'active') ? active : undefined;
+	return active.session.chats.get().some(chat => chat.threadId === active.threadId && chat.isArchived.get() === false) ? active : undefined;
 }
 
 export function roleConversationKey(bot: IBotEntry): string {
@@ -138,11 +138,11 @@ export function roleConversation(sessions: readonly ISession[], storage: IStorag
 		const session = old && sessions.find(session => session.sessionId === old);
 		const folder = target.workspace;
 		if (!session || folder.type === 'multiple' || target.devContainer ||
-			agentHostSessionWorkspaceKey(session.workspace) !== agentHostSessionWorkspaceKey(buildAgentHostSessionWorkspace(folder.type === 'current' ? undefined : folder))) return undefined;
+			agentHostSessionWorkspaceKey(session.workspace.get()) !== agentHostSessionWorkspaceKey(buildAgentHostSessionWorkspace(folder.type === 'current' ? undefined : folder))) return undefined;
 		id = old;
 	}
-	const session = id && sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active'
+	const session = id && sessions.find(candidate => candidate.sessionId === id && candidate.isArchived.get() === false
 		&& (candidate.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === target.providerId);
-	const thread = session && getMainChat(session, session.chats.filter(chat => chat.status === 'active'));
+	const thread = session && getMainChat(session, session.chats.get().filter(chat => chat.isArchived.get() === false));
 	return session && thread ? { session, threadId: thread.threadId } : undefined;
 }

@@ -15,7 +15,7 @@ export interface ISessionsWorkspaceContextService {
 /** Undefined directory metadata can project an empty Explorer while the Thread is still loading. */
 export function hasSessionWorkspaceProjection(workspace: IWorkspace, { session, threadId }: IActiveSessionThread): boolean {
 	if (workspace.id !== session.sessionId) return false;
-	const directory = session.chats.find(chat => chat.threadId === threadId)?.workspace;
+	const directory = session.getChat(threadId)?.workspace.get();
 	if (directory === undefined) return false;
 	return directory
 		? workspace.folders.length === 1 && extUriBiasedIgnorePathCase.isEqual(workspace.folders[0]!.uri, sessionWorkspaceUri(directory))

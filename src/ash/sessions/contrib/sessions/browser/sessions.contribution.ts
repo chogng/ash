@@ -1,3 +1,4 @@
+import { SessionStatus } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
@@ -39,7 +40,6 @@ import { ICustomViewService } from '../../../../workbench/contrib/sessions/brows
 import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSelectedChatListEntry, IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { NativeChatShare } from '../../chat/browser/nativeChatShare.js';
 
@@ -77,10 +77,9 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 				? { run: () => nativeChatShare.value.open(native.sessionId, native.threadId), enabled: !entry.disabled && !entry.actionsDisabled }
 				: undefined;
 		}
-		const selection = sessions.getSelection(reader).activeSelection;
-		if (selection?.kind !== 'session') return undefined;
-		const { session, threadId } = selection.active;
-		return { run: () => nativeChatShare.value.open(session.sessionId, threadId), enabled: true };
+		const chat = sessions.gridHost.chat.read(reader);
+		if (!chat || chat.status.read(reader) === SessionStatus.Untitled) return undefined;
+		return { run: () => nativeChatShare.value.open(chat.sessionId, chat.threadId), enabled: true };
 	});
 	const available = shareAvailable.bindTo(contextKeys);
 	const enabled = shareEnabled.bindTo(contextKeys);
@@ -120,9 +119,7 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 CommandsRegistry.register('sessions.copyWorkingDirectory', async (accessor, target: unknown) => {
 	const management = accessor.get(ISessionsManagementService);
 	if (!isRecord(target) || typeof target.sessionId !== 'string' || typeof target.threadId !== 'string') return;
-	const session = management.sessions.find(session => session.sessionId === target.sessionId);
-	const chat = session?.chats.find(chat => chat.threadId === target.threadId);
-	const workspace = session && chat && chatExecutionWorkspace(session, chat);
+	const workspace = management.getSession(target.sessionId)?.getChat(target.threadId)?.workspace.get();
 	if (!workspace) throw new Error(localize('sessions.copy.directoryUnavailable', 'This session has no working directory.'));
 	await accessor.get(IClipboardService).writeText(workspace.root);
 	accessor.get(IAccessibilityService).status(localize('sessions.copy.directoryCopied', 'Working directory copied.'));

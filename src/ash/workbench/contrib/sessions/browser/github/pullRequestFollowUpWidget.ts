@@ -78,7 +78,7 @@ export class PullRequestFollowUpWidget extends Disposable {
 		const invalidate = (): void => {
 			const selected = this.selection;
 			const key = selected?.kind === 'session'
-				? JSON.stringify([selected.active.session.sessionId, selected.active.threadId, chatExecutionWorkspace(selected.active.session, selected.active.session.chats.find(chat => chat.threadId === selected.active.threadId))]) : undefined;
+				? JSON.stringify([selected.active.session.sessionId, selected.active.threadId, chatExecutionWorkspace(selected.active.session, selected.active.session.getChat(selected.active.threadId))]) : undefined;
 			if (key !== this.selectionKey) {
 				this.selectionKey = key;
 				this.epoch++;
@@ -120,7 +120,7 @@ export class PullRequestFollowUpWidget extends Disposable {
 			const selected = this.selection;
 			if (selected?.kind !== 'session' || this.artifact && selected.active.session.sessionId !== this.artifact.sessionId) { this.rows.set([], undefined); continue; }
 			const { session } = selected.active;
-			const directory = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === selected.active.threadId))?.root;
+			const directory = chatExecutionWorkspace(session, session.getChat(selected.active.threadId))?.root;
 			const scope = this.scopes.getScope(session.sessionId);
 			const backend = scope.services.host.automation;
 			if (this.observedBackend !== backend) {

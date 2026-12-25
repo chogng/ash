@@ -174,6 +174,8 @@ test('opens a local Chat conversation before the backend session request settles
 });
 
 class PendingSessionService implements ISessionsManagementService {
+	getSessions() { return []; }
+	getSession() { return undefined; }
 	readonly pendingArchives = observableValue<ReadonlySet<string>>(this, new Set());
 	readonly navigationRevision = 0;
 	readonly primaryCatalogReady = false;
@@ -183,6 +185,13 @@ class PendingSessionService implements ISessionsManagementService {
 	private _activeUntitledSessionId: string | undefined;
 
 	readonly onDidChange = this._onDidChange.event;
+	readonly onDidChangeSessions = Event.None;
+	getDraftSession() { return undefined; }
+	getSessionForChatResource() { return undefined; }
+	createNewSession(): never { throw new Error('Unexpected draft'); }
+	createNewChat(): never { throw new Error('Unexpected chat'); }
+	sendRequest(): never { throw new Error('Unexpected request'); }
+	readonly onDidReplaceSession = Event.None;
 	readonly onDidDeleteSession = Event.None;
 	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
 	readonly sessions: readonly ISession[] = [];

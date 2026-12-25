@@ -465,7 +465,7 @@ test('SSH, WSL and Tunnel scopes mount identical container roots on their source
 		sessions.push(projectSession(listed[0]!, provider.id, provider.label, 'local-agent-host'));
 	}
 	context.publishSessions(sessions);
-	const roots = sessions.map(session => sessionWorkspaceUri(session.workspace!));
+	const roots = sessions.map(session => sessionWorkspaceUri(session.workspace.get()!));
 	assert.equal(new Set(roots.map(root => root.authority)).size, 3);
 	for (const [index, root] of roots.entries()) {
 		assert.equal((await context.files.readFile(URI.joinPath(root, 'main.ts'))).content, `${['build-a', 'Ubuntu', 'Tunnel'][index]}:main.ts`);

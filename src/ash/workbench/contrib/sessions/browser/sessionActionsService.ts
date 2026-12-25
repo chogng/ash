@@ -23,8 +23,8 @@ import type { SessionsViewSelection } from '../../../services/sessions/browser/v
 /** Resolve the exact saved conversation named by a sidebar command. */
 export function resolveSessionThreadSelection(sessions: ISessionsManagementService, argument: unknown): Extract<SessionsViewSelection, { kind: 'session'; }> | undefined {
 	if (!isRecord(argument) || typeof argument.sessionId !== 'string' || typeof argument.threadId !== 'string') return;
-	const session = sessions.sessions.find(session => session.sessionId === argument.sessionId && session.status === 'active');
-	return session?.chats.some(chat => chat.threadId === argument.threadId && chat.status === 'active')
+	const session = sessions.sessions.find(session => session.sessionId === argument.sessionId && session.isArchived.get() === false);
+	return session?.chats.get().some(chat => chat.threadId === argument.threadId && chat.isArchived.get() === false)
 		? { kind: 'session', active: { session, threadId: argument.threadId } }
 		: undefined;
 }
@@ -59,16 +59,16 @@ export function captureSessionActionTarget(sessions: ISessionsManagementService,
 	const id = getAgentSessionId(argument) ?? (useActive ? navigation.getActiveConversation()?.sessionId : undefined);
 	const session = sessions.sessions.find(candidate => candidate.sessionId === id);
 	if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-	return { sessionId: session.sessionId, title: session.title, resolve: async () => session };
+	return { sessionId: session.sessionId, title: session.title.get(), resolve: async () => session };
 }
 
 
 function actionItem(session: ISession): IAgentSessionActionItem {
 	return {
-		sessionId: session.sessionId, title: session.title, status: session.status,
-		description: session.workspace?.root,
-		threadIds: session.chats.map(chat => chat.threadId),
-		rootThreadId: getMainChat(session, session.chats.filter(chat => chat.status === 'active'))?.threadId,
+		sessionId: session.sessionId, title: session.title.get(), status: (session.isArchived.get() ? 'archived' : 'active'),
+		description: session.workspace.get()?.root,
+		threadIds: session.chats.get().map(chat => chat.threadId),
+		rootThreadId: getMainChat(session, session.chats.get().filter(chat => chat.isArchived.get() === false))?.threadId,
 	};
 }
 
@@ -91,7 +91,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 		let restored = false;
 		return async () => {
 			if (!restored) {
-				if (!this.sessionsOwner.sessions.some(session => session.sessionId === id && session.status === 'archived')) return;
+				if (!this.sessionsOwner.sessions.some(session => session.sessionId === id && session.isArchived.get() === true)) return;
 				await this.sessionsOwner.unarchiveSession(id);
 				restored = true;
 			}
@@ -138,9 +138,9 @@ export class SessionActionsService implements IAgentSessionActionsService {
 	getReviewEnvironmentTargets(target: { readonly sessionId?: string; readonly threadId?: string; readonly untitledSessionId?: string; }, currentWorkspace: IWorkspace): readonly IAgentSessionReviewEnvironmentTarget[] {
 		if (target.threadId) {
 			const session = this.sessionsOwner.sessions.find(session => session.sessionId === target.sessionId);
-			const chat = session?.chats.find(chat => chat.threadId === target.threadId);
-			if (!chat || chat.workspace === null) return [];
-			const workspace = chat.workspace ?? session?.workspace;
+			const chat = session?.getChat(target.threadId);
+			if (!chat || chat.workspace.get() === null) return [];
+			const workspace = chat.workspace.get() ?? session?.workspace.get();
 			// An unknown directory cannot establish which backend owns the Thread.
 			if (!workspace) return [];
 			return [{ label: workspace.root, scope: workspace.authorityId === 'local' ? { type: 'thread', threadId: target.threadId } : { type: 'remote' } }];

@@ -26,14 +26,14 @@ export class SessionComparisonViewService implements ISessionComparisonViewServi
 
 		// Groups from before comparison records stored the attempts as ordinary members.
 		const attempts: readonly ComparisonThread[] = this.comparisons.getComparison(comparisonId)?.attempts ?? group.sessionIds.flatMap(sessionId => {
-			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
-			const thread = session?.chats.find(chat => chat.status === 'active' && chat.origin.type === 'root')
-				?? session?.chats.find(chat => chat.status === 'active');
+			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.isArchived.get() === false);
+			const thread = session?.chats.get().find(chat => chat.isArchived.get() === false && chat.origin.get().type === 'root')
+				?? session?.chats.get().find(chat => chat.isArchived.get() === false);
 			return thread ? [{ sessionId, threadId: thread.threadId }] : [];
 		});
 		for (const { sessionId, threadId } of attempts) {
-			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
-			if (!session?.chats.some(chat => chat.threadId === threadId && chat.status === 'active')) continue;
+			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.isArchived.get() === false);
+			if (!session?.chats.get().some(chat => chat.threadId === threadId && chat.isArchived.get() === false)) continue;
 			const revision = this.views.navigationRevision;
 			try {
 				await this.views.openThread(sessionId, threadId, { sideBySide: true });

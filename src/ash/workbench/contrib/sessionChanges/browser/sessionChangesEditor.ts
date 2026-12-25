@@ -351,7 +351,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			return;
 		}
 		const { session, threadId } = selection.active;
-		this.hasWorkspace.set(!!chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId)));
+		this.hasWorkspace.set(!!chatExecutionWorkspace(session, session.getChat(threadId)));
 	}
 
 	private updateFileListPreferences(): void {
@@ -424,7 +424,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			const quickInput = this.instantiation.get(IQuickInputService);
 			const previous = this.changesView.selection;
 			const state = this.changesView.state.get();
-			const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+			const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 			const scope = requested === 'picker' ? (await pickChangesScope(quickInput, state, !!workspace, signal))?.scope
 				: requested === 'repository' ? previous.scope : requested;
 			if (!scope || signal.aborted) return;
@@ -499,7 +499,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		throwIfCancelled(signal);
 		const session = getSessionById(this.sessions, resource.path.slice(1));
 		const thread = new URLSearchParams(resource.query).get('thread');
-		const workspace = session && chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === thread));
+		const workspace = session && chatExecutionWorkspace(session, thread ? session.getChat(thread) : undefined);
 		if (!session || !workspace) throw new Error(localize('sessions.changes.noRepository', 'No Git repository is available in this session directory.'));
 		const provider = this.instantiation.get(ISessionProviderScopeService).getScope(session.sessionId);
 		const directory = { sessionId: provider.backendIdentity(session.sessionId), path: workspace.root };
@@ -834,7 +834,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 						const resource = this.input!.resource;
 						const thread = new URLSearchParams(resource.query).get('thread');
 						const owner = thread && getSessionById(this.sessions, resource.path.slice(1));
-						const workspace = owner && chatExecutionWorkspace(owner, owner.chats.find(chat => chat.threadId === thread));
+						const workspace = owner && chatExecutionWorkspace(owner, owner.getChat(thread));
 						return createChangesFileActions(this.instantiation, container, item, {
 							root: workspace ? sessionWorkspaceUri(workspace) : undefined,
 							session: owner && thread ? { id: owner.sessionId, thread } : undefined,

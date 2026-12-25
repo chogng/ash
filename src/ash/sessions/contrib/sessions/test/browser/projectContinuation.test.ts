@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
@@ -32,11 +33,11 @@ test('project continuation seeds a separate Code draft and preserves the source 
 		const first = URI.file('/workspace/first');
 		const second = URI.file('/workspace/second');
 		const third = URI.file('/workspace/third');
-		const session: ISession = {
+		const session: ISession = createSession({
 			sessionId: 'source', title: 'Original task', status: 'active', nextApprovalMode: 'manual',
 			workspace: { authorityId: 'local', root: first.fsPath },
 			chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active', workspace: { authorityId: 'local', root: '/worktrees/original' } }],
-		};
+		});
 		const initial: Project = {
 			id: 'project', revision: 1, name: 'Project', archived: false, description: '', sessionCount: 1, sessionIds: ['source'],
 			folders: [first, second, third], materials: [], primaryFolder: first,
@@ -121,8 +122,8 @@ test('project continuation seeds a separate Code draft and preserves the source 
 		assert.match(draft?.text ?? '', /Original task[\s\S]*Implement the change[\s\S]*Completed the first step/u);
 		assert.doesNotMatch(draft?.text ?? '', /Live draft only/u);
 		assert.deepEqual(draft?.contexts, []);
-		assert.equal(session.workspace?.root, first.fsPath);
-		assert.equal(session.chats[0]?.workspace?.root, '/worktrees/original');
+		assert.equal(session.workspace.get()?.root, first.fsPath);
+		assert.equal(session.chats.get()[0]?.workspace.get()?.root, '/worktrees/original');
 		current = { ...current, primaryFolder: first };
 		await run();
 		assert.equal(unavailable, 1);

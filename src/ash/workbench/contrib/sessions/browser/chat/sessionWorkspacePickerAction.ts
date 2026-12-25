@@ -355,7 +355,7 @@ export class SessionWorkspacePicker extends Disposable {
 		this.host.hidden = !draft;
 		const session = getSessionById(this.sessions, this.model.sessionId);
 		const selection = draft?.workspace;
-		const root = selection && 'root' in selection ? selection.root : session?.workspace?.root;
+		const root = selection && 'root' in selection ? selection.root : session?.workspace.get()?.root;
 		const folderName = root?.replace(/[/\\]+$/, '').split(/[/\\]/).pop()
 			|| this.workspace.getWorkspace().folders.map(folder => folder.name).join(', ');
 		const chooseProject = localize({ bundle: 'ash.sessions', key: 'sessions.project.choose' }, 'Choose project');
@@ -366,7 +366,7 @@ export class SessionWorkspacePicker extends Disposable {
 			? !projectId && this.sessions.hasDefaultSessionFolder && selection?.type === 'current' ? this.noProjectLabel
 				: (projectId && (project?.name || folderName)) || chooseProject
 			: folderName || (this.isCode ? chooseProject : localize('sessions.workspace.select', 'Choose folder'));
-		const label = draft?.devContainer || session?.workspace?.runtime?.providerId === 'ash.dev-containers'
+		const label = draft?.devContainer || session?.workspace.get()?.runtime?.providerId === 'ash.dev-containers'
 			? localize('sessions.workspace.containerLabel', 'Dev Container · {0}', name) : name;
 		this.label = label;
 		const detail = root ? `${label}\n${root}` : label;

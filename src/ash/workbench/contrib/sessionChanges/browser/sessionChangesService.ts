@@ -1,3 +1,4 @@
+import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
@@ -226,8 +227,10 @@ export class SessionChangesService extends Disposable implements ISessionChanges
 	private getConversation(resource: URI): { readonly sessionId: string; readonly threadId: string; } {
 		const sessionId = resource.path.slice(1);
 		const threadId = new URLSearchParams(resource.query).get('thread');
-		const session = getSessionById(this.sessions, sessionId);
-		if (!threadId || !session?.chats.some(chat => chat.threadId === threadId)) {
+		const chat = threadId && (this.sessions.getSessionForChatResource
+			? this.sessions.getSessionForChatResource(LocalChatSessionUri.forSession(sessionId, threadId))?.chat
+			: getSessionById(this.sessions, sessionId)?.getChat(threadId));
+		if (!threadId || !chat) {
 			throw new Error(localize('sessions.changes.sourceUnavailable', 'The Turn source Session is no longer available.'));
 		}
 		return { sessionId, threadId };

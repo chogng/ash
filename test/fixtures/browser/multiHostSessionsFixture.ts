@@ -1,10 +1,12 @@
+import { copyChat, createSession, copySession } from '../../../src/ash/workbench/contrib/sessions/common/sessionModel.js';
+import { SessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
 import { GitHubDiffSide } from '../../../src/ash/platform/github/common/githubService.js';
 import type { AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
 import { IAgentExecutionSettingsService } from '../../../src/ash/platform/agentHost/common/agentExecutionSettingsService.js';
@@ -118,7 +120,7 @@ export function installMultiHostSessionsFixture(): {
 					},
 				});
 				const record = (method: string, sessionId: string, threadId: string): void => {
-					const created = discussionSessions.get(sessionId)?.chats[0]?.threadId === threadId || (sessionId === createdChat?.sessionId && threadId === createdChat.chats[0]?.threadId);
+					const created = discussionSessions.get(sessionId)?.chats.get()[0]?.threadId === threadId || (sessionId === createdChat?.sessionId && threadId === createdChat.chats.get()[0]?.threadId);
 					const original = sessionId === 'same' && (threadId === 'same' || (sideThreads || nestedDraft) && threadId === 'side');
 					if (!created && !original) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
@@ -199,7 +201,7 @@ export function installMultiHostSessionsFixture(): {
 				});
 				const protectionResult = (sessionId: string) => ({
 					resourceStops, agentTree: { roots: [] },
-					session: { sessionId, access: 'workspace' as const, title: session.title, status: session.status, manager: { status: 'idle' as const, statusChangedAtUnixMs: 0 }, threads: [] },
+					session: { sessionId, access: 'workspace' as const, title: session.title.get(), status: session.isArchived.get() ? 'archived' as const : 'active' as const, manager: { status: 'idle' as const, statusChangedAtUnixMs: 0 }, threads: [] },
 				});
 				child.registerInstance(IAgentConnection, {
 					...host,
@@ -216,7 +218,7 @@ export function installMultiHostSessionsFixture(): {
 					} : host.session,
 					appServer: { ...host.appServer, getConnectionState: async () => 'ready' },
 					localGit: { ...host.localGit, readRepositoryContexts: async () => params.has('changesPR') ? [{
-						id: 'repo', label: 'repo', path: session.workspace!.root, rootPath: session.workspace!.root,
+						id: 'repo', label: 'repo', path: session.workspace.get()!.root, rootPath: session.workspace.get()!.root,
 						head: { type: 'branch', name: 'feature', objectId: 'a'.repeat(40) },
 						remotes: [{ name: 'origin', identity: { provider: 'github', host: repository.host, owner: repository.owner, repository: repository.name } }],
 					}] : [] },
@@ -281,7 +283,7 @@ export function installMultiHostSessionsFixture(): {
 				const automations = automation ? lifetime.add(child.createInstance(AgentHostAutomationStore, name, observableValue<'connected'>('searchFixtureConnection', 'connected'))) : undefined;
 				const title = comparisonPreview && name !== 'Judge' ? `Attempt ${name === 'Host A' ? 1 : 2} · ${name}` : `Task from ${name}`;
 				let failArchiveRestore = params.has('searchArchived') && name === 'Host B';
-				let session: ISession = { sessionId: 'same', title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] };
+				let session: ISession = createSession({ sessionId: 'same', title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] });
 				const backgroundAgent: AgentTreeNode = {
 					threadId: 'side', threadSequence: 1, title: 'Research worker',
 					origin: { type: 'agentSpawn', parentThreadId: 'same', parentSequence: 1, delegationId: 'delegate' },
@@ -292,16 +294,16 @@ export function installMultiHostSessionsFixture(): {
 					}],
 				};
 				if (failArchiveRestore) {
-					session = { ...session, status: 'archived', chats: session.chats.map(thread => ({ ...thread, status: 'archived' })) };
+					session = copySession(session, { status: 'archived', chats: session.chats.get().map(thread => copyChat(thread, { status: 'archived' })) });
 				}
 				const sourceAgent: AgentTreeNode = {
-					threadId: 'same', threadSequence: 1, title: session.title, origin: { type: 'root' },
+					threadId: 'same', threadSequence: 1, title: session.title.get(), origin: { type: 'root' },
 					role: { name: 'Agent A', selectionReason: 'explicit' }, membershipStatus: 'active', executionStatus: 'idle',
 					usage: { inputTokens: 0, outputTokens: 0 }, joins: [], children: [],
 				};
-				if (nestedDraft || background) session = { ...session, agentTree: [{ ...sourceAgent, children: background ? [backgroundAgent] : [] }] };
+				if (nestedDraft || background) session = copySession(session, { agentTree: [{ ...sourceAgent, children: background ? [backgroundAgent] : [] }] });
 				if (!params.has('directorylessSession') || name === 'Host A') {
-					session = { ...session, workspace: { authorityId: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' } };
+					session = copySession(session, { workspace: { authorityId: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' } });
 				}
 				if (sessionHover) {
 					const value = observableValue<SessionGitBranch | undefined>('sessionGitBranch', undefined);
@@ -310,17 +312,17 @@ export function installMultiHostSessionsFixture(): {
 						record('gitBranch', 'same', 'same');
 						value.set(name === 'Host A' ? { kind: 'target', name: 'main' } : { kind: 'current', name: 'feature/topic' });
 					} };
-					session = { ...session, chats: session.chats.map(chat => ({ ...chat, updatedAt: new Date(Date.now() - 60_000), gitBranch })) };
+					session = copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { updatedAt: new Date(Date.now() - 60_000), gitBranch })) });
 				}
 				if (params.has('inheritWorkspace') && name === 'Host A') {
-					session = { ...session, workspace: { authorityId: 'local', root: '/workspace/inherited-project' } };
+					session = copySession(session, { workspace: { authorityId: 'local', root: '/workspace/inherited-project' } });
 				}
 				if (params.has('threadWorkspace')) {
-					session = { ...session, chats: session.chats.map(chat => ({ ...chat, workspace: session.workspace ?? null })) };
+					session = copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { workspace: session.workspace.get() ?? null })) });
 				}
-				const catalogSession = () => nestedDraft ? { ...session, agentTree: undefined } : session;
+				const catalogSession = () => nestedDraft ? copySession(session, { agentTree: undefined }) : session;
 				if ((params.has('blockedTitlebar') && name === 'Host B') || (params.has('projectNeedsInput') && name === 'Host A')) {
-					session = { ...session, management: { status: 'needsInput', statusChangedAtUnixMs: 1 } };
+					session = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 1 } });
 				}
 				if (botsInbox && name === 'Host A' && !params.has('emptyBotHistory')) {
 					const sessionId = sessionIdentity(name, session.sessionId, 'local-agent-host');
@@ -329,13 +331,11 @@ export function installMultiHostSessionsFixture(): {
 						'sessions.bots.conversation.' + JSON.stringify([name, { type: 'local', root: URI.file('/workspace/host-a').fsPath }, false, 'reviewer']),
 						sessionId, StorageScope.PROFILE, StorageTarget.MACHINE,
 					);
-					session = {
-						...session,
-						chats: session.chats.map(thread => ({
-							...thread,
+					session = copySession(session, {
+						chats: session.chats.get().map(thread => copyChat(thread, {
 							management: { status: 'completed', statusChangedAtUnixMs: repliedAt },
 						})),
-					};
+					});
 					services.get(IStorageService).store('sessions.codeReview.' + JSON.stringify([sessionId, sessionId]), JSON.stringify({
 						batches: [{
 							id: 'ash-code-review-inbox', threadId: threadIdentity(name, 'side', 'local-agent-host'), createdAt: repliedAt - 1000,
@@ -348,12 +348,12 @@ export function installMultiHostSessionsFixture(): {
 					const age = params.has('inboxActions') && name === 'Host A' ? 500 : 1000;
 					const management = { status, statusChangedAtUnixMs: Date.now() - age } as const;
 					session = botsInbox
-						? { ...session, chats: session.chats.map(thread => thread.threadId === 'same' ? { ...thread, management } : thread) }
-						: { ...session, management };
+						? copySession(session, { chats: session.chats.get().map(thread => thread.threadId === 'same' ? copyChat(thread, { management }) : thread) })
+						: copySession(session, { management });
 				}
-				const provider = Object.assign(lifetime.add(new class extends Disposable { }()), {
+				const provider = Object.assign(lifetime.add(new class extends SessionsProvider { readonly id = name; }()), {
 					automations,
-					id: name, label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
+					label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
 					list: async () => [catalogSession(), ...discussionSessions.values(), ...(createdChat ? [createdChat] : [])],
 					...(botsInbox ? { readRoleCatalog: async () => ({ agents: params.has('customBotRows') ? [
 						...builtInBotRoles,
@@ -372,43 +372,42 @@ export function installMultiHostSessionsFixture(): {
 							failArchiveRestore = false;
 							throw new Error('Synthetic archive restore failure');
 						}
-						session = { ...session, status: 'active', chats: session.chats.map(thread => ({ ...thread, status: 'active' })) };
+						session = copySession(session, { status: 'active', chats: session.chats.get().map(thread => copyChat(thread, { status: 'active' })) });
 						return session;
 					},
 					renameSession: async (target: ISession, title: string) => {
 						record('rename', target.sessionId, 'same');
 						await pausedRename?.p;
-						session = { ...session, title };
+						session = copySession(session, { title });
 						return session;
 					},
 					create: async (title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent) => {
 						if (discussions) {
 							const threadId = 'discussion-' + agent?.name + '-' + discussionSessions.size;
-							const created: ISession = { ...session, sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+							const created: ISession = copySession(session, { sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] });
 							discussionSessions.set(threadId, created);
 							return { session: created, threadId };
 						}
 						if (projectPicker) {
 							const threadId = 'project-chat';
-							createdChat = { ...session, sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+							createdChat = copySession(session, { sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] });
 							return { session: createdChat, threadId };
 						}
 						if (!addressableAgents) return { session, threadId: 'same' };
 						if (agent?.name !== replacementAgent.name || agent.sourceId !== replacementAgent.sourceId
-							|| workspace.type !== 'local' || workspace.root !== session.workspace?.root) throw new Error('The addressed Agent or workspace was lost');
+							|| workspace.type !== 'local' || workspace.root !== session.workspace.get()?.root) throw new Error('The addressed Agent or workspace was lost');
 						const threadId = 'addressed-thread';
-						createdChat = { ...session, sessionId: 'addressed', title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+						createdChat = copySession(session, { sessionId: 'addressed', title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] });
 						return { session: createdChat, threadId };
 					}, setModel: async () => { },
 					forkChat: nestedDraft ? async (sessionId: string, source: string, title: string) => {
 						record('fork', sessionId, source);
 						const origin = { type: 'fork' as const, parentThreadId: source, parentSequence: 1 };
 						const fork: AgentTreeNode = { ...sourceAgent, threadId: 'side', title, origin };
-						session = {
-							...session,
-							chats: [...session.chats, { threadId: 'side', title, status: 'active', origin }],
+						session = copySession(session, {
+							chats: [...session.chats.get(), { threadId: 'side', title, status: 'active', origin }],
 							agentTree: [{ ...sourceAgent, children: [fork] }],
-						};
+						});
 						return { session, threadId: 'side' };
 					} : undefined,
 				}) as unknown as ISessionsProvider;

@@ -46,10 +46,10 @@ export class SessionsApplicationBadge extends Disposable {
 					?? SESSIONS_APPLICATION_BADGE_OPTIONS_DEFAULT;
 				if (options.ciFailing) checksChanged.read(reader);
 				for (const session of sessions.sessions) {
-					if (session.status !== 'active') continue;
-					const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn' && !isInlineFollowUp(chat.origin));
-					const needsInput = options.inputNeeded && (session.management?.status === 'needsInput' || chats.some(chat => chat.management?.status === 'needsInput'));
-					const working = session.management?.status === 'working' || chats.some(chat => chat.executionStatus === 'running' || chat.executionStatus === 'queued' || chat.management?.status === 'working');
+					if (session.isArchived.get() !== false) continue;
+					const chats = session.chats.get().filter(chat => chat.isArchived.get() === false && chat.origin.get().type !== 'agentSpawn' && !isInlineFollowUp(chat.origin.get()));
+					const needsInput = options.inputNeeded && (session.management.get()?.status === 'needsInput' || chats.some(chat => chat.management.get()?.status === 'needsInput'));
+					const working = session.management.get()?.status === 'working' || chats.some(chat => chat.executionStatus.get() === 'running' || chat.executionStatus.get() === 'queued' || chat.management.get()?.status === 'working');
 					if (needsInput || (options.ciFailing && !working && github.getSessionPullRequests(session.sessionId).some(request => request.state === 'open' && request.status.hasFailingChecks))) count++;
 				}
 			}

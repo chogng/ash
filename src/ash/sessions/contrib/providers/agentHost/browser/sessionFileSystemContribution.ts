@@ -34,7 +34,7 @@ export class SessionFileSystemContribution extends Disposable {
 			const environment = provider.currentWorkspace();
 			const environmentRoot = environment.type === 'ssh' || environment.type === 'local' || environment.type === 'provider'
 				? sessionWorkspaceUri(buildAgentHostSessionWorkspace(environment)!) : undefined;
-			for (const workspace of [session.workspace, ...session.chats.map(chat => chat.workspace)]) {
+			for (const workspace of [session.workspace.get(), ...session.chats.get().map(chat => chat.workspace.get())]) {
 				if (!workspace) continue;
 				const uri = sessionWorkspaceUri(workspace);
 				if (uri.scheme !== Schemas.ashRemote) continue;

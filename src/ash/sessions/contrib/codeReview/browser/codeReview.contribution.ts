@@ -82,8 +82,8 @@ async function runReview(accessor: ServicesAccessor, delivery: 'inline' | 'separ
 	const threadId = resource ? new URLSearchParams(resource.query).get('thread') : active?.threadId;
 	if (!sessionId || !threadId) return;
 	const session = catalog.sessions.find(session => session.sessionId === sessionId);
-	const thread = session?.chats.find(chat => chat.threadId === threadId && chat.status === 'active');
-	if (session?.status !== 'active' || !thread || !chatExecutionWorkspace(session, thread)) return;
+	const thread = session?.chats.get().find(chat => chat.threadId === threadId && chat.isArchived.get() === false);
+	if (session?.isArchived.get() !== false || !thread || !chatExecutionWorkspace(session, thread)) return;
 	const revision = views.navigationRevision;
 	const isCurrent = () => !signal?.aborted && views.navigationRevision === revision && contextKeys.contextMatchesRules(canRunCodeReview);
 	const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, isCurrent,

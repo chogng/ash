@@ -56,7 +56,7 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 		const archived = new Set<string>();
 		for (const group of this.getGroups()) {
 			for (const id of group.sessionIds) {
-				if (getSessionById(this.sessions, id)?.status === 'archived') { archived.add(id); }
+				if (getSessionById(this.sessions, id)?.isArchived.get() === true) { archived.add(id); }
 			}
 		}
 		if (archived.size) {
@@ -140,7 +140,7 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 			const unavailable = new Set(groups.flatMap(group => group.sessionIds));
 			const restored = {
 				...deleted, sessionIds: deleted.sessionIds.filter(id =>
-					!unavailable.has(id) && getSessionById(this.sessions, id)?.status !== 'archived')
+					!unavailable.has(id) && getSessionById(this.sessions, id)?.isArchived.get() !== true)
 			};
 			return [...groups.slice(0, index), restored, ...groups.slice(index)];
 		}).then(() => { restoredOnce = true; });
@@ -148,7 +148,7 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 	async move(sessionId: string, sectionId: string | null, signal?: AbortSignal): Promise<void> {
 		if (!sessionId) throw new Error('Session ID is required');
 		await this.change(groups => {
-			if (sectionId !== null && getSessionById(this.sessions, sessionId)?.status === 'archived') throw new Error('Restore the archived task before assigning a group');
+			if (sectionId !== null && getSessionById(this.sessions, sessionId)?.isArchived.get() === true) throw new Error('Restore the archived task before assigning a group');
 			if (sectionId !== null) {
 				const target = findGroup(groups, sectionId);
 				if (target.sessionIds.includes(sessionId)) return groups;

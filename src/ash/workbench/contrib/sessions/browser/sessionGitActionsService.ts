@@ -70,7 +70,7 @@ export class SessionGitActionsService extends Disposable implements ISessionGitA
 		const selected = this.sessions.activeSelection;
 		if (selected?.kind !== 'session') { return undefined; }
 		const { session, threadId } = selected.active;
-		const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 		return { sessionId: session.sessionId, threadId, workspace };
 	}
 

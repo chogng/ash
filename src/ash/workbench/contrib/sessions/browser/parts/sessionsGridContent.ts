@@ -181,8 +181,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 					const draft = this.sessionService.untitledSessions.find(session => session.untitledSessionId === target.draftId);
 					if (draft) this.getOrCreateView({ kind: 'untitled', session: draft });
 				} else {
-					const session = this.sessionService.sessions.find(session => session.sessionId === target.sessionId && session.status === 'active');
-					if (session?.chats.some(chat => chat.threadId === target.threadId && chat.status === 'active')) {
+					const session = this.sessionService.sessions.find(session => session.sessionId === target.sessionId && session.isArchived.get() === false);
+					if (session?.chats.get().some(chat => chat.threadId === target.threadId && chat.isArchived.get() === false)) {
 						this.getOrCreateView({ kind: 'session', active: { session, threadId: target.threadId }, sideThread: target.sideThread });
 					}
 				}
@@ -299,7 +299,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const selection = view.currentSelection;
 		return {
 			element: view.element,
-			title: selection.kind === 'session' ? selection.active.session.title : selection.session.title,
+			title: selection.kind === 'session' ? selection.active.session.title.get() : selection.session.title,
 			isAvailable: () => !this.isDisposed && !view.isDisposed,
 			getResource: () => getSessionChatResource(view.currentSelection),
 			didReturn: () => this.options.activateSelection(view.currentSelection),
@@ -494,17 +494,17 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 						: undefined);
 				const session = id
 					? this.sessionService.sessions.find(
-						session => session.sessionId === id && session.status === 'active',
+						session => session.sessionId === id && session.isArchived.get() === false,
 					)
 					: undefined;
 				if (session) {
 					const selection = view.currentSelection;
 					const thread = selection.kind === 'session'
-						? session.chats.find(chat => chat.status === 'active' && chat.threadId === selection.active.threadId)
-						: getMainChat(session, session.chats.filter(chat => chat.status === 'active'));
+						? session.chats.get().find(chat => chat.isArchived.get() === false && chat.threadId === selection.active.threadId)
+						: getMainChat(session, session.chats.get().filter(chat => chat.isArchived.get() === false));
 					if (thread) {
 						view.openSession({ kind: 'session', active: { session, threadId: thread.threadId } });
-						popup.setTitle(session.title);
+						popup.setTitle(session.title.get());
 						continue;
 					}
 				}
@@ -532,7 +532,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			view.openSession(selection);
 			const popup = this.detachedViews.get(view)?.mount;
 			if (popup) {
-				const title = selection.kind === 'session' ? selection.active.session.title : selection.session.title;
+				const title = selection.kind === 'session' ? selection.active.session.title.get() : selection.session.title;
 				popup.setTitle(title);
 			}
 			view.element.classList.toggle('last-slot', selection === selections.at(-1));
@@ -561,8 +561,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const selection = view.currentSelection;
 		if (selection.kind !== 'session') return false;
 		const { session, threadId } = selection.active;
-		return this.sessionService.sessions.some(current => current.sessionId === session.sessionId && current.status === 'active'
-			&& current.chats.some(chat => chat.threadId === threadId && chat.status === 'active'));
+		return this.sessionService.sessions.some(current => current.sessionId === session.sessionId && current.isArchived.get() === false
+			&& current.chats.get().some(chat => chat.threadId === threadId && chat.isArchived.get() === false));
 	}
 
 	private getOrCreateView(selection: SessionsViewSelection): AgentSessionView {
@@ -654,8 +654,8 @@ function bindAgentSession(pane: ISessionsConversationPane, selection: SessionsVi
 	} else {
 		pane.model.selectUntitledSession(selection.session);
 	}
-	const session = selection.kind === 'session' ? selection.active.session : selection.session;
-	pane.element.setAttribute('aria-label', session.title.trim() || localize('sessions.conversation.editorName', 'Session'));
+	const title = selection.kind === 'session' ? selection.active.session.title.get() : selection.session.title;
+	pane.element.setAttribute('aria-label', title.trim() || localize('sessions.conversation.editorName', 'Session'));
 }
 
 class SessionsChatEmptyView extends Disposable implements IView {

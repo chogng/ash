@@ -57,7 +57,7 @@ export class CreatePullRequestContextView extends Disposable {
 		const selected = this.sessions.activeSelection;
 		if (selected?.kind !== 'session') return undefined;
 		const { session, threadId } = selected.active;
-		const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 		return JSON.stringify([session.sessionId, threadId, workspace]);
 	}
 
@@ -78,7 +78,7 @@ export class CreatePullRequestContextView extends Disposable {
 			onSendToChat: operation.prepareChatRequest ? async request => {
 				const selected = this.sessions.activeSelection;
 				if (selected?.kind !== 'session' || this.isDisposed) { throw new CancellationError(); }
-				const chat = selected.active.session.chats.find(chat => chat.threadId === selected.active.threadId);
+				const chat = selected.active.session.getChat(selected.active.threadId);
 				if (!chat) { throw new Error(localize('sessions.changes.prMissingChat', 'The initiating session is no longer available.')); }
 				await this.instantiation.createInstance(CreatePullRequestChatRequest).send(selected.active.session, request, operation, chat);
 				if (!this.isDisposed) { this.formContextView.hide(); }
@@ -127,7 +127,7 @@ export class CreatePullRequestContextView extends Disposable {
 		const selected = this.sessions.activeSelection;
 		if (selected?.kind !== 'session') { return undefined; }
 		const { session, threadId } = selected.active;
-		const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 		if (!workspace) { return undefined; }
 		const sessionId = session.sessionId;
 		const scope = this.scope;

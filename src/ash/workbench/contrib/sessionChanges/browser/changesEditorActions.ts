@@ -43,7 +43,7 @@ class OpenChangedFileAction extends Action2 {
 		if (!change) { return; }
 		const owner = 'summary' in change ? change.summary : change;
 		const session = getSessionById(accessor.get(ISessionsManagementService), owner.sessionId);
-		const workspace = session?.chats.find(chat => chat.threadId === owner.threadId)?.workspace ?? session?.workspace;
+		const workspace = session?.getChat(owner.threadId)?.workspace.get() ?? session?.workspace.get();
 		if (!workspace) { return; }
 		const root = sessionWorkspaceUri(workspace);
 		const fileResource = root.with({ path: `${root.path.replace(/\/$/u, '')}/${change.file.path}` });

@@ -210,9 +210,9 @@ function createPreviewTime(document: Document, timestamp: number | undefined): H
 
 export function getSessionSummaryHoverData(session: ISession, chat?: IChat): readonly string[] {
 	// Hydrating a thread can replace its execution directory with the managed checkout.
-	const projectFolder = session.workspace?.root;
-	const provider = session.providerLabel ?? session.application?.label;
-	const updatedAt = chat?.updatedAt;
+	const projectFolder = session.workspace.get()?.root;
+	const provider = session.providerLabel.get() ?? session.application?.label;
+	const updatedAt = chat?.updatedAt.get();
 	const details: string[] = [];
 	if (projectFolder) {
 		details.push(localize('sessions.hover.workspace', 'Project folder: {0}', projectFolder));
@@ -258,7 +258,7 @@ async function loadSessionHoverMetadata(
 ): Promise<{ branch?: string; changes?: ThreadChangesSummary; } | undefined> {
 	const findSession = (): ISession | undefined => getSessionById(management, sessionId);
 	const session = findSession();
-	const chat = session?.chats.find(chat => chat.threadId === threadId);
+	const chat = session?.getChat(threadId);
 	if (!session || !chat || token.isCancellationRequested) {
 		return undefined;
 	}
@@ -275,7 +275,7 @@ async function loadSessionHoverMetadata(
 	}
 	scope.assertCurrent();
 	const current = findSession();
-	const currentChat = current?.chats.find(chat => chat.threadId === threadId);
+	const currentChat = current?.getChat(threadId);
 	if (!current || !currentChat || current.providerId !== session.providerId) {
 		return undefined;
 	}

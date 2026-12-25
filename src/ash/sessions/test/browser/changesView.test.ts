@@ -1,3 +1,4 @@
+import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -23,10 +24,10 @@ function selected(id: string): SessionsViewSelection {
 		kind: 'session',
 		active: {
 			threadId,
-			session: {
+			session: createSession({
 				sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
 				chats: [{ threadId, status: 'active', origin: { type: 'root' } }],
-			},
+			}),
 		},
 	};
 }

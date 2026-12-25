@@ -74,7 +74,7 @@ Shared Agent execution, Thread records, approval metadata and profile execution
 defaults belong to `platform/agentHost/common/`; model catalogs belong to
 `platform/models/common/`. Each domain's browser adapters own App Server DTO
 conversion; Workbench and Sessions consume the shared domain contracts. The
-Sessions provider owns the mapping into `ISession` and `IChat`, while
+Sessions provider owns the mapping into the [Session and Chat model](SESSIONS.md#public-contract), while
 `languageModels` owns model picker state for both windows.
 
 Regular Code Chat requests 20-Turn `latest` windows for read and subscribe.
@@ -218,7 +218,7 @@ Code's composer shows manually attached pull requests alongside those associated
 with Git branches in the selected Session's execution directory.
 `contrib/github/browser/githubService.ts` consumes
 the frontend Git and GitHub services and owns this derived state; it does not change
-the canonical Session snapshot. `../workbench/contrib/sessions/browser/chat/sessionChatInputToolbar.ts`
+the shared Session model. `../workbench/contrib/sessions/browser/chat/sessionChatInputToolbar.ts`
 and the sidebar consume the same result. The sidebar selects the highest-priority
 icon across repositories; accessible names retain all attention reasons. Branch
 changes remove automatic associations but retain manual attachments; ordinary PR
@@ -546,7 +546,8 @@ and pull-request annotation as management changes.
 `session.ts` is the frontend Session product boundary and re-exports the shared
 Chat identity and model-reference types. Transport DTO mapping stays private to
 the App Server provider. Sessions views consume `ISessionsManagementService`
-and frontend-owned domain types; Workbench Chat presentation consumes its model
+and the [provider-owned models and pane bindings](SESSIONS.md#domain-model).
+Workbench Chat presentation consumes its model
 through a view contract and never imports the Sessions product layer.
 
 An untitled Session captures the frontend Workspace when it opens. A single

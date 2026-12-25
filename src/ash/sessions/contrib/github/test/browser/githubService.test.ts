@@ -1,3 +1,4 @@
+import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -37,7 +38,7 @@ import type { IWorkbenchHost } from '../../../../../workbench/browser/rendererAp
 import type { ISessionProviderScope, ISessionProviderScopeService, ISessionProviderServices } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 
-const session: ISession = { sessionId: 'session', title: 'PR work', status: 'active', workspace: { authorityId: 'local', root: '/work' }, nextApprovalMode: 'manual', chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active' }] };
+const session: ISession = createSession({ sessionId: 'session', title: 'PR work', status: 'active', workspace: { authorityId: 'local', root: '/work' }, nextApprovalMode: 'manual', chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active' }] });
 const pullRequest: GitHubPullRequest = { number: 7, title: 'Branch work', body: '', url: 'https://github.com/team/repo/pull/7', state: 'open', draft: false, mergedAt: null, mergeable: null, headCommit: 'a'.repeat(40), headBranch: 'feature', headRepository: 'team/repo', baseBranch: 'main', autoMerge: false };
 
 function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<RepositoryCommandsFixture> = {}) {
@@ -228,10 +229,9 @@ suite('Session GitHub associations', () => {
 				},
 			};
 			const scope = context.addHost('remote', host);
-			const remote = {
-				...session, sessionId: scope.identity('session'), providerId: 'remote', workspace: { authorityId: 'ssh+build', root: '/work' },
-				chats: session.chats.map(chat => ({ ...chat, workspace: { authorityId: 'ssh+build', root: '/worktrees/session' } })),
-			};
+			const remote = copySession(session, { sessionId: scope.identity('session'), providerId: 'remote', workspace: { authorityId: 'ssh+build', root: '/work' },
+				chats: session.chats.get().map(chat => copyChat(chat, { workspace: { authorityId: 'ssh+build', root: '/worktrees/session' } })),
+			});
 			context.catalog.push(remote);
 			context.select({ kind: 'session', active: { session: remote, threadId: 'thread' } });
 			await context.nextChange();

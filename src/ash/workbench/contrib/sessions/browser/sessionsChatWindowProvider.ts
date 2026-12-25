@@ -1,8 +1,7 @@
 import type { URI } from '../../../../base/common/uri.js';
 import type { IChatWindowContent, IChatWindowProvider } from '../../chatWindow/browser/chatWindow.js';
-import { sessionResource } from './chatView/chatHistoryModel.js';
 import type { ISessionsManagementService } from '../common/sessionsManagement.js';
-import { getMainChat, isInlineFollowUp } from '../../../services/sessions/common/session.js';
+import { getMainChat, isInlineFollowUp, sessionResource } from '../../../services/sessions/common/session.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
 
 /** Resolves resources against the host's retained views as drafts become durable chats. */
@@ -32,14 +31,14 @@ export function getSessionChatWindowChoices(sessions: ISessionsManagementService
 		resource: getSessionChatResource({ kind: 'untitled', session }),
 		title: session.title,
 	}));
-	const chats = sessions.sessions.filter(session => session.status === 'active').flatMap(session => {
-		const active = session.chats.filter(chat => !isInlineFollowUp(chat.origin) && chat.status === 'active');
+	const chats = sessions.getSessions().filter(session => session.isArchived.get() === false).flatMap(session => {
+		const active = session.chats.get().filter(chat => !isInlineFollowUp(chat.origin.get()) && chat.isArchived.get() === false);
 		const main = getMainChat(session, active);
 		const available = allThreads ? active : [main ?? active[0]].filter(chat => chat !== undefined);
 		return available.map(chat => ({
-			resource: getSessionChatResource({ kind: 'session', active: { session, threadId: chat.threadId } }),
-			title: chat.title || session.title,
-			description: chat === main ? undefined : session.title,
+			resource: sessionResource('thread', session.sessionId, chat.threadId),
+			title: chat.title.get() || session.title.get(),
+			description: chat === main ? undefined : session.title.get(),
 		}));
 	});
 	return [...drafts, ...chats];

@@ -1,3 +1,5 @@
+import { copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { SessionsProvider } from '../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { SessionsWorkspaceFolderLabelService } from '../../../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { IWorkspaceFolderLabelService } from '../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
@@ -10,7 +12,6 @@ import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { Emitter, Event } from '../../../base/common/event.js';
-import { Disposable } from '../../../base/common/lifecycle.js';
 import type { IFileSystemDirectory } from '../../../platform/files/common/fileApi.js';
 import { URI } from '../../../base/common/uri.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
@@ -88,10 +89,9 @@ test('Session files preserve their original directory through selection, directo
 		};
 		using files = services.createInstance(SessionFileService, fileHost, () => []);
 		const restoredRoot = 'C:/managed/restored';
-		provider.items[0] = {
-			...provider.items[0]!,
-			chats: [...provider.items[0]!.chats, { threadId: 'restored-thread', status: 'active', origin: { type: 'fork', parentThreadId: 'first-thread', parentSequence: 1 }, workspace: { authorityId: 'local', root: restoredRoot } }],
-		};
+		provider.items[0] = copySession(provider.items[0]!, {
+			chats: [...provider.items[0]!.chats.get(), { threadId: 'restored-thread', status: 'active', origin: { type: 'fork', parentThreadId: 'first-thread', parentSequence: 1 }, workspace: { authorityId: 'local', root: restoredRoot } }],
+		});
 		await sessions.openThread('first', 'restored-thread');
 		assert.equal(workspace.getWorkspace().folders[0]!.uri.toString(), URI.file(restoredRoot).toString());
 		assert.equal(workspace.getWorkspace().folders[0]!.name, 'first');
@@ -130,7 +130,7 @@ test('Session files preserve their original directory through selection, directo
 	} finally { browser.window.close(); }
 });
 
-class MemoryProvider extends Disposable implements ISessionsProvider {
+class MemoryProvider extends SessionsProvider implements ISessionsProvider {
 	readonly id = 'test-provider';
 	readonly label = 'Test provider';
 	readonly order = 0;
@@ -141,21 +141,21 @@ class MemoryProvider extends Disposable implements ISessionsProvider {
 	async list() { return this.items; }
 	async listAgents() { return []; }
 	async readCatalog(id: SessionId) { return this.items.find(session => session.sessionId === id); }
-	async subscribe(session: ISession): Promise<ISession> { const current = this.items.find(item => item.sessionId === session.sessionId)!; return { ...current, chats: current.chats.map(chat => ({ ...chat, workspace: chat.workspace ?? current.workspace ?? null })) }; }
+	async subscribe(session: ISession): Promise<ISession> { const current = this.items.find(item => item.sessionId === session.sessionId)!; return copySession(current, { chats: current.chats.get().map(chat => copyChat(chat, { workspace: chat.workspace.get() ?? current.workspace.get() ?? null })) }); }
 	async unsubscribe() { }
 	currentWorkspace() { return { type: 'current' as const }; }
 	async create(): Promise<never> { throw new Error('This test uses durable sessions'); }
 	async setModel() { }
 	async renameSession(): Promise<never> { throw new Error('Unexpected rename'); }
 	async deleteSession(): Promise<void> { throw new Error('Unexpected deletion'); }
-	async archiveSession(session: ISession): Promise<ISession> { return { ...session, status: 'archived' }; }
-	async unarchiveSession(session: ISession): Promise<ISession> { return { ...session, status: 'active' }; }
+	async archiveSession(session: ISession): Promise<ISession> { return copySession(session, { status: 'archived' }); }
+	async unarchiveSession(session: ISession): Promise<ISession> { return copySession(session, { status: 'active' }); }
 	async stop(session: ISession) { return session; }
 	async interrupt() { }
 }
 
 function session(id: string, root: string): ISession {
-	return { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', workspace: { authorityId: 'local', root }, chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] };
+	return createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', workspace: { authorityId: 'local', root }, chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] });
 }
 
 

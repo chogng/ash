@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -6,7 +7,7 @@ import { ChatLinkedTasks } from '../../browser/chatLinkedTasks.js';
 
 test('A linked task checks cancellation after directory loading and uses the indexed session', async () => {
 	using services = new InstantiationService();
-	const session = { sessionId: 'one', chats: [{ threadId: 'thread' }] };
+	const session = createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'one', chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread' }] });
 	let lookups = 0;
 	services.registerInstance(ISessionsManagementService, {
 		whenDirectoriesReady: async () => { },

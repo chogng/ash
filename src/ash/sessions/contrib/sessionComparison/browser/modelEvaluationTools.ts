@@ -36,7 +36,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		// identities against whichever provider or conversation happens to be selected.
 		const providerId = LOCAL_AGENT_HOST_PROVIDER_ID;
 		const session = this.sessions.sessions.find(session => session.sessionId === caller.sessionId && (session.providerId ?? providerId) === providerId);
-		if (!session || session.status !== 'active' || !session.chats.some(chat => chat.threadId === caller.threadId && chat.status === 'active')) {
+		if (!session || session.isArchived.get() !== false || !session.chats.get().some(chat => chat.threadId === caller.threadId && chat.isArchived.get() === false)) {
 			throw new Error(localize('sessions.compare.tools.callerUnavailable', 'The session that requested this evaluation is unavailable.'));
 		}
 
@@ -186,11 +186,11 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		const attemptSessions = comparison.attempts.map(attempt => this.sessions.sessions.find(session => session.sessionId === attempt.sessionId));
 		return {
 			comparisonId: comparison.id,
-			workspace: comparison.workspace ?? (!comparison.folderless && source?.workspace ? sessionWorkspaceUri(source.workspace).toString() : null),
+			workspace: comparison.workspace ?? (!comparison.folderless && source?.workspace.get() ? sessionWorkspaceUri(source.workspace.get()!).toString() : null),
 			workspaceMode: comparison.isolated ? 'worktree' : comparison.folderless ? 'folderless' : 'answers',
 			scenario: comparison.task.slice(0, 160),
 			attemptCount: comparison.attempts.length + (comparison.failedAttempts?.length ?? 0),
-			archived: attemptSessions.every(session => session?.status === 'archived'),
+			archived: attemptSessions.every(session => session?.isArchived.get() === true),
 		};
 	}
 }

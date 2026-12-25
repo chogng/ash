@@ -160,13 +160,13 @@ export class SessionsSearchModel extends Disposable {
 			const names = projectNames.read(reader);
 			const conversationDetails = (session: ISession, thread: IChat | undefined): Pick<SearchResult, 'category' | 'icon' | 'description' | 'updatedAt'> => {
 				const chat = category === 'chats';
-				const project = names.bySession.get(session.sessionId) ?? (chat ? undefined : getSessionWorkspaceDisplayInfo(session.workspace)?.label);
-				const parent = thread && thread.origin.type !== 'root' ? session.title : undefined;
+				const project = names.bySession.get(session.sessionId) ?? (chat ? undefined : getSessionWorkspaceDisplayInfo(session.workspace.get())?.label);
+				const parent = thread && thread.origin.get().type !== 'root' ? session.title.get() : undefined;
 				return {
 					category: chat ? 'chats' : 'sessions',
 					icon: chat ? Lxicon.chatSession : Lxicon.code,
-					description: [project, session.providerLabel, parent].filter(Boolean).join(' · '),
-					updatedAt: (thread?.updatedAt ?? thread?.createdAt)?.getTime(),
+					description: [project, session.providerLabel.get(), parent].filter(Boolean).join(' · '),
+					updatedAt: (thread?.updatedAt.get() ?? thread?.createdAt)?.getTime(),
 				};
 			};
 			if (category === 'all' || category === 'chats') {
@@ -189,23 +189,23 @@ export class SessionsSearchModel extends Disposable {
 				const matchingPullRequests = number === undefined ? undefined : github.getSessionPullRequests(session.sessionId)
 					.filter(request => request.number === number)
 					.map(request => `${request.owner}/${request.repo} #${request.number}`).join(' · ');
-				if (session.status === 'archived') {
-					const root = getMainChat(session);
+				if (session.isArchived.get() === true) {
+					const root = session.mainChat.get();
 					addResult({
 						id: root ? `session:${session.sessionId}:${root.threadId}` : `archived:${session.sessionId}`,
-						...conversationDetails(session, root), title: session.title.trim() || localize('chat.sessions.new', 'New Session'),
+						...conversationDetails(session, root), title: session.title.get().trim() || localize('chat.sessions.new', 'New Session'),
 						target: { kind: 'archivedSession', sessionId: session.sessionId },
 					}, archived, matchingPullRequests);
 					continue;
 				}
-				const activeThreads = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
+				const activeThreads = session.chats.get().filter(thread => thread.isArchived.get() === false && !isInlineFollowUp(thread.origin.get()));
 				// A PR links to the session. Open its primary conversation without repeating the match for every thread.
 				const main = getMainChat(session, activeThreads);
 				const primary = matchingPullRequests && (main ?? activeThreads[0]);
 				for (const thread of activeThreads) {
 					addResult({
 						id: `session:${session.sessionId}:${thread.threadId}`, ...conversationDetails(session, thread),
-						title: (thread === main ? session.title : thread.title || session.title).trim() || localize('chat.sessions.new', 'New Session'),
+						title: (thread === main ? session.title.get() : thread.title.get() || session.title.get()).trim() || localize('chat.sessions.new', 'New Session'),
 						target: { kind: 'session', sessionId: session.sessionId, threadId: thread.threadId },
 					}, results, thread === primary ? matchingPullRequests : undefined);
 				}
@@ -217,16 +217,16 @@ export class SessionsSearchModel extends Disposable {
 				const id = session.sessionId;
 				if (matched.has(id) || category === 'chats' && session.backendSessionId) continue;
 				if (category !== 'all' && category !== 'sessions' && category !== 'chats') continue;
-				const isArchived = session.status === 'archived';
-				const active = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
-				const thread = isArchived ? getMainChat(session) : active.find(thread => thread.title && words.every(word => thread.title!.toLocaleLowerCase().includes(word)))
+				const isArchived = session.isArchived.get() === true;
+				const active = session.chats.get().filter(thread => thread.isArchived.get() === false && !isInlineFollowUp(thread.origin.get()));
+				const thread = isArchived ? session.mainChat.get() : active.find(thread => thread.title.get() && words.every(word => thread.title.get()!.toLocaleLowerCase().includes(word)))
 					?? getMainChat(session, active) ?? active[0];
 				if (!thread && !isArchived) continue;
 				matched.add(id);
 				(isArchived ? archived : results).push({
 					id: isArchived ? `archived:${id}` : `session:${id}:${thread!.threadId}`,
 					...conversationDetails(session, thread),
-					title: thread?.title?.trim() || session.title.trim() || localize('chat.sessions.new', 'New Session'),
+					title: thread?.title.get()?.trim() || session.title.get().trim() || localize('chat.sessions.new', 'New Session'),
 					target: isArchived ? { kind: 'archivedSession', sessionId: id }
 						: { kind: 'session', sessionId: id, threadId: thread!.threadId, ...(category === 'chats' && { chat: true as const }) },
 				});

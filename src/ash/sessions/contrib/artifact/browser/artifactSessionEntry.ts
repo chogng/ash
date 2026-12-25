@@ -32,8 +32,8 @@ export function boundArtifactSessionEntry(accessor: ServicesAccessor, resource: 
 		prepareSession: async () => {
 			const revision = view.navigationRevision;
 			const session = await management.readCatalog(binding.sessionId);
-			if (!session || session.status !== 'active'
-				|| !session.chats.some(chat => chat.threadId === binding.threadId && chat.status === 'active')) return false;
+			if (!session || session.isArchived.get() !== false
+				|| !session.chats.get().some(chat => chat.threadId === binding.threadId && chat.isArchived.get() === false)) return false;
 			if (view.navigationRevision !== revision) return false;
 			const current = selectedArtifactChat(view);
 			if (current?.sessionId === binding.sessionId && current.threadId === binding.threadId) {

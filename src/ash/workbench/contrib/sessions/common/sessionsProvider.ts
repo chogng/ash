@@ -1,3 +1,4 @@
+import type { URI } from '../../../../base/common/uri.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
@@ -47,8 +48,20 @@ export interface ISessionsPage {
 	readonly nextCursor?: SessionCatalogCursor;
 }
 
+export interface ISessionChangeEvent {
+	readonly added: readonly ISession[];
+	readonly changed: readonly ISession[];
+	readonly removed: readonly ISession[];
+}
+
 /** Adapts one backend into frontend Session and Chat objects. */
 export interface ISessionsProvider extends IDisposable {
+	getSessions(): ISession[];
+	getSession(resource: URI | SessionId): ISession | undefined;
+	readonly catalog: import('./providerSessionCatalog.js').ProviderSessionCatalog;
+	readonly onDidReplaceSession: Event<{ readonly from: ISession; readonly to: ISession; }>;
+	sendRequest(request: import('../../../services/chat/common/chatService.js').StartTurnOptions, chat: import('../../../services/chat/common/chatService.js').IChatService): Promise<void>;
+	readonly onDidChangeSessions: Event<ISessionChangeEvent>;
 	/** Borrowed scope used by conversation owners to construct provider-scoped presentation. */
 	readonly instantiationService?: import('../../../../platform/instantiation/common/instantiation.js').IInstantiationService;
 	readonly id: string;

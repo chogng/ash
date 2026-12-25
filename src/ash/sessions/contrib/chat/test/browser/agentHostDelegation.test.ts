@@ -1,3 +1,4 @@
+import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../browser/agentHostDelegation.js';
 import '../../../sessionComparison/browser/sessionComparison.contribution.js';
 import assert from 'node:assert/strict';
@@ -44,7 +45,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IStorageService, storage);
 	const comparisons = services.get(ISessionComparisonService);
-	const source = { sessionId: 'source', providerId: 'host', status: 'active', workspace: { authorityId: 'local', root: '/project' } } as ISession;
+	const source = createSession({ sessionId: 'source', providerId: 'host', status: 'active', workspace: { authorityId: 'local', root: '/project' }, title: 'Source', nextApprovalMode: 'manual', chats: [] });
 	const catalog: ISession[] = [source];
 	const workspace = { type: 'local', root: '/project' } as const;
 	const model = { provider: 'fixture', model: 'participant-model' };
@@ -66,7 +67,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 			revision++;
 			if (sessionId === 'Alpha') throw new Error('Pane unavailable');
 			opened.push(sessionId);
-			selection = { kind: 'session', active: { session: { ...source, sessionId }, threadId } };
+			selection = { kind: 'session', active: { session: copySession(source, { sessionId }), threadId } };
 		},
 	} as unknown as ISessionsService);
 	services.registerInstance(ISessionsProvidersService, { getProvider: () => provider } as unknown as ISessionsProvidersService);
@@ -239,7 +240,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	assert.deepEqual(grouped, ['Alpha', 'Beta', 'judge-1', 'judge-2', 'synthesis']);
 
 	// Open a saved attempt by its stored thread ID, not by current group order.
-	catalog.push({ ...source, sessionId: 'Beta', chats: [{ threadId: 'Beta-thread', status: 'active' } as ISession['chats'][number]] });
+	catalog.push(copySession(source, { sessionId: 'Beta', chats: [{ threadId: 'Beta-thread', status: 'active', origin: { type: 'root' } }] }));
 	opened.length = 0;
 	const openComparison = CommandsRegistry.getCommand(OPEN_SESSION_COMPARISON_COMMAND_ID)!;
 	await services.invokeFunction(openComparison, group.sectionId);

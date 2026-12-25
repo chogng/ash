@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
@@ -29,7 +30,7 @@ suite('Model evaluation tools', () => {
 		let enabled = false;
 		services.registerInstance(IConfigurationService, { getValue: (key: string) => key === COMPARE_AGENTS_TOOLS_ENABLED_SETTING && enabled } as unknown as IConfigurationService);
 		const caller = { sessionId: 'source', threadId: 'source-thread', turnId: 'source-turn' };
-		const source = { sessionId: caller.sessionId, status: 'active', chats: [{ threadId: caller.threadId, status: 'active' }] };
+		const source = createSession({ title: 'Session', nextApprovalMode: 'manual', sessionId: caller.sessionId, status: 'active', chats: [{ origin: { type: 'root' }, threadId: caller.threadId, status: 'active' }] });
 		const members: string[] = [];
 		const group = { sectionId: 'comparison-1', kind: 'comparison', sessionIds: members };
 		services.registerInstance(ISessionGroupsService, {

@@ -1,3 +1,4 @@
+import type { ISessionGridPane, ISessionHost } from '../../../services/sessions/browser/sessionGridPane.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IObservable, IReader } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -18,6 +19,9 @@ export interface ISessionsService {
 	readonly onDidChange: Event<void>;
 	getSelection(reader?: IReader): SessionsSelection;
 	readonly visibleSelections: readonly SessionsViewSelection[];
+	readonly gridHost: ISessionHost;
+	readonly activePane: IObservable<ISessionGridPane | undefined>;
+	readonly panes: IObservable<readonly ISessionGridPane[]>;
 	readonly activeSelection: SessionsViewSelection | undefined;
 	/** Changes for explicit conversation and covering Custom View navigation. */
 	readonly navigationRevision: number;

@@ -136,7 +136,7 @@ export class SessionsList extends DomWidget {
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
 	private readonly contributedSessions = new Map<string, ISessionsListRecentItem>();
 	private selectedNativeRow: SessionListItem | undefined;
-	private readonly nativeRows = new WeakMap<SessionListItem, { session: ISession; projectName?: string; management?: SessionManagementInfo; }>();
+	private readonly nativeRows = new WeakMap<SessionListItem, { session: ISession; revision: number; projectName?: string; management?: SessionManagementInfo; }>();
 	private activeUnlistedSessionId: string | undefined;
 	private projects: readonly (ProjectSummary & { readonly sessionIds: readonly string[]; readonly description?: string; })[] = [];
 	private readonly repositoryGroups: SessionRepositoryGroups;
@@ -774,7 +774,7 @@ export class SessionsList extends DomWidget {
 		if (external) return external.organization();
 		const id = element.dataset.rowOrderId;
 		if (!id) return;
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
+		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === id && candidate.isArchived.get() === false);
 		if (!session) return;
 		const current = element.dataset.parentProjectId ?? this.projects.find(project => project.sessionIds.includes(id))?.id;
 		return {
@@ -1086,8 +1086,8 @@ export class SessionsList extends DomWidget {
 
 	private updateSessionPreview(item: SessionListItem, chat: IChat, projectName: string | undefined): void {
 		item.preview.update(this.hoverService, {
-			kind: 'codeConversation', title: item.title, projectName, timestamp: chat.updatedAt?.getTime(),
-			branch: chat.gitBranch,
+			kind: 'codeConversation', title: item.title, projectName, timestamp: chat.updatedAt.get()?.getTime(),
+			branch: chat.gitBranch.get(),
 		});
 	}
 
@@ -1101,7 +1101,7 @@ export class SessionsList extends DomWidget {
 
 	private unlistedSessionId(selection: SessionsViewSelection | undefined): string | undefined {
 		const session = selection?.kind === 'session' ? selection.active.session : undefined;
-		return session && session.status === 'active' && !this.listModel.isSessionListed(session)
+		return session && session.isArchived.get() === false && !this.listModel.isSessionListed(session)
 			? session.sessionId : undefined;
 	}
 
@@ -1431,37 +1431,37 @@ export class SessionsList extends DomWidget {
 		}
 		for (const session of catalog) {
 			const current = activeSelection?.kind === 'session' && activeSelection.active.session.sessionId === session.sessionId ? activeSelection.active : undefined;
-			const activeChats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
+			const activeChats = session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get()));
 			const thread = getMainChat(session, activeChats) ?? activeChats[0];
 			if (!thread) continue;
 			if (!flat && projectNames.has(session.sessionId)) {
-				const states = [session.management, ...activeChats.map(chat => chat.management)];
+				const states = [session.management.get(), ...activeChats.map(chat => chat.management.get())];
 				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, sessionManagementLabel(state)))));
 			}
-			const workspace = session.workspace;
+			const workspace = session.workspace.get();
 			const projectName = projectNames.get(session.sessionId)
 				?? getSessionWorkspaceDisplayInfo(workspace)?.label;
 			const requests = this.github.getSessionPullRequests(session.sessionId);
 			const requestLabels = requests.map(getPullRequestLabel);
-			const nested = activeChats.filter(chat => chat !== thread && chat.origin.type !== 'agentSpawn');
+			const nested = activeChats.filter(chat => chat !== thread && chat.origin.get().type !== 'agentSpawn');
 			const id = sessionKey(session.sessionId);
 			place(id, session, (key, section) => {
 				const attention = section === attentionSection ? alerts.get(session.sessionId) : undefined;
 				const copy = key !== id;
 				const item = itemFor(key, 'conversation', restingIcon, false, id);
-				sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
+				sortKeys.set(item.domNode, sort.field === 'name' ? session.title.get() : sessionSortTime(session, sort.field));
 				const targetId = attention?.threadId ?? thread.threadId;
-				const management = attention?.reason === 'input' ? activeChats.find(chat => chat.threadId === attention.threadId)?.management ?? session.management : session.management;
+				const management = attention?.reason === 'input' ? activeChats.find(chat => chat.threadId === attention.threadId)?.management.get() ?? session.management.get() : session.management.get();
 				const contributed = this.contributedSessions.get(session.sessionId);
 				const selected = current?.threadId === thread.threadId || !!contributed?.selected;
 				if (contributed) item.defaultIcon = contributed.sidebarIcon;
 				const previous = this.nativeRows.get(item);
 				// A different Session's notification must not recreate menus, previews and status icons.
-				if (previous?.session !== session || previous.management !== management || previous.projectName !== projectName || item.target?.threadId !== targetId) {
-					this.nativeRows.set(item, { session, management, projectName });
+				if (previous?.session !== session || previous.revision !== session.revision || previous.management !== management || previous.projectName !== projectName || item.target?.threadId !== targetId) {
+					this.nativeRows.set(item, { session, revision: session.revision, management, projectName });
 					item.target = { sessionId: session.sessionId, threadId: targetId };
 					item.selectionThreadId = thread.threadId;
-					item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected,
+					item.update(session.title.get() || localize('sessions.list.untitled', 'Untitled Session'), selected,
 						() => {
 							const source = this.contributedSessions.get(session.sessionId);
 							if (source && targetId === thread.threadId) return source.open();
@@ -1479,11 +1479,11 @@ export class SessionsList extends DomWidget {
 					const child = itemFor(copy ? recentRowKey(childId) : childId, 'conversation', restingIcon, false, childId);
 					const selected = current?.threadId === chat.threadId;
 					const previous = this.nativeRows.get(child);
-					if (previous?.session !== session || previous.projectName !== projectName) {
-						this.nativeRows.set(child, { session, projectName });
+					if (previous?.session !== session || previous.revision !== session.revision || previous.projectName !== projectName) {
+						this.nativeRows.set(child, { session, revision: session.revision, projectName });
 						child.target = { sessionId: session.sessionId, threadId: chat.threadId };
-						child.update(chat.title || localize('sessions.list.untitledTask', 'Untitled Task'), selected,
-							() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
+						child.update(chat.title.get() || localize('sessions.list.untitledTask', 'Untitled Task'), selected,
+							() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management.get());
 						this.updateSessionPreview(child, chat, projectName);
 						child.setContextMenu(() => this.getItemActions({ kind: 'session', active: { session, threadId: chat.threadId } }, child));
 					} else {
@@ -1560,7 +1560,7 @@ export class SessionsList extends DomWidget {
 			for (const [row, session] of ungrouped) {
 				const resolved = session && repositoryFor?.(session);
 				const context = resolved?.context ?? session;
-				const { id, label } = sessionBucket(context, grouping, resolved?.repository, sessionManagementLabel(context?.management));
+				const { id, label } = sessionBucket(context, grouping, resolved?.repository, sessionManagementLabel(context?.management.get()));
 				let bucket = buckets.get(id);
 				if (!bucket) {
 					bucket = { label, rows: [] };

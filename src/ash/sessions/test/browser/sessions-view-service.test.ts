@@ -1,3 +1,4 @@
+import { copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { SessionsWindowUsageService } from '../../services/sessions/browser/sessionsWindowUsageService.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
@@ -11,7 +12,7 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { generateUuid } from '../../../base/common/uuid.js';
-import { Emitter } from '../../../base/common/event.js';
+import { Emitter, Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import type { ApprovalMode, IActiveSessionThread, ISession, IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -118,7 +119,7 @@ test('a missing compact thread recovers its input and preferences once without t
 
 test('the compact Sessions slot restores a legacy Ash draft and persists its promoted Thread without moving Code', async () => {
 	const model = { provider: 'fixture', model: 'saved' };
-	const compact = { ...session('compact', 'root') } as const;
+	const compact = session('compact', 'root');
 	using sessions = new FakeSessionService([session('code', 'code-root')]);
 	using storage = createTestStorage();
 	storage.store('sessions.chat.ashSelection', JSON.stringify({ kind: 'draft', id: 'old-draft', model }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -382,7 +383,7 @@ test('Sessions view service replaces visible sessions on open and Back/Forward n
 
 test('Code retains and reopens directoryless conversations through session navigation', async () => {
 	const legacy = session('legacy', 'legacy-root');
-	const bound = { ...session('bound', 'bound-root'), workspace: { authorityId: 'local', root: '/workspace' } };
+	const bound = copySession(session('bound', 'bound-root'), { workspace: { authorityId: 'local', root: '/workspace' } });
 	using sessions = new FakeSessionService([legacy, bound]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
@@ -409,14 +410,23 @@ test('Code retains and reopens directoryless conversations through session navig
 
 test('a side Thread retains its source slot and restores both slots from workspace state', async () => {
 	const root = session('session', 'source');
-	using sessions = new FakeSessionService([{
-		...root,
-		chats: [...root.chats, { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
-	}]);
+	using sessions = new FakeSessionService([copySession(root, {
+		chats: [...root.chats.get(), { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
+	})]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
+	const sourcePane = view.activePane.get()!;
 	await view.openThread('session', 'side', { sideBySide: true });
+	const sidePane = view.activePane.get()!;
+	assert.notEqual(sourcePane.id, sidePane.id);
+	assert.equal(sidePane.kind, 'detached');
+	assert.equal(view.gridHost.chat.get(), sidePane.chat.get());
+	assert.deepEqual(sidePane.tabs.get(), [sidePane.chat.get()]);
+	assert.equal(sourcePane.session.get(), sidePane.session.get());
+	assert.equal(sourcePane.chat.get()?.threadId, 'source');
+	assert.equal(sidePane.chat.get()?.threadId, 'side');
+	assert.equal(view.panes.get()[0], sourcePane);
 	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:session:source', 'session:session:side']);
 	assert.equal(selectionId(view.activeSelection), 'session:session:side');
 
@@ -433,9 +443,8 @@ test('a side Thread retains its source slot and restores both slots from workspa
 
 test('deletion retires every slot and visit for a session and activates the nearest surviving left pane', async () => {
 	const target = session('target', 'main');
-	using sessions = new FakeSessionService([session('first', 'root'), session('left', 'root'), {
-		...target, chats: [...target.chats, { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
-	}, session('right', 'root')]);
+	using sessions = new FakeSessionService([session('first', 'root'), session('left', 'root'), copySession(target, { chats: [...target.chats.get(), { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
+	}), session('right', 'root')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -479,8 +488,30 @@ test('deleting the last visible session opens a draft without uncovering a custo
 	assert.equal(view.activeSelection?.kind, 'untitled');
 });
 
+test('active chat follows the visible mode and retains the session when switching threads', async () => {
+	const first = session('chat', 'first');
+	using sessions = new FakeSessionService([session('code', 'root'), copySession(first, { chats: [...first.chats.get(), ...session('chat', 'second').chats.get()] })]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	view.selectChatThread('chat', 'first');
+	const active = view.activePane.get()!;
+	const observed: (string | undefined)[] = [];
+	using watch = autorun(reader => { observed.push(view.activePane.read(reader)?.chat.read(reader)?.threadId); });
+	view.selectChatThread('chat', 'second');
+	assert.equal(view.activePane.get(), active);
+	assert.equal(active.session.get()!.mainChat.get()?.threadId, 'first');
+	assert.equal(observed.at(-1), 'second');
+	view.setAgentWindowMode('code');
+	assert.equal(observed.at(-1), 'root');
+	view.setAgentWindowMode('chat');
+	assert.equal(observed.at(-1), 'second');
+	view.openChatDraft();
+	assert.equal(observed.at(-1), undefined);
+});
+
 test('confirmed compact deletion recovers the draft without a mounted chat or changing Code', async () => {
-	using sessions = new FakeSessionService([session('code', 'root'), { ...session('chat', 'message'), }]);
+	using sessions = new FakeSessionService([session('code', 'root'), session('chat', 'message')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -501,7 +532,7 @@ test('a late catalog miss cannot supersede another Chat selection', async () => 
 	const lookup = new DeferredPromise<void>();
 	using sessions = new class extends FakeSessionService {
 		async resolveSessions() { await lookup.complete(); await gate.p; }
-	}([{ ...session('old', 'first'), }, { ...session('new', 'second'), }]);
+	}([session('old', 'first'), session('new', 'second')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -517,7 +548,7 @@ test('a late catalog miss cannot supersede another Chat selection', async () => 
 });
 
 test('an offline compact catalog keeps the selected identity and the draft until reconnect', async () => {
-	using sessions = new FakeSessionService([{ ...session('chat', 'root'), }]);
+	using sessions = new FakeSessionService([session('chat', 'root')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -532,7 +563,7 @@ test('an offline compact catalog keeps the selected identity and the draft until
 
 test('a thread read miss removes just that thread and preserves its sibling and recent visit', async () => {
 	const root = session('shared', 'main');
-	using sessions = new FakeSessionService([{ ...root, chats: [...root.chats, { threadId: 'side', origin: { type: 'root' }, status: 'active' }] }]);
+	using sessions = new FakeSessionService([copySession(root, { chats: [...root.chats.get(), { threadId: 'side', origin: { type: 'root' }, status: 'active' }] })]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -606,7 +637,7 @@ test('Sessions view records window-local untitled sessions without creating dura
 test('new Sessions replace the active slot and preserve siblings across navigation history', async () => {
 	using sessions = new FakeSessionService([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
 	using storage = createTestStorage();
-	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats[0]!.threadId }));
+	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats.get()[0]!.threadId }));
 	storage.store('sessions.viewState', JSON.stringify({
 		version: 2, drafts: [], visible, active: 0,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -661,7 +692,7 @@ for (const target of ['active', 'inactive', 'untitled'] as const) {
 test('pane focus and closing a pane preserve the remaining split while history navigation replaces the active slot', async () => {
 	using sessions = new FakeSessionService([session('session-1', 'thread-1'), session('session-2', 'thread-2'), session('session-3', 'thread-3')]);
 	using storage = createTestStorage();
-	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats[0]!.threadId }));
+	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats.get()[0]!.threadId }));
 	storage.store('sessions.viewState', JSON.stringify({
 		version: 2, drafts: [], visible, active: 0,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -709,13 +740,12 @@ test('Recent visits persist as deduplicated conversation identities without chan
 test('Viewing activity in a detached Thread clears its unread group without navigating', async () => {
 	const main = session('main', 'root');
 	const detached = session('detached', 'root');
-	const catalog = [main, {
-		...detached,
+	const catalog = [main, copySession(detached, {
 		chats: [
-			{ ...detached.chats[0]!, updatedAt: new Date(200) },
-			{ ...detached.chats[0]!, threadId: 'sibling', updatedAt: new Date(200) },
+			copyChat(detached.chats.get()[0]!, { updatedAt: new Date(200) }),
+			copyChat(detached.chats.get()[0]!, { threadId: 'sibling', updatedAt: new Date(200) }),
 		],
-	}];
+	})];
 	using sessions = new FakeSessionService(catalog);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
@@ -1238,12 +1268,23 @@ test('an unavailable catalog restores local drafts and preserves unresolved conv
 });
 
 class FakeSessionService implements ISessionsManagementService {
+	getSessions() { return [...this.sessions]; }
+	getSession(resource: string | import('../../../base/common/uri.js').URI): ISession | undefined {
+		return this.sessions.find(session => typeof resource === 'string' ? session.sessionId === resource : session.resource.toString() === resource.toString());
+	}
 	readonly pendingArchives = constObservable<ReadonlySet<string>>(new Set());
 	completeBackgroundSend(): never { throw new Error('Unexpected background send'); }
 	readonly navigationRevision = 0;
 	primaryCatalogReady = true;
 	private readonly _onDidChange = new Emitter<void>();
 	private readonly deleted = new Emitter<string>();
+	readonly onDidChangeSessions = Event.None;
+	getDraftSession() { return undefined; }
+	getSessionForChatResource() { return undefined; }
+	createNewSession(): never { throw new Error('Unexpected draft'); }
+	createNewChat(): never { throw new Error('Unexpected chat'); }
+	sendRequest(): never { throw new Error('Unexpected request'); }
+	readonly onDidReplaceSession = Event.None;
 	readonly onDidDeleteSession = this.deleted.event;
 	private _sessions: readonly ISession[];
 	private _active: IActiveSessionThread | undefined;
@@ -1260,7 +1301,7 @@ class FakeSessionService implements ISessionsManagementService {
 	constructor(sessions: readonly ISession[]) {
 		this._sessions = sessions;
 		const first = sessions[0];
-		const thread = first?.chats[0];
+		const thread = first?.chats.get()[0];
 		this._active = first && thread ? { session: first, threadId: thread.threadId } : undefined;
 	}
 
@@ -1281,7 +1322,7 @@ class FakeSessionService implements ISessionsManagementService {
 
 	selectThread(sessionId: SessionId, threadId: ThreadId): void {
 		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
-		if (!session?.chats.some(thread => thread.threadId === threadId)) throw new Error('Thread unavailable');
+		if (!session?.chats.get().some(thread => thread.threadId === threadId)) throw new Error('Thread unavailable');
 		this._active = { session, threadId };
 		this.activeUntitledSessionId = undefined;
 		this._onDidChange.fire();
@@ -1333,7 +1374,7 @@ class FakeSessionService implements ISessionsManagementService {
 	async materializeUntitledSession(_untitledSessionId: string): Promise<IActiveSessionThread> {
 		const id = this.nextMaterializedId++;
 		const durable = session(`materialized-${id}`, `materialized-thread-${id}`);
-		return { session: durable, threadId: durable.chats[0]!.threadId };
+		return { session: durable, threadId: durable.chats.get()[0]!.threadId };
 	}
 	promoteUntitledSession(untitledSessionId: string, active: IActiveSessionThread): void {
 		this.materializedSessions.set(new Map([...this.materializedSessions.get(), [untitledSessionId, { sessionId: active.session.sessionId, threadId: active.threadId }]]));
@@ -1369,13 +1410,13 @@ class FakeSessionService implements ISessionsManagementService {
 }
 
 function session(sessionId: SessionId, threadId: ThreadId): ISession {
-	return {
+	return createSession({
 		sessionId,
 		title: sessionId,
 		status: 'active',
 		nextApprovalMode: 'manual',
 		chats: [{ threadId, origin: { type: 'root' }, status: 'active' }],
-	};
+	});
 }
 
 function selectionId(selection: SessionsViewSelection | undefined): string {
@@ -1393,7 +1434,7 @@ test('closing a visible sibling supersedes a pending open of that conversation',
 		}
 	}([session('first', 'first-thread'), session('second', 'second-thread')]);
 	using storage = createTestStorage();
-	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats[0]!.threadId }));
+	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats.get()[0]!.threadId }));
 	storage.store('sessions.viewState', JSON.stringify({ version: 2, drafts: [], visible, active: 0 }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();

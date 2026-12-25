@@ -74,12 +74,12 @@ export class WorkspaceFolderManagementContribution extends Disposable {
 
 	private sessionFolders({ session, threadId }: IActiveSessionThread): IWorkspaceFolder[] {
 		// Wait for the Thread to publish its directory before projecting an Explorer root.
-		const workspace = session.chats.find(chat => chat.threadId === threadId)?.workspace;
+		const workspace = session.getChat(threadId)?.workspace.get();
 		return sessionFileWorkspaces(session, workspace).map((folder, index) => ({
 			// Moving a Session must not redirect an already open file.
 			id: sessionWorkspaceFolderId(session.sessionId, folder.root),
 			uri: sessionWorkspaceUri(folder),
-			name: this.folderLabels.getWorkspaceFolderLabel(folder, session.workspace),
+			name: this.folderLabels.getWorkspaceFolderLabel(folder, session.workspace.get()),
 			index,
 		}));
 	}

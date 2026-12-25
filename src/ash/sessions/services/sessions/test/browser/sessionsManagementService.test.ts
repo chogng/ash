@@ -1,3 +1,4 @@
+import { copyChat, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../../../workbench/contrib/sessions/browser/views/sessionsViewActions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -91,12 +92,12 @@ for (const kind of ['chat', 'code'] as const) {
 		const draft = management.createUntitledSession('Test', { type: 'current' }, undefined, true, undefined, { mode: kind });
 		const created = await management.ensureActiveThread();
 		const folder = '/original/' + draft.untitledSessionId;
-		assert.equal(created.session.workspace, null);
-		assert.equal(created.session.privateWorkspace?.root, folder);
+		assert.equal(created.session.workspace.get(), null);
+		assert.equal(created.session.privateWorkspace.get()?.root, folder);
 		assert.equal(chatExecutionWorkspace(created.session, undefined)?.root, folder);
-		assert.equal(chatExecutionWorkspace(created.session, { ...created.session.chats[0]!, workspace: null }), null);
+		assert.equal(chatExecutionWorkspace(created.session, copyChat(created.session.chats.get()[0]!, { workspace: null })), null);
 		management.ensureSessionFolder = async id => '/changed/' + id;
-		const root = () => management.sessions.find(item => item.sessionId === 'root')?.workspace?.root;
+		const root = () => management.sessions.find(item => item.sessionId === 'root')?.workspace.get()?.root;
 		await move(undefined, 'one');
 		assert.equal(root(), URI.file('/one').fsPath);
 		fail = true;
@@ -107,12 +108,12 @@ for (const kind of ['chat', 'code'] as const) {
 		assert.equal(root(), URI.file('/two').fsPath);
 		await move('two', undefined);
 		assert.equal(root(), undefined);
-		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace?.root, folder);
+		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace.get()?.root, folder);
 		assert.equal(memberships.size, 0);
 		const chosen = URI.file('/2026-12-23/创建示例-csv-文件').fsPath;
 		await management.changeDirectory('root', chosen);
 		assert.equal(root(), chosen);
-		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace, undefined);
+		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace.get(), undefined);
 	});
 }
 
@@ -146,9 +147,9 @@ test('a new Code Project session uses its saved primary folder and attaches the 
 	assert.deepEqual(target.workspace, { type: 'local', root: docs.fsPath });
 	const draft = management.createUntitledSession('New', target.workspace, target.providerId, true, undefined, { projectId: target.projectId });
 	const next = await management.materializeUntitledSession(draft.untitledSessionId);
-	assert.equal(next.session.workspace?.root, docs.fsPath);
-	assert.deepEqual(next.session.fileFolders, [{ authorityId: 'local', root: source.fsPath }]);
-	assert.equal(management.sessions.find(item => item.sessionId === 'old')?.workspace?.root, source.fsPath);
+	assert.equal(next.session.workspace.get()?.root, docs.fsPath);
+	assert.deepEqual(next.session.fileFolders.get(), [{ authorityId: 'local', root: source.fsPath }]);
+	assert.equal(management.sessions.find(item => item.sessionId === 'old')?.workspace.get()?.root, source.fsPath);
 	assert.deepEqual(folders, [['new', source.fsPath, 'files']]);
 });
 
@@ -192,19 +193,19 @@ test('archive, exact restore and history search do not advance the active page',
 	assert.equal(service.getSession('old'), undefined);
 	await service.resolveSessions(['old', 'old']);
 	assert.equal(fake.readCatalogCount, 1);
-	assert.equal(service.getSession('old')?.title, old.title);
+	assert.equal(service.getSession('old')?.title.get(), old.title);
 	await service.loadMoreSessions(true);
-	assert.equal(service.getSession('past')?.status, 'archived');
+	assert.equal(service.getSession('past')?.isArchived.get(), true);
 	assert.deepEqual(queries, [{ limit: 50, search: 'words' }, { limit: 50, archived: true }]);
 	assert.equal(service.hasMoreSessions(false), true);
 	assert.equal(service.hasMoreSessions(true), false);
 });
 
-test('a burst of background changes publishes one immutable snapshot and preserves the foreground selection', async () => {
+test('a burst of background changes updates stable models once and preserves the foreground selection', async () => {
 	const fake = sessionHost([session('a', 'first'), session('b', 'second'), session('c', 'third')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	const before = service.sessions;
 	let changes = 0;
 	using listener = service.onDidChange(() => { changes++; });
@@ -216,8 +217,9 @@ test('a burst of background changes publishes one immutable snapshot and preserv
 	await waitFor(() => changes > 0);
 	assert.equal(changes, 1);
 	assert.equal(service.sessions[0], before[0]);
-	assert.notEqual(before[1]?.title, 'Updated');
-	assert.equal(service.getSession('c')?.title, 'Updated');
+	assert.equal(service.sessions[1], before[1]);
+	assert.equal(before[1]?.title.get(), 'Updated');
+	assert.equal(service.getSession('c')?.title.get(), 'Updated');
 	service.selectThread('b', 'second');
 	assert.equal(changes, 2);
 	assert.equal(service.active?.threadId, 'second');
@@ -291,7 +293,7 @@ test('native Chat retries a saved draft through the shared catalog without chang
 	const result = await management.materializeUntitledSession('saved-draft');
 	assert.equal(result.session.sessionId, 'saved-chat');
 	assert.equal(result.threadId, 'saved-root');
-	assert.equal(result.session.agentTree, undefined);
+	assert.equal(result.session.agentTree.get(), undefined);
 	management.promoteUntitledSession('saved-draft', result);
 	assert.deepEqual(requests.map(({ commandId, title, access, executionTarget, agent }) => ({ commandId, title, access, executionTarget, agent })),
 		Array.from({ length: 2 }, () => ({ commandId: 'desktop-session-saved-draft', title: '', access: 'workspace', executionTarget: null, agent: { type: 'default' } })));
@@ -906,7 +908,7 @@ test('initial selection follows the recorded root even when a default-named peer
 	const fake = sessionHost([value]);
 	using management = createManagement(fake);
 	await management.initialize();
-	assert.deepEqual({ selected: management.active?.threadId, roles: management.sessions[0]?.chats.map(chat => [chat.threadId, chat.origin.type]) }, {
+	assert.deepEqual({ selected: management.active?.threadId, roles: management.sessions[0]?.chats.get().map(chat => [chat.threadId, chat.origin.get().type]) }, {
 		selected: 'opaque-primary', roles: [['default', 'fork'], ['opaque-primary', 'root']],
 	});
 });
@@ -943,7 +945,7 @@ test('list and subscription retain each root model independently of child and gl
 	using provider = createProvider(fake);
 	const listed = await provider.list();
 	const opened = await provider.subscribe(listed[0]!);
-	assert.deepEqual({ listed: listed.map(value => value.model), opened: opened.model, modelReads }, { listed: [rootModel, otherModel], opened: rootModel, modelReads: 0 });
+	assert.deepEqual({ listed: listed.map(value => value.model.get()), opened: opened.model.get(), modelReads }, { listed: [rootModel, otherModel], opened: rootModel, modelReads: 0 });
 });
 
 for (const absent of [undefined, null]) {
@@ -956,7 +958,7 @@ for (const absent of [undefined, null]) {
 		const catalog = await provider.readCatalog('session-1', previous);
 		const opened = await provider.subscribe(previous);
 		const listed = await provider.list();
-		assert.deepEqual([catalog?.model, opened.model, listed[0]?.model], [absent, absent, absent]);
+		assert.deepEqual([catalog?.model.get(), opened.model.get(), listed[0]?.model.get()], [absent, absent, absent]);
 	});
 }
 
@@ -974,7 +976,7 @@ test('creation uses the atomic root Thread and never invents a catalog model fro
 	using provider = createProvider(fake);
 	const active = await provider.create('New', { type: 'current' });
 	const persisted = await provider.readCatalog('created', active.session);
-	assert.deepEqual({ thread: active.threadId, created: active.session.model, persisted: persisted?.model, modelReads, extraThreads }, { thread: 'created-root', created: undefined, persisted: undefined, modelReads: 0, extraThreads: 0 });
+	assert.deepEqual({ thread: active.threadId, created: active.session.model.get(), persisted: persisted?.model.get(), modelReads, extraThreads }, { thread: 'created-root', created: undefined, persisted: undefined, modelReads: 0, extraThreads: 0 });
 });
 
 test('catalog timing preserves each chat timestamp and omits unknown activity', async () => {
@@ -990,7 +992,7 @@ test('catalog timing preserves each chat timestamp and omits unknown activity', 
 	}]);
 	using service = createManagement(fake);
 	await service.initialize();
-	assert.deepEqual(service.sessions[0]?.chats.map(chat => ({ createdAt: chat.createdAt?.getTime(), updatedAt: chat.updatedAt?.getTime() })), [
+	assert.deepEqual(service.sessions[0]?.chats.get().map(chat => ({ createdAt: chat.createdAt?.getTime(), updatedAt: chat.updatedAt.get()?.getTime() })), [
 		{ createdAt: 100, updatedAt: 300 },
 		{ createdAt: 50, updatedAt: 200 },
 		{ createdAt: 25, updatedAt: undefined },
@@ -998,7 +1000,7 @@ test('catalog timing preserves each chat timestamp and omits unknown activity', 
 	const current = fake.sessions[0]!;
 	fake.sessions[0] = { ...current, threads: [{ ...current.threads[0]!, lastActivityAtUnixMs: 400 }, ...current.threads.slice(1)] };
 	fake.emit({ method: 'session/changed', params: { sessionId: current.sessionId, agentTreeChanged: false } });
-	await waitFor(() => service.sessions[0]?.chats[0]?.updatedAt?.getTime() === 400);
+	await waitFor(() => service.sessions[0]?.chats.get()[0]?.updatedAt.get()?.getTime() === 400);
 });
 
 for (const selected of [true, false]) {
@@ -1009,7 +1011,7 @@ for (const selected of [true, false]) {
 		using service = createManagement(fake);
 		await service.initialize();
 		if (selected) service.selectThread('session-2', 'thread-2');
-		await waitFor(() => service.active?.session.agentTree !== undefined);
+		await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 		const subscriptions = fake.subscribeCount;
 		let changes = 0;
 		using listener = service.onDidChange(() => { changes++; });
@@ -1017,7 +1019,7 @@ for (const selected of [true, false]) {
 		fake.emit({ method: 'session/changed', params: { sessionId: 'session-2', agentTreeChanged: false } });
 		await waitFor(() => fake.readCatalogCount === 1);
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.deepEqual({ model: service.sessions[1]?.model, active: service.active?.threadId, subscriptions: fake.subscribeCount, changes }, { model: nextModel, active: selected ? 'thread-2' : 'thread-1', subscriptions, changes: 1 });
+		assert.deepEqual({ model: service.sessions[1]?.model.get(), active: service.active?.threadId, subscriptions: fake.subscribeCount, changes }, { model: nextModel, active: selected ? 'thread-2' : 'thread-1', subscriptions, changes: 1 });
 	});
 }
 
@@ -1027,7 +1029,7 @@ for (const selected of [true, false]) {
 		using service = createManagement(fake);
 		await service.initialize();
 		if (selected) service.selectThread('session-2', 'thread-2');
-		await waitFor(() => service.active?.session.agentTree !== undefined);
+		await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 		const subscriptions = fake.subscribeCount;
 		let changes = 0;
 		using listener = service.onDidChange(() => { changes++; });
@@ -1038,8 +1040,9 @@ for (const selected of [true, false]) {
 		await new Promise<void>(resolve => setImmediate(resolve));
 
 		const updated = service.sessions[1]!;
-		assert.deepEqual(updated, { ...updated, management: manager, chats: updated.chats.map(chat => ({ ...chat, management: manager })) });
-		assert.deepEqual({ subscriptions: fake.subscribeCount, changes, active: service.active?.threadId, execution: updated.chats[0]?.executionStatus }, { subscriptions, changes: 1, active: selected ? 'thread-2' : 'thread-1', execution: 'idle' });
+		assert.deepEqual(updated.management.get(), manager);
+	assert.ok(updated.chats.get().every(chat => chat.management.get()?.status === manager.status));
+		assert.deepEqual({ subscriptions: fake.subscribeCount, changes, active: service.active?.threadId, execution: updated.chats.get()[0]?.executionStatus.get() }, { subscriptions, changes: 1, active: selected ? 'thread-2' : 'thread-1', execution: 'idle' });
 	});
 }
 
@@ -1048,13 +1051,13 @@ for (const target of [{ type: 'local' as const, root: '/new' }, { type: 'ssh' as
 		const fake = sessionHost([{ ...session('session-1', 'thread-1'), executionTarget: { type: 'local', root: '/old' } }]);
 		using service = createManagement(fake);
 		await service.initialize();
-		await waitFor(() => service.active?.session.agentTree !== undefined);
+		await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 		const subscriptions = fake.subscribeCount;
 		fake.sessions[0] = { ...fake.sessions[0]!, executionTarget: target };
 		fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
 		await waitFor(() => fake.readCatalogCount === 1);
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.deepEqual({ workspace: service.active?.session.workspace, subscriptions: fake.subscribeCount }, { workspace: target ? { authorityId: target.type === 'ssh' ? 'ssh+new-host' : 'local', root: target.root } : null, subscriptions });
+		assert.deepEqual({ workspace: service.active?.session.workspace.get(), subscriptions: fake.subscribeCount }, { workspace: target ? { authorityId: target.type === 'ssh' ? 'ssh+new-host' : 'local', root: target.root } : null, subscriptions });
 	});
 }
 
@@ -1066,11 +1069,11 @@ test('a default model write preserves durable catalog models and the active faca
 	fake.host.model.setModel = async ({ model }) => { written.push(model); };
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	const active = service.active;
 	const selected = { provider: 'provider', model: 'default' };
 	await service.setModel(selected);
-	assert.deepEqual({ models: service.sessions.map(value => value.model), written }, { models: [first, second], written: [selected] });
+	assert.deepEqual({ models: service.sessions.map(value => value.model.get()), written }, { models: [first, second], written: [selected] });
 	assert.equal(service.active, active);
 });
 
@@ -1089,7 +1092,7 @@ test('navigation selects the Chat before starting its sidebar detail read', asyn
 	const fake = sessionHost([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	const subscriptions = fake.subscribeCount;
 
 	service.selectThread('session-2', 'thread-2');
@@ -1097,7 +1100,7 @@ test('navigation selects the Chat before starting its sidebar detail read', asyn
 	assert.equal(service.active?.threadId, 'thread-2');
 	assert.equal(fake.subscribeCount, subscriptions);
 
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	assert.equal(fake.subscribeCount, subscriptions + 1);
 });
 
@@ -1105,13 +1108,13 @@ test('reconnection restores background details as well as the selected Session',
 	const fake = sessionHost([session('session-1', 'thread-1'), session('session-2', 'thread-2'), session('session-3', 'thread-3')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.sessions[0]?.agentTree !== undefined);
+	await waitFor(() => service.sessions[0]?.agentTree.get() !== undefined);
 	service.selectThread('session-2', 'thread-2');
-	await waitFor(() => service.sessions[1]?.agentTree !== undefined);
+	await waitFor(() => service.sessions[1]?.agentTree.get() !== undefined);
 	fake.setConnectionState('crashed');
 	fake.setConnectionState('ready');
-	await waitFor(() => fake.subscribeCount === 4 && service.sessions[0]?.agentTree !== undefined && service.sessions[1]?.agentTree !== undefined);
-	assert.deepEqual({ active: service.active?.threadId, unopened: service.sessions[2]?.agentTree, catalogSubscriptions: fake.catalogSubscriptionCount }, { active: 'thread-2', unopened: undefined, catalogSubscriptions: 2 });
+	await waitFor(() => fake.subscribeCount === 4 && service.sessions[0]?.agentTree.get() !== undefined && service.sessions[1]?.agentTree.get() !== undefined);
+	assert.deepEqual({ active: service.active?.threadId, unopened: service.sessions[2]?.agentTree.get(), catalogSubscriptions: fake.catalogSubscriptionCount }, { active: 'thread-2', unopened: undefined, catalogSubscriptions: 2 });
 });
 
 test('a refresh from an old connection cannot revert a newer catalog or suppress later changes', async () => {
@@ -1124,7 +1127,7 @@ test('a refresh from an old connection cannot revert a newer catalog or suppress
 	fake.host.model.readModel = async () => ({ provider: 'provider', model: 'default' });
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	let release!: (result: { session: SessionDto; }) => void;
 	const original = fake.host.session.readCatalog;
 	fake.host.session.readCatalog = () => new Promise(resolve => { release = resolve; });
@@ -1133,15 +1136,15 @@ test('a refresh from an old connection cannot revert a newer catalog or suppress
 	fake.setConnectionState('crashed');
 	fake.sessions[0] = { ...fake.sessions[0]!, title: 'Restored', model: restoredModel, manager: restoredManagement, threads: fake.sessions[0]!.threads.map(thread => ({ ...thread, manager: restoredManagement })) };
 	fake.setConnectionState('ready');
-	await waitFor(() => service.active?.session.title === 'Restored' && service.active.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.title.get() === 'Restored' && service.active.session.agentTree.get() !== undefined);
 	release({ session: { ...fake.sessions[0]!, title: 'Stale', model: oldModel, manager: oldManagement, threads: fake.sessions[0]!.threads.map(thread => ({ ...thread, manager: oldManagement })) } });
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.deepEqual({ title: service.active?.session.title, model: service.active?.session.model, management: service.active?.session.management, branch: service.active?.session.chats[0]?.management }, { title: 'Restored', model: restoredModel, management: restoredManagement, branch: restoredManagement });
+	assert.deepEqual({ title: service.active?.session.title.get(), model: service.active?.session.model.get(), management: service.active?.session.management.get(), branch: service.active?.session.chats.get()[0]?.management.get() }, { title: 'Restored', model: restoredModel, management: restoredManagement, branch: restoredManagement });
 	fake.host.session.readCatalog = original;
 	fake.sessions[0] = { ...fake.sessions[0]!, title: 'Changed again', model: undefined };
 	fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
-	await waitFor(() => service.active?.session.title === 'Changed again');
-	assert.deepEqual({ title: service.active?.session.title, model: service.active?.session.model }, { title: 'Changed again', model: undefined });
+	await waitFor(() => service.active?.session.title.get() === 'Changed again');
+	assert.deepEqual({ title: service.active?.session.title.get(), model: service.active?.session.model.get() }, { title: 'Changed again', model: undefined });
 	assert.equal(service.state, 'ready');
 });
 
@@ -1150,7 +1153,7 @@ test('reconnection restores catalog and loaded details while retaining selection
 	using service = createManagement(fake);
 	await service.initialize();
 	service.selectThread('session-2', 'thread-2');
-	await waitFor(() => fake.subscribeCount === 2 && service.active?.session.agentTree !== undefined);
+	await waitFor(() => fake.subscribeCount === 2 && service.active?.session.agentTree.get() !== undefined);
 	const draft = service.createUntitledSession('Keep this draft');
 	service.setUntitledSessionModel(draft.untitledSessionId, { provider: 'provider', model: 'chosen' });
 	service.selectThread('session-2', 'thread-2');
@@ -1163,10 +1166,10 @@ test('reconnection restores catalog and loaded details while retaining selection
 	fake.setConnectionState('initializing');
 	assert.equal(fake.catalogSubscriptionCount, 1);
 	fake.setConnectionState('ready');
-	await waitFor(() => service.state === 'ready' && service.active?.session.agentTree !== undefined && fake.catalogSubscriptionCount === 2);
+	await waitFor(() => service.state === 'ready' && service.active?.session.agentTree.get() !== undefined && fake.catalogSubscriptionCount === 2);
 
 	assert.deepEqual({
-		sessions: service.sessions.map(({ sessionId, title }) => ({ sessionId, title })),
+		sessions: service.sessions.map(({ sessionId, title }) => ({ sessionId, title: title.get() })),
 		active: service.active?.threadId,
 		draft: service.untitledSessions[0],
 		catalogSubscribed: fake.catalogSubscribed,
@@ -1213,10 +1216,10 @@ test('a catalog result from an old connection cannot replace the restored catalo
 	const restoredModel = { provider: 'provider', model: 'restored' };
 	fake.sessions.push({ ...session('fresh', 'fresh-thread'), model: restoredModel });
 	fake.setConnectionState('ready');
-	await waitFor(() => service.active?.threadId === 'fresh-thread' && service.active.session.agentTree !== undefined);
+	await waitFor(() => service.active?.threadId === 'fresh-thread' && service.active.session.agentTree.get() !== undefined);
 	release({ sessions: [{ ...session('stale', 'stale-thread'), model: { provider: 'provider', model: 'stale' } }] });
 	await initial;
-	assert.deepEqual({ ids: service.sessions.map(session => session.sessionId), model: service.active?.session.model, state: service.state, error: service.error }, { ids: ['fresh'], model: restoredModel, state: 'ready', error: undefined });
+	assert.deepEqual({ ids: service.sessions.map(session => session.sessionId), model: service.active?.session.model.get(), state: service.state, error: service.error }, { ids: ['fresh'], model: restoredModel, state: 'ready', error: undefined });
 });
 
 for (const outcome of ['success', 'failure']) {
@@ -1244,7 +1247,7 @@ for (const outcome of ['success', 'failure']) {
 		fake.setConnectionState('crashed');
 		fake.sessions[0] = { ...fake.sessions[0]!, title: 'Fresh detail' };
 		fake.setConnectionState('ready');
-		await waitFor(() => service.active?.session.title === 'Fresh detail' && service.active.session.agentTree !== undefined);
+		await waitFor(() => service.active?.session.title.get() === 'Fresh detail' && service.active.session.agentTree.get() !== undefined);
 		const current = service.sessions[0];
 		if (outcome === 'failure') fail(new Error('Old connection failed after recovery'));
 		else release();
@@ -1268,7 +1271,7 @@ test('a failed catalog restoration retries on the next ready connection', async 
 	fake.host.session.subscribeCatalog = original;
 	fake.setConnectionState('crashed');
 	fake.setConnectionState('ready');
-	await waitFor(() => service.state === 'ready' && service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.state === 'ready' && service.active?.session.agentTree.get() !== undefined);
 	assert.equal(fake.catalogSubscriptionCount, 2);
 	assert.equal(service.error, undefined);
 });
@@ -1348,8 +1351,8 @@ test('container drafts preserve their Provider target through first send', async
 	const target = { type: 'provider' as const, providerId: 'ash.dev-containers', workspace: 'C:\\work', root: '/workspace' };
 	const draft = service.createUntitledSession('Container', target);
 	const active = await service.materializeUntitledSession(draft.untitledSessionId);
-	assert.deepEqual(active.session.workspace?.runtime, { providerId: target.providerId, workspace: target.workspace });
-	assert.equal(active.session.workspace?.root, target.root);
+	assert.deepEqual(active.session.workspace.get()?.runtime, { providerId: target.providerId, workspace: target.workspace });
+	assert.equal(active.session.workspace.get()?.root, target.root);
 });
 
 test('management initializes the catalog from provider-owned Session mapping', async () => {
@@ -1361,10 +1364,10 @@ test('management initializes the catalog from provider-owned Session mapping', a
 	assert.equal(service.sessions.length, 2);
 	assert.equal(service.active?.session.sessionId, 'session-1');
 	assert.equal(service.active?.threadId, 'thread-1');
-	assert.equal(service.sessions[0]?.chats[0]?.origin.type, 'root');
+	assert.equal(service.sessions[0]?.chats.get()[0]?.origin.get().type, 'root');
 	assert.equal(fake.subscribeCount, 1);
 	assert.equal(fake.catalogSubscriptionCount, 1);
-	assert.equal(service.sessions[1]?.agentTree, undefined);
+	assert.equal(service.sessions[1]?.agentTree.get(), undefined);
 });
 
 test('the local catalog defers the next page until requested and shares concurrent reads', async () => {
@@ -1463,7 +1466,7 @@ test('a multi-root Workspace sends the selected folder as the execution target',
 	const active = await service.materializeUntitledSession(draft.untitledSessionId);
 	assert.deepEqual(receivedFolders, folders);
 	assert.deepEqual(executionTarget, folders[1]!.target);
-	assert.deepEqual(active.session.workspace, { authorityId: 'ssh+build', root: '/work/second' });
+	assert.deepEqual(active.session.workspace.get(), { authorityId: 'ssh+build', root: '/work/second' });
 });
 
 test('closing the multi-root folder picker leaves the draft ready', async () => {
@@ -1494,7 +1497,7 @@ test('Session list becomes ready while the opened conversation is still loading'
 	assert.equal(fake.subscribeCount, 0);
 
 	release();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 });
 
 test('opening a background-created conversation reads and subscribes it without reloading the window', async () => {
@@ -1531,7 +1534,7 @@ test('selecting a catalog-only Session loads its details on demand', async () =>
 	await service.initialize();
 
 	service.selectThread('session-2', 'thread-2');
-	await waitFor(() => fake.subscribeCount === 2 && service.sessions[1]?.agentTree !== undefined);
+	await waitFor(() => fake.subscribeCount === 2 && service.sessions[1]?.agentTree.get() !== undefined);
 
 	assert.equal(service.active?.threadId, 'thread-2');
 });
@@ -1544,7 +1547,7 @@ test('catalog invalidation during detail loading keeps the selected Session hydr
 	service.selectThread('session-2', 'thread-2');
 	fake.sessions[1] = { ...fake.sessions[1]!, title: 'Updated while opening' };
 	fake.emit({ method: 'session/changed', params: { sessionId: 'session-2', agentTreeChanged: false } });
-	await waitFor(() => service.sessions[1]?.title === 'Updated while opening' && service.sessions[1]?.agentTree !== undefined);
+	await waitFor(() => service.sessions[1]?.title.get() === 'Updated while opening' && service.sessions[1]?.agentTree.get() !== undefined);
 
 	assert.equal(service.active?.threadId, 'thread-2');
 });
@@ -1556,10 +1559,10 @@ test('catalog invalidation refreshes a background Session without loading its co
 	fake.sessions[1] = { ...fake.sessions[1]!, title: 'Renamed in background', threads: [{ ...fake.sessions[1]!.threads[0]!, title: 'Renamed Thread' }] };
 
 	fake.emit({ method: 'session/changed', params: { sessionId: 'session-2', agentTreeChanged: false } });
-	await waitFor(() => service.sessions[1]?.title === 'Renamed in background');
+	await waitFor(() => service.sessions[1]?.title.get() === 'Renamed in background');
 
 	assert.equal(fake.subscribeCount, 1);
-	assert.equal(service.sessions[1]?.chats[0]?.title, 'Renamed Thread');
+	assert.equal(service.sessions[1]?.chats.get()[0]?.title.get(), 'Renamed Thread');
 });
 
 test('the delete response and provider broadcast retire an identity once, even if already unlisted', async () => {
@@ -1603,7 +1606,7 @@ test('deleting the selected Session opens the next catalog Session', async () =>
 	fake.sessions.splice(0, 1);
 
 	fake.emit({ method: 'session/deleted', params: { sessionId: 'session-1' } });
-	await waitFor(() => service.active?.threadId === 'thread-2' && service.active.session.agentTree !== undefined);
+	await waitFor(() => service.active?.threadId === 'thread-2' && service.active.session.agentTree.get() !== undefined);
 
 	assert.equal(fake.subscribeCount, 2);
 });
@@ -1616,18 +1619,18 @@ test('session/changed invalidates the frontend Session without inventing a Sessi
 
 	fake.sessions[0] = { ...fake.sessions[0]!, title: 'Renamed' };
 	fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
-	await waitFor(() => service.sessions[0]?.title === 'Renamed');
+	await waitFor(() => service.sessions[0]?.title.get() === 'Renamed');
 
 	assert.equal(fake.subscribeCount, subscriptions);
 	assert.equal(fake.readCatalogCount, 1);
-	assert.equal(service.sessions[0]?.title, 'Renamed');
+	assert.equal(service.sessions[0]?.title.get(), 'Renamed');
 });
 
 test('ordinary Thread events leave the opened conversation and rendered list intact', async () => {
 	const fake = sessionHost([session('session-1', 'thread-1')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	const original = service.sessions[0];
 	const subscriptions = fake.subscribeCount;
 	let renders = 0;
@@ -1647,13 +1650,13 @@ test('a new Thread in the opened Session refreshes its subscription', async () =
 	const fake = sessionHost([session('session-1', 'thread-1')]);
 	using service = createManagement(fake);
 	await service.initialize();
-	await waitFor(() => service.active?.session.agentTree !== undefined);
+	await waitFor(() => service.active?.session.agentTree.get() !== undefined);
 	const subscriptions = fake.subscribeCount;
 	const current = fake.sessions[0]!;
 	fake.sessions[0] = { ...current, threads: [...current.threads, { ...current.threads[0]!, threadId: 'thread-2' }] };
 
 	fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
-	await waitFor(() => fake.subscribeCount === subscriptions + 1 && service.sessions[0]?.chats.length === 2);
+	await waitFor(() => fake.subscribeCount === subscriptions + 1 && service.sessions[0]?.chats.get().length === 2);
 
 	assert.equal(fake.listCount, 0);
 });
@@ -1668,7 +1671,7 @@ test('the backend marks Agent tree changes for the opened Session', async () => 
 	await waitFor(() => fake.subscribeCount === subscriptions + 1);
 
 	assert.equal(service.sessions[0]?.sessionId, 'session-1');
-	assert.equal(service.sessions[0]?.chats[0]?.threadId, 'thread-1');
+	assert.equal(service.sessions[0]?.chats.get()[0]?.threadId, 'thread-1');
 });
 
 test('archive sends only the Session grouping identity', async () => {
@@ -1679,7 +1682,7 @@ test('archive sends only the Session grouping identity', async () => {
 	await service.archiveSession('session-1');
 
 	assert.deepEqual(fake.archiveRequests, [{ commandId: fake.archiveRequests[0]?.commandId, sessionId: 'session-1' }]);
-	assert.equal(service.sessions.find(candidate => candidate.sessionId === 'session-1')?.status, 'archived');
+	assert.equal(service.sessions.find(candidate => candidate.sessionId === 'session-1')?.isArchived.get(), true);
 	assert.equal(service.active?.session.sessionId, 'session-2');
 });
 
@@ -1695,17 +1698,17 @@ test('a pending archive can hide a row and rolls back without changing durable s
 	assert.equal(archiving, service.archiveSession('first'));
 	assert.deepEqual([...service.pendingArchives.get()], ['first']);
 	assert.equal(service.active?.session.sessionId, 'first');
-	assert.equal(service.sessions.find(item => item.sessionId === 'first')?.status, 'active');
+	assert.equal(service.sessions.find(item => item.sessionId === 'first')?.isArchived.get(), false);
 	const failed = assert.rejects(archiving, /Archive rejected/u);
 	await response.error(new Error('Archive rejected'));
 	await failed;
 	assert.equal(service.pendingArchives.get().size, 0);
-	assert.equal(service.sessions.find(item => item.sessionId === 'first')?.status, 'active');
+	assert.equal(service.sessions.find(item => item.sessionId === 'first')?.isArchived.get(), false);
 
 	fake.host.session.archive = originalArchive;
 	await service.archiveSession('first');
 	assert.equal(service.pendingArchives.get().size, 0);
-	assert.equal(service.sessions.find(item => item.sessionId === 'first')?.status, 'archived');
+	assert.equal(service.sessions.find(item => item.sessionId === 'first')?.isArchived.get(), true);
 });
 
 test('restoring a Session preserves the foreground draft and only restores the canonical root', async () => {
@@ -1720,7 +1723,7 @@ test('restoring a Session preserves the foreground draft and only restores the c
 	await service.unarchiveSession('first');
 	assert.deepEqual(fake.restoreRequests, [{ commandId: fake.restoreRequests[0]!.commandId, sessionId: 'first' }]);
 	const restored = service.sessions.find(session => session.sessionId === 'first')!;
-	assert.deepEqual({ status: restored.status, threads: restored.chats.map(chat => [chat.threadId, chat.status]), active: service.active, draft: service.activeUntitledSession }, { status: 'active', threads: [['root', 'active'], ['child', 'archived']], active, draft });
+	assert.deepEqual({ status: (restored.isArchived.get() ? 'archived' : 'active'), threads: restored.chats.get().map(chat => [chat.threadId, (chat.isArchived.get() ? 'archived' : 'active')]), active: service.active, draft: service.activeUntitledSession }, { status: 'active', threads: [['root', 'active'], ['child', 'archived']], active, draft });
 });
 
 test('a failed Session restore retains its archived catalog entry and can retry', async () => {
@@ -1731,10 +1734,10 @@ test('a failed Session restore retains its archived catalog entry and can retry'
 	const restore = fake.host.session.restore;
 	fake.host.session.restore = async () => { throw new Error('Synthetic restore failure'); };
 	await assert.rejects(service.unarchiveSession('first'), /Synthetic restore failure/u);
-	assert.equal(service.sessions[0]?.status, 'archived');
+	assert.equal(service.sessions[0]?.isArchived.get(), true);
 	fake.host.session.restore = restore;
 	await service.unarchiveSession('first');
-	assert.equal(service.sessions[0]?.status, 'active');
+	assert.equal(service.sessions[0]?.isArchived.get(), false);
 });
 
 test('a delayed archive read cannot replace a restored Session', async () => {
@@ -1759,11 +1762,11 @@ test('a delayed archive read cannot replace a restored Session', async () => {
 	const observed: string[] = [];
 	using listener = service.onDidChange(() => {
 		const updated = service.sessions.find(session => session.sessionId === 'archived');
-		if (updated) observed.push(updated.status);
+		if (updated) observed.push((updated.isArchived.get() ? 'archived' : 'active'));
 	});
 	fake.sessions[1] = { ...fake.sessions[1]!, title: 'Newer restored title' };
 	await release.complete();
-	await waitFor(() => service.sessions.some(session => session.title === 'Newer restored title'));
+	await waitFor(() => service.sessions.some(session => session.title.get() === 'Newer restored title'));
 	assert.deepEqual(observed, ['active']);
 });
 
@@ -2284,7 +2287,7 @@ test('directory readiness waits for authoritative snapshots without navigating a
 	complete(snapshot);
 	await management.whenDirectoriesReady();
 	assert.equal(management.active?.threadId, before);
-	assert.notEqual(management.sessions[0]!.chats[0]!.workspace, undefined);
+	assert.notEqual(management.sessions[0]!.chats.get()[0]!.workspace.get(), undefined);
 });
 
 test('directory readiness subscribes only to requested sessions when scoped', async () => {
@@ -2295,8 +2298,8 @@ test('directory readiness subscribes only to requested sessions when scoped', as
 	await management.whenDirectoriesReady(undefined, ['second']);
 	assert.equal(management.active?.threadId, 'first-thread');
 	assert.equal(fake.subscribeCount, 2);
-	assert.notEqual(management.sessions[1]!.chats[0]!.workspace, undefined);
-	assert.equal(management.sessions[2]!.agentTree, undefined);
+	assert.notEqual(management.sessions[1]!.chats.get()[0]!.workspace.get(), undefined);
+	assert.equal(management.sessions[2]!.agentTree.get(), undefined);
 });
 
 test('directory readiness fails on subscription errors and rejects after disposal', async () => {

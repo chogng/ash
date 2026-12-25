@@ -1703,7 +1703,7 @@ window.ashChatTranscriptIntegration = {
 		if (command === 'agentSession.archive' && result === true) lifecycleSessions!.createUntitledSession('Preserved synthetic draft');
 		return result;
 	},
-	sessionLifecycleState: () => ({ activeThreadId: lifecycleSessions!.active?.threadId, requests: lifecycleRequests, opened: lifecycleOpened, sessions: lifecycleSessions!.sessions.map(session => ({ id: session.sessionId, status: session.status, threads: session.chats.map(chat => `${chat.threadId}/${chat.status}`) })), drafts: lifecycleSessions!.untitledSessions.map(session => session.title) }),
+	sessionLifecycleState: () => ({ activeThreadId: lifecycleSessions!.active?.threadId, requests: lifecycleRequests, opened: lifecycleOpened, sessions: lifecycleSessions!.sessions.map(session => ({ id: session.sessionId, status: (session.isArchived.get() ? 'archived' : 'active'), threads: session.chats.get().map(chat => `${chat.threadId}/${(chat.isArchived.get() ? 'archived' : 'active')}`) })), drafts: lifecycleSessions!.untitledSessions.map(session => session.title) }),
 	showReadAloudMessage: async (text, cowork = false) => {
 		await import('../../../src/ash/workbench/contrib/chat/electron-browser/actions/voiceChatActions.js');
 		readBridge ??= resources.add(new MainThreadSpeech(1000, readApi, services.get(ISpeechService)));

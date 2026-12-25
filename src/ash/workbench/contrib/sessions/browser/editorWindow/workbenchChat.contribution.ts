@@ -103,8 +103,8 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 
 	async createNewConversation(options?: { readonly focus?: boolean; readonly providerId?: string; readonly agent?: ChatAgent; }): Promise<boolean> {
 		if (options?.providerId !== undefined && options.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This session belongs to another Agent host.'));
-		const draft = this.sessions.createUntitledSession();
-		if (options?.agent) this.sessions.setUntitledSessionAgent(draft.untitledSessionId, options.agent);
+		const draft = this.sessions.createNewChat();
+		if (options?.agent) this.sessions.setUntitledSessionAgent(draft.sessionId, options.agent);
 		return options?.focus ? this.views.focusView(CHAT_VIEW_ID) : true;
 	}
 
@@ -131,26 +131,26 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 	}
 
 	getConversations(): ReturnType<IChatSessionNavigationService['getConversations']> {
-		return this.sessions.sessions.filter(session => session.status === 'active').flatMap(session =>
-			session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({
+		return this.sessions.sessions.filter(session => session.isArchived.get() === false).flatMap(session =>
+			session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get())).map(chat => ({
 				providerId: session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID,
-				providerLabel: session.providerLabel,
+				providerLabel: session.providerLabel.get(),
 				memoryNamespace: session.memoryNamespace,
 				sessionId: session.sessionId,
 				threadId: chat.threadId,
-				title: chat.title ? `${session.title} · ${chat.title}` : session.title || localize('sessions.list.untitled', 'Untitled Session'),
+				title: chat.title.get() ? `${session.title.get()} · ${chat.title.get()}` : session.title.get() || localize('sessions.list.untitled', 'Untitled Session'),
 			})));
 	}
 
 	getConversationsForReference(options?: { readonly includeArchived?: boolean; }): ReturnType<NonNullable<IChatSessionNavigationService['getConversationsForReference']>> {
-		return this.sessions.sessions.filter(session => options?.includeArchived || session.status === 'active').flatMap(session =>
-			session.chats.filter(chat => (options?.includeArchived || chat.status === 'active') && !isInlineFollowUp(chat.origin)).map(chat => ({
+		return this.sessions.sessions.filter(session => options?.includeArchived || session.isArchived.get() === false).flatMap(session =>
+			session.chats.get().filter(chat => (options?.includeArchived || chat.isArchived.get() === false) && !isInlineFollowUp(chat.origin.get())).map(chat => ({
 				providerId: session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID,
-				providerLabel: session.providerLabel,
+				providerLabel: session.providerLabel.get(),
 				sessionId: session.sessionId,
 				threadId: chat.threadId,
-				title: chat.title ?? session.title,
-				updatedAt: chat.updatedAt?.getTime(),
+				title: chat.title.get() ?? session.title.get(),
+				updatedAt: chat.updatedAt.get()?.getTime(),
 			})));
 	}
 

@@ -37,7 +37,6 @@ import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOp
 import { renderInlineRenameInput, setupRenameTitleHover, showInlineRenameInput } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -346,7 +345,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				: count === 0 && (codeMode ? selection?.kind === 'session' : !!selection);
 			showConversationTitle = !!entry || hasActions;
 			element.hidden = covered || (useDesktopCatalog && !entry) || (codeMode && !hasActions && count === 0);
-			const sessionTitle = entry ? entry.title : selection?.kind === 'session' ? selection.active.session.title : undefined;
+			const model = selection?.kind === 'session' && !entry ? selection.active.session : undefined;
+			const sessionTitle = entry ? entry.title : model?.title.read(reader);
 			element.classList.toggle('has-session-title', !element.hidden && showConversationTitle && !!sessionTitle?.trim());
 			moreButton.hidden = !hasActions;
 			moreButton.enabled = !entry || canAct(entry);
@@ -384,8 +384,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			let path: string | undefined;
 			let branch: string | undefined;
 			if (selection?.kind === 'session') {
-				const { session, threadId } = selection.active;
-				const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+				model?.chats.read(reader);
+				const workspace = model?.getChat(selection.active.threadId)?.workspace.read(reader);
 				const display = getSessionWorkspaceDisplayInfo(workspace);
 				label = display?.label;
 				path = display?.workingDirectoryPath;
@@ -408,7 +408,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const workspaceLabel = label || localize('sessions.titlebar.noWorkspace', 'No project folder');
 			const contextLabel = branch ? localize('sessions.titlebar.branch', '{0} · {1}', workspaceLabel, branch) : workspaceLabel;
 			button.icon = undefined;
-			const title = selection?.kind === 'session' ? selection.active.session.title
+			const title = selection?.kind === 'session' ? sessionTitle ?? selection.active.session.title.get()
 				: selection?.session.automaticTitle ? localize('chat.title.new', 'New Chat') : selection?.session.title ?? contextLabel;
 			button.label = contextLabel;
 			button.element.setAttribute('aria-label', localize('sessions.titlebar.showHistory', 'Show Session History ({0})', contextLabel));

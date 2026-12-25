@@ -65,7 +65,7 @@ export class RemoteAgentHostSessionsProvider extends AppServerSessionsProvider {
 		directories.set(root.toString(), this.remoteHost.directory);
 		for (const session of this.management.sessions) {
 			if (session.providerId !== this.id) continue;
-			for (const workspace of [session.workspace, ...session.chats.map(chat => chat.workspace)]) {
+			for (const workspace of [session.workspace.get(), ...session.chats.get().map(chat => chat.workspace.get())]) {
 				if (!workspace) continue;
 				const uri = sessionWorkspaceUri(workspace);
 				if (!directories.has(uri.toString())) directories.set(uri.toString(), {

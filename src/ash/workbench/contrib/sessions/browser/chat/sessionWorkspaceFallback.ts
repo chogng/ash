@@ -13,10 +13,10 @@ export class SessionWorkspaceFallback {
 		accepts: (target: SessionExecutionTarget) => boolean,
 	): readonly { readonly label: string; readonly target: SessionExecutionTarget; }[] {
 		const candidates = this.sessions.sessions
-			.filter(session => session.status === 'active' && session.providerId === providerId)
+			.filter(session => session.isArchived.get() === false && session.providerId === providerId)
 			.map(session => ({
-				workspace: session.workspace,
-				lastActivity: session.chats.reduce((latest, chat) => Math.max(latest, chat.updatedAt?.getTime() ?? 0), session.management?.statusChangedAtUnixMs ?? 0),
+				workspace: session.workspace.get(),
+				lastActivity: session.chats.get().reduce((latest, chat) => Math.max(latest, chat.updatedAt.get()?.getTime() ?? 0), session.management.get()?.statusChangedAtUnixMs ?? 0),
 			}))
 			.sort((a, b) => b.lastActivity - a.lastActivity);
 		return candidates.flatMap(({ workspace }) => {

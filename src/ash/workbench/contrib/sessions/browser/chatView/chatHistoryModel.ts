@@ -11,18 +11,13 @@ import { getInProgressSessionDescription } from '../../../chat/browser/chatSessi
 import { ChatEditorInput } from '../../../chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { ISessionGroupsService } from '../sessionGroupsService.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { getMainChat, isInlineFollowUp, type ISession } from '../../../../services/sessions/common/session.js';
+import { getMainChat, isInlineFollowUp, sessionResource, type ISession } from '../../../../services/sessions/common/session.js';
 import { sessionManagementLabel } from '../sessionManagementLabels.js';
-
-/** Opaque catalog identity; opening always returns to the host's captured Session/Thread target. */
-export function sessionResource(kind: 'draft' | 'session' | 'thread', id: string, threadId?: string): URI {
-	return URI.from({ scheme: 'ash-agent-session', path: `/${kind}/${encodeURIComponent(id)}`, query: threadId === undefined ? '' : new URLSearchParams({ threadId }).toString() });
-}
 
 /** Projects the existing owner once for both presentations, retaining no second catalog or selection. */
 export class ChatHistoryModel extends Disposable implements IAgentSessionsService, IAgentSessionsModel {
 	readonly model: IAgentSessionsModel = this;
-	private records = new WeakMap<ISession, { active: boolean; selected?: string; record: IAgentSession; }>();
+	private records = new WeakMap<ISession, { revision: number; active: boolean; selected?: string; record: IAgentSession; }>();
 	private membership: Map<string, IAgentSession['group']> | undefined;
 	readonly onDidChangeSessions: Event<void>;
 
@@ -60,7 +55,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 		if (kind !== 'session' && kind !== 'thread') return undefined;
 		let id: string;
 		try { id = decodeURIComponent(encoded); } catch { return undefined; }
-		const session = this.owner.getSession ? this.owner.getSession(id) : this.owner.sessions.find(candidate => candidate.sessionId === id);
+		const session = this.owner.getSession(id);
 		const record = session && this.project(session);
 		if (record?.resource.toString() === key) return record;
 		return record?.children?.find(child => child.resource.toString() === key);
@@ -68,7 +63,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 
 	get sessions(): readonly IAgentSession[] {
 		const records = this.drafts();
-		for (const session of this.owner.sessions) {
+		for (const session of this.owner.getSessions()) {
 			const record = this.project(session);
 			if (record) records.push(record);
 		}
@@ -93,45 +88,45 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 		const selected = this.owner.active?.session.sessionId === session.sessionId ? this.owner.active.threadId : undefined;
 		const active = !this.owner.activeUntitledSession && selected !== undefined;
 		const cached = this.records.get(session);
-		if (cached && cached.active === active && cached.selected === selected) return cached.record;
+		if (cached && cached.revision === session.revision && cached.active === active && cached.selected === selected) return cached.record;
 		if (!this.membership) {
 			this.membership = new Map();
 			for (const group of this.groups.getGroups()) {
 				for (const id of group.sessionIds) if (!this.membership.has(id)) this.membership.set(id, group);
 			}
 		}
-		const archived = session.status === 'archived';
-		const chats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
+		const archived = session.isArchived.get() === true;
+		const chats = session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get()));
 		const main = getMainChat(session, chats);
 		const chat = chats.find(chat => chat.threadId === selected) ?? main ?? chats[0];
 		if (!archived && !chat) return undefined;
-		const resource = sessionResource('session', session.sessionId);
-		const label = session.title.trim();
+		const resource = session.resource;
+		const label = session.title.get().trim();
 		const pinned = this.listModel.isSessionPinned(session);
-		const activity = getInProgressSessionDescription(chat?.management ?? session.management);
+		const activity = getInProgressSessionDescription(chat?.management.get() ?? session.management.get());
 		const record: IAgentSession = {
 			id: `${archived ? 'archived' : 'session'}:${session.sessionId}`, resource, label,
-			description: [session.providerLabel, activity ?? session.workspace?.root].filter(Boolean).join(' · '),
-			providerLabel: session.providerLabel, kind: 'session',
+			description: [session.providerLabel.get(), activity ?? session.workspace.get()?.root].filter(Boolean).join(' · '),
+			providerLabel: session.providerLabel.get(), kind: 'session',
 			target: { sessionId: session.sessionId, threadId: chat?.threadId }, active, inProgress: activity !== undefined,
 			group: this.membership.get(session.sessionId),
 			isArchived: () => archived, isPinned: () => pinned,
-			getEditorInput: () => new ChatEditorInput(`session:${session.sessionId}`, session.title),
+			getEditorInput: () => new ChatEditorInput(`session:${session.sessionId}`, session.title.get()),
 			open: () => {
 				if (archived) return this.commands.executeCommand<void>('agentSession.restore', session.sessionId);
 				this.owner.selectThread(session.sessionId, chat!.threadId);
 			},
 			children: archived ? undefined : chats.map(thread => ({
 				id: `thread:${session.sessionId}/${thread.threadId}`, resource: sessionResource('thread', session.sessionId, thread.threadId),
-				label: thread === main ? label : thread.title?.trim() || label,
-				description: getInProgressSessionDescription(thread.management) ?? (thread.management?.status === 'idle' ? '' : sessionManagementLabel(thread.management) ?? ''),
+				label: thread === main ? label : thread.title.get()?.trim() || label,
+				description: getInProgressSessionDescription(thread.management.get()) ?? (thread.management.get()?.status === 'idle' ? '' : sessionManagementLabel(thread.management.get()) ?? ''),
 				kind: 'session', target: { sessionId: session.sessionId, threadId: thread.threadId },
-				active: active && selected === thread.threadId, updatedAt: thread.updatedAt?.getTime(),
+				active: active && selected === thread.threadId, updatedAt: thread.updatedAt.get()?.getTime(),
 				parentSession: { resource, label }, isArchived: () => false, isPinned: () => pinned,
 				open: () => { this.owner.selectThread(session.sessionId, thread.threadId); },
 			})),
 		};
-		this.records.set(session, { active, selected, record });
+		this.records.set(session, { revision: session.revision, active, selected, record });
 		return record;
 	}
 }

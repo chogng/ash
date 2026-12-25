@@ -113,7 +113,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 	private searchFolders(selection: SessionsViewSelection | undefined, code: boolean): readonly FileSearchFolder[] {
 		if (selection?.kind === 'session') {
 			const { session, threadId } = selection.active;
-			const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+			const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 			return sessionFileWorkspaces(session, workspace).map(directory => ({
 				folder: sessionWorkspaceUri(directory),
 				sessionDirectory: { type: 'session', sessionId: session.sessionId, path: directory.root },

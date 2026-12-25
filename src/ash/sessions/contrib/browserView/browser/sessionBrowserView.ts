@@ -47,8 +47,9 @@ export function resolveBrowserOwnerSession(management: ISessionsManagementServic
 	const index = new Map<string, ISession>();
 	for (const session of catalog) {
 		if (!management.getSession) { index.set(session.sessionId, session); }
-		for (const chat of session.chats) { index.set(chat.threadId, session); }
-		if (session.agentTree) { indexAgentThreads(index, session, session.agentTree); }
+		for (const chat of session.chats.get()) { index.set(chat.threadId, session); }
+		const tree = session.agentTree.get();
+		if (tree) { indexAgentThreads(index, session, tree); }
 	}
 	threadOwners.set(catalog, index);
 	return index.get(ownerId);
@@ -57,10 +58,10 @@ export function resolveBrowserOwnerSession(management: ISessionsManagementServic
 function findBrowserOwner(catalog: readonly ISession[], ownerId: string): ISession | undefined {
 	for (const session of catalog) {
 		if (session.sessionId === ownerId) { return session; }
-		for (const chat of session.chats) {
+		for (const chat of session.chats.get()) {
 			if (chat.threadId === ownerId) { return session; }
 		}
-		if (session.agentTree && findAgentNode(session.agentTree, ownerId)) { return session; }
+		if (findAgentNode(session.agentTree.get() ?? [], ownerId)) { return session; }
 	}
 	return undefined;
 }
@@ -229,7 +230,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		if (owner.kind === 'conversation' && !thread) return true;
 		const id = thread?.sessionId ?? owner.id;
 		const session = getSessionById(this.management, id);
-		return session?.status === 'active' && (!thread || session.chats.some(chat => chat.threadId === thread.threadId && chat.status === 'active'));
+		return session?.isArchived.get() === false && (!thread || session.chats.get().some(chat => chat.threadId === thread.threadId && chat.isArchived.get() === false));
 	}
 
 	private reconcile(): void {

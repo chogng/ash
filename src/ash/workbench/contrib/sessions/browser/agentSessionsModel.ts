@@ -32,7 +32,7 @@ function createConversationCopyMenu(copy: ConversationCopyOperations | undefined
 
 export function sessionCopyOperations({ session, threadId }: IActiveSessionThread, commands: ICommandService) {
 	const target = { sessionId: session.sessionId, threadId };
-	const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+	const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 	return {
 		link: () => commands.executeCommand<void>('workbench.action.chat.copySessionLink', target),
 		markdown: () => commands.executeCommand<void>('workbench.action.chat.copyAll', target),
@@ -166,9 +166,9 @@ function getSessionWorkspaceMenuState(sessionId: string, threadId: string, sessi
 	if (!enabled && !sessions.canChangeDirectory?.(sessionId, { ignoreActivity: true })) return undefined;
 	return {
 		enabled,
-		clearLabel: session.workspace && sessions.canClearDirectory?.(sessionId)
+		clearLabel: session.workspace.get() && sessions.canClearDirectory?.(sessionId)
 			? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory') : undefined,
-		label: session.workspace ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
+		label: session.workspace.get() ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
 		busyBadge: enabled ? undefined : localize({ bundle: 'ash.sessions', key: 'sessions.directory.wait' }, 'Available when idle'),
 	};
 }

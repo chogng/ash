@@ -100,13 +100,13 @@ export class PinnedCanvasService extends Disposable implements IPinnedCanvasServ
 				if (!connected) { pin.wasLive = false; pin.reopenFailed = false; }
 				const deleted = pin.wasInCatalog && !session && management.state === 'ready' && connected;
 				if (session) { pin.wasInCatalog = true; }
-				const chat = session?.chats.find(chat => chat.threadId === pin.identity.chat.path.slice(1));
-				if (deleted || session?.status === 'archived' || chat?.status === 'archived' || session?.agentTree !== undefined && !chat) {
+				const chat = session?.chats.read(reader).find(chat => chat.threadId === pin.identity.chat.path.slice(1));
+				if (deleted || session?.isArchived.read(reader) === true || chat?.isArchived.read(reader) === true || session?.agentTree.get() !== undefined && !chat) {
 					this.cancelRecovery(pin);
 					removed.add(pin);
 					continue;
 				}
-				pin.chatTitle.set(chat?.title ?? session?.title);
+				pin.chatTitle.set(chat?.title.read(reader) ?? session?.title.read(reader));
 				const canvases = enabled && connected ? collection.createContext(pin.identity).canvases.read(reader) : undefined;
 				const canvas = canvases?.find(canvas => canvas.instanceId === pin.identity.instanceId
 					&& canvas.extensionId === pin.identity.extensionId && canvas.canvasId === pin.identity.canvasId);

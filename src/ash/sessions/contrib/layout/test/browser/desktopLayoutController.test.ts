@@ -1,3 +1,4 @@
+import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { DesktopLayoutController } from '../../browser/desktopLayoutController.js';
 import { DOCS_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -102,7 +103,7 @@ suite('DesktopLayoutController', () => {
 	test(`session restores documents and panel visibility by its own owner`, async () => {
 		using fixture = await createFixture(undefined);
 		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a'
-			? { ...session, chats: [...session.chats, { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace: null }] }
+			? copySession(session, { chats: [...session.chats.get(), { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace: null }] })
 			: session);
 		fixture.editor.set(workingSet('main', 'main.ts'));
 		fixture.editorVisible = true;
@@ -199,7 +200,7 @@ suite('DesktopLayoutController', () => {
 		using fixture = await createFixture();
 		const directory = new DeferredPromise<void>();
 		fixture.catalog.directoryReady = directory.p;
-		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'b' ? { ...session, chats: session.chats.map(chat => ({ ...chat, workspace: { authorityId: 'local', root: '/managed/b' } })) } : session);
+		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'b' ? copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { workspace: { authorityId: 'local', root: '/managed/b' } })) }) : session);
 		fixture.editor.set(workingSet('a', 'a.ts'));
 		fixture.sessions.openSession('b', 'b-thread');
 		fixture.workspace.updateWorkspace({ id: 'b', folders: [{ id: 'b-source', index: 0, name: 'source', uri: URI.file('/source/b') }] });
@@ -224,9 +225,8 @@ suite('DesktopLayoutController', () => {
 			const saved = workingSet('saved', file, typeId);
 			using fixture = new LayoutFixture([{ sessionResource: 'session:["a","a-thread"]', editorWorkingSet: saved }]);
 			fixture.followWorkspace = false;
-			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? {
-				...session, chats: session.chats.map(chat => ({ ...chat, workspace: { authorityId: 'local', root: '/workspace/a' } })),
-			} : session);
+			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { workspace: { authorityId: 'local', root: '/workspace/a' } })),
+			}) : session);
 			await fixture.sessions.initialize();
 			fixture.sessions.openSession('a', 'a-thread');
 			fixture.workspace.updateWorkspace({ id: 'a', folders: [{ id: 'workspace-a', index: 0, name: 'a', uri: URI.file('/workspace/a') }] });
@@ -256,13 +256,12 @@ suite('DesktopLayoutController', () => {
 		const saved = workingSet('session:["b","b-second"]', 'retained.ts');
 		using fixture = new LayoutFixture([{ sessionResource: saved.id, editorWorkingSet: saved }]);
 		fixture.followWorkspace = false;
-		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'b' ? {
-			...session,
+		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'b' ? copySession(session, {
 			chats: [
-				{ ...session.chats[0]!, workspace: { authorityId: 'local', root: '/managed/b/first' } },
+				copyChat(session.chats.get()[0]!, { workspace: { authorityId: 'local', root: '/managed/b/first' } }),
 				{ threadId: 'b-second', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'local', root: '/managed/b/second' } },
 			],
-		} : session);
+		}) : session);
 		await initializeFixture(fixture);
 		fixture.editor.set(workingSet('a', 'unsaved-source.ts'));
 		const directory = new DeferredPromise<void>();
@@ -562,7 +561,7 @@ class TestCatalog extends Disposable {
 	public readonly onDidChange = this.changed.event;
 	public readonly onDidDeleteSession = Event.None;
 	public readonly materializedSessions = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>(this, new Map());
-	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => ({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
+	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
 	public untitledSessions: readonly IUntitledChatSession[] = [];
 	public active: IActiveSessionThread | undefined = { session: this.sessions[0]!, threadId: 'a-thread' };
 	public activeUntitledSession: IUntitledChatSession | undefined;
@@ -574,8 +573,8 @@ class TestCatalog extends Disposable {
 		this.directoryRequests.push(sessionIds);
 		if (this.directoryReady) { await (signal ? raceCancellationError(this.directoryReady, signal) : this.directoryReady); }
 		const previous = this.sessions;
-		this.sessions = this.sessions.map(session => (!sessionIds || sessionIds.includes(session.sessionId)) && session.chats.some(chat => chat.workspace === undefined)
-			? { ...session, chats: session.chats.map(chat => ({ ...chat, workspace: chat.workspace ?? null })) }
+		this.sessions = this.sessions.map(session => (!sessionIds || sessionIds.includes(session.sessionId)) && session.chats.get().some(chat => chat.workspace.get() === undefined)
+			? copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { workspace: chat.workspace.get() ?? null })) })
 			: session);
 		if (this.sessions.some((session, index) => session !== previous[index])) this.changed.fire();
 	}

@@ -1,3 +1,4 @@
+import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -91,10 +92,10 @@ test('Conversation link previews follow the matching host catalog for the contri
 		onDidChange: pullRequestsChanged.event,
 		getSessionPullRequests: sessionId => { assert.equal(sessionId, identity('same')); return pullRequests; },
 	} as IGitHubService);
-	let sessions: readonly ISession[] = [{
+	let sessions: readonly ISession[] = [createSession({
 		providerId, sessionId: identity('same'), title: 'Remote session', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: identity('root'), origin: { type: 'root' }, status: 'active', title: 'Remote chat' }],
-	}];
+	})];
 	services.registerInstance(ILinkPresentationService, links);
 	services.registerInstance(IOpenerService, { registerOpener: () => toDisposable(() => { }) } as unknown as IOpenerService);
 	services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
@@ -133,7 +134,7 @@ test('Conversation link previews follow the matching host catalog for the contri
 	assert.equal(pullRequestsChanged.hasListeners(), false);
 	reads.length = 0;
 
-	sessions = [{ ...sessions[0]!, workspace: { authorityId: 'remote', root: '/project' }, providerLabel: 'Remote provider' }];
+	sessions = [copySession(sessions[0]!, { workspace: { authorityId: 'remote', root: '/project' }, providerLabel: 'Remote provider' })];
 	changesResult = Promise.resolve(worktreeSummary);
 	changes.fire();
 	using open = new CancellationTokenSource();
@@ -143,7 +144,7 @@ test('Conversation link previews follow the matching host catalog for the contri
 	]);
 	assert.deepEqual(reads, [['git', { sessionId: 'same', path: '/project' }], ['changes', 'same', 'root']]);
 	const session = sessions[0]!;
-	sessions = [{ ...session, chats: [{ ...session.chats[0]!, workspace: { authorityId: 'remote', root: worktreeSummary.worktreePath } }] }];
+	sessions = [copySession(session, { chats: [copyChat(session.chats.get()[0]!, { workspace: { authorityId: 'remote', root: worktreeSummary.worktreePath } })] })];
 	changes.fire();
 	assert.equal(card.children[1]?.textContent, 'Project folder: /project');
 	assert.deepEqual(reads.slice(-2), [['git', { sessionId: 'same', path: worktreeSummary.worktreePath }], ['changes', 'same', 'root']]);

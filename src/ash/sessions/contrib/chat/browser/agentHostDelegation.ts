@@ -63,7 +63,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 		const log = accessor.get(ILogService);
 		const configuration = accessor.get(IConfigurationService);
 		const source = argument === undefined ? views.activeSelection : resolveSessionThreadSelection(sessions, argument);
-		if (source?.kind !== 'session' || source.active.session.status !== 'active') {
+		if (source?.kind !== 'session' || source.active.session.isArchived.get() !== false) {
 			notifications.warn(localize('sessions.compare.openChat', 'Open an active session to compare agents.'));
 			return;
 		}
@@ -201,7 +201,8 @@ export async function startSessionComparison(
 	const { session, threadId, providerId, snapshot, task, isolated, report } = options;
 	// The Session workspace is the creation source. The hydrated Thread directory
 	// can already be a managed checkout that cannot be selected as a new source.
-	const workspace = !isolated && !options.folderless && session.workspace ? selectionFromResource(sessionWorkspaceUri(session.workspace)) : { type: 'current' as const };
+	const sessionWorkspace = session.workspace.get();
+	const workspace = !isolated && !options.folderless && sessionWorkspace ? selectionFromResource(sessionWorkspaceUri(sessionWorkspace)) : { type: 'current' as const };
 	const history = options.includeSourceHistory && !isolated && snapshot.thread.turns.flatMap(turn => turn.items.flatMap(item => {
 		switch (item.type) {
 			case 'userMessage': return [localize('sessions.compare.userMessage', 'User: {0}', item.text)];
@@ -216,7 +217,7 @@ export async function startSessionComparison(
 	];
 	const batch = createUuid();
 	const threadService = isolated ? scopes.getScope(session.sessionId).thread : undefined;
-	const branchPrefix = isolated ? worktreeBranchPrefix(configuration, session.workspace ? sessionWorkspaceUri(session.workspace) : undefined) : '';
+	const branchPrefix = isolated ? worktreeBranchPrefix(configuration, sessionWorkspace ? sessionWorkspaceUri(sessionWorkspace) : undefined) : '';
 	const results = await Promise.all(options.attempts.map(async ({ agent, settings }, index) => {
 		const title = localize('sessions.compare.attemptTitle', 'Attempt {0} · {1}', index + 1, agent.name);
 		let draftId: string | undefined;
@@ -278,7 +279,7 @@ export async function startSessionComparison(
 		await comparisons.save({
 			id: group.sectionId, providerId, source: { sessionId: session.sessionId, threadId },
 			sourceSequence: snapshot.thread.sequence, task, isolated, attempts, failedAttempts, folderless: options.folderless,
-			workspace: !options.folderless && session.workspace ? sessionWorkspaceUri(session.workspace).toString() : undefined,
+			workspace: !options.folderless && sessionWorkspace ? sessionWorkspaceUri(sessionWorkspace).toString() : undefined,
 			judgeAgent: options.judge?.agent, judgeSettings: options.judge?.settings,
 			synthesisAgent: options.synthesis?.agent, synthesisSettings: options.synthesis?.settings,
 		});
@@ -532,15 +533,16 @@ export async function readComparisonEvidence(chat: IChatService, comparison: ISe
 async function createComparisonParticipant({ sessions, scopes, configuration }: ComparisonDependencies, comparison: ISessionComparison, role: 'judge' | 'synthesis', agent: DirectoryChatAgent): Promise<ComparisonThread> {
 	const title = role === 'judge' ? localize('sessions.compare.judgeTitle', 'Judge · {0}', agent.name) : localize('sessions.compare.synthesisTitle', 'Synthesis · {0}', agent.name);
 	const source = sessions.sessions.find(session => session.sessionId === comparison.source.sessionId);
+	const sourceWorkspace = source?.workspace.get();
 	if (role === 'synthesis' && comparison.isolated) {
 		const commandId = `compare-synthesis-${createUuid()}`;
-		const prefix = worktreeBranchPrefix(configuration, source?.workspace ? sessionWorkspaceUri(source.workspace) : undefined);
+		const prefix = worktreeBranchPrefix(configuration, sourceWorkspace ? sessionWorkspaceUri(sourceWorkspace) : undefined);
 		return scopes.getScope(comparison.source.sessionId).thread.fork({
 			...comparison.source, title, target: 'session', commandId,
 			comparison: { sourceSequence: comparison.sourceSequence, agent, branchName: `${prefix}${commandId}` },
 		});
 	}
-	const workspace = !comparison.folderless && source?.workspace ? selectionFromResource(sessionWorkspaceUri(source.workspace)) : { type: 'current' as const };
+	const workspace = !comparison.folderless && sourceWorkspace ? selectionFromResource(sessionWorkspaceUri(sourceWorkspace)) : { type: 'current' as const };
 	const { untitledSessionId } = sessions.createUntitledSession(title, workspace, comparison.providerId, false);
 	try {
 		sessions.setUntitledSessionAgent(untitledSessionId, agent);

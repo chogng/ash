@@ -24,7 +24,7 @@ export class CreatePullRequestChatRequest {
 	public async send(session: ISession, options: ISessionPullRequestChatOptions, creation: ISessionPullRequestCreation, chat: IChat): Promise<void> {
 		if (!creation.prepareChatRequest) { throw new Error(localize('sessions.changes.prAgentUnavailable', 'This repository cannot prepare a pull request request for the agent.')); }
 		const { thread } = await this.chatService.readThread(session.sessionId, chat.threadId);
-		if (session.status === 'archived' || thread.status === 'archived') { throw new Error(localize('sessions.changes.prReadOnly', 'Cannot send a pull request request to an archived session.')); }
+		if (session.isArchived.get() === true || thread.status === 'archived') { throw new Error(localize('sessions.changes.prReadOnly', 'Cannot send a pull request request to an archived session.')); }
 		const commandId = options.agentMerge && !options.draft ? generateUuid() : undefined;
 		const message = createPullRequestMessage(options, this.configuration.getValue<string>(sessionsPullRequestInstructions));
 		const publish = this.configuration.getValue<boolean>('git.alwaysPushWithLease')

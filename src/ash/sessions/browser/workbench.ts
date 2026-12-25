@@ -438,8 +438,8 @@ export abstract class Workbench extends Disposable {
 		this.openAshChat = async (sessionId, threadId) => {
 			const catalog = services.get(ISessionsManagementService);
 			const session = await catalog.readCatalog(sessionId);
-			if (!session || session.backendSessionId !== undefined || session.status !== 'active'
-				|| !session.chats.some(thread => thread.threadId === threadId && thread.status === 'active')) {
+			if (!session || session.backendSessionId !== undefined || session.isArchived.get() !== false
+				|| !session.chats.get().some(thread => thread.threadId === threadId && thread.isArchived.get() === false)) {
 				throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 			}
 			await catalog.prepareThread(sessionId, threadId);
@@ -1373,7 +1373,7 @@ export abstract class Workbench extends Disposable {
 				const selection = view.activeSelection;
 				if (selection?.kind === 'session') {
 					const { session, threadId } = selection.active;
-					if (session.chats.find(chat => chat.threadId === threadId)?.workspace === undefined) {
+					if (session.getChat(threadId)?.ownWorkspace.get() === undefined) {
 						workspaceProjectionReady.settleWith(sessions.prepareThread(session.sessionId, threadId));
 						return;
 					}

@@ -1,3 +1,4 @@
+import { createSession as buildSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
@@ -82,7 +83,7 @@ test('Batch CI repair submits once per current conversation using its own connec
 		},
 	} as unknown as IChatSessionNavigationService, operations);
 	const item = (sessionId: string): IBlockedSession => ({
-		session: { sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [] },
+		session: buildSession({ sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [] }),
 		threadId: 'root', occurrence: 'ci-head', reason: 'ci',
 		checks: [{ uri: URI.parse('https://github.com/owner/repo/pull/1'), headCommit: 'abcd' } as IResolvedSessionPullRequest],
 	});
@@ -97,10 +98,10 @@ test('Sessions titlebar tracks CI status only for open PRs on the active host', 
 	using windowLifetime = toDisposable(() => browser.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'blocked', flushInterval: 0 });
 	using checksChanged = new Emitter<void>();
-	const createSession = (sessionId: string, providerId: string): ISession => ({
+	const createSession = (sessionId: string, providerId: string): ISession => (buildSession({
 		sessionId, providerId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: sessionId, origin: { type: 'root' }, status: 'active' }],
-	});
+	}));
 	const active = createSession('active', 'host');
 	const background = createSession('background', 'host');
 	const remote = createSession('remote', 'other-host');
@@ -165,13 +166,13 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 		[Symbol.dispose]: () => { },
 	};
 	const quickInput = { createQuickPick: () => picker } as unknown as IQuickInputService;
-	const createSession = (sessionId: string, waitingSince?: number): ISession => ({
+	const createSession = (sessionId: string, waitingSince?: number): ISession => (buildSession({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{
 			threadId: sessionId, origin: { type: 'root' }, status: 'active',
 			management: waitingSince === undefined ? undefined : { status: 'needsInput', statusChangedAtUnixMs: waitingSince },
 		}],
-	});
+	}));
 	let sessions = [createSession('first', 1)];
 	const pullRequest = URI.parse('https://github.com/owner/repo/pull/1');
 	let headCommit = 'first-head';
@@ -259,6 +260,8 @@ test('Sessions titlebar initializes localized actions and closes the application
 		hideContextMenu() { },
 	};
 	const sessions: ISessionsService = {
+		gridHost: { kind: 'grid', id: 'test', session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		activePane: constObservable(undefined), panes: constObservable([]),
 		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,

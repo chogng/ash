@@ -1,5 +1,6 @@
-import { observableValue, type IReader, type ITransaction } from '../../../../base/common/observable.js';
-import type { IActiveSessionThread, IUntitledChatSession, SessionId, ThreadId } from '../common/session.js';
+import { SessionGridPaneKind, SessionGridPane, type ISessionGridPane } from './sessionGridPane.js';
+import { transaction, observableValue, type IReader, type ITransaction } from '../../../../base/common/observable.js';
+import type { ISession, IActiveSessionThread, IUntitledChatSession, SessionId, ThreadId } from '../common/session.js';
 
 /** One visible slot in the dedicated Sessions Workbench. */
 export type SessionsViewSelection =
@@ -24,7 +25,12 @@ export class VisibleSessions {
 	private preferred: SessionsViewReference | undefined;
 	private readonly selection = observableValue<SessionsSelection>(this, { visibleSelections: [], activeSelection: undefined });
 
-	constructor(private readonly resolve: (reference: SessionsViewReference) => SessionsViewSelection | undefined) { }
+	private panesByKey = new Map<string, SessionGridPane>();
+	readonly panes = observableValue<readonly ISessionGridPane[]>(this, []);
+	readonly activePane = observableValue<ISessionGridPane | undefined>(this, undefined);
+
+	constructor(private readonly resolve: (reference: SessionsViewReference) => SessionsViewSelection | undefined,
+		private readonly draft: (id: string) => ISession | undefined = () => undefined) { }
 
 	read(reader?: IReader): SessionsSelection {
 		return this.selection.read(reader);
@@ -132,7 +138,29 @@ export class VisibleSessions {
 		if (!activeSelection && !catalogUnavailable) {
 			this.preferred = this.references[0];
 		}
-		this.selection.set({ visibleSelections, activeSelection: activeSelection ?? visibleSelections[0] }, tx);
+		const active = activeSelection ?? visibleSelections[0];
+		const update = (tx: ITransaction) => {
+			const previous = this.panesByKey;
+			const next = new Map<string, SessionGridPane>();
+			const oldPanes = [...previous.entries()];
+			const keys = new Set(this.references.map(visibilityKey));
+			for (const [index, reference] of this.references.entries()) {
+				const key = visibilityKey(reference)!;
+				const displaced = oldPanes[index];
+				const kind = reference.kind === 'session' && reference.sideThread ? SessionGridPaneKind.Detached : SessionGridPaneKind.Slot;
+				const pane = previous.get(key) ?? (displaced && !keys.has(displaced[0]) && displaced[1].kind === kind ? displaced[1] : new SessionGridPane(kind, this.draft));
+				pane.show(visibleSelections.find(selection => sessionViewSelectionKey(selection) === key), tx);
+				next.set(key, pane);
+			}
+			const panes = Array.from(next.values());
+			for (const pane of previous.values()) if (!panes.includes(pane)) pane.show(undefined, tx);
+			this.panesByKey = next;
+			this.panes.set(panes, tx);
+			this.activePane.set(active && next.get(sessionViewSelectionKey(active)), tx);
+			this.selection.set({ visibleSelections, activeSelection: active }, tx);
+		};
+		if (tx) update(tx);
+		else transaction(update);
 	}
 }
 

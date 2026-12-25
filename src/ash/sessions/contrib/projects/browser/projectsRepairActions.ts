@@ -44,7 +44,7 @@ registerAction2(class RepairArchivedProjects extends Action2 {
 				const owners = membership.get(session.sessionId);
 				return owners ? [{
 					id: JSON.stringify([session.sessionId, ...owners.map(project => project.id)]),
-					label: session.title, description: owners.map(project => project.name).join(', '), sessionId: session.sessionId,
+					label: session.title.get(), description: owners.map(project => project.name).join(', '), sessionId: session.sessionId,
 				}] : [];
 			});
 		};
@@ -95,7 +95,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 				if (matching && !target) return [];
 				return [{
 					id: JSON.stringify([session.sessionId, key, target?.id]),
-					label: session.title,
+					label: session.title.get(),
 					description: target?.name ?? localize('projects.repairNewFolderProject', 'New project in this folder'),
 					detail: resource.fsPath, key, resource, target, sessionId: session.sessionId,
 				}];
@@ -124,7 +124,7 @@ function activePrimarySessions(sessions: ISessionsManagementService) {
 	if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) {
 		throw new Error(localize('projects.repairCatalogUnavailable', 'Could not load all local sessions. Try again when the host is available.'));
 	}
-	return sessions.sessions.filter(session => !session.backendSessionId && session.status === 'active');
+	return sessions.sessions.filter(session => !session.backendSessionId && session.isArchived.get() === false);
 }
 
 async function reviewRepairs<T extends IQuickPickItem & { id: string; }>(

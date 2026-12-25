@@ -59,12 +59,12 @@ export class OpenSessionLinkOpenerContribution extends Disposable implements IWo
 					return undefined;
 				}
 				const { session, chat } = resolved;
-				const management = chat.management ?? (chat.origin.type === 'root' ? session.management : undefined);
-				const pullRequests = chat.origin.type === 'root' ? github.getSessionPullRequests(session.sessionId).map(getPullRequestLabel) : [];
+				const management = chat.management.get() ?? (chat.origin.get().type === 'root' ? session.management.get() : undefined);
+				const pullRequests = chat.origin.get().type === 'root' ? github.getSessionPullRequests(session.sessionId).map(getPullRequestLabel) : [];
 				const details = [sessionManagementLabel(management), management?.activity?.text, management?.summary,
 				...getSessionSummaryHoverData(session, chat), ...pullRequests].filter((value): value is string => !!value);
 				return {
-					title: chat.title || session.title,
+					title: chat.title.get() || session.title.get(),
 					details,
 					detailsSourceKey: agentHostSessionWorkspaceKey(chatExecutionWorkspace(session, chat)),
 					loadDetails: token => loadSessionSummaryHoverDetails(sessions, scopes, session.sessionId, chat.threadId, token),
@@ -83,7 +83,7 @@ export class OpenSessionLinkOpenerContribution extends Disposable implements IWo
 				}
 				const readPresentation = (): ILinkPresentation | undefined => {
 					const resolved = resolveSessionLink(sessions, target);
-					return resolved ? { kind: 'chat', title: resolved.chat.title || resolved.session.title } : undefined;
+					return resolved ? { kind: 'chat', title: resolved.chat.title.get() || resolved.session.title.get() } : undefined;
 				};
 				const presentation = observableValue('sessionLinkPresentation', readPresentation());
 				const listener = sessions.onDidChange(() => {
@@ -121,6 +121,6 @@ function parseSessionLinkTarget(resource: URI): SessionLinkTarget | undefined {
 function resolveSessionLink(sessions: ISessionsManagementService, { providerId, sessionId, threadId }: SessionLinkTarget): { session: ISession; chat: IChat; } | undefined {
 	const session = sessions.sessions.find(session => session.sessionId === sessionId
 		&& (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === providerId);
-	const chat = session?.chats.find(chat => chat.threadId === threadId);
+	const chat = session?.getChat(threadId);
 	return session && chat ? { session, chat } : undefined;
 }

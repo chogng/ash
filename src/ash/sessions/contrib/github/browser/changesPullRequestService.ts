@@ -37,7 +37,7 @@ export class ChangesPullRequestService implements IChangesPullRequestService {
 		};
 		const session = current();
 		if (!session || !threadId) return result;
-		const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+		const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
 		const form = lifetime.add(new MutableDisposable<CreatePullRequestContextView>());
 		const details = lifetime.add(new MutableDisposable<ArtifactDetailsContextView>());
 		const cancellation = lifetime.add(new CancellationTokenSource());

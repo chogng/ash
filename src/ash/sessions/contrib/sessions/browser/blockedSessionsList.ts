@@ -79,9 +79,9 @@ export function showBlockedSessionsList(
 		picker.buttons = fixes && blocked.some(item => item.checks?.some(request => request.headCommit)) ? [ignoreAll, fixAll] : [ignoreAll];
 		picker.items = blocked.map(item => ({
 			...item,
-			label: item.session.title || localize('sessions.list.untitled', 'Untitled Session'),
+			label: item.session.title.get() || localize('sessions.list.untitled', 'Untitled Session'),
 			description: item.reason === 'input' ? localize('sessions.management.needsInput', 'Needs input') : localize('sessions.blocked.failingChecks', 'Failing checks'),
-			detail: item.session.providerLabel,
+			detail: item.session.providerLabel.get(),
 			buttons: [ignore],
 		}));
 	}));

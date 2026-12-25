@@ -1,3 +1,4 @@
+import { copyChat, createSession, copySession } from '../../common/sessionModel.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../browser/sessionsListModelService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -21,14 +22,15 @@ function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISess
 	const storageChanged = resources.add(new Emitter<IStorageValueChangeEvent>());
 	const groupChanged = resources.add(new Emitter<void>());
 	const services = resources.add(new InstantiationService());
-	let sessions: ISession[] = [{
+	let sessions: ISession[] = [createSession({
 		sessionId: 'session', providerId: 'provider', title: 'Review', status: 'active', nextApprovalMode: 'manual',
 		workspace: { root: '/workspace', authorityId: 'local' },
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' }, management: { status: 'working', statusChangedAtUnixMs: 0, activity: { type: 'operation', text: 'Reading files' } } },
 			{ threadId: 'peer', title: 'Peer', status: 'active', updatedAt: new Date(123_000), origin: { type: 'fork', parentThreadId: 'root', parentSequence: 1 } },
 		],
-	}];
+	})];
+	const getSessions = () => sessions;
 	let selected = 'root';
 	let pinned = false;
 	let groups: readonly ISessionGroup[] = [];
@@ -37,6 +39,7 @@ function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISess
 	services.registerInstance(ISessionsManagementService, {
 		onDidChange: changed.event, untitledSessions: drafts, state: 'ready', error: undefined,
 		get sessions() { return sessions; },
+		getSessions, getSession: (id: string) => getSessions().find(session => session.sessionId === id),
 		get active() { return { session: sessions[0]!, threadId: selected }; },
 		selectThread: (sessionId: string, threadId: string) => { opened.push([sessionId, threadId]); selected = threadId; changed.fire(); },
 		refresh: async () => { refreshes++; changed.fire(); },
@@ -50,10 +53,10 @@ function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISess
 		catalog, opened, management: services.get(ISessionsManagementService),
 		setSessions(value: ISession[]) { sessions = value; changed.fire(); },
 		getRefreshes: () => refreshes,
-		finish() { sessions = [{ ...sessions[0]!, chats: [{ ...sessions[0]!.chats[0]!, management: { status: 'completed', statusChangedAtUnixMs: 1 } }, sessions[0]!.chats[1]!] }]; changed.fire(); },
+		finish() { sessions = [copySession(sessions[0]!, { chats: [copyChat(sessions[0]!.chats.get()[0]!, { management: { status: 'completed', statusChangedAtUnixMs: 1 } }), sessions[0]!.chats.get()[1]!] })]; changed.fire(); },
 		pin() { pinned = true; storageChanged.fire({ scope: StorageScope.PROFILE, key: 'sessions.list.pinned.session', target: undefined, external: false }); },
 		group() { groups = [{ sectionId: 'team', name: 'Team', sessionIds: ['session'] }]; groupChanged.fire(); },
-		archive() { sessions = [{ ...sessions[0]!, status: 'archived' }]; changed.fire(); },
+		archive() { sessions = [copySession(sessions[0]!, { status: 'archived' })]; changed.fire(); },
 	});
 }
 
@@ -101,13 +104,13 @@ suite('Shared Agent Sessions catalog', () => {
 
 	test('a moved root keeps its own title and selection without replacing the main conversation', async () => {
 		using f = fixture();
-		f.setSessions([{
+		f.setSessions([createSession({
 			sessionId: 'main', title: 'Task', status: 'active', nextApprovalMode: 'manual',
 			chats: [
 				{ threadId: 'another', title: 'Research', status: 'active', origin: { type: 'root' } },
 				{ threadId: 'main', status: 'active', origin: { type: 'root' } },
 			],
-		}]);
+		})]);
 		const item = f.catalog.sessions[0]!;
 		assert.deepEqual(item.children?.map(child => child.label), ['Research', 'Task']);
 		const choices = getSessionChatWindowChoices(f.management, false);
@@ -121,7 +124,7 @@ suite('Shared Agent Sessions catalog', () => {
 
 	test('same-title conversations expose distinct hosts and open the selected host identity', () => {
 		using f = fixture();
-		const remote = (host: string): ISession => ({
+		const remote = (host: string): ISession => createSession({
 			sessionId: `${host}/session`, providerId: host, providerLabel: host, title: 'Review', status: 'active', nextApprovalMode: 'manual',
 			workspace: { root: '/workspace', authorityId: host },
 			chats: [{ threadId: `${host}/root`, status: 'active', origin: { type: 'root' } }],

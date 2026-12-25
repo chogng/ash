@@ -1,3 +1,4 @@
+import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
@@ -293,7 +294,7 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 	services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	using provider = services.createInstance(AppServerSessionsProvider, { workspace: () => ({ type: 'current' }), selectWorkspace: async () => undefined });
 	const [initial] = await provider.list();
-	const branch = initial!.chats[0]!.gitBranch!;
+	const branch = initial!.chats.get()[0]!.gitBranch.get()!;
 	assert.equal(branch.value.get(), undefined);
 	assert.deepEqual(threadReads, []);
 	const loaded = new DeferredPromise<void>();
@@ -304,7 +305,7 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 	branch.resolve({ allowHistoryRead: true });
 	await loaded.p;
 	assert.deepEqual(branch.value.get(), { kind: 'target', name: 'main' });
-	assert.equal((await provider.readCatalog(session.sessionId, initial))?.chats[0]?.gitBranch, branch);
+	assert.equal((await provider.readCatalog(session.sessionId, initial))?.chats.get()[0]?.gitBranch.get(), branch);
 	branch.resolve();
 	assert.deepEqual(threadReads, ['session/thread']);
 	assert.deepEqual(gitReads, ['/worktree']);
@@ -322,7 +323,7 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 
 	session = { ...session, executionTarget: { type: 'local', root: '/another-project' } };
 	directory = '/another-worktree';
-	const moved = (await provider.readCatalog(session.sessionId, initial))!.chats[0]!.gitBranch!;
+	const moved = (await provider.readCatalog(session.sessionId, initial))!.chats.get()[0]!.gitBranch.get()!;
 	assert.notEqual(moved, branch);
 	assert.equal(branch.value.get(), undefined);
 	assert.equal(moved.value.get(), undefined);
@@ -370,7 +371,7 @@ test('Sessions contributes Turn changes and commit actions to the shared multi-d
 		input: async () => 'feat: reviewed selection', createQuickPick() { throw new Error('This scenario uses a message input'); }
 	});
 	services.registerInstance(IChatService, chat);
-	const session = { sessionId: 'session', chats: [{ threadId: 'thread' }] };
+	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'thread' }] });
 	services.registerInstance(ISessionsManagementService, {
 		onDidChange: Event.None,
 		active: { session, threadId: 'thread' },
@@ -460,7 +461,7 @@ test('Composer file review opens one exact repository and checkpoint through the
 			return { path: file.path, binary: false, truncated: false, before: 'base', after: args[3] };
 		},
 	} as unknown as IChatService;
-	const session = { sessionId: 'session', chats: [{ threadId: 'thread' }] };
+	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'thread' }] });
 	using services = createReviewServices('working-set-review');
 	services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, active: { session, threadId: 'thread' }, sessions: [session] } as unknown as ISessionsManagementService);
 	services.registerInstance(IChatService, chat);
@@ -527,7 +528,7 @@ test('Chat opens the current checkpoint when composer counts arrive before its f
 			return { path: 'b-only.txt', binary: false, truncated: false, after: 'B only\n'.repeat(7) };
 		},
 	} as unknown as IChatService;
-	const session = { sessionId: 'session', chats: [{ threadId: 'B' }] };
+	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'B' }] });
 	using services = createReviewServices('composer-review');
 	services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, active: { session, threadId: 'B' }, sessions: [session] } as unknown as ISessionsManagementService);
 	services.registerInstance(IChatService, chat);
@@ -550,7 +551,7 @@ test('Conversation review cannot open after an A-B-A selection change', async ()
 	using changed = new Emitter<void>();
 	const pending = new DeferredPromise<{ path: string; binary: boolean; truncated: boolean; before: string; after: string; }>();
 	const reading = new DeferredPromise<void>();
-	const session = { sessionId: 'session', chats: [{ threadId: 'A' }, { threadId: 'B' }] };
+	const session = createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [{ status: 'active', origin: { type: 'root' }, threadId: 'A' }, { status: 'active', origin: { type: 'root' }, threadId: 'B' }] });
 	const sessions = { onDidChange: changed.event, active: { session, threadId: 'A' }, sessions: [session] };
 	const chat = {
 		readThreadChanges: async () => ({ sequence: 1, revision: 'checkpoint', statistics: { files: 1, additions: 1, deletions: 1 }, repositories: [{ repositoryId: 'repo', files: [{ path: 'file', kind: 'modified', binary: false, additions: 1, deletions: 1 }] }], warnings: [] }),
@@ -608,7 +609,7 @@ test('A reusable-workflow new Chat reveals the Code conversation through its nav
 	let created = 0;
 	const selected: unknown[] = [];
 	const focused: string[] = [];
-	services.registerInstance(ISessionsManagementService, { createUntitledSession: () => { created++; return { untitledSessionId: `draft-${created}` }; }, setUntitledSessionAgent: (id: string, agent: unknown) => { selected.push([id, agent]); } } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { createNewChat: () => { created++; return { sessionId: `draft-${created}` }; }, setUntitledSessionAgent: (id: string, agent: unknown) => { selected.push([id, agent]); } } as unknown as ISessionsManagementService);
 	services.registerInstance(IViewsService, { focusView: async (id: string) => { focused.push(id); return true; } } as unknown as IViewsService);
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerInstance(IChatService, {} as IChatService);

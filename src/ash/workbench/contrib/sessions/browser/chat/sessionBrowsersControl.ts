@@ -83,7 +83,7 @@ export class SessionBrowsersControl extends Disposable {
 		const { session, threadId } = this.context;
 		if (!this.visible || !session || !threadId) return [];
 		const owners = new Set([threadId]);
-		const agent = findAgentNode(session.agentTree ?? [], threadId);
+		const agent = findAgentNode(session.agentTree.get() ?? [], threadId);
 		if (agent) addAgentDescendants(agent.children, owners);
 		return [...this.browsers.getContextualBrowserViews({ activeSessionId: threadId }).values()].filter(page => {
 			const owner = page.model?.info.owner;

@@ -16,9 +16,10 @@ export function workspaceFolderKey(resource: URI): string {
 }
 
 export function unassignedCodeFolder(session: ISession, organized: ReadonlySet<string>): URI | undefined {
-	if (session.status !== 'active' || session.backendSessionId
-		|| !session.workspace || organized.has(session.sessionId)) return undefined;
-	const resource = sessionWorkspaceUri(session.workspace);
+	const workspace = session.workspace.get();
+	if (session.isArchived.get() !== false || session.backendSessionId
+		|| !workspace || organized.has(session.sessionId)) return undefined;
+	const resource = sessionWorkspaceUri(workspace);
 	return resource.scheme === 'file' && !resource.authority ? resource : undefined;
 }
 

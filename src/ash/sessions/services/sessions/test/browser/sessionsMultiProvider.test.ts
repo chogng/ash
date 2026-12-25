@@ -1,8 +1,9 @@
+import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { JSDOM } from 'jsdom';
 import { resolve } from 'node:path';
@@ -25,14 +26,14 @@ import { AgentWindowModeContext } from '../../../../../workbench/contrib/session
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
-class Provider extends Disposable implements ISessionsProvider {
+class Provider extends SessionsProvider implements ISessionsProvider {
 	readonly order = 0;
 	readonly label: string;
-	private readonly catalog = this._register(new Emitter<void>());
-	readonly onDidChangeCatalog = this.catalog.event;
+	private readonly invalidation = this._register(new Emitter<void>());
+	readonly onDidChangeCatalog = this.invalidation.event;
 	readonly sessionChanges = this._register(new Emitter<{ readonly sessionId: string; readonly detailChanged: boolean; }>());
 	readonly onDidChangeSession = this.sessionChanges.event;
-	items: ISession[] = [{ sessionId: 'same', title: 'Same ID', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }], agentTree: [] }];
+	items: ISession[] = [createSession({ sessionId: 'same', title: 'Same ID', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }], agentTree: [] })];
 	readonly calls: string[] = [];
 	pending: DeferredPromise<readonly ISession[]> | undefined;
 	listError: Error | undefined;
@@ -48,38 +49,38 @@ class Provider extends Disposable implements ISessionsProvider {
 	currentWorkspace(): SessionWorkspaceSelection { return this.id === 'primary' ? { type: 'local', root: '/same' } : { type: 'ssh', host: 'remote', root: '/same' }; }
 	async create(title: string, workspace: SessionWorkspaceSelection): Promise<IActiveSessionThread> {
 		this.calls.push(`create:${workspace.type}`);
-		return { session: { ...this.items[0]!, title }, threadId: 'thread' };
+		return { session: copySession(this.items[0]!, { title }), threadId: 'thread' };
 	}
 	async setModel() { this.calls.push('model'); }
-	async renameSession(session: ISession, title: string) { this.calls.push(`rename:${session.sessionId}`); return { ...session, title }; }
-	async archiveSession(session: ISession) { this.calls.push(`archive:${session.sessionId}`); return { ...session, status: 'archived' as const }; }
-	async unarchiveSession(session: ISession) { return { ...session, status: 'active' as const }; }
+	async renameSession(session: ISession, title: string) { this.calls.push(`rename:${session.sessionId}`); return copySession(session, { title }); }
+	async archiveSession(session: ISession) { this.calls.push(`archive:${session.sessionId}`); return copySession(session, { status: 'archived' as const }); }
+	async unarchiveSession(session: ISession) { return copySession(session, { status: 'active' as const }); }
 	async stop(session: ISession) { return this.archiveSession(session); }
 	async deleteSession(session: ISession) { this.calls.push(`delete:${session.sessionId}`); }
 	async interrupt(session: ISession, threadId: string) { this.calls.push(`interrupt:${session.sessionId}:${threadId}`); }
 }
 
-test('moving a task stays within Code sessions and skips unrelated providers', async () => {
+test('moving a task stays within its workspace and skips unrelated providers', async () => {
 	using registry = new SessionsProvidersService();
 	class MovableProvider extends Provider {
 		canMoveChat(): boolean { return true; }
 		async moveChat(source: string, threadId: string, target: string): Promise<void> {
-			const chat = this.items.find(session => session.sessionId === source)!.chats.find(chat => chat.threadId === threadId)!;
+			const chat = this.items.find(session => session.sessionId === source)!.chats.get().find(chat => chat.threadId === threadId)!;
 			this.items = this.items.map(session => {
-				if (session.sessionId === source) return { ...session, chats: session.chats.filter(candidate => candidate.threadId !== threadId) };
-				if (session.sessionId === target) return { ...session, chats: [...session.chats, chat] };
+				if (session.sessionId === source) return copySession(session, { chats: session.chats.get().filter(candidate => candidate.threadId !== threadId) });
+				if (session.sessionId === target) return copySession(session, { chats: [...session.chats.get(), chat] });
 				return session;
 			});
 		}
 	}
 	using primary = new MovableProvider('primary');
 	using remote = new Provider('remote');
-	const source = { ...primary.items[0]!, sessionId: 'source', workspace: null, agentTree: undefined };
-	const moving = { ...source.chats[0]!, threadId: 'moving' };
+	const source = copySession(primary.items[0]!, { sessionId: 'source', workspace: null, agentTree: undefined });
+	const moving = copyChat(source.chats.get()[0]!, { threadId: 'moving' });
 	primary.items = [
-		{ ...source, chats: [{ ...source.chats[0]!, threadId: 'source' }, moving] },
-		{ ...source, sessionId: 'destination', chats: [{ ...source.chats[0]!, threadId: 'destination' }] },
-		{ ...source, sessionId: 'chat', chats: [{ ...moving, threadId: 'chat' }, { ...moving, threadId: 'chat-child' }] },
+		copySession(source, { chats: [copyChat(source.chats.get()[0]!, { threadId: 'source' }), moving] }),
+		copySession(source, { sessionId: 'destination', chats: [copyChat(source.chats.get()[0]!, { threadId: 'destination' })] }),
+		copySession(source, { workspace: { authorityId: 'local', root: '/other' }, sessionId: 'chat', chats: [copyChat(moving, { threadId: 'chat' }), copyChat(moving, { threadId: 'chat-child' })] }),
 	];
 	using primaryRegistration = registry.registerProvider(primary);
 	using remoteRegistration = registry.registerProvider(remote);
@@ -90,10 +91,18 @@ test('moving a task stays within Code sessions and skips unrelated providers', a
 	assert.deepEqual(management.getChatMoveDestinations('chat', 'chat-child'), []);
 	assert.deepEqual(management.getChatMoveDestinations('source', 'source'), []);
 	assert.deepEqual(management.getChatMoveDestinations('source', 'moving').map(session => session.sessionId), ['destination']);
+	const original = management.getSession('source')!;
+	const destination = management.getSession('destination')!;
+	const movingChat = original.getChat('moving')!;
+	assert.equal(primary.getSession(original.resource), original);
+	assert.equal(management.getSession(original.resource), original);
 	await management.moveChat('source', 'moving', 'destination');
+	assert.equal(original.getChat('moving'), undefined);
+	assert.notEqual(destination.getChat('moving')!.resource.toString(), movingChat.resource.toString());
+	assert.equal(destination.mainChat.get()?.threadId, 'destination');
 	assert.equal(remoteLists, 0);
-	assert.deepEqual(management.sessions.find(session => session.sessionId === 'source')?.chats.map(chat => chat.threadId), ['source']);
-	assert.deepEqual(management.sessions.find(session => session.sessionId === 'destination')?.chats.map(chat => chat.threadId), ['destination', 'moving']);
+	assert.deepEqual(management.sessions.find(session => session.sessionId === 'source')?.chats.get().map(chat => chat.threadId), ['source']);
+	assert.deepEqual(management.sessions.find(session => session.sessionId === 'destination')?.chats.get().map(chat => chat.threadId), ['destination', 'moving']);
 	assert.ok(management.sessions.some(session => session.providerId === remote.id));
 });
 
@@ -110,7 +119,7 @@ test('Code project removal retries after a partial catalog and only requires the
 		read: async () => project,
 		remove: async (snapshot: Project) => {
 			assert.equal(snapshot.revision, project.revision);
-			assert.equal(management.sessions.find(session => session.sessionId === 'same')?.status, 'archived');
+			assert.equal(management.sessions.find(session => session.sessionId === 'same')?.isArchived.get(), true);
 			removed = true;
 		},
 	} as unknown as IProjectService;
@@ -207,7 +216,7 @@ test('equal backend Session and Thread IDs retain separate owners for selection 
 	await management.renameSession(remoteId, 'Remote title');
 	await management.interruptThread(remoteId, remoteThread);
 	assert.equal(management.active?.session.sessionId, remoteId);
-	assert.equal(management.sessions[0]!.title, 'Same ID');
+	assert.equal(management.sessions[0]!.title.get(), 'Same ID');
 	assert.ok(remote.calls.includes('rename:same'));
 	assert.ok(remote.calls.includes('interrupt:same:thread'));
 	assert.ok(!primary.calls.some(call => call.startsWith('rename:') || call.startsWith('interrupt:')));

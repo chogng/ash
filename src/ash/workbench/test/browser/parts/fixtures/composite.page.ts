@@ -1,3 +1,4 @@
+import { createSession } from '../../../../contrib/sessions/common/sessionModel.js';
 import { Orientation } from '../../../../../base/browser/ui/sash/sash.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
@@ -302,7 +303,7 @@ if (new URLSearchParams(location.search).has('output')) {
 			readTracePayload: async () => { throw new Error('Output must not read model bodies'); },
 			readTraceGraph: async () => { throw new Error('Output must not read the execution graph'); },
 		});
-		agentSession.set({ kind: 'session', active: { session: { sessionId: 'first', title: 'Agent output fixture' }, threadId: 'root' } } as SessionsViewSelection, undefined);
+		agentSession.set({ kind: 'session', active: { session: createSession({ sessionId: 'first', title: 'Agent output fixture', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }] }), threadId: 'root' } } as SessionsViewSelection, undefined);
 	}
 	let initialLogLevels: DefaultLogLevels | undefined;
 	if (new URLSearchParams(location.search).has('logDefaults')) {
@@ -743,7 +744,7 @@ window.ashCompositeIntegration = {
 	},
 	appendOutput: text => services.get(IOutputService).activeChannel?.appendLine({ text }),
 	showOutputChannel: id => services.get(IOutputService).showChannel(id),
-	changeAgentSession: id => agentSession.set({ kind: 'session', active: { session: { sessionId: id, title: 'Agent output ' + id }, threadId: 'root' } } as SessionsViewSelection, undefined),
+	changeAgentSession: id => agentSession.set({ kind: 'session', active: { session: createSession({ sessionId: id, title: 'Agent output ' + id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }] }), threadId: 'root' } } as SessionsViewSelection, undefined),
 	appendAgentEvent: () => { const sequence = agentEvents.length + 1; agentEvents.push({ eventId: 'event-' + sequence, sequence, recordedAt: sequence, event: { type: 'turnCompleted', threadId: 'root', turnId: 'turn' } }); },
 	openedAgentEvents,
 	editorEvents,

@@ -9,8 +9,7 @@ import { IsSessionsWindowContext } from '../../../../workbench/common/contextkey
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { sessionResource } from '../../../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
-import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { sessionResource, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
 import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -20,15 +19,15 @@ const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqual
 const detailsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.details.editorTitle' }, 'Session Details');
 
 function formatSessionDetails(catalog: readonly ISession[]): string {
-	const entries = catalog.filter(session => session.status === 'active' && session.source !== 'automation');
+	const entries = catalog.filter(session => session.isArchived.get() === false && session.source !== 'automation');
 	const lines = [detailsTitle(), ''];
 	if (!entries.length) {
 		lines.push(localize({ bundle: 'ash.sessions', key: 'sessions.details.empty' }, 'No non-archived user sessions.'));
 	}
 	for (const session of entries) {
-		const title = session.title.trim().replace(/[\r\n]+/g, ' ') || localize('sessions.list.untitled', 'Untitled Session');
+		const title = session.title.get().trim().replace(/[\r\n]+/g, ' ') || localize('sessions.list.untitled', 'Untitled Session');
 		lines.push(localize({ bundle: 'ash.sessions', key: 'sessions.details.name' }, 'Session: {0}', title));
-		const workspace = session.privateWorkspace ?? session.workspace;
+		const workspace = session.privateWorkspace.get() ?? session.workspace.get();
 		if (workspace) {
 			const path = workspace.authorityId === 'local' ? workspace.root : sessionWorkspaceUri(workspace).toString(true);
 			lines.push(localize({ bundle: 'ash.sessions', key: 'sessions.details.directory' }, 'Working directory: {0}', path));
@@ -82,7 +81,7 @@ registerAction2(class ShowConversationRecapAction extends Action2 {
 		if (target?.kind !== 'session') { return; }
 		const { session, threadId } = target.active;
 		const current = sessions.sessions.find(item => item.sessionId === session.sessionId) ?? session;
-		const recap = current.chats.find(chat => chat.threadId === threadId)?.recap;
+		const recap = current.getChat(threadId)?.recap.get();
 		await accessor.get(IEditorService).openEditor({
 			resource: URI.from({ scheme: 'ash-session-details', path: '/recap.txt', query: generateUuid() }),
 			label: localize({ bundle: 'ash.sessions', key: 'sessions.recap.editorTitle' }, 'Session Recap'),

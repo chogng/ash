@@ -1,7 +1,8 @@
+import { constObservable } from '../../../../../base/common/observable.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { getMainChat, sessionExecutionWorkspace, type ISession, sessionWorkspaceUri } from '../../../../services/sessions/common/session.js';
+import { sessionExecutionWorkspace, type ISession, sessionWorkspaceUri } from '../../../../services/sessions/common/session.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../../../base/common/async.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -47,12 +48,13 @@ export class SessionRepositoryGroups extends Disposable {
 	}
 
 	private repositoryKey(session: SessionGroupingContext): string {
-		return JSON.stringify([session.sessionId, session.workspace?.authorityId, session.workspace?.root]);
+		const workspace = session.workspace.get();
+		return JSON.stringify([session.sessionId, workspace?.authorityId, workspace?.root]);
 	}
 
 	private repositoryGroupingContext(session: SessionGroupingContext, catalog: ReadonlyMap<string, ISession>): SessionGroupingContext {
 		const owner = catalog.get(session.sessionId);
-		return owner && !owner.privateWorkspace ? { ...session, workspace: sessionExecutionWorkspace(owner) } : session;
+		return owner && !owner.privateWorkspace.get() ? { sessionId: session.sessionId, providerLabel: session.providerLabel, management: session.management, workspace: constObservable(sessionExecutionWorkspace(owner)) } : session;
 	}
 
 	private async load(sessions: readonly SessionGroupingContext[], catalog: ReadonlyMap<string, ISession>): Promise<void> {
@@ -62,12 +64,12 @@ export class SessionRepositoryGroups extends Disposable {
 		}
 		const needsDirectory = (session: SessionGroupingContext): boolean => {
 			const entry = catalog.get(session.sessionId);
-			const main = entry && getMainChat(entry);
-			return main?.status === 'active' && main.workspace === undefined;
+			const main = entry && entry.mainChat.get();
+			return main?.isArchived.get() === false && main.ownWorkspace.get() === undefined;
 		};
 		const missing = sessions.filter(session => {
 			const context = this.repositoryGroupingContext(session, catalog);
-			return (context.workspace || needsDirectory(session)) && !this.groups.has(this.repositoryKey(context));
+			return (context.workspace.get() || needsDirectory(session)) && !this.groups.has(this.repositoryKey(context));
 		});
 		if (!missing.length) {
 			return;
@@ -87,7 +89,7 @@ export class SessionRepositoryGroups extends Disposable {
 				return;
 			}
 			const context = this.repositoryGroupingContext(session, catalog);
-			const workspace = context.workspace;
+			const workspace = context.workspace.get();
 			const key = this.repositoryKey(context);
 			if (this.groups.has(key)) continue;
 			if (!workspace) {

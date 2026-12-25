@@ -1,3 +1,8 @@
+import { observableValue } from '../../../../../base/common/observable.js';
+import { SessionArtifactType, type ISessionArtifact } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
+import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
+import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -11,17 +16,16 @@ import { NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { TestSessionsManagementService as SessionsManagementService } from './testSessionsManagementService.js';
-import type { IActiveSessionThread, ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import { ChatInteractivity, SessionStatus, type IActiveSessionThread, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import type { ChatAgent } from '../../../../../workbench/services/chat/common/chatService.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
-class Provider extends Disposable implements ISessionsProvider {
+class Provider extends SessionsProvider implements ISessionsProvider {
 	readonly id = 'test-provider';
 	readonly label = 'Test provider';
 	readonly order = 0;
@@ -33,28 +37,106 @@ class Provider extends Disposable implements ISessionsProvider {
 	async list(): Promise<readonly ISession[]> { return this.items; }
 	async listAgents(): ReturnType<ISessionsProvider['listAgents']> { return []; }
 	async readCatalog(id: string): Promise<ISession | undefined> { return this.items.find(session => session.sessionId === id); }
-	async subscribe(value: ISession): Promise<ISession> { this.subscribeCount++; return { ...value, agentTree: [] }; }
+	async subscribe(value: ISession): Promise<ISession> { this.subscribeCount++; return copySession(value, { agentTree: [] }); }
 	async unsubscribe(): Promise<void> { }
 	currentWorkspace(): SessionWorkspaceSelection { return { type: 'current' }; }
 	async create(_title: string, _workspace: SessionWorkspaceSelection, _agent?: ChatAgent, _creationId?: string): Promise<IActiveSessionThread> {
 		this.createCount++;
 		const created = session(`created-${this.createCount}`);
 		this.items.push(created);
-		return { session: created, threadId: created.chats[0]!.threadId };
+		return { session: created, threadId: created.chats.get()[0]!.threadId };
 	}
 	async setModel(): Promise<void> { }
-	async renameSession(value: ISession, title: string): Promise<ISession> { const renamed = { ...value, title }; this.items = this.items.map(item => item.sessionId === value.sessionId ? renamed : item); return renamed; }
+	async renameSession(value: ISession, title: string): Promise<ISession> { const renamed = copySession(value, { title }); this.items = this.items.map(item => item.sessionId === value.sessionId ? renamed : item); return renamed; }
 	async deleteSession(value: ISession): Promise<void> { this.items = this.items.filter(item => item.sessionId !== value.sessionId); }
 
-	async archiveSession(value: ISession): Promise<ISession> { return { ...value, status: 'archived', agentTree: undefined }; }
-	async unarchiveSession(value: ISession): Promise<ISession> { return { ...value, status: 'active', agentTree: undefined }; }
+	async archiveSession(value: ISession): Promise<ISession> { return copySession(value, { status: 'archived', agentTree: undefined }); }
+	async unarchiveSession(value: ISession): Promise<ISession> { return copySession(value, { status: 'active', agentTree: undefined }); }
 	async stop(value: ISession): Promise<ISession> { return this.archiveSession(value); }
 	async interrupt(): Promise<void> { }
 }
 
 function session(id: string): ISession {
-	return { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, origin: { type: 'root' }, status: 'active' }] };
+	return createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, origin: { type: 'root' }, status: 'active' }] });
 }
+
+test('accepted catalog updates preserve session and chat identity and retire removed threads', async () => {
+	using provider = new Provider();
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const model = management.getSession('first')!;
+	assert.equal(management.sessions.find(entry => entry.sessionId === 'first'), model);
+	assert.equal(provider.getSessions().find(entry => entry.sessionId === 'first'), model);
+	assert.equal(management.getSession(model.resource), model);
+	const root = model.mainChat.get()!;
+	assert.deepEqual(LocalChatSessionUri.parse(root.resource), { sessionId: 'first', threadId: 'first-thread' });
+	const titles: (string | undefined)[] = [];
+	using listener = root.title.onDidChange(value => titles.push(value));
+	const changes: number[] = [];
+	using list = model.chats.onDidChange(chats => changes.push(chats.length));
+	const initial = provider.items[0]!;
+	provider.items[0] = copySession(initial, { title: 'New', chats: [copyChat(initial.chats.get()[0]!, { title: 'Updated' })] });
+	await management.refresh();
+	assert.equal(management.getSession('first'), model);
+	assert.equal(model.title.get(), 'New');
+	assert.equal(model.mainChat.get(), root);
+	assert.deepEqual(titles, ['Updated']);
+	assert.deepEqual(changes, []);
+	provider.items[0] = copySession(initial, { chats: [...initial.chats.get(), { threadId: 'first', status: 'active', origin: { type: 'root' } }] });
+	await management.refresh();
+	assert.equal(model.mainChat.get(), model.getChat('first'));
+	assert.equal(model.getChat('first-thread'), root);
+	provider.items[0] = copySession(initial, { chats: [] });
+	await management.refresh();
+	assert.equal(model.mainChat.get(), undefined);
+	assert.equal(model.getChat('first-thread'), undefined);
+	assert.deepEqual(changes, [2, 0]);
+	await management.deleteSession('first');
+	assert.equal(management.getSession('first'), undefined);
+});
+
+test('main chat follows origin changes without replacing the ordered chat list', async () => {
+	using provider = new Provider();
+	const first = session('second');
+	const other = session('other').chats.get()[0]!;
+	provider.items[1] = copySession(first, { chats: [...first.chats.get(), other] });
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const published = management.getSession('second')!;
+	const chats = published.chats.get();
+	const observed: (string | undefined)[] = [];
+	using listener = published.mainChat.onDidChange(chat => observed.push(chat?.threadId));
+	assert.equal(published.mainChat.get(), chats[0]);
+	provider.items[1] = copySession(first, { chats: [
+		copyChat(chats[0]!, { origin: { type: 'fork', parentThreadId: other.threadId, parentSequence: 1 } }),
+		other,
+	] });
+	await management.refresh();
+	assert.equal(published.chats.get(), chats);
+	assert.equal(published.mainChat.get(), chats[1]);
+	assert.deepEqual(observed, [other.threadId]);
+});
+
+test('a workspace-only thread update reaches the same chat and respects explicit null', async () => {
+	using changes = new Emitter<{ sessionId: string; detailChanged: boolean; }>();
+	class UpdatingProvider extends Provider {
+		override readonly onDidChangeSession = changes.event;
+	}
+	using provider = new UpdatingProvider();
+	const workspace = { authorityId: 'local', root: '/project' };
+	const initial = provider.items[1] = copySession(provider.items[1]!, { workspace });
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const chat = management.getSession('second')!.mainChat.get()!;
+	assert.deepEqual(chat.workspace.get(), workspace);
+	const updated = new DeferredPromise<void>();
+	using listener = chat.workspace.onDidChange(() => updated.complete());
+	provider.items[1] = copySession(initial, { chats: [copyChat(initial.chats.get()[0]!, { workspace: null })] });
+	changes.fire({ sessionId: 'second', detailChanged: false });
+	await updated.p;
+	assert.equal(chat.workspace.get(), null);
+	assert.equal(management.getSession('second')!.mainChat.get(), chat);
+});
 
 for (const reentrant of [false, true]) {
 	test(`concurrent draft materialization shares one creation and retains success for retry (reentrant: ${reentrant})`, async () => {
@@ -141,7 +223,7 @@ for (const later of ['thread', 'draft'] as const) {
 		await subscribed.p;
 		const draft = later === 'draft' ? management.createUntitledSession('Later') : undefined;
 		if (later === 'thread') management.selectThread('first', 'first-thread');
-		await held.complete({ ...provider.items[1]!, agentTree: [] });
+		await held.complete(copySession(provider.items[1]!, { agentTree: [] }));
 		await opening;
 		assert.deepEqual({ thread: management.active?.threadId, draft: management.activeUntitledSession?.untitledSessionId }, { thread: 'first-thread', draft: draft?.untitledSessionId });
 	});
@@ -156,7 +238,7 @@ test('a delayed new Session creation does not replace a draft opened during prep
 	const creating = management.startNewSession();
 	const draft = management.createUntitledSession('Later');
 	const created = session('background');
-	await held.complete({ session: created, threadId: created.chats[0]!.threadId });
+	await held.complete({ session: created, threadId: created.chats.get()[0]!.threadId });
 	await creating;
 	assert.deepEqual({ active: management.active?.threadId, draft: management.activeUntitledSession?.untitledSessionId, ids: management.sessions.map(value => value.sessionId) }, { active: 'first-thread', draft: draft.untitledSessionId, ids: ['background', 'first', 'second'] });
 });
@@ -198,7 +280,7 @@ test('disposing during draft preparation cancels completion without publishing a
 	await started.p;
 	management.dispose();
 	const created = session('late');
-	await held.complete({ session: created, threadId: created.chats[0]!.threadId });
+	await held.complete({ session: created, threadId: created.chats.get()[0]!.threadId });
 	await rejected;
 	assert.deepEqual(management.sessions, []);
 });
@@ -231,7 +313,7 @@ test('closing a sibling while it opens preserves both visible and management sel
 		};
 		using management = new SessionsManagementService(provider);
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'pending-sibling', flushInterval: 0 });
-		const visible = provider.items.map(value => ({ kind: 'session', sessionId: value.sessionId, threadId: value.chats[0]!.threadId }));
+		const visible = provider.items.map(value => ({ kind: 'session', sessionId: value.sessionId, threadId: value.chats.get()[0]!.threadId }));
 		storage.store('sessions.viewState', JSON.stringify({ version: 2, drafts: [], visible, active: 0 }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		using customViews = new CustomViewService(undefined, new NullLoggerService(), storage);
 		using services = new InstantiationService();
@@ -241,7 +323,7 @@ test('closing a sibling while it opens preserves both visible and management sel
 		const opening = view.openThread('second', 'second-thread');
 		await subscribed.p;
 		view.closeVisibleSelection(view.visibleSelections[1]!);
-		await held.complete({ ...provider.items[1]!, agentTree: [] });
+		await held.complete(copySession(provider.items[1]!, { agentTree: [] }));
 		await opening;
 		assert.equal(management.active?.threadId, 'first-thread');
 		assert.deepEqual(view.visibleSelections.map(selection => selection.kind === 'session' ? selection.active.threadId : selection.session.untitledSessionId), ['first-thread']);
@@ -258,13 +340,83 @@ test('graduated draft lookup reads the canonical Session after catalog facts cha
 	const created = await management.materializeUntitledSession(draft.untitledSessionId);
 	management.promoteUntitledSession(draft.untitledSessionId, created);
 	const stored = provider.items.findIndex(value => value.sessionId === created.session.sessionId);
-	provider.items[stored] = { ...created.session, title: 'Renamed by another window', agentTree: undefined, chats: [...created.session.chats, { threadId: 'peer', status: 'active', origin: { type: 'root' } }] };
+	provider.items[stored] = copySession(created.session, { title: 'Renamed by another window', agentTree: undefined, chats: [...created.session.chats.get(), { threadId: 'peer', status: 'active', origin: { type: 'root' } }] });
 	await management.openThread(created.session.sessionId, 'peer');
 	const lookedUp = await management.materializeUntitledSession(draft.untitledSessionId);
-	assert.deepEqual({ title: lookedUp.session.title, thread: lookedUp.threadId, creates: provider.createCount }, { title: 'Renamed by another window', thread: created.threadId, creates: 1 });
+	assert.deepEqual({ title: lookedUp.session.title.get(), thread: lookedUp.threadId, creates: provider.createCount }, { title: 'Renamed by another window', thread: created.threadId, creates: 1 });
 	assert.equal(lookedUp.session, management.sessions.find(value => value.sessionId === created.session.sessionId));
 });
 
+
+test('a newer notification suppresses a late response and coalesces repeated refreshes', async () => {
+	using changes = new Emitter<{ sessionId: string; detailChanged: boolean; }>();
+	const started = new DeferredPromise<void>();
+	const gate = new DeferredPromise<void>();
+	class DelayedProvider extends Provider {
+		override readonly onDidChangeSession = changes.event;
+		reads = 0;
+		override async readCatalog(id: string): Promise<ISession | undefined> {
+			const record = await super.readCatalog(id);
+			if (++this.reads === 1) { started.complete(); await gate.p; }
+			return record;
+		}
+	}
+	using provider = new DelayedProvider();
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const model = management.getSession('second')!;
+	const titles: string[] = [];
+	const finished = new DeferredPromise<void>();
+	using listener = model.title.onDidChange(title => {
+		titles.push(title);
+		if (title === 'Latest') finished.complete();
+	});
+	const notify = () => changes.fire({ sessionId: 'second', detailChanged: false });
+	provider.items[1] = copySession(provider.items[1]!, { title: 'Stale' });
+	notify();
+	await started.p;
+	provider.items[1] = copySession(provider.items[1]!, { title: 'Latest' });
+	notify();
+	notify();
+	gate.complete();
+	await finished.p;
+	assert.deepEqual(titles, ['Latest']);
+	assert.equal(provider.reads, 2);
+	assert.equal(provider.getSession(model.resource), model);
+});
+
+test('rename supersedes an older read even when published model identity stays stable', async () => {
+	using changes = new Emitter<{ sessionId: string; detailChanged: boolean; }>();
+	const started = new DeferredPromise<void>();
+	const gate = new DeferredPromise<void>();
+	const retried = new DeferredPromise<void>();
+	class DelayedProvider extends Provider {
+		override readonly onDidChangeSession = changes.event;
+		reads = 0;
+		override async readCatalog(id: string): Promise<ISession | undefined> {
+			const value = await super.readCatalog(id);
+			if (++this.reads === 1) { started.complete(); await gate.p; }
+			else retried.complete();
+			return value;
+		}
+	}
+	using provider = new DelayedProvider();
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const published = management.getSession('second')!;
+	const titles: string[] = [];
+	using listener = published.title.onDidChange(title => titles.push(title));
+	changes.fire({ sessionId: 'second', detailChanged: false });
+	await started.p;
+	try {
+		await management.renameSession('second', 'Renamed');
+	} finally {
+		gate.complete();
+	}
+	await retried.p;
+	assert.equal(management.getSession('second'), published);
+	assert.deepEqual(titles, ['Renamed']);
+});
 
 test('deletion retires an older catalog read without losing another Session or an unsent draft', async () => {
 	using changes = new Emitter<{ sessionId: string; detailChanged: boolean; }>();
@@ -280,7 +432,7 @@ test('deletion retires an older catalog read without losing another Session or a
 		}
 	}
 	using provider = new DelayedProvider();
-	provider.items[0] = { ...provider.items[0]!, status: 'archived' };
+	provider.items[0] = copySession(provider.items[0]!, { status: 'archived' });
 	using management = new SessionsManagementService(provider);
 	await management.initialize();
 	const draft = management.createUntitledSession('Keep this draft');
@@ -292,4 +444,93 @@ test('deletion retires an older catalog read without losing another Session or a
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(management.sessions.map(session => session.sessionId), ['second']);
 	assert.equal(management.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
+});
+
+test('a draft resolves through its own resource until promotion and emits one replacement', async () => {
+	using provider = new Provider();
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const draft = management.createNewSession('Draft');
+	const chat = draft.mainChat.get()!;
+	assert.equal(chat.status.get(), SessionStatus.Untitled);
+	assert.equal(management.getSession(draft.resource), draft);
+	assert.equal(management.getSessionForChatResource(chat.resource)?.chat, chat);
+	assert.ok(!management.getSessions().includes(draft));
+	const replacements: ISession[] = [];
+	using listener = management.onDidReplaceSession(({ from, to }) => {
+		assert.equal(from, draft);
+		assert.equal(to, provider.getSession(to.resource));
+		replacements.push(to);
+	});
+	const active = await management.ensureActiveThread();
+	assert.equal(replacements.length, 1);
+	assert.equal(replacements[0], management.getSession(active.session.sessionId));
+	assert.equal(management.getSessionForChatResource(chat.resource), undefined);
+	const current = replacements[0]!.mainChat.get()!;
+	assert.equal(management.getSessionForChatResource(current.resource)?.chat, current);
+	assert.equal(management.getSessionForChatResource(current.resource.with({ fragment: 'invalid' })), undefined);
+});
+
+test('archive, activity and read state are independent and catalog changes carry the published models', async () => {
+	using provider = new Provider();
+	const initial = provider.items[1]!;
+	provider.items[1] = copySession(initial, {
+		status: 'archived', management: { status: 'failed', statusChangedAtUnixMs: 10 },
+		chats: [copyChat(initial.mainChat.get()!, { executionStatus: 'waiting', updatedAt: new Date(10) })],
+	});
+	using management = new SessionsManagementService(provider);
+	const added: ISession[] = [], changed: ISession[] = [], removed: ISession[] = [];
+	using listener = management.onDidChangeSessions(event => {
+		added.push(...event.added);
+		changed.push(...event.changed);
+		removed.push(...event.removed);
+	});
+	await management.initialize();
+	const model = management.getSession('second')!;
+	const chat = model.mainChat.get()!;
+	assert.ok(added.includes(model));
+	assert.equal(model.status.get(), SessionStatus.Error);
+	assert.equal(model.isArchived.get(), true);
+	assert.equal(chat.status.get(), SessionStatus.NeedsInput);
+	assert.equal(chat.interactivity.get(), ChatInteractivity.ReadOnly);
+	assert.equal(chat.isRead.get(), false);
+	await management.renameSession('second', 'Updated');
+	assert.ok(changed.includes(model));
+	await management.deleteSession('second');
+	assert.deepEqual(removed, [model]);
+});
+
+test('artifact listeners follow a replacement source and stop observing the retired source', async () => {
+	using provider = new Provider();
+	const first = observableValue<readonly ISessionArtifact[]>('first', []);
+	const second = observableValue<readonly ISessionArtifact[]>('second', []);
+	provider.items[1] = copySession(provider.items[1]!, { artifacts: first });
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const model = management.getSession('second')!;
+	const projection = model.artifacts!;
+	const observed: string[] = [];
+	using listener = projection.onDidChange(entries => observed.push(...entries.map(entry => entry.id)));
+	provider.items[1] = copySession(provider.items[1]!, { artifacts: second });
+	await management.refresh();
+	const artifact = { id: 'published', label: 'Published', type: SessionArtifactType.File, isArtifact: true };
+	first.set([{ ...artifact, id: 'stale' }]);
+	second.set([artifact]);
+	assert.equal(model.artifacts, projection);
+	assert.deepEqual(observed, ['published']);
+});
+
+test('prepared chat resources resolve before publication and retire when a retry invalidates the thread', async () => {
+	using provider = new Provider();
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const draft = management.createNewChat();
+	const prepared = await management.materializeUntitledSession(draft.sessionId, undefined, { deferCatalog: true });
+	const chat = prepared.session.getChat(prepared.threadId)!;
+	assert.equal(management.getSession(prepared.session.resource), prepared.session);
+	assert.equal(management.getSessionForChatResource(chat.resource)?.chat, chat);
+	assert.equal(management.getSession(prepared.session.sessionId), undefined);
+	management.invalidatePreparedThread(draft.sessionId, prepared);
+	assert.equal(management.getSessionForChatResource(chat.resource), undefined);
+	assert.equal(management.getSessionForChatResource(draft.resource)?.chat, draft);
 });

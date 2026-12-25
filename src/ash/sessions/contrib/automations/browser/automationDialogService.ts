@@ -34,7 +34,7 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 		const requested = options.existing?.target.providerId ?? options.initialValues?.target?.providerId;
 		if (!providers.length || requested && !providers.some(provider => provider.id === requested)) throw new Error(localize('automations.hostUnavailable', 'Connect to the owning execution host and try again.'));
 		const selection = this.sessions.activeSelection;
-		const workspace = selection?.kind === 'session' ? selection.active.session.chats.find(chat => chat.threadId === selection.active.threadId)?.workspace : undefined;
+		const workspace = selection?.kind === 'session' ? selection.active.session.getChat(selection.active.threadId)?.workspace.get() : undefined;
 		const directory = selection?.kind === 'untitled' && selection.session.workspace.type === 'local' ? selection.session.workspace.root : workspace?.authorityId === 'local' ? workspace.root : '';
 		const commit = options.commit ?? (async (result: IAutomationDialogResult): Promise<void> => {
 			if (result.kind === 'create') await this.automations.createAutomation(result.value);

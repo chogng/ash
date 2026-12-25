@@ -1,3 +1,5 @@
+import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
@@ -50,7 +52,7 @@ import type { ISessionsProvider } from '../../../../../workbench/contrib/session
 import { SessionActionsService } from '../../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
 import type { ChatListSnapshot, IChatListCatalog } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
-class Provider extends Disposable implements ISessionsProvider {
+class Provider extends SessionsProvider implements ISessionsProvider {
 	readonly id = 'test-provider';
 	readonly label = 'Test provider';
 	readonly order = 0;
@@ -63,26 +65,26 @@ class Provider extends Disposable implements ISessionsProvider {
 	async list() { return this.items; }
 	async listAgents(): ReturnType<ISessionsProvider['listAgents']> { return []; }
 	async readCatalog(id: string) { return this.items.find(session => session.sessionId === id); }
-	async subscribe(value: ISession) { return { ...value, agentTree: [] }; }
+	async subscribe(value: ISession) { return copySession(value, { agentTree: [] }); }
 	async unsubscribe() { }
 	currentWorkspace() { return { type: 'current' as const }; }
 	async create(title: string): Promise<IActiveSessionThread> {
-		const value = { ...session(`created-${this.created.length}`), title };
+		const value = copySession(session(`created-${this.created.length}`), { title });
 		this.created.push(value.sessionId);
 		this.items.push(value);
-		return { session: value, threadId: value.chats[0]!.threadId };
+		return { session: value, threadId: value.chats.get()[0]!.threadId };
 	}
 	async setModel() { }
-	async renameSession(value: ISession, title: string): Promise<ISession> { const renamed = { ...value, title }; this.items = this.items.map(item => item.sessionId === value.sessionId ? renamed : item); return renamed; }
+	async renameSession(value: ISession, title: string): Promise<ISession> { const renamed = copySession(value, { title }); this.items = this.items.map(item => item.sessionId === value.sessionId ? renamed : item); return renamed; }
 	async deleteSession(value: ISession): Promise<void> { this.items = this.items.filter(item => item.sessionId !== value.sessionId); }
 
 	async archiveSession(value: ISession): Promise<ISession> {
 		this.archived.push(value.sessionId);
-		return this.replace({ ...value, status: 'archived', chats: value.chats.map(chat => ({ ...chat, status: 'archived' })) });
+		return this.replace(copySession(value, { status: 'archived', chats: value.chats.get().map(chat => copyChat(chat, { status: 'archived' })) }));
 	}
 	async unarchiveSession(value: ISession): Promise<ISession> {
 		this.restored.push(value.sessionId);
-		return this.replace({ ...value, status: 'active', chats: value.chats.map(chat => ({ ...chat, status: chat.origin.type === 'root' ? 'active' : 'archived' })) });
+		return this.replace(copySession(value, { status: 'active', chats: value.chats.get().map(chat => copyChat(chat, { status: chat.origin.get().type === 'root' ? 'active' : 'archived' })) }));
 	}
 	async stop(value: ISession) { return this.archiveSession(value); }
 	async interrupt() { }
@@ -90,7 +92,7 @@ class Provider extends Disposable implements ISessionsProvider {
 }
 
 function session(id: string): ISession {
-	return { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-root`, origin: { type: 'root' }, status: 'active' }] };
+	return createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-root`, origin: { type: 'root' }, status: 'active' }] });
 }
 
 async function fixture(wording: 'archive' | 'done', archived = false, catalog?: IChatListCatalog) {
@@ -102,7 +104,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	const storage = resources.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'session-actions', flushInterval: 0 }));
 	services.registerInstance(IStorageService, storage);
 	const provider = new Provider();
-	if (archived) provider.items[0] = { ...provider.items[0]!, status: 'archived', chats: provider.items[0]!.chats.map(chat => ({ ...chat, status: 'archived' })) };
+	if (archived) provider.items[0] = copySession(provider.items[0]!, { status: 'archived', chats: provider.items[0]!.chats.get().map(chat => copyChat(chat, { status: 'archived' })) });
 	const sessions = resources.add(new SessionsManagementService(provider));
 	await sessions.initialize();
 	const configuration = resources.add(new WorkbenchConfigurationService({ source: JSON.stringify({ [ChatSessionArchiveActionWordingSettingId]: wording }) }));
@@ -150,12 +152,12 @@ test('the existing New Chat action creates a draft without adding a peer to the 
 	services.registerInstance(IChatService, {} as IChatService);
 	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
 	using commands = new CommandService(services);
-	const before = current.sessions.sessions.map(session => ({ id: session.sessionId, threads: session.chats.map(chat => chat.threadId) }));
+	const before = current.sessions.sessions.map(session => ({ id: session.sessionId, threads: session.chats.get().map(chat => chat.threadId) }));
 	assert.equal(await commands.executeCommand(NEW_CHAT_COMMAND_ID), true);
 	assert.equal(current.sessions.untitledSessions.length, 1);
 	assert.equal(current.sessions.activeUntitledSession, current.sessions.untitledSessions[0]);
 	assert.deepEqual(current.provider.created, []);
-	assert.deepEqual(current.sessions.sessions.map(session => ({ id: session.sessionId, threads: session.chats.map(chat => chat.threadId) })), before);
+	assert.deepEqual(current.sessions.sessions.map(session => ({ id: session.sessionId, threads: session.chats.get().map(chat => chat.threadId) })), before);
 });
 
 test('Chat lifecycle actions belong to History and the Command Palette instead of the title menu', () => {
@@ -194,7 +196,7 @@ for (const locale of ['en', 'zh-CN']) {
 				await history;
 				assert.deepEqual(current.provider.restored, ['first']);
 				assert.deepEqual(current.opened, ['first/first-root']);
-				assert.equal(current.sessions.sessions.find(session => session.sessionId === 'first')?.status, 'active');
+				assert.equal(current.sessions.sessions.find(session => session.sessionId === 'first')?.isArchived.get(), false);
 				assert.ok(current.sessions.untitledSessions.includes(draft));
 				assert.equal(current.quickInput.currentQuickInput, undefined);
 				assert.deepEqual(current.errors, []);
@@ -308,7 +310,7 @@ test('Archive All continues after a provider failure and reports the localized r
 			errors: [failure],
 		});
 		assert.deepEqual(provider.archived, ['second']);
-		assert.deepEqual(sessions.sessions.map(({ sessionId, status }) => ({ sessionId, status })), [
+		assert.deepEqual(sessions.sessions.map(({ sessionId, isArchived }) => ({ sessionId, status: isArchived.get() ? 'archived' : 'active' })), [
 			{ sessionId: 'first', status: 'active' },
 			{ sessionId: 'second', status: 'archived' },
 		]);
@@ -346,7 +348,7 @@ test('Archive All keeps at most three archives in flight and waits for every res
 	await release.complete();
 	await archiving;
 	assert.equal(maximum, 3);
-	assert.equal(sessions.sessions.filter(item => item.status === 'archived').length, 4);
+	assert.equal(sessions.sessions.filter(item => item.isArchived.get() === true).length, 4);
 });
 
 test('restoring a selected archived Session opens its canonical root', async () => {
@@ -358,7 +360,7 @@ test('restoring a selected archived Session opens its canonical root', async () 
 	picker.selectedItems = [item];
 	picker.accept();
 	await restore;
-	assert.deepEqual({ restored: current.provider.restored, opened: current.opened, status: current.sessions.sessions[0]?.status }, { restored: ['first'], opened: ['first/first-root'], status: 'active' });
+	assert.deepEqual({ restored: current.provider.restored, opened: current.opened, status: current.sessions.sessions[0]?.isArchived.get() ? 'archived' : 'active' }, { restored: ['first'], opened: ['first/first-root'], status: 'active' });
 });
 
 test('an archive confirmation retains its original Session target across navigation', async () => {
@@ -481,11 +483,11 @@ test('Session naming retains its captured Session across navigation and cancella
 	current.sessions.selectThread('second', 'second-root');
 	pending.complete('A deliberate name');
 	await naming;
-	assert.deepEqual(current.sessions.sessions.map(session => [session.sessionId, session.title]), [['first', 'A deliberate name'], ['second', 'second']]);
+	assert.deepEqual(current.sessions.sessions.map(session => [session.sessionId, session.title.get()]), [['first', 'A deliberate name'], ['second', 'second']]);
 	assert.equal(current.sessions.active?.session.sessionId, 'second');
 	current.quickInput.input = async () => undefined;
 	await current.commands.executeCommand('agentSession.rename', 'first');
-	assert.equal(current.sessions.sessions[0]?.title, 'A deliberate name');
+	assert.equal(current.sessions.sessions[0]?.title.get(), 'A deliberate name');
 });
 
 
@@ -522,7 +524,7 @@ test('a folder project reuses the shared project and switches the working folder
 	await add('first', true);
 	assert.deepEqual(linked, []);
 	await add('first');
-	current.provider.items[1] = { ...current.provider.items[1]!, workspace: { authorityId: 'local', root: '/checkout' } };
+	current.provider.items[1] = copySession(current.provider.items[1]!, { workspace: { authorityId: 'local', root: '/checkout' } });
 	await current.sessions.refresh();
 	await add('second');
 	assert.deepEqual(linked, ['first']);
@@ -638,7 +640,7 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 			await commands.executeCommand(action, target);
 			assert.equal(storage.getBoolean('sessions.list.pinned.created-0', StorageScope.PROFILE), false);
 			assert.equal(provider.created.length, 1, 'A captured draft identity keeps resolving to the same chat');
-		} else if (action === 'agentSession.rename') assert.equal(sessions.sessions.find(value => value.sessionId === 'created-0')?.title, 'Named before sending');
+		} else if (action === 'agentSession.rename') assert.equal(sessions.sessions.find(value => value.sessionId === 'created-0')?.title.get(), 'Named before sending');
 		else if (action === 'agentSession.archive') {
 			assert.deepEqual(provider.archived, ['created-0']);
 			await commands.executeCommand('agentSession.restore', 'created-0');

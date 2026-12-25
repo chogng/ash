@@ -200,7 +200,7 @@ registerAction2(class MoveChatToSessionAction extends Action2 {
 		const moveChat = sessions.moveChat?.bind(sessions);
 		if (!destinations?.length || !moveChat) return;
 		const selected = await pickSessionDestination(input, localize({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
-			destinations.map(session => ({ label: session.title, id: session.sessionId, description: session.workspace?.root })));
+			destinations.map(session => ({ label: session.title.get(), id: session.sessionId, description: session.workspace.get()?.root })));
 		if (!selected) return;
 		await runSessionsListMove(view, sessionId, threadId, selected.id, moveChat);
 	}

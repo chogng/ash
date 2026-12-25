@@ -289,7 +289,7 @@ export class SessionInfoRail extends Disposable {
 		const selection = this.model.selectedSession;
 		const execution =
 			selection.kind === 'session'
-				? selection.active.session.chats.find(chat => chat.threadId === selection.active.threadId)?.workspace
+				? selection.active.session.getChat(selection.active.threadId)?.workspace.get()
 				: selection.session.workspace.type === 'local' ||
 					selection.session.workspace.type === 'ssh' ||
 					selection.session.workspace.type === 'provider'

@@ -1,3 +1,4 @@
+import { createSession } from '../../common/sessionModel.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import assert from 'node:assert/strict';
@@ -70,7 +71,7 @@ test('archiving removes group membership and restoring permits reassignment', as
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	try {
 		using changed = new Emitter<void>();
-		let sessions = [{ sessionId: 'session-1', status: 'active' }];
+		let sessions = [createSession({ sessionId: 'session-1', title: 'First', status: 'active', nextApprovalMode: 'manual', chats: [] })];
 		const management = {
 			getSession: (id: string) => sessions.find(session => session.sessionId === id),
 			get sessions() { throw new Error('Group changes must not enumerate the catalog'); },
@@ -85,12 +86,12 @@ test('archiving removes group membership and restoring permits reassignment', as
 		await groups.renameGroup(group.sectionId, 'In progress');
 		assert.deepEqual(groups.getGroups()[0].sessionIds, ['session-1', 'not-yet-loaded']);
 		await groups.move('not-yet-loaded', null);
-		sessions = [{ sessionId: 'session-1', status: 'archived' }];
+		sessions = [createSession({ sessionId: 'session-1', title: 'First', status: 'archived', nextApprovalMode: 'manual', chats: [] })];
 		changed.fire();
 		await groups.renameGroup(group.sectionId, 'Review later');
 		assert.deepEqual(groups.getGroups()[0].sessionIds, []);
 		await assert.rejects(groups.move('session-1', group.sectionId));
-		sessions = [{ sessionId: 'session-1', status: 'active' }];
+		sessions = [createSession({ sessionId: 'session-1', title: 'First', status: 'active', nextApprovalMode: 'manual', chats: [] })];
 		changed.fire();
 		await groups.move('session-1', group.sectionId);
 		assert.deepEqual(groups.getGroups()[0].sessionIds, ['session-1']);
@@ -105,7 +106,7 @@ test('restored group membership removes already archived Sessions before later e
 		const group = await original.createGroup('Review');
 		await original.move('archived', group.sectionId);
 		await original.move('active', group.sectionId);
-		const management = { sessions: [{ sessionId: 'archived', status: 'archived' }, { sessionId: 'active', status: 'active' }], onDidChange: Event.None } as unknown as ISessionsManagementService;
+		const management = { sessions: (['archived', 'active'] as const).map(status => createSession({ sessionId: status, title: status, status, chats: [], nextApprovalMode: 'manual' })), onDidChange: Event.None } as unknown as ISessionsManagementService;
 		using restored = new SessionGroupsService(storage, management);
 		await restored.renameGroup(group.sectionId, 'After restart');
 		assert.deepEqual(restored.getGroups(), [{ sectionId: group.sectionId, name: 'After restart', sessionIds: ['active'] }]);

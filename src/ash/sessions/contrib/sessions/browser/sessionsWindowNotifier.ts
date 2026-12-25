@@ -15,7 +15,7 @@ type NotificationKind = 'needsInput' | 'completed' | 'failed';
 type Occurrence = { readonly kind: NotificationKind; readonly id: string; };
 
 function getOccurrence(session: ISession, chat: IChat, useSessionStatus: boolean): Occurrence | undefined {
-	const management = chat.management ?? (useSessionStatus ? session.management : undefined);
+	const management = chat.management.get() ?? (useSessionStatus ? session.management.get() : undefined);
 	if (!management) return;
 	let kind: NotificationKind;
 	switch (management.status) {
@@ -23,7 +23,7 @@ function getOccurrence(session: ISession, chat: IChat, useSessionStatus: boolean
 		case 'failed': kind = 'failed'; break;
 		case 'readyForReview':
 		case 'completed':
-			if (chat.executionStatus === 'queued' || chat.executionStatus === 'running') return;
+			if (chat.executionStatus.get() === 'queued' || chat.executionStatus.get() === 'running') return;
 			kind = 'completed';
 			break;
 		default: return;
@@ -60,8 +60,8 @@ export class SessionsWindowNotifier extends Disposable {
 		this.previous = current;
 		for (const session of this.catalog.sessions) {
 			// Automation runs already have their own notification producer and result destination.
-			if (session.status !== 'active' || session.source === 'automation') continue;
-			const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn' && !isInlineFollowUp(chat.origin));
+			if (session.isArchived.get() !== false || session.source === 'automation') continue;
+			const chats = session.chats.get().filter(chat => chat.isArchived.get() === false && chat.origin.get().type !== 'agentSpawn' && !isInlineFollowUp(chat.origin.get()));
 			for (const chat of chats) {
 				const key = JSON.stringify([session.sessionId, chat.threadId]);
 				const occurrence = getOccurrence(session, chat, chats.length === 1);
@@ -90,7 +90,7 @@ export class SessionsWindowNotifier extends Disposable {
 			try {
 				const mode = this.getMode(occurrence.kind);
 				if (mode === ChatNotificationMode.Off) return;
-				const title = localize({ bundle: 'ash.sessions', key: 'sessions.notification.title' }, 'Session: {0}', chat.title?.trim() || session.title);
+				const title = localize({ bundle: 'ash.sessions', key: 'sessions.notification.title' }, 'Session: {0}', chat.title.get()?.trim() || session.title.get());
 				const body = occurrence.kind === 'needsInput'
 					? localize({ bundle: 'ash.sessions', key: 'sessions.notification.needsInput' }, 'Your input is needed.')
 					: occurrence.kind === 'failed'

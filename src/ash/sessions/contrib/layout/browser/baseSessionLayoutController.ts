@@ -446,7 +446,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			return;
 		}
 		const live = new Set([
-			...this.management.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active').map(chat => this.persistedSessionKey(session, chat.threadId))),
+			...this.management.sessions.filter(session => session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false).map(chat => this.persistedSessionKey(session, chat.threadId))),
 			...this.management.untitledSessions.map(session => `untitled:${session.untitledSessionId}`),
 		]);
 		// The Code catalog cannot determine whether an external Chat owner was deleted.

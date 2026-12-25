@@ -309,7 +309,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		const visible = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(context)) listener(event);
 		}), () => contextKeys.getValue(ASH_CHAT_SELECTED_CONTEXT) === true);
-		const catalog = observableFromEvent(this, management.onDidChange, () => management.sessions);
+		const catalog = observableFromEvent(this, management.onDidChangeSessions ?? management.onDidChange, () => management.sessions);
 		void management.initialize().catch(onUnexpectedError);
 		const listChanged = observableSignalFromEvent(this, list.onDidChange);
 		const groupsChanged = observableSignalFromEvent(this, groups.onDidChange);
@@ -319,11 +319,11 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 			const active = view.chatSelection.read(reader);
 			const selectedId = visible.read(reader) && active?.kind === 'thread' ? active.sessionId : undefined;
 			const selectedThread = selectedId && active?.kind === 'thread' ? active.threadId : undefined;
-			const sessions = catalog.read(reader).filter(session => session.backendSessionId === undefined && session.status === 'active');
+			const sessions = catalog.read(reader).filter(session => session.backendSessionId === undefined && session.isArchived.read(reader) === false);
 			const roots = new Map<string, IChat>();
 			const threads = new Map<string, { readonly session: ISession; readonly thread: IChat; readonly id: string; }>();
 			for (const session of sessions) {
-				const chats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
+				const chats = session.chats.read(reader).filter(chat => chat.isArchived.read(reader) === false && !isInlineFollowUp(chat.origin.read(reader)));
 				const root = getMainChat(session, chats) ?? chats[0];
 				if (!root) continue;
 				roots.set(session.sessionId, root);
@@ -338,14 +338,15 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				}
 			};
 			const forkSource = (thread: IChat): ChatListEntry['forkSource'] => {
-				if (thread.origin.type !== 'fork') return undefined;
-				const parent = threads.get(thread.origin.parentThreadId);
+				const origin = thread.origin.read(reader);
+				if (origin.type !== 'fork') return undefined;
+				const parent = threads.get(origin.parentThreadId);
 				if (!parent) return {
-					id: `ash:unlisted-thread:${thread.origin.parentThreadId}`,
+					id: `ash:unlisted-thread:${origin.parentThreadId}`,
 					title: localize('sessions.list.forkSourceUnavailable', 'Source chat unavailable'),
 				};
 				return {
-					id: parent.id, title: parent.thread.title || parent.session.title,
+					id: parent.id, title: parent.thread.title.read(reader) || parent.session.title.read(reader),
 					open: (signal, sidebarContainerId) => openThread(signal, parent.session.sessionId, parent.thread.threadId, sidebarContainerId),
 				};
 			};
@@ -357,19 +358,19 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				const thread = roots.get(session.sessionId);
 				if (!thread) continue;
 				const id = session.sessionId;
-				const title = session.title || localize('sessions.list.untitledChat', 'Untitled Chat');
+				const title = session.title.read(reader) || localize('sessions.list.untitledChat', 'Untitled Chat');
 				const selectedThreadId = selectedId === id ? selectedThread : undefined;
 				const isPinned = list.isSessionPinned(session);
 				const open: ChatListEntry['open'] = (signal, threadId = thread.threadId, sidebarContainerId) => openThread(signal, id, threadId, sidebarContainerId);
-				for (const child of session.chats) {
-					if (child === thread || child.status !== 'active' || child.origin.type !== 'fork') continue;
+				for (const child of session.chats.read(reader)) {
+					if (child === thread || child.isArchived.read(reader) !== false || child.origin.read(reader).type !== 'fork') continue;
 					forkEntries.push({
 						id: threads.get(child.threadId)!.id,
-						title: child.title || localize('sessions.list.untitledChat', 'Untitled Chat'),
+						title: child.title.read(reader) || localize('sessions.list.untitledChat', 'Untitled Chat'),
 						createdAt: child.createdAt?.getTime(),
-						updatedAt: (child.updatedAt ?? child.createdAt)?.getTime(),
+						updatedAt: (child.updatedAt.read(reader) ?? child.createdAt)?.getTime(),
 						selected: selectedThreadId === child.threadId,
-						status: getSessionListStatus(child.management, sessionManagementLabel(child.management)),
+						status: getSessionListStatus(child.management.read(reader), sessionManagementLabel(child.management.read(reader))),
 						defaultIcon: Lxicon.chatSession,
 						sidebarIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
@@ -380,12 +381,12 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					id: `ash:${id}`,
 					title,
 					sessionId: id, rootThreadId: thread.threadId,
-					groupingContext: { sessionId: id, workspace: session.workspace ?? undefined, management: session.management },
+					groupingContext: { sessionId: id, workspace: session.workspace, management: session.management },
 					createdAt: thread.createdAt?.getTime(),
-					updatedAt: (thread.updatedAt ?? thread.createdAt)?.getTime(),
+					updatedAt: (thread.updatedAt.get() ?? thread.createdAt)?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					status: getSessionListStatus(thread.management ?? session.management, sessionManagementLabel(thread.management ?? session.management)),
+					status: getSessionListStatus(thread.management.get() ?? session.management.get(), sessionManagementLabel(thread.management.get() ?? session.management.get())),
 					defaultIcon: Lxicon.chatSession,
 					sidebarIcon: Lxicon.chatSession,
 					forkSource: forkSource(thread),
@@ -398,11 +399,11 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					getActions: (signal, sidebarContainerId) => {
 						const saved = getSessionById(management, id);
 						const codeThreadId = selectedThreadId ?? thread.threadId;
-						const codeThread = saved?.chats.find(chat => chat.threadId === codeThreadId);
+						const codeThread = saved?.getChat(codeThreadId);
 						const navigation: IAction[] = [];
 						// The catalog projects both forks and rewrites as branches.
-						const branches = saved?.chats.filter(chat => chat.status === 'active' && (chat.origin.type === 'fork' || chat.origin.type === 'rewind')) ?? [];
-						if (thread.origin.type === 'root' && branches.length) {
+						const branches = saved?.chats.get().filter(chat => chat.isArchived.get() === false && (chat.origin.get().type === 'fork' || chat.origin.get().type === 'rewind')) ?? [];
+						if (thread.origin.get().type === 'root' && branches.length) {
 							navigation.push(new SubmenuAction('sessions.chat.versions', localize('sessions.chat.versions', 'Chat versions'),
 								[thread, ...branches].map((version, index) => ({
 									id: `sessions.chat.version.${version.threadId}`,
@@ -411,7 +412,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 									run: () => open(signal, version.threadId, sidebarContainerId),
 								}))));
 						}
-						if (saved?.status === 'active' && codeThread?.status === 'active') {
+						if (saved?.isArchived.get() === false && codeThread?.isArchived.get() === false) {
 							navigation.push({
 								id: 'sessions.workspace.continueInCode',
 								label: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.continueInCode' }, 'Continue in Code'),

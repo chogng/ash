@@ -1,3 +1,5 @@
+import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -73,7 +75,7 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 	const created: SessionWorkspaceSelection[] = [];
 	let authorize = async (_workspace: SessionWorkspaceSelection, _signal?: AbortSignal) => true;
 	let canReuse = async (_workspace: SessionWorkspaceSelection) => true;
-	const provider = {
+	const providerOptions = {
 		id: LOCAL_AGENT_HOST_PROVIDER_ID, label: 'Local', order: 0,
 		onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
 		currentWorkspace: () => ({ type: 'local', root: '/repo' }),
@@ -83,9 +85,11 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 		create: async (_title: string, workspace: SessionWorkspaceSelection) => {
 			created.push(workspace);
 			const id = `session-${created.length}`;
-			return { session: { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: id, status: 'active', origin: { type: 'root' } }] }, threadId: id };
+			return { session: createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: id, status: 'active', origin: { type: 'root' } }] }), threadId: id };
 		},
 	} as unknown as ISessionsProvider;
+	const makeProvider = (options: ISessionsProvider) => Object.assign(lifetime.add(new class extends SessionsProvider { readonly id = options.id; }()), options);
+	const provider = makeProvider(providerOptions);
 	lifetime.add(providers.registerProvider(provider));
 	const management = lifetime.add(new SessionsManagementService(provider.id, providers, undefined, undefined, undefined, projects));
 	services.registerInstance(ISessionsManagementService, management);
@@ -126,6 +130,7 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 	};
 	return {
 		[Symbol.dispose]: () => lifetime.dispose(),
+		makeProvider, providerOptions,
 		management, providers, provider, catalog, storage, model, picker, created, errors, recent, document, button, select, newDraft, save,
 		set beforeList(value: typeof beforeList) { beforeList = value; },
 		set authorize(value: typeof authorize) { authorize = value; },
@@ -184,7 +189,7 @@ for (const invalid of ['missing', 'archived', 'malformed'] as const) {
 
 test('Remote environments keep their execution target and ignore local Project metadata', async () => {
 	using fixture = environmentHarness();
-	const provider = { ...fixture.provider, id: 'ssh:fixture', currentWorkspace: () => ({ type: 'ssh', host: 'fixture', root: '/remote' }) } as ISessionsProvider;
+	const provider = fixture.makeProvider({ ...fixture.providerOptions, id: 'ssh:fixture', currentWorkspace: () => ({ type: 'ssh', host: 'fixture', root: '/remote' }) } as ISessionsProvider);
 	using registration = fixture.providers.registerProvider(provider);
 	const environment: SessionEnvironmentSelection = { ...worktreeEnvironment, folders: [{ type: 'ssh', host: 'fixture', root: '/remote' }] };
 	fixture.save(environment, 'missing-local-project', provider.id);
@@ -274,7 +279,7 @@ test('Switching saved environments on the same host restores each draft workspac
 test('Switching hosts restores their draft folders and falls back when a remembered folder is unavailable', async () => {
 	using fixture = environmentHarness();
 	const remoteDefault = { type: 'ssh', host: 'fixture', root: '/remote' } as const;
-	const remote = { ...fixture.provider, id: 'ssh:fixture', label: 'Build Host', currentWorkspace: () => remoteDefault } as ISessionsProvider;
+	const remote = fixture.makeProvider({ ...fixture.providerOptions, id: 'ssh:fixture', label: 'Build Host', currentWorkspace: () => remoteDefault } as ISessionsProvider);
 	using registration = fixture.providers.registerProvider(remote);
 	const localChoice = { type: 'local', root: '/worktree' } as const;
 	const remoteChoice = { ...remoteDefault, root: '/remote/topic' };
@@ -326,7 +331,7 @@ test('Reselecting a disconnected environment recovers its exact host without cha
 			changes.fire();
 		},
 	});
-	const remote = { ...fixture.provider, id: 'ssh:fixture', label: connection.name, currentWorkspace: () => workspace, connectionStatus: status };
+	const remote = fixture.makeProvider({ ...fixture.providerOptions, id: 'ssh:fixture', label: connection.name, currentWorkspace: () => workspace, connectionStatus: status } as ISessionsProvider);
 	using registration = fixture.providers.registerProvider(remote);
 	const draft = fixture.newDraft();
 	fixture.management.setUntitledSessionWorkspace(draft.untitledSessionId, workspace, { providerId: remote.id });

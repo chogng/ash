@@ -1,3 +1,4 @@
+import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { setup, suite, suiteSetup, suiteTeardown, test } from 'mocha';
@@ -30,11 +31,11 @@ const link: OpenSessionLink = { connectionAuthority: 'local', sessionId: 'backen
 const workspace: ISessionWorkspace = { authorityId: sshHost.authority, root: '/project/worktree' };
 
 function selection(directory: ISessionWorkspace | null = workspace): SessionsViewSelection {
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'window-session', title: 'Conversation', status: 'active', nextApprovalMode: 'auto',
 		workspace: { authorityId: 'ssh+first-host', root: '/project' },
 		chats: [{ threadId: 'window-thread', workspace: directory, origin: { type: 'root' }, status: 'active' }],
-	};
+	});
 	return { kind: 'session', active: { session, threadId: 'window-thread' } };
 }
 

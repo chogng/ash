@@ -12,8 +12,9 @@ export function directSessionSubagents(nodes: readonly AgentTreeNode[], threadId
 
 /** Only the exact, typed spawn result can display activity from a delegated child. */
 export function withSessionSubagentActivities(items: readonly IChatListItem[], session: ISession | undefined, threadId: string | undefined): readonly IChatListItem[] {
-	if (!session?.agentTree || !threadId) return items;
-	const children = directSessionSubagents(session.agentTree, threadId);
+	const tree = session?.agentTree.get();
+	if (!session || !tree || !threadId) return items;
+	const children = directSessionSubagents(tree, threadId);
 	if (!children.length) return items;
 	const byDelegation = new Map(children.map(child => [child.origin.delegationId, child]));
 	return items.map(item => {

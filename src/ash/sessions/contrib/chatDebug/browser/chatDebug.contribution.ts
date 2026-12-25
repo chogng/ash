@@ -66,7 +66,8 @@ async function openChatDebugEntry(accessor: ServicesAccessor, options: { target?
 		const chat = usesChatSelection(contexts);
 		const active = getChatDebugSession(sessions, chat);
 		if (active) {
-			const { session: { sessionId, agentTree }, threadId } = active;
+			const { session: { sessionId }, threadId } = active;
+			const agentTree = active.session.agentTree.get();
 			let turnId = findTurn(agentTree ?? [], threadId);
 			// Chat can open a catalog entry before its agent tree has been subscribed.
 			if (!agentTree) {

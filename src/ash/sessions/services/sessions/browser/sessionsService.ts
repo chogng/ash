@@ -1,3 +1,4 @@
+import { SessionGridHost, SessionGridPane, SessionGridPaneKind } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
 import type { IOpenSessionOptions, ISessionsService, SessionsChatModelPreference, StoredChatSelection } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
@@ -30,7 +31,7 @@ type NavigationEntry = (SessionsViewReference | { readonly kind: 'customView'; r
 export class SessionsService extends Disposable implements ISessionsService {
 	private readonly sessionService: ISessionsManagementService;
 	private readonly _onDidChange = this._register(new Emitter<void>());
-	private readonly slots = new VisibleSessions(reference => this.resolve(reference));
+	private readonly slots = new VisibleSessions(reference => this.resolve(reference), id => this.sessionService.getDraftSession(id));
 	private readonly agentWindowMode = observableValue<AgentWindowMode>(this, 'chat');
 	private readonly conversationVisible = observableValue(this, true);
 	private readonly recency: SessionsRecencyHistory;
@@ -77,6 +78,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this.sessionService = sessionService;
 		this.compactSelection.set(loadChatSelection(storage), undefined);
 		this.chatCatalog = observableSignalFromEvent(this, sessionService.onDidChange);
+		this._register(autorun(reader => this.compactPane.show(this.getChatSelection(reader))));
 		const editing = derived(reader => {
 			if (!this.conversationVisible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
 			const compact = this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader);
@@ -124,15 +126,21 @@ export class SessionsService extends Disposable implements ISessionsService {
 	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined { return this.recency.getLastViewedAt(entry, reader); }
 
 	markVisibleThreadViewed(entry: SessionRecencyEntry): void {
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === entry.sessionId && candidate.status === 'active');
-		const thread = session?.chats.find(candidate => candidate.threadId === entry.threadId && candidate.status === 'active');
+		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === entry.sessionId && candidate.isArchived.get() === false);
+		const thread = session?.chats.get().find(candidate => candidate.threadId === entry.threadId && candidate.isArchived.get() === false);
 		if (thread) {
 			// Record the activity seen in this window, even when the provider's clock differs from ours.
-			const management = thread.management ?? (session?.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn').length === 1 ? session.management : undefined);
-			this.recency.markViewed(entry, Math.max(thread.updatedAt?.getTime() ?? 0, management?.statusChangedAtUnixMs ?? 0));
+			const management = thread.management.get() ?? (session?.chats.get().filter(chat => chat.isArchived.get() === false && chat.origin.get().type !== 'agentSpawn').length === 1 ? session.management.get() : undefined);
+			this.recency.markViewed(entry, Math.max(thread.updatedAt.get()?.getTime() ?? 0, management?.statusChangedAtUnixMs ?? 0));
 		}
 	}
 	get navigationRevision(): number { return this._navigationRevision; }
+	private readonly compactPane = new SessionGridPane(SessionGridPaneKind.Slot, id => this.sessionService.getDraftSession(id));
+	readonly activePane = derived(reader => this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader)
+		? this.compactPane : this.slots.activePane.read(reader));
+	readonly gridHost = new SessionGridHost(this.activePane);
+	readonly panes = derived(reader => this.activePane.read(reader) === this.compactPane ? [this.compactPane] : this.slots.panes.read(reader));
+
 	get visibleSelections(): readonly SessionsViewSelection[] { return this.getSelection().visibleSelections; }
 	get activeSelection(): SessionsViewSelection | undefined { return this.getSelection().activeSelection; }
 	get canNavigateBack(): boolean { return this.navigation.canGoBack; }
@@ -152,8 +160,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (reference?.kind === 'thread') {
 			const session = this.sessionService.getSession ? this.sessionService.getSession(reference.sessionId)
 				: this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId);
-			if (session && session.backendSessionId === undefined && session.status === 'active'
-				&& session.chats.some(chat => chat.threadId === reference.threadId && chat.status === 'active')) {
+			if (session && session.backendSessionId === undefined && session.isArchived.get() === false
+				&& session.chats.get().some(chat => chat.threadId === reference.threadId && chat.isArchived.get() === false)) {
 				return { kind: 'session', active: { session, threadId: reference.threadId } };
 			}
 		}
@@ -619,9 +627,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 			const session = this.sessionService.untitledSessions.find(candidate => candidate.untitledSessionId === reference.untitledSessionId);
 			return session ? { kind: 'untitled', session } : undefined;
 		}
-		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId && candidate.status === 'active');
-		const thread = session?.chats.find(candidate => candidate.threadId === reference.threadId);
-		if (!session || !thread || thread.status !== 'active') return undefined;
+		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId && candidate.isArchived.get() === false);
+		const thread = session?.getChat(reference.threadId);
+		if (!session || !thread || thread.isArchived.get() !== false) return undefined;
 		return { kind: 'session', active: { session, threadId: thread.threadId }, ...(reference.sideThread ? { sideThread: true } : {}) };
 	}
 }
@@ -630,7 +638,7 @@ function activeSelection(sessionService: ISessionsManagementService): SessionsVi
 	const untitled = sessionService.activeUntitledSession;
 	if (untitled) return { kind: 'untitled', session: untitled };
 	const active = sessionService.active;
-	return active?.session.status === 'active' && active.session.chats.some(thread => thread.threadId === active.threadId && thread.status === 'active')
+	return active?.session.isArchived.get() === false && active.session.chats.get().some(thread => thread.threadId === active.threadId && thread.isArchived.get() === false)
 		? { kind: 'session', active }
 		: undefined;
 }

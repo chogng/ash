@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { IProjectsViewService } from '../../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { ILanguageModelsService } from '../../../../../../workbench/contrib/chat/common/languageModels.js';
@@ -383,7 +384,7 @@ const drafts: IUntitledChatSession[] = [{
 	untitledSessionId: 'draft', title: 'Draft', model: undefined, agent: undefined,
 	get workspace() { return { type: 'local' as const, root: directory }; }
 }];
-const backgroundSession: ISession = { providerId: 'host', source: 'automation', sessionId: 'background-session', title: 'Background session', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'background-thread', origin: { type: 'root' }, status: 'active' }] };
+const backgroundSession: ISession = createSession({ providerId: 'host', source: 'automation', sessionId: 'background-session', title: 'Background session', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'background-thread', origin: { type: 'root' }, status: 'active' }] });
 const management = {
 	sessions: [backgroundSession], untitledSessions: drafts, state: 'ready', materializedSessions: observableValue('materialized', new Map()),
 	onDidChange: sessionChanged.event,
@@ -578,7 +579,7 @@ window.ashAutomations = {
 	back() { return sessions.openPreviousSession(); },
 	forward() { return sessions.openNextSession(); },
 	openDraft() { sessions.openNewSession('New draft'); },
-	selectedTitle() { return sessions.activeSelection?.kind === 'untitled' ? sessions.activeSelection.session.title : sessions.activeSelection?.active.session.title; },
+	selectedTitle() { return sessions.activeSelection?.kind === 'untitled' ? sessions.activeSelection.session.title : sessions.activeSelection?.active.session.title.get(); },
 	async remoteEdit() {
 		plans = plans.map(plan => ({ ...plan, revision: plan.revision + 1 }));
 		await services.get(IAutomationService).refresh();

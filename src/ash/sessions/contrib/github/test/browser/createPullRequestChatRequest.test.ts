@@ -1,15 +1,15 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { test } from 'mocha';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IChatService, type StartTurnOptions, type ThreadRead } from '../../../../../workbench/services/chat/common/chatService.js';
-import type { ISession, IChat } from '../../../../../workbench/services/sessions/common/session.js';
 import type { ISessionPullRequestCreation, ISessionPullRequestChatOptions } from '../../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 import { CreatePullRequestChatRequest } from '../../browser/createPullRequestChatRequest.js';
 
-const session = { sessionId: 'origin', status: 'active' } as ISession;
-const chat = { threadId: 'origin-thread', status: 'active' } as IChat;
+const session = createSession({ sessionId: 'origin', status: 'active', nextApprovalMode: 'manual', title: 'Origin', chats: [{ threadId: 'origin-thread', status: 'active', origin: { type: 'root' } }] });
+	const chat = session.mainChat.get()!;
 const options: ISessionPullRequestChatOptions = {
 	draft: false, title: 'Reviewed title', description: 'Reviewed description', autoMergeMethod: 'SQUASH',
 	expectedContext: { workingDirectory: '/origin', repository: 'github.com/team/repo', branchName: 'feature', baseBranchName: 'main' },

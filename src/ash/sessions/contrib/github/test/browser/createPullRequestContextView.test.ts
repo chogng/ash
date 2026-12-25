@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -47,14 +48,14 @@ function fixture() {
 			},
 		},
 	};
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'qualified-session', title: 'Remote', status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'ssh+builder', root: '/source' },
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'ssh+builder', root: '/root-worktree' } },
 			{ threadId: 'qualified-thread', status: 'active', origin: { type: 'fork', parentThreadId: 'root', parentSequence: 1 }, workspace: { authorityId: 'ssh+builder', root: '/historical' } },
 		],
-	};
+	});
 	const scope: ISessionProviderScope = {
 		providerId: 'remote', services: { host } as unknown as ISessionProviderServices, thread: base.thread,
 		identity: value => `qualified-${value}`, backendIdentity: value => { if (value === 'qualified-thread') return 'same-thread'; assert.equal(value, session.sessionId); return 'same-session'; },

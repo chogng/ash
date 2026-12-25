@@ -11,9 +11,13 @@ export interface ChatRequestVersionPair {
 /** Match completed results through the durable rewind boundary and the accepted submission. */
 export async function readChatRequestVersions(chat: IChatService, session: ISession, threadId: string): Promise<readonly ChatRequestVersionPair[]> {
 	const sessionId = session.sessionId;
-	const active = session.chats.find(candidate => candidate.threadId === threadId);
-	const parentId = active?.origin.type === 'fork' || active?.origin.type === 'rewind' ? active.origin.parentThreadId : undefined;
-	const children = session.chats.filter(candidate => (candidate.origin.type === 'fork' || candidate.origin.type === 'rewind') && candidate.origin.parentThreadId === threadId);
+	const active = session.getChat(threadId);
+	const origin = active?.origin.get();
+	const parentId = origin?.type === 'fork' || origin?.type === 'rewind' ? origin.parentThreadId : undefined;
+	const children = session.chats.get().filter(candidate => {
+		const child = candidate.origin.get();
+		return (child.type === 'fork' || child.type === 'rewind') && child.parentThreadId === threadId;
+	});
 	if (!parentId && !children.length) return [];
 
 	const reads = new Map<string, Promise<Thread>>();

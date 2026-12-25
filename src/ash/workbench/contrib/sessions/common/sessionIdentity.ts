@@ -1,15 +1,16 @@
+import { artifactSource, copySession, copyChat } from './sessionModel.js';
 import { parseSessionIdentity, sessionIdentity, threadIdentity, type ISession, type AgentTreeNode, type ThreadOrigin } from '../../../services/sessions/common/session.js';
 
 function mapOrigin(origin: ThreadOrigin, map: (value: string) => string): ThreadOrigin {
 	return origin.type === 'root' ? origin : { ...origin, parentThreadId: map(origin.parentThreadId) };
 }
 
-function mapSessionThreads(session: ISession, map: (value: string) => string): Pick<ISession, 'chats' | 'agentTree' | 'artifacts'> {
+function mapSessionThreads(session: ISession, map: (value: string) => string) {
 	const tree = (node: AgentTreeNode): AgentTreeNode => ({ ...node, threadId: map(node.threadId), origin: mapOrigin(node.origin, map), children: node.children.map(tree) });
 	return {
-		chats: session.chats.map(chat => ({ ...chat, threadId: map(chat.threadId), origin: mapOrigin(chat.origin, map) })),
-		agentTree: session.agentTree?.map(tree),
-		artifacts: session.artifacts?.map(artifacts => artifacts.map(artifact => ({
+		chats: session.chats.get().map(chat => copyChat(chat, { threadId: map(chat.threadId), origin: mapOrigin(chat.origin.get(), map) })),
+		agentTree: session.agentTree.get()?.map(tree),
+		artifacts: artifactSource(session)?.map(artifacts => artifacts.map(artifact => ({
 			...artifact,
 			...(artifact.chat === undefined ? {} : { chat: map(artifact.chat) }),
 			...(artifact.origin ? { origin: { ...artifact.origin, chat: map(artifact.origin.chat) } } : {}),
@@ -19,23 +20,19 @@ function mapSessionThreads(session: ISession, map: (value: string) => string): P
 
 export function projectSession(session: ISession, providerId: string, providerLabel: string, defaultProviderId: string): ISession {
 	// Existing ambient records retain object identity and persisted raw IDs.
-	if (providerId === defaultProviderId) return session;
-	return { ...session, ...mapSessionThreads(session, value => threadIdentity(providerId, value, defaultProviderId)), sessionId: sessionIdentity(providerId, session.sessionId, defaultProviderId), providerId, providerLabel, backendSessionId: session.sessionId };
+	if (providerId === defaultProviderId) return session.providerId === providerId ? session : copySession(session, { providerId });
+	return copySession(session, { ...mapSessionThreads(session, value => threadIdentity(providerId, value, defaultProviderId)), sessionId: sessionIdentity(providerId, session.sessionId, defaultProviderId), providerId, providerLabel, backendSessionId: session.sessionId });
 }
 
 export function backendSession(session: ISession, defaultProviderId: string): ISession {
-	if (session.privateWorkspace) {
-		const { privateWorkspace, ...record } = session;
-		session = {
-			...record, workspace: privateWorkspace,
-			chats: record.chats.map(chat => {
-				if (!chat.privateWorkspace) return chat;
-				const { privateWorkspace, ...thread } = chat;
-				return { ...thread, workspace: privateWorkspace };
-			}),
-		};
+	if (session.privateWorkspace.get()) {
+		session = copySession(session, {
+			privateWorkspace: undefined, workspace: session.privateWorkspace.get(),
+			chats: session.chats.get().map(chat => chat.privateWorkspace.get()
+				? copyChat(chat, { privateWorkspace: undefined, workspace: chat.privateWorkspace.get() }) : chat),
+		});
 	}
-	return session.backendSessionId === undefined ? session : { ...session, ...mapSessionThreads(session, value => parseSessionIdentity(value, defaultProviderId).backendSessionId), sessionId: session.backendSessionId };
+	return session.backendSessionId === undefined ? session : copySession(session, { ...mapSessionThreads(session, value => parseSessionIdentity(value, defaultProviderId).backendSessionId), sessionId: session.backendSessionId });
 }
 
 /** Opaque link authority; only the Sessions owner decodes its provider namespace. */

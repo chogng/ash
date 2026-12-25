@@ -29,12 +29,12 @@ const continueInPrimaryFolder = 'sessions.continueInPrimaryFolder';
 const title = localize2({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.action' }, 'Continue in New Primary Folder');
 
 export function canContinueProjectConversation({ session, threadId }: IActiveSessionThread): boolean {
-	const chat = session.chats.find(chat => chat.threadId === threadId);
+	const chat = session.getChat(threadId);
 	const execution = chatExecutionWorkspace(session, chat);
-	return session.status === 'active' && !session.backendSessionId
+	return session.isArchived.get() === false && !session.backendSessionId
 		&& (!session.providerId || session.providerId === LOCAL_AGENT_HOST_PROVIDER_ID)
-		&& chat?.status === 'active' && execution?.authorityId === 'local' && !execution.runtime
-		&& session.workspace?.authorityId === 'local';
+		&& chat?.isArchived.get() === false && execution?.authorityId === 'local' && !execution.runtime
+		&& session.workspace.get()?.authorityId === 'local';
 }
 
 function continuationFolder(active: IActiveSessionThread, project: ProjectSummary) {
@@ -43,8 +43,9 @@ function continuationFolder(active: IActiveSessionThread, project: ProjectSummar
 	const primaryKey = project.primaryFolder && workspaceFolderKey(project.primaryFolder);
 	const primary = primaryKey ? folders.find(folder => workspaceFolderKey(folder) === primaryKey) : folders[0];
 	// The creation folder identifies the project source even when the Thread uses a managed checkout.
-	if (primary && active.session.workspace
-		&& workspaceFolderKey(primary) !== workspaceFolderKey(sessionWorkspaceUri(active.session.workspace))) return primary;
+	const workspace = active.session.workspace.get();
+	if (primary && workspace
+		&& workspaceFolderKey(primary) !== workspaceFolderKey(sessionWorkspaceUri(workspace))) return primary;
 }
 
 export function projectContinuationTarget(active: IActiveSessionThread, projects: readonly ProjectSummary[], projectId?: string): ProjectSummary | undefined {
@@ -114,7 +115,7 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 			return;
 		}
 
-		const recap = current.session.chats.find(chat => chat.threadId === threadId)?.recap;
+		const recap = current.session.getChat(threadId)?.recap.get();
 		const text = continuationPrompt(snapshot, recap);
 		const draft = management.createUntitledSession(undefined, { type: 'local', root: folder.fsPath },
 			LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'code', projectId: project.id });

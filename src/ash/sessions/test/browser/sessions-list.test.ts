@@ -1,3 +1,4 @@
+import { copyChat, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import '../../contrib/projects/browser/projects.contribution.js';
@@ -194,7 +195,7 @@ test('Chat and Code keep working directory actions for remote hosts', async () =
 	const calls: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
 	const menus = new MenuService(commands, context);
-	const sessions = { sessions: [{ sessionId: 'root', backendSessionId: 'remote', workspace: { root: '/repo' } }], canChangeDirectory: () => true, canClearDirectory: () => true } as unknown as ISessionsManagementService;
+	const sessions = { sessions: [createSession({ sessionId: 'root', title: 'Root', status: 'active', nextApprovalMode: 'manual', chats: [], backendSessionId: 'remote', workspace: { authorityId: 'remote', root: '/repo' } })], canChangeDirectory: () => true, canClearDirectory: () => true } as unknown as ISessionsManagementService;
 	for (const mode of ['chat', 'code'] as const) {
 		const options = mode === 'chat'
 			? { target: { sessionId: 'root' }, catalog: { rootThreadId: 'root', rename: async () => { } } }
@@ -314,12 +315,12 @@ test('Code folder migration waits for the primary catalog and retries when it re
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'folder-migration', flushInterval: 0 });
 	using catalogChanged = new Emitter<void>();
 	const folder = URI.file('/workspace');
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'local', title: 'Local', status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: folder.fsPath },
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
-	};
-	const remote = { ...session, sessionId: 'remote', backendSessionId: 'local' };
+	});
+	const remote = copySession(session, { sessionId: 'remote', backendSessionId: 'local' });
 	let primaryReady = false;
 	let more = true;
 	const management = {
@@ -450,10 +451,10 @@ test('Code sidebar groups and counts project conversations without reading proje
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'project-summary', flushInterval: 0 });
 	storage.store('sessions.code.folderProjectsMigrated', true, StorageScope.PROFILE, StorageTarget.MACHINE);
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'member', title: 'Member', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
-	};
+	});
 	using sessionsChanged = new Emitter<void>();
 	let currentSession = session;
 	const pendingArchives = observableValue<ReadonlySet<string>>('pending archives', new Set());
@@ -499,14 +500,14 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.ok(member('recent')?.querySelector(circle));
 	const projectRow = list.domNode.querySelector('[data-parent-project-id="release"][data-row-order-id="member"]')!;
 	assert.equal(projectRow.querySelector(circle), null);
-	currentSession = { ...session, management: { status: 'needsInput', statusChangedAtUnixMs: 10 } };
+	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 10 } });
 	sessionsChanged.fire();
 	assert.ok(projectRow.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	projectButton.click();
 	assert.ok(member('recent'));
 	assert.equal(projectStatus(projectButton), 'Needs input');
 	assert.ok(projectButton.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
-	currentSession = { ...session, management: { status: 'working', statusChangedAtUnixMs: 11 } };
+	currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 11 } });
 	sessionsChanged.fire();
 	assert.equal(projectStatus(projectButton), 'Working');
 	projectButton.click();
@@ -517,7 +518,7 @@ test('Code sidebar groups and counts project conversations without reading proje
 	pendingArchives.set(new Set(['member']), undefined);
 	assert.equal(member('recent'), null);
 	assertProjectConversations(0, '0 sessions');
-	currentSession = { ...session, status: 'archived' };
+	currentSession = copySession(session, { status: 'archived' });
 	sessionsChanged.fire();
 	pendingArchives.set(new Set(), undefined);
 	assertProjectConversations(0, '0 sessions');
@@ -566,7 +567,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using locale = toDisposable(resetNlsResolver);
 
-	const makeSession = (sessionId: string, needsInput = false): ISession => ({
+	const makeSession = (sessionId: string, needsInput = false): ISession => createSession({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' } },
@@ -579,7 +580,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	const waiting = makeSession('waiting', true);
 	const ci = makeSession('ci');
 	const pinned = makeSession('pinned', true);
-	const chat = { ...makeSession('chat', true) } as const;
+	const chat = makeSession('chat', true);
 	let sessions = [waiting, ci, pinned, chat];
 	const management = { pendingArchives: noPendingArchives, get sessions() { return sessions; }, untitledSessions: [], state: 'ready', onDidChange: catalogChanged.event } as unknown as ISessionsManagementService;
 	const opened: [string, string | undefined][] = [];
@@ -991,7 +992,7 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const opened: string[] = [];
 	const forkSource = { sessionId: 'source', threadId: 'root' };
-	const source = { sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
+	const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 	let untitledSessions = [
 		{ untitledSessionId: 'first', title: 'First', forkSource },
 		{ untitledSessionId: 'second', title: 'Second', forkSource },
@@ -1094,8 +1095,8 @@ for (const mode of ['chat', 'code'] as const) {
 				const attachment = { untitledSessionId: 'attachment', title: 'Attachment' };
 				const corrupt = { untitledSessionId: 'corrupt', title: 'Unreadable' };
 				let drafts = [blank, attachment, corrupt];
-				const saved = { sessionId: 'saved', title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
-				const standalone = { ...saved, sessionId: 'standalone', title: 'Standalone conversation', workspace: undefined };
+				const saved = createSession({ sessionId: 'saved', title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
+				const standalone = copySession(saved, { sessionId: 'standalone', title: 'Standalone conversation', workspace: undefined });
 				const sessions = mode === 'code' ? [saved, standalone] : [saved];
 				const management = { pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, sessions, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 				const view = {
@@ -1126,7 +1127,7 @@ for (const mode of ['chat', 'code'] as const) {
 				assert.deepEqual(readNewChatDraftState(storage, 'untitled:attachment'), attached);
 
 				drafts = [attachment, corrupt];
-				sessions.push({ ...saved, sessionId: 'sent', title: 'First message' });
+				sessions.push(copySession(saved, { sessionId: 'sent', title: 'First message' }));
 				changes.fire();
 				assertRows();
 			} finally { resetNlsResolver(); }
@@ -1167,7 +1168,7 @@ test('SessionsList updates passive status without changing row identity or selec
 		}
 	} as ICommandService;
 	const updatedAt = new Date(Date.now() - 3 * 60_000);
-	let session = {
+	let session = createSession({
 		sessionId: 'background', title: 'Background session', status: 'active' as const, nextApprovalMode: 'manual' as const,
 		workspace: { authorityId: 'local', root: '/work/fixture' },
 		chats: [
@@ -1176,7 +1177,7 @@ test('SessionsList updates passive status without changing row identity or selec
 			{ threadId: 'sibling', title: 'Sibling', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
 		],
 		management: { status: 'working', statusChangedAtUnixMs: 10 },
-	};
+	});
 	const sessionService = { pendingArchives: noPendingArchives, get sessions() { return [session]; }, untitledSessions: [], state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	let activeSelection: SessionsViewSelection | undefined;
 	const viewService = { onDidChange: selectionChanges.event, get activeSelection() { return activeSelection; }, visibleSelections: [], openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
@@ -1222,7 +1223,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(preview.querySelector('time')?.textContent, '3 minutes ago');
 	assert.equal(preview.querySelector('.ash-sessions-list-preview-project')?.textContent, 'fixture');
 
-	session = { ...session, management: { status: 'needsInput', statusChangedAtUnixMs: 20 } };
+	session = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 20 } });
 	changes.fire();
 	assert.equal(list.domNode.querySelector('.ash-sessions-list-item'), button);
 	assert.equal(button.textContent, 'Background session');
@@ -1317,7 +1318,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	using aria = setARIAContainer(dom.window.document.body);
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'move-chat', flushInterval: 0 });
 	const chat = (threadId: string, title: string) => ({ threadId, title, status: 'active' as const, origin: { type: 'root' as const } });
-	const session = (sessionId: string, chats: ISession['chats']): ISession => ({
+	const session = (sessionId: string, chats: ReturnType<typeof chat>[]): ISession => createSession({
 		sessionId, title: sessionId, status: 'active', chats, nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: '/workspace' },
 	});
@@ -1392,12 +1393,12 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.clearDirectory'), false);
 	const artifact = { id: 'file', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri: URI.file('/workspace-other/plan.md').toString() };
 	menu?.onHide?.(true);
-	destination = { ...destination, artifacts: constObservable([artifact]) };
+	destination = copySession(destination, { artifacts: constObservable([artifact]) });
 	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['更改工作目录…', '移除工作目录']);
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
 	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]]);
 	assert.deepEqual(warnings, []);
-	destination = { ...destination, artifacts: constObservable([{ ...artifact, uri: URI.file('/workspace/plan.md').toString() }]) };
+	destination = copySession(destination, { artifacts: constObservable([{ ...artifact, uri: URI.file('/workspace/plan.md').toString() }]) });
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
 	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]], 'Saved links do not interrupt a switch');
 	dirtyWorkingCopies.push({ resource: URI.file('/workspace/plan.md') });
@@ -1416,7 +1417,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	assert.ok(createSessionWorkspaceActions('target', 'target', management, commands).every(action => !action.enabled));
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.clearDirectory')!, 'target');
 	assert.equal(warnings.length, 3);
-	destination = { ...destination, workspace: null };
+	destination = copySession(destination, { workspace: null });
 	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['设置工作目录…']);
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.addToProject'), false);
@@ -1434,30 +1435,30 @@ test('Session hover localizes the project folder independently of the thread dir
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		const session: ISession = {
+		const session: ISession = createSession({
 			sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [],
 			providerLabel: 'Provider name', workspace: { authorityId: 'local', root: '/workspace' },
-		};
+		});
 		assert.deepEqual(getSessionSummaryHoverData(session), ['项目文件夹：/workspace', '提供方：Provider name']);
-		const chat = {
+		const chat = copySession(session, { chats: [{
 			threadId: 'child', status: 'active', origin: { type: 'root' },
 			workspace: { authorityId: 'remote', root: '/child-workspace' },
-		} as const;
+		}] }).getChat('child')!;
 		assert.deepEqual(getSessionSummaryHoverData(session, chat), ['项目文件夹：/workspace', '提供方：Provider name']);
-		assert.deepEqual(getSessionSummaryHoverData(session, { ...chat, workspace: null }), ['项目文件夹：/workspace', '提供方：Provider name']);
-		assert.deepEqual(getSessionSummaryHoverData({ ...session, workspace: null }, chat), ['提供方：Provider name']);
+		assert.deepEqual(getSessionSummaryHoverData(session, copyChat(chat, { workspace: null })), ['项目文件夹：/workspace', '提供方：Provider name']);
+		assert.deepEqual(getSessionSummaryHoverData(copySession(session, { workspace: null }), chat), ['提供方：Provider name']);
 	} finally {
 		resetNlsResolver();
 	}
 });
 
 test('Session hover discards Git results after the session moves or disappears', async () => {
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: '/original' },
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
-	};
-	for (const nextSessions of [[{ ...session, workspace: { authorityId: 'local', root: '/moved' } }], []]) {
+	});
+	for (const nextSessions of [[copySession(session, { workspace: { authorityId: 'local', root: '/moved' } })], []]) {
 		let sessions: readonly ISession[] = [session];
 		const management = { pendingArchives: noPendingArchives, get sessions() { return sessions; } } as ISessionsManagementService;
 		const git = new DeferredPromise<readonly { head: { type: string; name: string; }; }[]>();
@@ -1494,7 +1495,7 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 		}
 	});
 	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback', forkSource: { sessionId: 'source', threadId: 'root' } }];
-	const source = { sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
+	const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 	const sessions = { pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	const views = { onDidChange: changes.event, activeSelection: undefined, visibleSelections: [] } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
@@ -1548,7 +1549,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	using locale = toDisposable(resetNlsResolver);
 	using changed = new Emitter<void>();
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
-	const catalog = ['one', 'two', 'three'].map(sessionId => ({
+	const catalog = ['one', 'two', 'three'].map(sessionId => createSession({
 		sessionId, title: sessionId, status: 'active' as const, nextApprovalMode: 'manual' as const,
 		workspace: { authorityId: 'local', root: '/workspace' },
 		chats: [{ threadId: 'root', status: 'active' as const, origin: { type: 'root' as const } }],
@@ -1686,23 +1687,22 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const local = 'local-agent-host';
 	const remote = 'remote-agent-host';
 	const remoteId = sessionIdentity(remote, 'run', local);
-	const makeSession = (sessionId: string): ISession => ({
+	const makeSession = (sessionId: string): ISession => createSession({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'local', root: '/workspace' } }],
 	});
-	const manual: ISession = {
-		...makeSession('manual'),
+	const manual: ISession = copySession(makeSession('manual'), {
 		workspace: { authorityId: 'local', root: '/workspace/repo/folder' },
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
 		management: { status: 'working', statusChangedAtUnixMs: 1 },
-	};
-	const automated: ISession = { ...makeSession(remoteId), source: 'automation' };
+	});
+	const automated: ISession = copySession(makeSession(remoteId), { source: 'automation' });
 	const catalog = [manual, makeSession('run'), automated];
 	const management = {
 		pendingArchives: noPendingArchives,
 		sessions: catalog, untitledSessions: [], state: 'ready', onDidChange: Event.None,
 		whenDirectoriesReady: async () => {
-			catalog[0] = { ...manual, chats: [{ ...manual.chats[0]!, workspace: { authorityId: 'local', root: '/worktrees/repo/folder' } }] };
+			catalog[0] = copySession(manual, { chats: [copyChat(manual.chats.get()[0]!, { workspace: { authorityId: 'local', root: '/worktrees/repo/folder' } })] });
 		},
 	} as unknown as ISessionsManagementService;
 	let activeSelection: ISessionsService['activeSelection'];
@@ -1809,12 +1809,12 @@ test('The sidebar filters durable automation metadata and preserves the active s
 
 	await submenuAction(code, 'sessions.list.sortBy', 'sessions.list.sortBy.name').run();
 	await submenuAction(code, 'sessions.list.sortBy', 'sessions.list.sortDirection.descending').run();
-	assert.deepEqual(rows(code), [...catalog].sort((left, right) => right.title.localeCompare(left.title)).map(session => session.sessionId));
+	assert.deepEqual(rows(code), [...catalog].sort((left, right) => right.title.get().localeCompare(left.title.get())).map(session => session.sessionId));
 	assert.deepEqual(rows(chat), ['manual', 'run', remoteId]);
 	assert.equal(submenuAction(chat, 'sessions.list.sortBy', 'sessions.list.sortBy.updated').checked, true);
 	await submenuAction(chat, 'sessions.list.sortBy', 'sessions.list.sortBy.name').run();
 	await submenuAction(chat, 'sessions.list.sortBy', 'sessions.list.sortDirection.descending').run();
-	assert.deepEqual(rows(chat), [...catalog].sort((left, right) => right.title.localeCompare(left.title)).map(session => session.sessionId));
+	assert.deepEqual(rows(chat), [...catalog].sort((left, right) => right.title.get().localeCompare(left.title.get())).map(session => session.sessionId));
 
 	await submenuAction(code, 'sessions.list.groupBy', 'sessions.list.groupBy.status').run();
 	assert.equal(submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.projects').checked, true);
@@ -1836,7 +1836,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	assert.equal(chat.domNode.querySelector('[data-section^="grouping:"]'), null);
 
 	const contributedRow: SessionsCatalogRow = {
-		id: 'catalog-manual', title: manual.title, groupingContext: manual, selected: false,
+		id: 'catalog-manual', title: manual.title.get(), groupingContext: manual, selected: false,
 		open() { }, organization: () => undefined, getActions: () => [],
 	};
 	using contributed = makeList({

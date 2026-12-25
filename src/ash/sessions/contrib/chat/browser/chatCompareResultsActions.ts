@@ -62,7 +62,7 @@ async function pickVersion(quickInput: IQuickInputService, session: ISession, pa
 		picker.items = pairs.map((pair, index) => ({
 			pair,
 			label: localize('sessions.requestVersions.pickLabel', 'Version {0}', index + 1),
-			description: session.chats.find(chat => chat.threadId === pair.alternate.threadId)?.title,
+			description: session.getChat(pair.alternate.threadId)?.title.get(),
 		}));
 		return await new Promise(resolve => {
 			store.add(picker.onDidAccept(() => resolve(picker.selectedItems[0]?.pair)));

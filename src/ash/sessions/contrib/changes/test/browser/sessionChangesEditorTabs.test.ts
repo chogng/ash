@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import '../../../../../editor/test/browser/testEditorDom.js';
@@ -88,7 +89,7 @@ suite('Retained Changes tabs', () => {
 });
 
 function selection(id: string): SessionsViewSelection {
-	return { kind: 'session', active: { session: { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [] }, threadId: id + '-thread' } };
+	return { kind: 'session', active: { session: createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [] }), threadId: id + '-thread' } };
 }
 
 class TabsFixture extends Disposable {

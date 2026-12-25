@@ -101,15 +101,15 @@ export function registerConversationNavigation(services: InstantiationService, l
 			const selected = view.activeSelection;
 			return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
 		},
-		getConversations: () => sessions.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title ?? session.title }))),
-		getConversationsForReference: options => sessions.sessions.filter(session => options?.includeArchived || session.status === 'active').flatMap(session =>
-			session.chats.filter(chat => (options?.includeArchived || chat.status === 'active') && !isInlineFollowUp(chat.origin)).map(chat => ({
+		getConversations: () => sessions.sessions.filter(session => session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get())).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title.get() ?? session.title.get() }))),
+		getConversationsForReference: options => sessions.sessions.filter(session => options?.includeArchived || session.isArchived.get() === false).flatMap(session =>
+			session.chats.get().filter(chat => (options?.includeArchived || chat.isArchived.get() === false) && !isInlineFollowUp(chat.origin.get())).map(chat => ({
 				providerId: session.providerId ?? primaryProviderId,
-				providerLabel: session.providerLabel,
+				providerLabel: session.providerLabel.get(),
 				sessionId: session.sessionId,
 				threadId: chat.threadId,
-				title: chat.title ?? session.title,
-				updatedAt: chat.updatedAt?.getTime(),
+				title: chat.title.get() ?? session.title.get(),
+				updatedAt: chat.updatedAt.get()?.getTime(),
 			}))),
 		appendToActiveDraft: text => {
 			void host.showConversation().then(() => {

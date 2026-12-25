@@ -558,7 +558,7 @@ export class AutomationsCardsWidget extends Disposable {
 
 	private runSession(run: IAutomationRun) {
 		if (!run.sessionId || run.definition.target.session.type === 'newChat') return undefined;
-		return this.sessions.sessions.find(session => session.status === 'active' && session.source === 'automation'
+		return this.sessions.sessions.find(session => session.isArchived.get() === false && session.source === 'automation'
 			&& (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === run.providerId
 			&& (session.backendSessionId ?? session.sessionId) === run.sessionId);
 	}

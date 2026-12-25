@@ -1,3 +1,4 @@
+import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { IChatService, Thread, Turn } from '../../../workbench/services/chat/common/chatService.js';
@@ -45,13 +46,13 @@ test('version pairs follow an exact rewind and accepted request from either repl
 		branch('edited', turn('edited-turn', 'Different request')),
 		branch('running', turn('running-turn', 'Same request', 'running')),
 	];
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: original.sessionId, title: 'Session', status: 'active', nextApprovalMode: 'manual',
 		chats: threads.map(thread => ({
 			threadId: thread.threadId, status: 'active',
 			origin: thread.origin.type === 'rewind' ? { type: 'fork', parentThreadId: thread.origin.parentThreadId, parentSequence: 1 } : { type: 'root' },
 		})),
-	};
+	});
 	const chat = {
 		readThread: async (sessionId, threadId) => ({
 			thread: threads.find(thread => thread.threadId === threadId)!,

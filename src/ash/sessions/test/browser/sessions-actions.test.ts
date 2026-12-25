@@ -1,3 +1,4 @@
+import { createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../contrib/docs/browser/docsDrafts.js';
 import '../../contrib/canvasEditor/browser/canvasDrafts.js';
 import '../../contrib/data/browser/dataDraft.js';
@@ -93,6 +94,8 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	const onDidChange = new Emitter<void>();
 	const created: Array<string | undefined> = [];
 	const viewService: ISessionsService = {
+		gridHost: { kind: 'grid', id: 'test', session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
+		activePane: constObservable(undefined), panes: constObservable([]),
 		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
 		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,
@@ -316,8 +319,8 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 	services.registerInstance(ISessionsManagementService, {
 		resolveNewSessionTarget: async () => ({ providerId: 'test', workspace: { type: 'current' } }),
 		sessions: [
-			{ sessionId: 'session', title: 'Session', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }] },
-			{ sessionId: 'legacy', title: 'Legacy session', status: 'active', chats: [{ threadId: 'legacy', status: 'active', origin: { type: 'root' } }] },
+			createSession({ sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }] }),
+			createSession({ sessionId: 'legacy', title: 'Legacy session', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'legacy', status: 'active', origin: { type: 'root' } }] }),
 		],
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
@@ -347,7 +350,7 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 	const opened: Array<{ sessionId: string; threadId: string; }> = [];
 	const quickInput = new TestQuickInputService();
 	const sessions: readonly ISession[] = [
-		{
+		createSession({
 			sessionId: 'session-1',
 			title: 'First Session',
 			status: 'active',
@@ -356,21 +359,21 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 				{ threadId: 'thread-1', origin: { type: 'root' }, status: 'active' },
 				{ threadId: 'thread-2', origin: { type: 'root' }, status: 'archived' },
 			],
-		},
-		{
+		}),
+		createSession({
 			sessionId: 'recent',
 			title: 'Recent Session',
 			status: 'active',
 			nextApprovalMode: 'manual',
 			chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }],
-		},
-		{
+		}),
+		createSession({
 			sessionId: 'session-2',
 			title: 'Archived Session',
 			status: 'archived',
 			nextApprovalMode: 'manual',
 			chats: [{ threadId: 'thread-3', origin: { type: 'root' }, status: 'active' }],
-		},
+		}),
 	];
 	const services = new InstantiationService();
 	services.registerInstance(ISessionsManagementService, { sessions, onDidChange: Event.None } as ISessionsManagementService);
@@ -401,17 +404,17 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	using commands = new CommandService(services);
 	const input = new TestQuickInputService();
 	const calls: string[] = [];
-	const chat: ISession = {
+	const chat: ISession = createSession({
 		sessionId: 'chat', title: 'Ash conversation', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }],
-	};
+	});
 	contexts.setContext('sessions.agentWindowMode', 'chat');
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IQuickInputService, input);
 	services.registerInstance(ISessionsManagementService, {
-		sessions: [chat, { ...chat, sessionId: 'code', title: 'Code session' },
-			{ ...chat, sessionId: 'mirror', backendSessionId: 'remote', title: 'Contributed chat' }],
+		sessions: [chat, copySession(chat, { sessionId: 'code', title: 'Code session' }),
+			copySession(chat, { sessionId: 'mirror', backendSessionId: 'remote', title: 'Contributed chat' })],
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {
 		getChatSelection: () => undefined, recentSessions: [],
@@ -433,13 +436,13 @@ test('Session History shows each branch management state in Chinese before openi
 	const quickInput = new TestQuickInputService();
 	const opened: string[] = [];
 	services.registerInstance(ISessionsManagementService, {
-		sessions: [{
+		sessions: [createSession({
 			sessionId: 'branch-session', title: 'Branch session', status: 'active', nextApprovalMode: 'manual',
 			chats: [
 				{ threadId: 'root', origin: { type: 'root' }, status: 'active', management: { status: 'readyForReview', statusChangedAtUnixMs: 10 } },
 				{ threadId: 'fork', title: '独立分支名称', origin: { type: 'fork', parentThreadId: 'root', parentSequence: 1 }, status: 'active', management: { status: 'needsInput', statusChangedAtUnixMs: 20, activity: { type: 'question', text: 'Choose a path' } } },
 			],
-		}], onDidChange: Event.None
+		})], onDidChange: Event.None
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, { recentSessions: [], openSession: async (_sessionId: string, threadId: string) => { opened.push(threadId); } } as unknown as ISessionsService);
 	services.registerInstance(IQuickInputService, quickInput);
@@ -462,7 +465,7 @@ test('Session History has an unread group for new background activity since the 
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
 	const quickInput = new TestQuickInputService();
-	const catalog: ISession[] = ['unread', 'read', 'working'].map(sessionId => ({
+	const catalog: ISession[] = ['unread', 'read', 'working'].map(sessionId => createSession({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{
 			threadId: 'root', origin: { type: 'root' }, status: 'active',
@@ -490,15 +493,15 @@ test('Session Details opens a localized read-only snapshot of active user sessio
 		using services = new InstantiationService();
 		using commands = new CommandService(services);
 		const opened: Parameters<IEditorService['openEditor']>[] = [];
-		const local: ISession = {
+		const local: ISession = createSession({
 			sessionId: 'local', title: 'Local\nTask', status: 'active', nextApprovalMode: 'manual', chats: [],
 			workspace: { authorityId: 'local', root: 'C:\\work' },
-		};
+		});
 		services.registerInstance(ISessionsManagementService, {
 			sessions: [
 				local,
-				{ ...local, sessionId: 'archived', title: 'Archived task', status: 'archived' },
-				{ ...local, sessionId: 'automation', title: 'Automated task', source: 'automation' },
+				copySession(local, { sessionId: 'archived', title: 'Archived task', status: 'archived' }),
+				copySession(local, { sessionId: 'automation', title: 'Automated task', source: 'automation' }),
 			]
 		} as unknown as ISessionsManagementService);
 		services.registerInstance(IEditorService, {
@@ -523,15 +526,15 @@ test('Show Conversation Recap opens the latest saved text for the selected branc
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
 	const opened: Parameters<IEditorService['openEditor']>[] = [];
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'session', title: 'Task', status: 'active', nextApprovalMode: 'manual',
 		chats: [
 			{ threadId: 'root', origin: { type: 'root' }, status: 'active', recap: 'Root recap' },
 			{ threadId: 'branch', origin: { type: 'root' }, status: 'active', recap: 'Branch recap' },
 		],
-	};
+	});
 	services.registerInstance(ISessionsService, {
-		activeSelection: { kind: 'session', active: { session: { ...session, chats: [] }, threadId: 'branch' } },
+		activeSelection: { kind: 'session', active: { session: copySession(session, { chats: [] }), threadId: 'branch' } },
 	} as unknown as ISessionsService);
 	services.registerInstance(ISessionsManagementService, { sessions: [session] } as unknown as ISessionsManagementService);
 	services.registerInstance(IEditorService, {
@@ -553,8 +556,8 @@ test('Show Conversation Recap opens the latest saved text for the selected branc
 test('Moving a conversation follows its destination only if navigation stayed on the original conversation', async () => {
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
-	const source: ISession = { sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] };
-	const destination: ISession = { ...source, sessionId: 'destination', title: 'Destination' };
+	const source: ISession = createSession({ sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] });
+	const destination: ISession = copySession(source, { sessionId: 'destination', title: 'Destination' });
 	const calls: string[][] = [];
 	let navigationRevision = 0;
 	let navigateDuringMove = false;

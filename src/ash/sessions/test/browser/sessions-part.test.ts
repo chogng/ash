@@ -1,3 +1,4 @@
+import { copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
@@ -191,9 +192,18 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	let nextUntitledSessionId = 0;
 	let activeUntitledSessionId: string | undefined;
 	const sessionService: ISessionsManagementService = {
+		getSessions: () => [],
+		getSession: () => undefined,
 		pendingArchives: observableValue<ReadonlySet<string>>('pending archives', new Set()),
 		navigationRevision: 0,
 		onDidChange: onDidChange.event,
+		onDidChangeSessions: Event.None,
+		getDraftSession: () => undefined,
+		getSessionForChatResource: () => undefined,
+		createNewSession(): never { throw new Error('Unexpected draft'); },
+		createNewChat(): never { throw new Error('Unexpected chat'); },
+		sendRequest(): never { throw new Error('Unexpected request'); },
+		onDidReplaceSession: Event.None,
 		onDidDeleteSession: Event.None,
 		materializedSessions: observableValue('materialized drafts', new Map()),
 		get sessions() { return catalog; },
@@ -732,13 +742,13 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		kind: 'session',
 		active: {
 			threadId: 'unavailable-thread',
-			session: {
+			session: createSession({
 				sessionId: 'unavailable-session',
 				title: 'Unavailable Session',
 				status: 'active',
 				nextApprovalMode: 'manual',
 				chats: [{ threadId: 'unavailable-thread', origin: { type: 'root' }, status: 'active' }],
-			},
+			}),
 		},
 	} as const;
 	content.updateVisibleSessions([unavailable], unavailable);
@@ -747,7 +757,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const { session, threadId } = unavailable.active;
 	const entry = { sessionId: session.sessionId, threadId };
 	const publishActivity = (timestamp: number) => {
-		catalog = [{ ...session, chats: [{ ...session.chats[0], updatedAt: new Date(timestamp) }] }];
+		catalog = [copySession(session, { chats: [copyChat(session.chats.get()[0]!, { updatedAt: new Date(timestamp) })] })];
 		onDidChange.fire();
 	};
 	await content.openInNewWindow(unavailable);
@@ -755,7 +765,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-content'));
 	const auxiliaryTitlebar = titleService.getPart(popup.window.document.body);
 	assert.notEqual(auxiliaryTitlebar, titleService.getPart(dom.window.document.body));
-	assert.equal(popup.window.document.title, session.title);
+	assert.equal(popup.window.document.title, session.title.get());
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-titlebar [aria-label="Return to main window"]'));
 	publishActivity(100);
 	assert.equal(viewService.getLastViewedAt(entry), undefined);
@@ -781,7 +791,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		kind: 'session' as const,
 		active: {
 			threadId: id,
-			session: { ...session, sessionId: id, chats: [{ ...session.chats[0], threadId: id }] },
+			session: copySession(session, { sessionId: id, chats: [copyChat(session.chats.get()[0]!, { threadId: id })] }),
 		},
 	}));
 	catalog = conversations.map(selection => selection.active.session);

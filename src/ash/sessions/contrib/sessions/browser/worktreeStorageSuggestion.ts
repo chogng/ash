@@ -58,7 +58,7 @@ export function registerWorktreeStorageSuggestion(
 		}
 	}, 5000));
 	const schedule = () => {
-		const count = sessions.state === 'ready' && configuration.getValue(setting) ? sessions.sessions.filter(session => session.status === 'archived' && session.workspace?.authorityId === 'local').length : 0;
+		const count = sessions.state === 'ready' && configuration.getValue(setting) ? sessions.sessions.filter(session => session.isArchived.get() === true && session.workspace.get()?.authorityId === 'local').length : 0;
 		if (count === archived) return;
 		archived = count;
 		revision++;

@@ -238,8 +238,8 @@ export class ChatWorkspaceContribution extends Disposable {
 			} else {
 				const session = await sessions.readCatalog(reference.id);
 				signal.throwIfAborted();
-				if (!reference.threadId || !session || session.status !== 'active'
-					|| !session.chats.some(chat => chat.threadId === reference.threadId && chat.status === 'active')) return false;
+				if (!reference.threadId || !session || session.isArchived.get() !== false
+					|| !session.chats.get().some(chat => chat.threadId === reference.threadId && chat.isArchived.get() === false)) return false;
 				await sessions.prepareThread(reference.id, reference.threadId);
 				signal.throwIfAborted();
 				view.selectChatThread(reference.id, reference.threadId);
@@ -290,11 +290,11 @@ export class ChatWorkspaceContribution extends Disposable {
 				const session = await sessions.readCatalog(address.sessionId);
 				if (!session || session.backendSessionId !== undefined) return false;
 				if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
-				if (session.status !== 'active' || !session.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active')) {
+				if (session.isArchived.get() !== false || !session.chats.get().some(thread => thread.threadId === address.threadId && thread.isArchived.get() === false)) {
 					throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 				}
 				if (!sessions.sessions.some(candidate => candidate.sessionId === address.sessionId
-					&& candidate.status === 'active' && candidate.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active'))) {
+					&& candidate.isArchived.get() === false && candidate.chats.get().some(thread => thread.threadId === address.threadId && thread.isArchived.get() === false))) {
 					await sessions.prepareThread(address.sessionId, address.threadId);
 					if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
 				}

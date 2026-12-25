@@ -7,7 +7,6 @@ import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { compareInboxNotifications, compareInboxNotificationsByRecency, InboxNotificationActionKind, InboxNotificationKind, InboxNotificationPriority, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationAction, type IInboxNotificationItem, type IInboxNotificationsService, type IInboxSessionAttention, type IInboxSessionRow, type InboxPullRequestNotificationKind } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
-import { sessionResource } from '../../../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
 import { sessionManagementLabel } from '../../../../workbench/contrib/sessions/browser/sessionManagementLabels.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -15,7 +14,7 @@ import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLi
 import type { SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { isInlineFollowUp, type ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { sessionResource, isInlineFollowUp, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
@@ -79,7 +78,7 @@ function inboxActions(mode: InboxMode) {
 const actions = { chat: inboxActions('chat'), code: inboxActions('code') };
 
 function inboxTitle(session: ISession): string {
-	return session.title.trim() || localize('sessions.list.untitled', 'Untitled Session');
+	return session.title.get().trim() || localize('sessions.list.untitled', 'Untitled Session');
 }
 
 /** Projects Thread read state and GitHub associations into the window's Inbox. */
@@ -151,7 +150,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			changed.read(reader);
 			const workspace = mode.read(reader);
 			const chatSessions = new Set(chatEntries.read(reader).map(entry => entry.sessionId));
-			return catalog.sessions.filter(session => session.status === 'active'
+			return catalog.sessions.filter(session => session.isArchived.get() === false
 				&& (workspace === 'code' || chatSessions.has(session.sessionId)));
 		});
 		const githubChanged = observableSignalFromEvent(this, github.onDidChange);
@@ -167,18 +166,18 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			const active = foreground.read(reader);
 			const items: IInboxNotificationItem[] = [];
 			for (const session of visibleSessions.read(reader)) {
-				const threads = session.chats.filter(thread => thread.status === 'active' && thread.origin.type !== 'agentSpawn' && !isInlineFollowUp(thread.origin));
+				const threads = session.chats.get().filter(thread => thread.isArchived.get() === false && thread.origin.get().type !== 'agentSpawn' && !isInlineFollowUp(thread.origin.get()));
 				let resource: URI | undefined;
 				for (const thread of threads) {
 					const entry = { sessionId: session.sessionId, threadId: thread.threadId };
 					// Aggregate status cannot identify which of several conversations needs attention.
-					const management = thread.management ?? (threads.length === 1 ? session.management : undefined);
+					const management = thread.management.get() ?? (threads.length === 1 ? session.management.get() : undefined);
 					const activity = management?.status;
 					const terminal = activity === 'completed' || activity === 'readyForReview' || activity === 'failed';
-					const timestamp = management && (terminal || activity === 'needsInput') ? management.statusChangedAtUnixMs : thread.updatedAt?.getTime() ?? 0;
+					const timestamp = management && (terminal || activity === 'needsInput') ? management.statusChangedAtUnixMs : thread.updatedAt.get()?.getTime() ?? 0;
 					const seen = active?.sessionId === entry.sessionId && active.threadId === entry.threadId
 						|| timestamp <= (sessions.getLastViewedAt(entry, reader) ?? 0);
-					const execution = thread.executionStatus;
+					const execution = thread.executionStatus.get();
 					const busy = activity === 'working' || execution === 'queued' || execution === 'running' || execution === 'waiting';
 					let kind: InboxNotificationKind;
 					if (activity === 'needsInput') kind = InboxNotificationKind.NeedsInput;
@@ -192,7 +191,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 						id: JSON.stringify([chatResource.toString(), kind, timestamp]),
 						kind,
 						priority: priorities[kind],
-						title: thread.title?.trim() || inboxTitle(session),
+						title: thread.title.get()?.trim() || inboxTitle(session),
 						description: descriptions[kind],
 						timestamp,
 						sessionResource: resource ??= sessionResource('session', session.sessionId),
@@ -229,12 +228,12 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			const dismissed = this.dismissedIds.read(reader);
 			const entries = visibleSessions.read(reader).flatMap(session => {
 				const resource = sessionResource('session', session.sessionId);
-				const threads = session.chats.filter(thread => thread.status === 'active' && thread.origin.type !== 'agentSpawn' && !isInlineFollowUp(thread.origin));
-				const root = threads.find(thread => thread.origin.type === 'root') ?? threads[0];
+				const threads = session.chats.get().filter(thread => thread.isArchived.get() === false && thread.origin.get().type !== 'agentSpawn' && !isInlineFollowUp(thread.origin.get()));
+				const root = threads.find(thread => thread.origin.get().type === 'root') ?? threads[0];
 				if (!root) return [];
-				const working = session.management?.status === 'working' || threads.some(thread => thread.management?.status === 'working'
-					|| thread.executionStatus === 'queued' || thread.executionStatus === 'running' || thread.executionStatus === 'waiting');
-				const updatedAt = Math.max(...threads.map(thread => thread.updatedAt?.getTime() ?? thread.management?.statusChangedAtUnixMs ?? 0));
+				const working = session.management.get()?.status === 'working' || threads.some(thread => thread.management.get()?.status === 'working'
+					|| thread.executionStatus.get() === 'queued' || thread.executionStatus.get() === 'running' || thread.executionStatus.get() === 'waiting');
+				const updatedAt = Math.max(...threads.map(thread => thread.updatedAt.get()?.getTime() ?? thread.management.get()?.statusChangedAtUnixMs ?? 0));
 				return [{ session, resource, threads, root, working, updatedAt, requests: github.getSessionPullRequests(session.sessionId) }];
 			});
 			const attribution = new Map<string, { readonly sessionId: string; readonly owned: boolean; readonly updatedAt: number; }>();
@@ -309,12 +308,13 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			if (!tracking.read(reader)) return attention;
 			const cutoff = attentionStartTime.read(reader);
 			for (const { session, source, notifications, threads, working, tab, mergeConflict } of sessionEntries.read(reader)) {
-				const needsInput = session.management?.status === 'needsInput' || threads.some(thread => thread.management?.status === 'needsInput');
+				const needsInput = session.management.get()?.status === 'needsInput' || threads.some(thread => thread.management.get()?.status === 'needsInput');
 				// Use status transition times, so a later rename does not make a completion new.
-				const completionTimes = [session.management, ...threads.map(thread => thread.management)]
+				const completionTimes = [session.management.get(), ...threads.map(thread => thread.management.get())]
 					.flatMap(management => management?.status === 'completed' || management?.status === 'readyForReview' ? [management.statusChangedAtUnixMs] : []);
 				for (const thread of threads) {
-					if (!thread.management && thread.executionStatus === 'completed' && thread.updatedAt) completionTimes.push(thread.updatedAt.getTime());
+					const updatedAt = thread.updatedAt.get();
+				if (!thread.management.get() && thread.executionStatus.get() === 'completed' && updatedAt) completionTimes.push(updatedAt.getTime());
 				}
 				const completedAt = completionTimes.reduce((latest, time) => Math.max(latest, time), 0);
 				attention.set(session.sessionId, {
@@ -333,9 +333,9 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 		const occurrenceFor = ({ session, threads, source }: ReturnType<typeof sessionEntries.get>[number]): string => {
 			// Viewing or dismissing a Thread must not reopen the Session's Done occurrence.
 			return JSON.stringify([
-				session.management?.status, session.management?.statusChangedAtUnixMs,
-				threads.map(thread => [thread.threadId, thread.management?.status, thread.executionStatus,
-				thread.management?.statusChangedAtUnixMs ?? thread.updatedAt?.getTime()]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+				session.management.get()?.status, session.management.get()?.statusChangedAtUnixMs,
+				threads.map(thread => [thread.threadId, thread.management.get()?.status, thread.executionStatus.get(),
+				thread.management.get()?.statusChangedAtUnixMs ?? thread.updatedAt.get()?.getTime()]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
 				...source.filter(item => isPullRequestNotificationKind(item.kind)).map(item => item.id).sort(),
 			]);
 		};
@@ -347,9 +347,9 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 				const { session, resource, notifications, threads, root, working, tab: attentionTab } = entry;
 				const id = resource.toString();
 				const preference = workflow.get(id);
-				const completed = [session.management, ...threads.map(thread => thread.management)].some(management =>
+				const completed = [session.management.get(), ...threads.map(thread => thread.management.get())].some(management =>
 					management?.status === 'completed' || management?.status === 'readyForReview' || management?.status === 'failed')
-					|| threads.some(thread => thread.executionStatus === 'completed' || thread.executionStatus === 'failed');
+					|| threads.some(thread => thread.executionStatus.get() === 'completed' || thread.executionStatus.get() === 'failed');
 				if (!preference?.hold && !notifications.length && !working && !completed) continue;
 				const occurrence = occurrenceFor(entry);
 				const tab = preference?.hold ? InboxTab.OnHold
@@ -361,9 +361,9 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 					id, tab, occurrence, notifications, sessionTitle,
 					title: sessionTitle,
 					kind: lead?.kind ?? InboxNotificationKind.Completed,
-					description: lead?.description ?? sessionManagementLabel(root.management ?? session.management) ?? '',
+					description: lead?.description ?? sessionManagementLabel(root.management.get() ?? session.management.get()) ?? '',
 					priority: lead?.priority ?? InboxNotificationPriority.Later,
-					timestamp: lead?.timestamp ?? root.management?.statusChangedAtUnixMs ?? root.updatedAt?.getTime() ?? 0,
+					timestamp: lead?.timestamp ?? root.management.get()?.statusChangedAtUnixMs ?? root.updatedAt.get()?.getTime() ?? 0,
 					sessionResource: resource,
 					chatResource: lead?.chatResource ?? sessionResource('thread', session.sessionId, root.threadId),
 					actions: tab === InboxTab.ReadyForYou || tab === InboxTab.ReadyToMerge ? actions[mode.read(reader)].ready : actions[mode.read(reader)].default,

@@ -1,3 +1,4 @@
+import { copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
@@ -759,8 +760,8 @@ test('Chat title and history switching retain conversations and drafts', async (
 	};
 	const fake = fakeApi({
 		sessions: [
-			{ ...session('session-1', 'thread-1'), model: subscriptionModel.model },
-			{ ...session('session-2', 'thread-2'), model: subscriptionModel.model },
+			copySession(session('session-1', 'thread-1'), { model: subscriptionModel.model }),
+			copySession(session('session-2', 'thread-2'), { model: subscriptionModel.model }),
 		],
 		models: [subscriptionModel],
 	});
@@ -2477,8 +2478,7 @@ test('first Turn rejection keeps the prepared session as an input draft', async 
 test('one Session retains one Chat pane while its selected Thread changes', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using contextViewService = new BrowserContextViewService(dom.window.document.body);
-	const multiThreadSession: ISession = {
-		...session('session-1', 'thread-1', 'One Chat'),
+	const multiThreadSession: ISession = copySession(session('session-1', 'thread-1', 'One Chat'), {
 		chats: [
 			{ threadId: 'thread-1', origin: { type: 'root' }, status: 'active' },
 			{
@@ -2491,7 +2491,7 @@ test('one Session retains one Chat pane while its selected Thread changes', asyn
 				status: 'active',
 			},
 		],
-	};
+	});
 	const api = fakeApi({ sessions: [multiThreadSession] }).api;
 	using sessions = new SessionsManagementService(api, {
 		...createTestArtifactCatalogService(),
@@ -2834,7 +2834,7 @@ test('SessionsManagementService restores and creates active Threads', async () =
 
 	await service.initialize();
 	assert.equal(service.active?.threadId, 'thread-1');
-	assert.equal(service.active?.session.title, 'Session session-1');
+	assert.equal(service.active?.session.title.get(), 'Session session-1');
 
 	const active = await service.startNewSession('Another');
 	assert.equal(active.threadId, 'thread-2');
@@ -2857,8 +2857,8 @@ test('SessionsManagementService archives a Session and selects the next active o
 	);
 	assert.equal(
 		service.sessions.find(({ sessionId }) => sessionId === 'session-1')
-			?.status,
-		'archived',
+			?.isArchived.get(),
+		true,
 	);
 	assert.equal(service.active?.session.sessionId, 'session-2');
 	assert.equal(service.active?.threadId, 'thread-2');
@@ -2904,8 +2904,8 @@ test('SessionsManagementService writes the default without replacing existing Se
 	const secondModel = { provider: 'openai', model: 'second' };
 	const fake = fakeApi({
 		sessions: [
-			{ ...session('session-1', 'thread-1'), model: firstModel },
-			{ ...session('session-2', 'thread-2'), model: secondModel },
+			copySession(session('session-1', 'thread-1'), { model: firstModel }),
+			copySession(session('session-2', 'thread-2'), { model: secondModel }),
 		],
 	});
 	using service = new SessionsManagementService(fake.api);
@@ -2914,8 +2914,8 @@ test('SessionsManagementService writes the default without replacing existing Se
 
 	await service.setModel(model);
 
-	assert.deepEqual(service.sessions.map(value => value.model), [firstModel, secondModel]);
-	assert.deepEqual(service.active?.session.model, firstModel);
+	assert.deepEqual(service.sessions.map(value => value.model.get()), [firstModel, secondModel]);
+	assert.deepEqual(service.active?.session.model.get(), firstModel);
 	assert.deepEqual(fake.modelRequests.map(request => request.model), [model]);
 });
 
@@ -4163,7 +4163,7 @@ test('Code keeps the selected model and its effort when the picker hides it', as
 		displayName: 'GPT-5.6 Sol',
 		supportedReasoningEfforts: [{ effort: 'high' }],
 	} as const;
-	const activeSession = { ...session('session-1', 'thread-1'), model: entry.model };
+	const activeSession = copySession(session('session-1', 'thread-1'), { model: entry.model });
 	const fake = fakeApi({
 		sessions: [activeSession], models: [entry],
 		readModelAvailability: async () => ({ selected: 'ready', configuredDefault: null, defaultAvailability: 'unknown' }),
@@ -4193,7 +4193,7 @@ test('Code keeps the selected model and its effort when the picker hides it', as
 
 test('Code sends the selected model while its background availability check is pending', async () => {
 	const selected = { provider: 'openai', model: 'gpt-6.1-sol' };
-	const activeSession = { ...session('session-1', 'thread-1'), model: selected };
+	const activeSession = copySession(session('session-1', 'thread-1'), { model: selected });
 	const availability = new DeferredPromise<Awaited<ReturnType<IWorkbenchHost['model']['readModelAvailability']>>>();
 	let checks = 0;
 	const fake = fakeApi({
@@ -4221,7 +4221,7 @@ test('Code sends the selected model while its background availability check is p
 
 test('an unusable model budget blocks sending until a settings change restores availability', async () => {
 	const selected = { provider: 'kimi-desktop', model: 'k2d8-preview' };
-	const activeSession = { ...session('session-1', 'thread-1'), model: selected };
+	const activeSession = copySession(session('session-1', 'thread-1'), { model: selected });
 	let ready = false;
 	const fake = fakeApi({
 		sessions: [activeSession],
@@ -4246,7 +4246,7 @@ test('an unusable model budget blocks sending until a settings change restores a
 test('Code falls back for inherited drafts and waits for a replacement in existing conversations', async () => {
 	const selected = { provider: 'openai', model: 'gpt-6.1-sol' };
 	const fallback = { provider: 'openai', model: 'gpt-6-luna' };
-	const activeSession = { ...session('session-1', 'thread-1'), model: selected };
+	const activeSession = copySession(session('session-1', 'thread-1'), { model: selected });
 	let status: Awaited<ReturnType<IWorkbenchHost['model']['readModelAvailability']>>['selected'] = 'unknown';
 	const fake = fakeApi({
 		sessions: [activeSession],
@@ -4293,10 +4293,9 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const rootModel = { provider: 'provider', model: 'root-a' };
 		const childModel = { provider: 'provider', model: 'child-b' };
 		const defaultModel = { provider: 'provider', model: 'default-c' };
-		const durable = {
-			...session('session-1', 'thread-1'), model: rootModel,
-			chats: [...session('session-1', 'thread-1').chats, { threadId: 'child', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 4 }, status: 'active' as const }],
-		};
+		const durable = copySession(session('session-1', 'thread-1'), { model: rootModel,
+			chats: [...session('session-1', 'thread-1').chats.get(), { threadId: 'child', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 4 }, status: 'active' as const }],
+		});
 		const root = thread('Root answer');
 		let currentThread = { ...root, turns: root.turns.map(turn => ({ ...turn, model: rootModel })) };
 		const fake = fakeApi({ sessions: [durable], models: [rootModel, childModel, defaultModel].map(model => ({ model, displayName: model.model })), thread: () => currentThread });
@@ -4325,12 +4324,12 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
 		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
-		assert.deepEqual({ catalog: sessions.active?.session.model, picker: widget.inputState.selectedModel }, { catalog: rootModel, picker: rootModel });
+		assert.deepEqual({ catalog: sessions.active?.session.model.get(), picker: widget.inputState.selectedModel }, { catalog: rootModel, picker: rootModel });
 		await widget.send('Continue the root');
 		currentThread = { ...root, threadId: 'child', origin: { type: 'fork', parentThreadId: 'thread-1', parentSequence: 4 }, turns: root.turns.map(turn => ({ ...turn, model: childModel })) };
 		await sessions.openThread('session-1', 'child');
 		await widget.selectThread(sessions.active!);
-		assert.deepEqual({ catalog: sessions.active?.session.model, picker: widget.inputState.selectedModel }, { catalog: rootModel, picker: childModel });
+		assert.deepEqual({ catalog: sessions.active?.session.model.get(), picker: widget.inputState.selectedModel }, { catalog: rootModel, picker: childModel });
 		await widget.send('Continue the child');
 		assert.deepEqual(fake.turnStartRequests.map(request => request.model), [rootModel, childModel]);
 	});
@@ -4339,7 +4338,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const initialModel = { provider: 'provider', model: 'initial' };
 		const nextModel = { provider: 'provider', model: 'next' };
 		const manualModel = { provider: 'provider', model: 'manual' };
-		const persisted = [{ ...session('session-1', 'thread-1'), model: initialModel }];
+		const persisted = [copySession(session('session-1', 'thread-1'), { model: initialModel })];
 		const fake = fakeApi({ sessions: persisted, models: [initialModel, nextModel, manualModel].map(model => ({ model, displayName: model.model })) });
 		using chat = createChatService(fake.api);
 		await modelsFor(chat).setModelVisible(manualModel, true);
@@ -4366,16 +4365,16 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		await widget.selectModel(manualModel);
-		persisted[0] = { ...persisted[0]!, model: nextModel };
+		persisted[0] = copySession(persisted[0]!, { model: nextModel });
 		fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
-		await waitFor(() => sessions.active?.session.model?.model === nextModel.model);
+		await waitFor(() => sessions.active?.session.model.get()?.model === nextModel.model);
 		await widget.selectThread(sessions.active!);
 		assert.deepEqual({ selected: widget.inputState.selectedModel, automatic: widget.inputState.isAutomaticModel }, { selected: manualModel, automatic: false });
 		await widget.send('Use the unsent manual choice');
 		await widget.selectAutomaticModel();
-		persisted[0] = { ...persisted[0]!, model: initialModel };
+		persisted[0] = copySession(persisted[0]!, { model: initialModel });
 		fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
-		await waitFor(() => sessions.active?.session.model?.model === initialModel.model);
+		await waitFor(() => sessions.active?.session.model.get()?.model === initialModel.model);
 		await widget.selectThread(sessions.active!);
 		assert.equal(widget.inputState.isAutomaticModel, true);
 		await widget.send('Use explicit Auto');
@@ -4386,13 +4385,12 @@ for (const kind of ['Code', 'Cowork'] as const) {
 test('ChatWidgetModel keeps per-chat choices and records the last selection without writing backend defaults', async () => {
 	const firstModel: ModelRef = { provider: 'openai', model: 'gpt-first' };
 	const secondModel: ModelRef = { provider: 'openai', model: 'gpt-second' };
-	const activeSession = {
-		...session('session-1', 'thread-1'),
+	const activeSession = copySession(session('session-1', 'thread-1'), {
 		chats: [
 			{ threadId: 'thread-1', origin: { type: 'root' as const }, status: 'active' as const },
 			{ threadId: 'thread-2', origin: { type: 'root' as const }, status: 'active' as const },
 		],
-	};
+	});
 	let currentThread = thread();
 	const fake = fakeApi({ sessions: [activeSession], models: [firstModel, secondModel].map(model => ({ model, displayName: model.model })), thread: () => currentThread });
 	using chat = createChatService(fake.api);
@@ -4467,7 +4465,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	const first = { provider: 'openai', model: 'gpt-6.1-sol' };
 	const second = { provider: 'openai', model: 'gpt-6-astra' };
 	const levels: { effort: 'low' | 'high'; }[] = [{ effort: 'low' }, { effort: 'high' }];
-	const active = { session: { ...session('session-1', 'thread-1') }, threadId: 'thread-1' };
+	const active = { session: session('session-1', 'thread-1'), threadId: 'thread-1' };
 	const fake = fakeApi({
 		sessions: [active.session], models: [
 			{ model: first, displayName: 'First', supportedReasoningEfforts: levels },
@@ -4615,7 +4613,7 @@ for (const phase of ['creating the Session', 'loading the Thread'] as const) tes
 test('ChatWidgetModel Auto retains the configured profile model and leaves Turn resolution to the backend', async () => {
 	const sessionModel: ModelRef = { provider: 'openai', model: 'gpt-default' };
 	const manualModel: ModelRef = { provider: 'openai', model: 'gpt-manual' };
-	const activeSession = { ...session('session-1', 'thread-1'), model: sessionModel };
+	const activeSession = copySession(session('session-1', 'thread-1'), { model: sessionModel });
 	const fake = fakeApi({ sessions: [activeSession], models: [sessionModel, manualModel].map(model => ({ model, displayName: model.model })) });
 	await fake.api.model.configureDefaults({ model: sessionModel }, 1);
 	using chat = createChatService(fake.api);
@@ -5060,8 +5058,8 @@ function fakeApi(options: FakeOptions = {}): {
 				if (options.createSessionError) throw options.createSessionError;
 				const created = options.createSession ?? options.createThread?.session ?? session('created', 'created-thread');
 				// Legacy fixtures kept root creation in createThread; the real create API is atomic.
-				const chats = created.chats.length ? created.chats : (options.createThread?.session ?? session(created.sessionId, 'created-thread')).chats;
-				return { session: sessionDto({ ...created, chats }) };
+				const chats = created.chats.get().length ? created.chats.get() : (options.createThread?.session ?? session(created.sessionId, 'created-thread')).chats.get();
+				return { session: sessionDto(copySession(created, { chats })) };
 			},
 			createThread: async (params: SessionOperationInput<'createThread'>) => {
 				createThreadRequests.push(params);
@@ -5135,7 +5133,7 @@ function fakeApi(options: FakeOptions = {}): {
 				advisorDefault = advisor;
 				savedAdvisorDefaults.push(advisor);
 			},
-			readModel: async () => options.sessions?.find(session => session.model)?.model ?? null,
+			readModel: async () => options.sessions?.find(session => session.model.get())?.model.get() ?? null,
 			setModel: async (params: { readonly commandId: string; readonly model: ModelRef; }) => {
 				modelRequests.push(params);
 			},
@@ -5230,7 +5228,7 @@ function session(
 	threadId?: string,
 	title = `Session ${id}`,
 ): ISession {
-	return {
+	return createSession({
 		sessionId: id,
 		title,
 		status: 'active',
@@ -5238,25 +5236,27 @@ function session(
 		chats: threadId
 			? [{ threadId, origin: { type: 'root' }, status: 'active' }]
 			: [],
-	};
+	});
 }
 
 function sessionDto(value: ISession): SessionDto {
 	return {
 		access: 'workspace', sessionId: value.sessionId,
-		title: value.title,
-		status: value.status,
-		model: value.model,
+		title: value.title.get(),
+		status: (value.isArchived.get() ? 'archived' : 'active'),
+		model: value.model.get(),
 		manager: { status: 'idle', statusChangedAtUnixMs: 0 },
-		threads: value.chats.map(chat => ({
+		threads: value.chats.get().map(chat => ({
 			threadId: chat.threadId,
 			title: `Thread ${chat.threadId}`,
 			createdAtUnixMs: 0,
 			completedTurnDurationMs: 0,
 			usage: emptyUsage(),
-			status: chat.status,
-			...(chat.origin.type === 'root' ? {} : { parentThreadId: chat.origin.parentThreadId }),
-			...(chat.origin.type === 'fork' || chat.origin.type === 'rewind' ? { forkedFromId: chat.origin.parentThreadId } : {}),
+			status: (chat.isArchived.get() ? 'archived' : 'active'),
+			...((origin) => origin.type === 'root' ? {} : {
+				parentThreadId: origin.parentThreadId,
+				...(origin.type === 'fork' || origin.type === 'rewind' ? { forkedFromId: origin.parentThreadId } : {}),
+			})(chat.origin.get()),
 		})),
 	};
 }
@@ -6208,7 +6208,7 @@ test('Chat model selection and pending input stay scoped to the originating Thre
 	const canceledSend = assert.rejects(sending, error => isCancellationError(error));
 	assert.deepEqual(model.selectedModel, entry.model);
 	currentThread = { ...currentThread, threadId: 'thread-2' };
-	await model.selectThread({ session: { ...activeSession, chats: [{ ...activeSession.chats[0]!, threadId: 'thread-2' }] }, threadId: 'thread-2' });
+	await model.selectThread({ session: session('session-1', 'thread-2'), threadId: 'thread-2' });
 	await Promise.all([selecting, canceledSend]);
 	assert.equal(fake.turnStartRequests.length, 0);
 	assert.equal(model.threadId, 'thread-2');
@@ -6351,8 +6351,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	dom.window.focus = () => { };
 	const auxiliaryWindows = new TestChatAuxiliaryWindows();
 	const contextView = resources.add(new BrowserContextViewService(dom.window.document.body));
-	const activeSession: ISession = {
-		...session('session-1', 'thread-1', 'Navigation fixture'),
+	const activeSession: ISession = copySession(session('session-1', 'thread-1', 'Navigation fixture'), {
 		chats: [
 			{ threadId: 'thread-1', origin: { type: 'root' }, status: 'active' },
 			{
@@ -6365,7 +6364,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 				status: 'active'
 			},
 		],
-	};
+	});
 	const fake = fakeApi({ sessions: [activeSession], createSession: session('created', 'created-thread') });
 	const api: IWorkbenchHost = {
 		...fake.api,
@@ -6710,7 +6709,7 @@ test('a new conversation in a List mode editor preserves the original draft', as
 	pane.layout(600, 0, 900);
 	pane.toggleSessionsSidebar({ visible: true });
 	typeChatText(dom.window, input, 'Retain this source draft');
-	const original = resources.add(new ChatEditorInput(`session:${sessions.active!.session.sessionId}`, sessions.active!.session.title));
+	const original = resources.add(new ChatEditorInput(`session:${sessions.active!.session.sessionId}`, sessions.active!.session.title.get()));
 	const host = dom.window.document.createElement('div');
 	dom.window.document.body.append(host);
 	using editor = inputServices.createInstance(ChatEditor);
@@ -7059,7 +7058,7 @@ test('Chat tabs retain independent drafts and closing only removes the opened pr
 	closedTab.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
 	await waitFor(() => title.querySelectorAll('[role=tab]').length === 1);
 	assert.equal(sessions.untitledSessions[0]?.untitledSessionId, draft.untitledSessionId);
-	assert.equal(sessions.sessions[0]?.status, 'active');
+	assert.equal(sessions.sessions[0]?.isArchived.get(), false);
 	assert.equal(fake.turnStartRequests.length, 0);
 	sessions.selectUntitledSession(draft.untitledSessionId);
 	await waitFor(() => pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')?.value === 'Keep the second draft');
@@ -7723,7 +7722,7 @@ test('composer navigation keeps the first untitled materialization in the same i
 });
 
 test('composer navigation A-B-A during model initialization cannot dispatch an old A request', async () => {
-	const activeSession = { ...session('session-1', 'thread-1'), chats: [{ threadId: 'thread-1', origin: { type: 'root' as const }, status: 'active' as const }, { threadId: 'thread-2', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 1 }, status: 'active' as const }] };
+	const activeSession = copySession(session('session-1', 'thread-1'), { chats: [{ threadId: 'thread-1', origin: { type: 'root' as const }, status: 'active' as const }, { threadId: 'thread-2', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 1 }, status: 'active' as const }] });
 	const fake = fakeApi({ sessions: [activeSession], createSession: session('created', 'created-thread') });
 	const initial = new DeferredPromise<void>();
 	let subscriptions = 0;
@@ -7765,7 +7764,7 @@ for (const aba of [false, true]) {
 }
 
 test('composer navigation A-B-A after model selection cancels the old request and retains the selection', async () => {
-	const activeSession = { ...session('session-1', 'thread-1'), chats: [{ threadId: 'thread-1', origin: { type: 'root' as const }, status: 'active' as const }, { threadId: 'thread-2', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 1 }, status: 'active' as const }] };
+	const activeSession = copySession(session('session-1', 'thread-1'), { chats: [{ threadId: 'thread-1', origin: { type: 'root' as const }, status: 'active' as const }, { threadId: 'thread-2', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 1 }, status: 'active' as const }] });
 	const selected = { provider: 'openai', model: 'gpt-6.1-sol' };
 	const fake = fakeApi({ sessions: [activeSession], models: [{ model: selected, displayName: 'Navigation model' }] });
 	using chat = createChatService({
@@ -8212,7 +8211,7 @@ test('IDE item organization retains the background composer and never submits it
 	await f.pane.openInNewWindow({ kind: 'untitled', session: draft });
 	const popup = f.auxiliaryWindows.windows[0]!;
 	assert.equal(popup.container.querySelector('.ash-chat'), original);
-	assert.equal(popup.window.document.title, f.sessions.active!.session.title);
+	assert.equal(popup.window.document.title, f.sessions.active!.session.title.get());
 	assert.deepEqual((await f.pane.captureActiveDraft())!.draft, originalDraft);
 	popup.window.close();
 	assert.equal(f.pane.element.querySelector('.ash-chat-pane-host > .ash-chat:not([hidden])'), original);

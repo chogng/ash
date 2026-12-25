@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { BaseLayoutController } from '../../../layout/browser/baseSessionLayoutController.js';
@@ -85,11 +86,11 @@ suite('AgentWindowService lifecycle and focus', () => {
 
 	test('switching modes follows the selected thread in both directions', async () => {
 		const opened: string[] = [];
-		const session = {
+		const session = createSession({
 			sessionId: 'same', title: 'Task', status: 'active', nextApprovalMode: 'manual',
 			workspace: { authorityId: 'local', root: '/work' },
 			chats: ['root', 'peer'].map(threadId => ({ threadId, status: 'active' as const, origin: { type: 'root' as const } })),
-		} as const;
+		});
 		using fixture = new EntryFixture(undefined, undefined, {
 			getChatSelection: () => ({ kind: 'session', active: { session, threadId: 'peer' } }),
 			openThread: async (id, thread, options) => { opened.push([options?.reveal, id, thread].join('/')); },

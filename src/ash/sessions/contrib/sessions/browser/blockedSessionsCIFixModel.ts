@@ -16,7 +16,7 @@ export class BlockedSessionsCIFixModel {
 	async fixAll(items: readonly IBlockedSession[], isCurrent: (item: IBlockedSession) => boolean): Promise<void> {
 		const results = await Promise.allSettled(items.map(item => this.fix(item, isCurrent)));
 		const errors = results.flatMap((result, index) => result.status === 'rejected'
-			? [`${items[index].session.title}: ${getErrorMessage(result.reason)}`] : []);
+			? [`${items[index].session.title.get()}: ${getErrorMessage(result.reason)}`] : []);
 		if (errors.length) throw new Error(errors.join('\n'));
 	}
 

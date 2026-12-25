@@ -169,7 +169,7 @@ registerAction2(class AddSessionToProjectAction extends Action2 {
 		const input = accessor.get(IQuickInputService);
 		const commands = accessor.get(ICommandService);
 		const id = isRecord(argument) && 'untitledSessionId' in argument ? undefined : getAgentSessionId(argument);
-		const current = () => !id || sessions.sessions.some(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
+		const current = () => !id || sessions.sessions.some(item => item.sessionId === id && item.isArchived.get() === false && !item.backendSessionId);
 		if (!current()) return;
 		const from = isRecord(creation) && typeof creation.from === 'string' ? creation.from : undefined;
 		let create = isRecord(creation) && creation.choice === 'new';
@@ -198,10 +198,10 @@ CommandsRegistry.register('agentSession.changeProject', async (accessor, id, fro
 	if (from === to) return;
 	const projects = accessor.get(IProjectService);
 	const sessions = accessor.get(ISessionsManagementService);
-	const current = () => sessions.sessions.find(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
+	const current = () => sessions.sessions.find(item => item.sessionId === id && item.isArchived.get() === false && !item.backendSessionId);
 	const session = current();
 	if (!session) return;
-	const directory = (item: ISession | undefined) => (item?.privateWorkspace ?? item?.workspace)?.root;
+	const directory = (item: ISession | undefined) => (item?.privateWorkspace.get() ?? item?.workspace.get())?.root;
 	const services = directory(session) ? workspaceServices(accessor) : undefined;
 	const destination = to ? await projects.read(to) : undefined;
 	if (destination?.archived || from && !(await projects.read(from)).sessionIds.includes(id)) {
@@ -273,14 +273,14 @@ function workspaceServices(accessor: ServicesAccessor) {
 }
 
 async function workspaceImpact(session: ISession, { copies, terminals }: ReturnType<typeof workspaceServices>): Promise<string | undefined> {
-	const roots = [session.privateWorkspace ?? session.workspace, ...session.chats.map(chat => chat.privateWorkspace ?? chat.workspace)]
+	const roots = [session.privateWorkspace.get() ?? session.workspace.get(), ...session.chats.get().map(chat => chat.privateWorkspace.get() ?? chat.workspace.get())]
 		.flatMap(folder => folder ? [sessionWorkspaceUri(folder)] : []);
 	const dirty = copies.dirtyWorkingCopies.some(copy => roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root)));
 	if (dirty) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current working directory has unsaved changes.');
 	// A background command can outlive the turn that started a preview.
 	if (!terminals?.backgroundShells || session.providerId && session.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) return undefined;
 	const signal = AbortSignal.timeout(2000);
-	for (const chat of session.chats) {
+	for (const chat of session.chats.get()) {
 		try {
 			const snapshot = await terminals.backgroundShells({ sessionId: session.sessionId, threadId: chat.threadId }, undefined, signal);
 			if (snapshot.commands.length) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.running' }, 'Background commands are still running in this working directory.');
@@ -296,7 +296,7 @@ async function confirmWorkspaceChange(services: ReturnType<typeof workspaceServi
 	if (!message) return true;
 	const { confirmed } = await services.dialogs.confirm({
 		message,
-		detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', (session.privateWorkspace ?? session.workspace)!.root),
+		detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', (session.privateWorkspace.get() ?? session.workspace.get())!.root),
 		primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory')
 			: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Working Directory'),
 	});
@@ -307,12 +307,12 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 	const id = session.sessionId;
 	const current = () => {
 		const saved = sessions.sessions.find(candidate => candidate.sessionId === id);
-		return saved && saved.privateWorkspace?.root === session.privateWorkspace?.root && saved.workspace?.root === session.workspace?.root && saved.workspace?.authorityId === session.workspace?.authorityId
+		return saved && saved.privateWorkspace.get()?.root === session.privateWorkspace.get()?.root && saved.workspace.get()?.root === session.workspace.get()?.root && saved.workspace.get()?.authorityId === session.workspace.get()?.authorityId
 			&& sessions.canChangeDirectory?.(id) && (path !== null || sessions.canClearDirectory?.(id)) ? saved : undefined;
 	};
 	const saved = current();
 	if (!saved || !sessions.changeDirectory) return;
-	const workspace = saved.privateWorkspace ?? saved.workspace;
+	const workspace = saved.privateWorkspace.get() ?? saved.workspace.get();
 	if (workspace) {
 		if (path !== null && extUriBiasedIgnorePathCase.isEqual(sessionWorkspaceUri(workspace), URI.file(path))) return;
 		if (!await confirmWorkspaceChange(services, saved, path) || !current()) return;
@@ -341,7 +341,7 @@ registerAction2(class ClearSessionDirectoryAction extends Action2 {
 		const sessions = accessor.get(ISessionsManagementService);
 		const id = resolveWorkspaceSessionId(sessions, argument);
 		const session = sessions.sessions.find(candidate => candidate.sessionId === id);
-		if (session?.workspace) await updateWorkspace(sessions, workspaceServices(accessor), session, null);
+		if (session?.workspace.get()) await updateWorkspace(sessions, workspaceServices(accessor), session, null);
 	}
 });
 
@@ -369,7 +369,7 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 			path = await pick();
 		} else {
 			const [folder] = await accessor.get(IFileDialogService).showOpenDialog({
-				title: session.workspace ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
+				title: session.workspace.get() ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
 				canSelectFolders: true, canSelectFiles: false, canSelectMany: false, availableFileSystems: ['file'],
 			}) ?? [];
 			if (folder?.scheme === 'file' && !folder.authority) path = folder.fsPath;
@@ -409,8 +409,8 @@ registerAction2(class OpenSessionInNewWindowAction extends Action2 {
 				const active = Reflect.get(argument, 'active');
 				const id = active && Reflect.get(Reflect.get(active, 'session') ?? {}, 'sessionId');
 				const threadId = active && Reflect.get(active, 'threadId');
-				const session = sessions.sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
-				selection = session?.chats.some(chat => chat.threadId === threadId && chat.status === 'active') ? { kind: 'session', active: { session, threadId } } : undefined;
+				const session = sessions.sessions.find(candidate => candidate.sessionId === id && candidate.isArchived.get() === false);
+				selection = session?.chats.get().some(chat => chat.threadId === threadId && chat.isArchived.get() === false) ? { kind: 'session', active: { session, threadId } } : undefined;
 			} else selection = resolveSessionThreadSelection(sessions, argument);
 		}
 		if (!selection) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));

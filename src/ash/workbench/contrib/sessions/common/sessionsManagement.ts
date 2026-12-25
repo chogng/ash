@@ -1,3 +1,4 @@
+import type { URI } from '../../../../base/common/uri.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -31,10 +32,19 @@ export interface ISessionsManagementService {
 	/** Changes on explicit selection, including leaving and returning to the same Thread. */
 	readonly navigationRevision: number;
 	readonly onDidChange: Event<void>;
+	readonly onDidReplaceSession: Event<{ readonly from: ISession; readonly to: ISession; }>;
+	getDraftSession(id: string): ISession | undefined;
+	getSessionForChatResource(resource: URI, reader?: import('../../../../base/common/observable.js').IReader): { session: ISession; chat: import('../../../services/sessions/common/session.js').IChat } | undefined;
+	createNewSession(...args: Parameters<ISessionsManagementService['createUntitledSession']>): ISession;
+	createNewChat(...args: Parameters<ISessionsManagementService['createUntitledSession']>): import('../../../services/sessions/common/session.js').IChat;
+	sendRequest(request: StartTurnOptions, chat: import('../../../services/chat/common/chatService.js').IChatService): Promise<void>;
+	readonly onDidChangeSessions: Event<import('./sessionsProvider.js').ISessionChangeEvent>;
 	/** A provider confirmed deletion. Missing rows in a partial catalog do not fire this event. */
 	readonly onDidDeleteSession: Event<SessionId>;
 	readonly sessions: readonly ISession[];
-	getSession?(id: SessionId): ISession | undefined;
+	getSessions(): ISession[];
+	getSession(resource: URI | SessionId): ISession | undefined;
+
 	/** Resolve stored identities before treating a partial catalog as evidence of deletion. */
 	resolveSessions?(ids: readonly SessionId[]): Promise<void>;
 	hasMoreSessions?(archived: boolean): boolean;

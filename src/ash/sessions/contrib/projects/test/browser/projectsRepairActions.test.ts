@@ -1,3 +1,4 @@
+import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
@@ -23,10 +24,10 @@ const archivedRepair = 'projects.repairArchived';
 const folderRepair = 'projects.repairCodeFolders';
 
 function session(id: string, root = '/workspace'): ISession {
-	return {
+	return createSession({
 		sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root }, chats: [],
-	};
+	});
 }
 
 function project(id: string, sessionIds: readonly string[], archived = false): Project {
@@ -111,8 +112,8 @@ test('archived project repair previews local members and archives only the selec
 	fixture.projects = [project('archived', ['missed', 'restored', 'already-archived', 'remote'], true), project('active', ['unrelated'])];
 	fixture.sessions = [
 		session('missed'), session('restored'), session('unrelated'),
-		{ ...session('remote'), backendSessionId: 'missed' },
-		{ ...session('already-archived'), status: 'archived' },
+		copySession(session('remote'), { backendSessionId: 'missed' }),
+		copySession(session('already-archived'), { status: 'archived' }),
 	];
 	initializeTestLocalization('zh-CN');
 	using locale = toDisposable(resetNlsResolver);
@@ -137,7 +138,7 @@ test('folder repair links selected conversations and creates one project per mis
 	fixture.sessions = [
 		session('missed'), session('removed'), session('assigned'), session('grouped'),
 		session('new-one', '/missing'), session('new-two', '/missing/'), session('archived-folder', '/archived-folder'),
-		{ ...session('remote'), backendSessionId: 'missed' },
+		copySession(session('remote'), { backendSessionId: 'missed' }),
 	];
 	const { picker, completion, items } = await fixture.review(folderRepair);
 	assert.deepEqual(items.map(item => item.label), ['missed', 'removed', 'new-one', 'new-two']);

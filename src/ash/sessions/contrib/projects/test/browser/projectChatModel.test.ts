@@ -1,3 +1,5 @@
+import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
@@ -61,13 +63,13 @@ class ProjectChatFixture extends Disposable {
 	constructor() {
 		super();
 		const active: IActiveSessionThread = {
-			session: {
+			session: createSession({
 				sessionId: 'session',
 				title: 'New Chat',
 				status: 'active',
 				nextApprovalMode: 'manual',
 				chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active' }],
-			},
+			}),
 			threadId: 'thread',
 		};
 		const snapshot: ThreadRead = {
@@ -192,7 +194,7 @@ class ProjectChatFixture extends Disposable {
 				return active;
 			},
 		};
-		this._register(providers.registerProvider(provider as ISessionsProvider));
+		this._register(providers.registerProvider(Object.assign(this._register(new class extends SessionsProvider { readonly id = LOCAL_AGENT_HOST_PROVIDER_ID; }()), provider) as ISessionsProvider));
 		const management = this._register(new SessionsManagementService(LOCAL_AGENT_HOST_PROVIDER_ID, providers, undefined, undefined, undefined, projects));
 		this.services.registerInstance(ISessionsManagementService, management);
 		const draft = management.createUntitledSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat', projectId: this.project.id });

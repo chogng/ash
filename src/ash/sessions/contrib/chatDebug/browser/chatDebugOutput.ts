@@ -56,7 +56,7 @@ export class ChatDebugOutput extends Disposable {
 		const chat = observableFromEvent(this, contexts.onDidChangeContext, () => usesChatSelection(contexts));
 		this._register(autorun(reader => {
 			const selected = getChatDebugSession(sessions, chat.read(reader), reader);
-			this.select(selected?.session);
+			this.select(selected && { sessionId: selected.session.sessionId, title: selected.session.title.read(reader) });
 		}));
 		this._register(output.onDidChangeActiveChannel(() => this.updatePolling()));
 		this._register(views.onDidChangeViewVisibility(event => { if (event.id === OUTPUT_VIEW_ID) this.updatePolling(); }));

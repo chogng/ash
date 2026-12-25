@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { observableValue } from '../../../../../base/common/observable.js';
@@ -17,12 +18,14 @@ test('session artifact projection qualifies chat identities and leaves artifact 
 		id: 'reference', type: SessionArtifactType.Website, label: 'Reference', isArtifact: false, link: 'https://example.com/Path',
 	};
 	const artifacts = observableValue<readonly ISessionArtifact[]>('artifacts', [file, reference]);
-	const session: ISession = {
-		sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', artifacts,
+	const session: ISession = createSession({
+		providerId: 'primary', sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', artifacts,
 		chats: [{ threadId: 'chat', origin: { type: 'root' }, status: 'active' }],
-	};
+	});
 	assert.equal(projectSession(session, 'primary', 'Primary', 'primary'), session);
 	const remote = projectSession(session, 'remote', 'Remote', 'primary');
+	assert.notEqual(session.resource.toString(), remote.resource.toString());
+	assert.notEqual(session.mainChat.get()!.resource.toString(), remote.mainChat.get()!.resource.toString());
 	const expected = { ...file, chat: threadIdentity('remote', 'chat', 'primary'), origin: { ...file.origin!, chat: threadIdentity('remote', 'source', 'primary') } };
 	assert.deepEqual(remote.artifacts!.get(), [expected, reference]);
 	assert.deepEqual(backendSession(remote, 'primary').artifacts!.get(), [file, reference]);

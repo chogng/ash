@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
@@ -747,7 +748,7 @@ test('Recents fold a verified checkout under a different visible repository', as
 });
 
 test('Workspace includes recent active Session folders from the draft host after explicit recents', async () => {
-	const session = (id: string, lastActivity: number, providerId = LOCAL_AGENT_HOST_PROVIDER_ID, status: ISession['status'] = 'active'): ISession => ({
+	const session = (id: string, lastActivity: number, providerId = LOCAL_AGENT_HOST_PROVIDER_ID, status: 'active' | 'archived' = 'active'): ISession => createSession({
 		sessionId: id, title: id, status, providerId, nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: URI.file(`/${id}`).fsPath },
 		chats: [{ threadId: id, status: 'active', origin: { type: 'root' }, updatedAt: new Date(lastActivity) }],

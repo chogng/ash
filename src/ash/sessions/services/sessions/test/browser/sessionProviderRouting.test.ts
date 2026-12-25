@@ -1,3 +1,4 @@
+import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDialogService, type IConfirmationDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IRemoteAgentHostService } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../../platform/remote/common/remoteConnectionService.js';
@@ -361,8 +362,8 @@ test('Session worktree mounts use raw authority metadata, share roots and releas
 			return toDisposable(() => { registration.released = true; });
 		},
 	};
-	const session: ISession = { sessionId: context.sessionId, backendSessionId: 'same', providerId: 'remote', title: 'Remote', status: 'active', nextApprovalMode: 'manual', workspace: { authorityId: 'ssh+remote', root: '/worktree' }, chats: [] };
-	Object.assign(context.management, { sessions: [session, { ...session, sessionId: sessionIdentity('remote', 'second', 'primary'), backendSessionId: 'second' }] });
+	const session: ISession = createSession({ sessionId: context.sessionId, backendSessionId: 'same', providerId: 'remote', title: 'Remote', status: 'active', nextApprovalMode: 'manual', workspace: { authorityId: 'ssh+remote', root: '/worktree' }, chats: [] });
+	Object.assign(context.management, { sessions: [session, copySession(session, { sessionId: sessionIdentity('remote', 'second', 'primary'), backendSessionId: 'second' })] });
 	using contribution = new SessionFileSystemContribution('primary', context.management, context.registry, context.scopes, files);
 	assert.equal(registrations.length, 1);
 	assert.equal(registrations[0]!.connection.api, context.remoteHost.fs);

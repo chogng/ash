@@ -157,7 +157,7 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 			if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) return false;
 			// Durable Project membership uses the primary host's raw Session IDs.
 			const members = new Set(current.sessionIds);
-			const active = sessions.sessions.filter(session => !session.backendSessionId && session.status === 'active' && members.has(session.sessionId));
+			const active = sessions.sessions.filter(session => !session.backendSessionId && session.isArchived.get() === false && members.has(session.sessionId));
 			const pending = active.values();
 			const failures: unknown[] = [];
 			// Keep the project and its membership available for retry if any archive fails.

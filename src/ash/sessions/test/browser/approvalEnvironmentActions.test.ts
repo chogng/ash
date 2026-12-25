@@ -1,3 +1,4 @@
+import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
@@ -177,7 +178,7 @@ test('closing a running environment scan calls the backend cancellation API and 
 		cancel: async id => { cancelledId = id; cancel!(); },
 		save: async () => { assert.fail('cancelled drafts must not be saved'); },
 	} satisfies EnvironmentService);
-	services.registerInstance(ISessionsManagementService, { sessions: [{ sessionId: 'chosen', workspace: { authorityId: 'local', root: '/chosen' }, chats: [{ threadId: 'thread-chosen' }] }], untitledSessions: [] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'chosen', workspace: { authorityId: 'local', root: '/chosen' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'thread-chosen' }] })], untitledSessions: [] } as unknown as ISessionsManagementService);
 	services.registerInstance(INotificationService, { info() { }, error: (error: unknown) => { throw error; } } as unknown as INotificationService);
 	using commands = new CommandService(services);
 	// After cancellation the next environment picker closes, leaving the existing profile untouched.
@@ -237,7 +238,7 @@ test('review preparation refuses explicit, window and durable remote targets bef
 		} satisfies EnvironmentService);
 		services.registerInstance(INotificationService, {} as INotificationService);
 		services.registerInstance(ISessionsManagementService, {
-			sessions: [{ sessionId: 'remote', workspace: { authorityId: 'ssh+build-host', root: '/same-as-local' }, chats: [{ threadId: 'remote-thread' }] }],
+			sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'remote', workspace: { authorityId: 'ssh+build-host', root: '/same-as-local' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'remote-thread' }] })],
 			untitledSessions: [{
 				untitledSessionId: 'chosen', workspace: scope === 'window' ? { type: 'current' }
 					: scope === 'wsl' || scope === 'tunnel' ? { type: 'remote', authority: `${scope}+build-host`, root: '/same-as-local' }
@@ -256,7 +257,7 @@ test('shared Guardian command resolves the requesting branch without changing th
 	const active = { sessionId: 'active-elsewhere', threadId: 'active-thread' };
 	services.registerInstance(ISessionsManagementService, {
 		active,
-		sessions: [{ sessionId: 'requested', workspace: { authorityId: 'remote+parent', root: '/parent' }, chats: [{ threadId: 'branch', workspace: { authorityId: 'local', root: '/branch' } }] }],
+		sessions: [createSession({ title: 'Session', status: 'active', nextApprovalMode: 'manual', sessionId: 'requested', workspace: { authorityId: 'remote+parent', root: '/parent' }, chats: [{ origin: { type: 'root' }, status: 'active', threadId: 'branch', workspace: { authorityId: 'local', root: '/branch' } }] })],
 		untitledSessions: [],
 	} as unknown as ISessionsManagementService);
 	const reads: unknown[] = [];
@@ -286,7 +287,7 @@ test('Guardian rejects an unavailable or non-filesystem branch instead of using 
 		using services = new InstantiationService();
 		registerSessionActions(services);
 		services.registerInstance(ISessionsManagementService, {
-			sessions: [{ sessionId: 'requested', workspace: { authorityId: 'local', root: '/parent' }, chats: workspace === undefined ? [] : [{ threadId: 'branch', workspace }] }],
+			sessions: [createSession({ sessionId: 'requested', title: 'Parent', nextApprovalMode: 'manual', status: 'active', workspace: { authorityId: 'local', root: '/parent' }, chats: workspace === undefined ? [] : [{ threadId: 'branch', origin: { type: 'root' }, status: 'active', workspace }] })],
 			untitledSessions: [],
 		} as unknown as ISessionsManagementService);
 		services.registerInstance(INotificationService, {} as INotificationService);

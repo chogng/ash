@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { test } from 'mocha';
@@ -19,10 +20,10 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { SessionsWindowNotifier } from '../../browser/sessionsWindowNotifier.js';
 
 function session(status: SessionManagementInfo['status'], time: number): ISession {
-	return {
+	return createSession({
 		sessionId: 'ssh/session', title: 'Example session', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'ssh/thread', title: 'Branch', status: 'active', origin: { type: 'root' }, management: { status, statusChangedAtUnixMs: time } }],
-	};
+	});
 }
 
 function fixture(initial: ISession) {

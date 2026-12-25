@@ -81,8 +81,8 @@ for (const operation of ['stop', 'remove'] as const) {
 			const sessions = accessor.get(ISessionsManagementService);
 			const choices = sessions.untitledSessions.flatMap(session => session.workspace.type === 'provider' && session.workspace.providerId === 'ash.dev-containers' ? [{ label: session.title, description: session.workspace.workspace, workspace: session.workspace.workspace }] : []);
 			for (const session of sessions.sessions) {
-				const runtime = session.workspace?.runtime;
-				if (runtime?.providerId === 'ash.dev-containers') { choices.push({ label: session.title, description: runtime.workspace, workspace: runtime.workspace }); }
+				const runtime = session.workspace.get()?.runtime;
+				if (runtime?.providerId === 'ash.dev-containers') { choices.push({ label: session.title.get(), description: runtime.workspace, workspace: runtime.workspace }); }
 			}
 			for (const target of targets) {
 				if (target.type === 'provider') { choices.push({ label: target.workspace, description: target.root, workspace: target.workspace }); }

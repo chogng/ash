@@ -1,3 +1,4 @@
+import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { TestWorkspaceTrustManagementService } from '../../../../../workbench/test/common/workbenchTestServices.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -42,13 +43,13 @@ suite('Session browser page policy', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 	test('Chat pages use local browsing and survive the retained Code session being archived', async () => {
 		using f = fixture();
-		f.catalog = [{ ...first, workspace: { authorityId: 'ssh+code-host', root: '/code' } }, second];
+		f.catalog = [copySession(first, { workspace: { authorityId: 'ssh+code-host', root: '/code' } }), second];
 		f.selection.set(selected(f.catalog[0]!));
 		f.mode = 'chat';
 		const input = await f.create();
 		assert.equal(getBrowserViewSessionNetwork(f.pages.get(input.id)!.session), undefined);
 		assert.deepEqual(f.opened, [input]);
-		f.catalog = [{ ...first, status: 'archived' }, second];
+		f.catalog = [copySession(first, { status: 'archived' }), second];
 		f.catalogChanged.fire();
 		await f.controller.onWorkspaceRestored();
 		assert.deepEqual(f.destroyed, []);
@@ -106,7 +107,7 @@ suite('Session browser page policy', () => {
 		f.chatThread.set({ sessionId: first.sessionId, threadId: 'thread-one' }, undefined);
 		const chat = await f.create();
 		f.mode = 'code';
-		f.catalog = [{ ...first, chats: first.chats.map(chat => ({ ...chat, status: 'archived' })) }, second];
+		f.catalog = [copySession(first, { chats: first.chats.get().map(chat => copyChat(chat, { status: 'archived' })) }), second];
 		f.catalogChanged.fire();
 		await f.controller.onWorkspaceRestored();
 		assert.deepEqual(f.destroyed, [chat.id]);
@@ -168,7 +169,7 @@ suite('Session browser page policy', () => {
 	test('a Main close supersedes queued archive cleanup instead of destroying the page twice', async () => {
 		using f = fixture();
 		const input = await f.create();
-		f.catalog = [{ ...first, status: 'archived' }, second];
+		f.catalog = [copySession(first, { status: 'archived' }), second];
 		f.catalogChanged.fire();
 		await f.main.destroyBrowserView(input.id);
 		await f.controller.onWorkspaceRestored();
@@ -207,7 +208,7 @@ suite('Session browser page policy', () => {
 		using f = fixture();
 		const user = await f.create();
 		const background = await f.create('thread-two');
-		f.catalog = [{ ...first, status: 'archived' }, second];
+		f.catalog = [copySession(first, { status: 'archived' }), second];
 		f.catalogChanged.fire();
 		await f.controller.onWorkspaceRestored();
 		assert.deepEqual(f.destroyed, [user.id]);
@@ -245,7 +246,7 @@ suite('Session browser page policy', () => {
 
 	test('nested Agent Thread pages belong to their root Session rather than the foreground Session', async () => {
 		using f = fixture();
-		f.catalog = [first, { ...second, agentTree: [node('thread-two', [node('peer-thread', [node('child-thread')])])] }];
+		f.catalog = [first, copySession(second, { agentTree: [node('thread-two', [node('peer-thread', [node('child-thread')])])] })];
 		f.catalogChanged.fire();
 		const child = await f.create('child-thread');
 		assert.deepEqual(f.opened, []);
@@ -260,11 +261,11 @@ suite('Session browser page policy', () => {
 	test('moving a nested thread refreshes page ownership without closing the page', async () => {
 		using f = fixture();
 		const tree = [node('peer', [node('moved')])];
-		f.catalog = [first, { ...second, agentTree: tree }];
+		f.catalog = [first, copySession(second, { agentTree: tree })];
 		f.catalogChanged.fire();
 		const input = await f.create('moved');
 		assert.equal(f.views.getContextualBrowserViews().size, 0);
-		f.catalog = [{ ...first, agentTree: tree }, { ...second, status: 'archived' }];
+		f.catalog = [copySession(first, { agentTree: tree }), copySession(second, { status: 'archived' })];
 		f.catalogChanged.fire();
 		await f.controller.onWorkspaceRestored();
 		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [input]);
@@ -295,25 +296,24 @@ suite('Session browser networks', () => {
 	test('network selection follows the owning Thread, independently of the foreground and window', async () => {
 		using f = fixture();
 		f.catalog = [
-			{ ...first, workspace: { authorityId: 'local', root: '/local' } },
-			{
-				...second, workspace: { authorityId: 'ssh+host-b', root: '/repo' }, chats: [
-					{ ...second.chats[0]!, workspace: { authorityId: 'ssh+host-c', root: '/other' } },
+			copySession(first, { workspace: { authorityId: 'local', root: '/local' } }),
+			copySession(second, { workspace: { authorityId: 'ssh+host-b', root: '/repo' }, chats: [
+					copyChat(second.chats.get()[0]!, { workspace: { authorityId: 'ssh+host-c', root: '/other' } }),
 				]
-			},
+			}),
 		];
 		f.selection.set(selected(f.catalog[0]!));
 		f.windowRemote = 'ssh+window-host';
 		assert.equal(f.views.resolveNetwork({ type: 'user' }), undefined);
 		assert.deepEqual(f.views.resolveNetwork({ type: 'agent', sessionId: 'thread-two' }), { authority: 'ssh+host-c', root: '/other' });
 		assert.throws(() => f.views.resolveNetwork({ type: 'agent', sessionId: 'removed-thread' }), /BrowserOwnerNetworkUnavailable/);
-		f.catalog = [{ ...second, workspace: { authorityId: 'wsl+abc', root: '/repo' } }];
+		f.catalog = [copySession(second, { workspace: { authorityId: 'wsl+abc', root: '/repo' } })];
 		assert.deepEqual(f.views.resolveNetwork({ type: 'agent', sessionId: 'thread-two' }), { authority: 'wsl+abc', root: '/repo' });
 	});
 
 	test('workspace-less remote sessions use the provider domain and ambiguous or container drafts never fall back to the source network', () => {
 		using f = fixture();
-		f.catalog = [{ ...first, providerId: 'remote-provider', workspace: null }];
+		f.catalog = [copySession(first, { providerId: 'remote-provider', workspace: null })];
 		f.providerWorkspace = { type: 'ssh', host: 'provider-host', root: '/repo' };
 		assert.deepEqual(f.views.resolveNetwork({ type: 'agent', sessionId: 'thread-one' }), { authority: 'ssh+provider-host', root: '/repo' });
 		const container: IUntitledChatSession = { ...draft('container', 'source-host', '/repo'), workspace: { type: 'provider', providerId: 'container', workspace: 'runtime', root: '/workspace', hostAuthority: 'ssh+source-host' } };
@@ -447,7 +447,7 @@ suite('Session browser networks', () => {
 		f.drafts = [original];
 		f.selection.set({ kind: 'untitled', session: original });
 		const input = await f.create();
-		f.catalog = [{ ...first, workspace: { authorityId: 'ssh+host-b', root: '/runtime' } }];
+		f.catalog = [copySession(first, { workspace: { authorityId: 'ssh+host-b', root: '/runtime' } })];
 		f.materialized.set(new Map([['draft', { sessionId: first.sessionId, threadId: 'thread-one' }]]));
 		f.drafts = [];
 		f.selection.set(selected(f.catalog[0]!));
@@ -456,7 +456,7 @@ suite('Session browser networks', () => {
 		assert.equal(f.replacements.length, 1);
 		assert.equal(f.replacements[0]!.from, input);
 		assert.deepEqual(f.replacements[0]!.to.model!.info.session, { scope: BrowserViewStorageScope.Workspace, network: { authority: 'ssh+host-b', root: '/runtime' }, affinity: '["ssh+host-b","/runtime"]' });
-		f.catalog = [{ ...first, workspace: { authorityId: 'ssh+host-c', root: '/later' } }];
+		f.catalog = [copySession(first, { workspace: { authorityId: 'ssh+host-c', root: '/later' } })];
 		f.catalogChanged.fire();
 		await flush();
 		assert.equal(f.replacements.length, 1);
@@ -470,11 +470,11 @@ function draft(id: string, host: string, root: string): IUntitledChatSession {
 function flush(): Promise<void> { return new Promise(resolve => setImmediate(resolve)); }
 
 function session(sessionId: string, threadId: string): ISession {
-	return { sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId, origin: { type: 'root' }, status: 'active' }] };
+	return createSession({ sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId, origin: { type: 'root' }, status: 'active' }] });
 }
 
 function selected(session: ISession): SessionsViewSelection {
-	return { kind: 'session', active: { session, threadId: session.chats[0]!.threadId } };
+	return { kind: 'session', active: { session, threadId: session.chats.get()[0]!.threadId } };
 }
 
 function node(threadId: string, children: readonly AgentTreeNode[] = []): AgentTreeNode {

@@ -94,7 +94,7 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 		await this.sessionCatalog.unarchiveSession(sessionId);
 		if (!isCurrent() || this.sessionCatalog.navigationRevision !== navigation) return undefined;
 		const session = this.sessionCatalog.sessions.find(candidate => candidate.sessionId === sessionId);
-		const root = session?.chats.find(thread => thread.origin.type === 'root' && thread.status === 'active');
+		const root = session?.chats.get().find(thread => thread.origin.get().type === 'root' && thread.isArchived.get() === false);
 		if (!root) throw new Error('The restored session has no active root conversation');
 		return { kind: 'session', sessionId, threadId: root.threadId };
 	}

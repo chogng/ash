@@ -26,7 +26,7 @@ export class SessionModelSelection {
 
 	resolveModel(active: IActiveSessionThread, thread: Thread | undefined): ModelRef | undefined {
 		const lastTurn = thread?.threadId === active.threadId ? lastConversationTurn(thread) : undefined;
-		return this.choices.get().get(active.threadId) ?? lastTurn?.model ?? active.session.model ?? undefined;
+		return this.choices.get().get(active.threadId) ?? lastTurn?.model ?? active.session.model.get() ?? undefined;
 	}
 }
 

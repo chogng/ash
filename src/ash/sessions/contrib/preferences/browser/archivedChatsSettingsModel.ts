@@ -260,7 +260,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		}
 		const unassigned = { id: 'archivedChats.unassigned', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.noProject' }, 'No project') };
 		const rows = this.archivedSessions()
-			.map(session => this.row('local', session.sessionId, session.title, memberships.get(`local:${session.sessionId}`) ?? unassigned,
+			.map(session => this.row('local', session.sessionId, session.title.get(), memberships.get(`local:${session.sessionId}`) ?? unassigned,
 				() => this.sessions.unarchiveSession(session.sessionId),
 				() => this.commands.executeCommand('agentSession.delete', session.sessionId)));
 		const external = this.external;
@@ -291,7 +291,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	}
 
 	private archivedSessions() {
-		return this.sessions.sessions.filter(session => session.status === 'archived');
+		return this.sessions.sessions.filter(session => session.isArchived.get() === true);
 	}
 
 	private row(source: 'local' | 'external', id: string, title: string, group: ManagementFormListRow['group'], restore: () => Promise<unknown>, remove: () => Promise<unknown>): ManagementFormListRow {
@@ -339,7 +339,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				let failures = 0;
 				for (const session of sessions) {
 					if (request.signal.aborted) return;
-					if (!this.sessions.sessions.some(current => current.sessionId === session.sessionId && current.status === 'archived')) continue;
+					if (!this.sessions.sessions.some(current => current.sessionId === session.sessionId && current.isArchived.get() === true)) continue;
 					try { await runSessionAction(plan, session.sessionId, confirmation.checkboxChecked, () => this.sessions.deleteSession(session.sessionId)); }
 					catch { failures++; }
 				}

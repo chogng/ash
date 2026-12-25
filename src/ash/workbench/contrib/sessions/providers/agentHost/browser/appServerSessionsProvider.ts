@@ -1,3 +1,5 @@
+import { SessionsProvider } from '../../../common/providerSessionCatalog.js';
+import { artifactSource, copySession, createSession } from '../../../common/sessionModel.js';
 import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
@@ -39,7 +41,7 @@ export interface AppServerSessionsProviderHost {
 }
 
 /** Adapts shared Agent execution records into Sessions product models. */
-export class AppServerSessionsProvider extends Disposable implements IAgentHostSessionsProvider {
+export class AppServerSessionsProvider extends SessionsProvider implements IAgentHostSessionsProvider {
 	public readonly id: string;
 	public readonly label: string;
 	public readonly order = 0;
@@ -210,13 +212,13 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (subscribing) this.catalogSubscribed = true;
 		// Searching must not create Git subscriptions or retain artifacts for unopened hits.
 		const sessions = result.sessions.map(session => page?.search
-			? toSession(session, undefined)
+			? createSession({ ...toSession(session, undefined), providerId: this.id })
 			: this.toSession(session, this.sessionArtifacts(session.sessionId)));
 		if (page && this.initialPage && subscribing && !page.after && !page.search && !result.nextCursor && !result.sessions.some(session => session.executionTarget?.type === 'ssh')) {
 			sessions.sort((left, right) => left.sessionId < right.sessionId ? -1 : left.sessionId > right.sessionId ? 1 : 0);
 		}
 		if (subscribing) this.initialPage = false;
-		if (!page) this.pruneGitBranches(new Set(sessions.flatMap(session => session.chats.map(chat => chat.threadId))));
+		if (!page) this.pruneGitBranches(new Set(sessions.flatMap(session => session.chats.get().map(chat => chat.threadId))));
 		return { sessions, nextCursor: result.nextCursor ?? undefined };
 	}
 
@@ -246,14 +248,14 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const result = await this.sessionApi.readCatalog({ sessionId });
 		this.assertCurrentConnection(generation, epoch);
-		if (result.session) return this.toSession(result.session, this.sessionArtifacts(sessionId), [], previous);
+		if (result.session) return this.toSession(result.session, previous ? artifactSource(previous) : this.sessionArtifacts(sessionId), [], previous);
 		this.pruneGitBranches(new Set(), sessionId);
 		return undefined;
 	}
 
 	subscribe(session: ISession): Promise<ISession> {
 		this.assertNotDisposed();
-		if (session.status !== 'active') return Promise.resolve(session);
+		if (session.isArchived.get() !== false) return Promise.resolve(session);
 		const revision = this.subscriptionRevisions.get(session.sessionId) ?? 0;
 		const pending = this.subscriptions.get(session.sessionId);
 		if (pending?.revision === revision) return pending.promise;
@@ -273,7 +275,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (!this.connectionReady) await this.initialConnectionState;
 		this.assertCurrentConnection(generation, epoch);
 		if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
-		const needsFolders = session.fileFolders === undefined || !this.subscribed.has(session.sessionId);
+		const needsFolders = session.fileFolders.get() === undefined || !this.subscribed.has(session.sessionId);
 		// The Session list uses the latest Turn status. Each open Chat loads its own history window.
 		const result = await this.sessionApi.subscribe({ sessionId: session.sessionId, threadTurnLimit: 1 });
 		if ((this.isDisposed || (this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision)
@@ -283,26 +285,23 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
 		this.subscribed.add(session.sessionId);
-		const next = this.toSession(result.session, session.artifacts, result.threadSnapshots, session, result.agentTree.roots);
+		const next = this.toSession(result.session, artifactSource(session), result.threadSnapshots, session, result.agentTree.roots);
 		if (next.sessionId !== session.sessionId) {
 			this.subscribed.delete(session.sessionId);
 			await this.sessionApi.unsubscribe({ sessionId: session.sessionId });
 			throw new Error(`Session subscription returned '${next.sessionId}' for '${session.sessionId}'`);
 		}
-		if (next.status !== 'active') {
+		if (next.isArchived.get() !== false) {
 			this.subscribed.delete(session.sessionId);
 			await this.sessionApi.unsubscribe({ sessionId: session.sessionId });
 			this.assertCurrentConnection(generation, epoch);
 			if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
-		} else if ((needsFolders || next.fileFolders === undefined) && this.sessionApi.listWorkspaceFolders
-			&& next.workspace?.authorityId === 'local') {
+		} else if ((needsFolders || next.fileFolders.get() === undefined) && this.sessionApi.listWorkspaceFolders
+			&& next.workspace.get()?.authorityId === 'local') {
 			const paths = await this.sessionApi.listWorkspaceFolders(session.sessionId).catch(() => undefined);
 			this.assertCurrentConnection(generation, epoch);
 			if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
-			return {
-				...next,
-				fileFolders: paths?.map(root => ({ root, authorityId: 'local' })),
-			};
+			return copySession(next, { fileFolders: paths?.map(root => ({ root, authorityId: 'local' })) });
 		}
 		return next;
 	}
@@ -463,7 +462,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const result = await this.sessionApi.read({ sessionId });
 		this.assertCurrentConnection(generation, epoch);
 		const session = this.toSession(result.session, this.sessionArtifacts(sessionId), [], undefined, result.agentTree.roots);
-		if (session.sessionId !== sessionId || !session.chats.some(chat => chat.threadId === target.threadId)) {
+		if (session.sessionId !== sessionId || !session.chats.get().some(chat => chat.threadId === target.threadId)) {
 			throw new Error(localize('sessions.nestedChat.unavailable', 'The new parallel task is unavailable.'));
 		}
 		return { session, threadId: target.threadId };
@@ -537,7 +536,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			}
 			const session = await this.subscribe(this.toSession(created.session, this.sessionArtifacts(created.session.sessionId)));
 			this.assertCurrentConnection(generation, epoch);
-			if (!session.chats.some(candidate => candidate.threadId === root.threadId && candidate.status === 'active')) {
+			if (!session.chats.get().some(candidate => candidate.threadId === root.threadId && candidate.isArchived.get() === false)) {
 				throw new Error(localize('sessions.create.noActiveChat', 'The new session has no active chat.'));
 			}
 			// First-Turn defaults belong to ChatService; the catalog only reports durable facts.
@@ -566,7 +565,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		await this.unsubscribe(session.sessionId);
 		this.assertCurrentConnection(generation, epoch);
-		return this.toSession(result.session, session.artifacts, [], session);
+		return this.toSession(result.session, artifactSource(session), [], session);
 	}
 
 	async stop(session: ISession): Promise<ISession> {
@@ -577,7 +576,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		await this.unsubscribe(session.sessionId);
 		this.assertCurrentConnection(generation, epoch);
-		return this.toSession(result.session, session.artifacts, [], session);
+		return this.toSession(result.session, artifactSource(session), [], session);
 	}
 
 	async renameSession(session: ISession, title: string): Promise<ISession> {
@@ -586,7 +585,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const result = await this.sessionApi.rename({ commandId: commandId('rename-session'), sessionId: session.sessionId, title });
 		this.assertCurrentConnection(generation, epoch);
-		return this.toSession(result.session, session.artifacts, [], session, result.agentTree.roots);
+		return this.toSession(result.session, artifactSource(session), [], session, result.agentTree.roots);
 	}
 
 	async deleteSession(session: ISession): Promise<void> {
@@ -604,7 +603,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const result = await this.sessionApi.restore({ commandId: commandId('restore-session'), sessionId: session.sessionId });
 		this.assertCurrentConnection(generation, epoch);
-		return this.toSession(result.session, session.artifacts, [], session);
+		return this.toSession(result.session, artifactSource(session), [], session);
 	}
 
 	async interrupt(session: ISession, threadId: ThreadId): Promise<void> {
@@ -659,12 +658,12 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 				}));
 			return { ...chat, gitBranch };
 		});
-		for (const chat of previous?.chats ?? []) {
+		for (const chat of previous?.chats.get() ?? []) {
 			if (this.gitBranches.get(chat.threadId)?.sessionId === sessionId && !chats.some(current => current.threadId === chat.threadId)) {
 				this.gitBranches.deleteAndDispose(chat.threadId);
 			}
 		}
-		return { ...session, chats };
+		return createSession({ ...session, providerId: this.id, chats });
 	}
 
 	private pruneGitBranches(threads: ReadonlySet<ThreadId>, sessionId?: SessionId): void {
@@ -747,10 +746,10 @@ function connectionStatus(state: AppServerConnectionState): 'connecting' | 'conn
 	return 'disconnected';
 }
 
-function toSession(session: AgentSession, artifacts: IObservable<readonly ISessionArtifact[]> | undefined, threads: readonly ThreadSubscription[] = [], previous?: ISession, agentTree?: readonly AgentExecutionNode[]): ISession {
+function toSession(session: AgentSession, artifacts: IObservable<readonly ISessionArtifact[]> | undefined, threads: readonly ThreadSubscription[] = [], previous?: ISession, agentTree?: readonly AgentExecutionNode[]) {
 	const byId = new Map(threads.map(entry => [entry.thread.threadId, entry]));
 	const workspace = buildAgentHostSessionWorkspace(session.executionTarget);
-	const directoryChanged = previous?.workspace?.authorityId !== workspace?.authorityId || previous?.workspace?.root !== workspace?.root;
+	const directoryChanged = previous?.workspace.get()?.authorityId !== workspace?.authorityId || previous?.workspace.get()?.root !== workspace?.root;
 	return {
 		application: getSessionApplication('ash'),
 		memoryNamespace: session.access === 'profile' ? 'chat' : 'code',
@@ -759,20 +758,23 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 		title: session.title || localize('chat.title.new', 'New Chat'),
 		status: session.status,
 		workspace,
-		fileFolders: directoryChanged ? undefined : previous?.fileFolders,
+		fileFolders: directoryChanged ? undefined : previous?.fileFolders.get(),
 		model: session.model,
 		management: { ...session.manager },
 		artifacts,
-		nextApprovalMode: previous?.nextApprovalMode ?? 'manual',
+		nextApprovalMode: previous?.nextApprovalMode.get() ?? 'manual',
 		chats: session.threads.map(thread => {
 			const snapshot = byId.get(thread.threadId);
 			const detail = snapshot?.thread;
-			const prior = previous?.chats.find(candidate => candidate.threadId === thread.threadId);
+			const prior = previous?.getChat(thread.threadId);
 			return {
 				threadId: thread.threadId,
+				agentId: detail?.agentId ?? prior?.mode.get()?.id,
+				modelId: detail ? detail.turns.at(-1)?.model?.model : prior?.modelId.get(),
+				permissionLevel: detail ? detail.turns.at(-1)?.approvalMode : prior?.permissionLevel.get(),
 				createdAt: thread.createdAtUnixMs === undefined ? undefined : new Date(thread.createdAtUnixMs),
 				updatedAt: thread.lastActivityAtUnixMs === undefined ? undefined : new Date(thread.lastActivityAtUnixMs),
-				workspace: snapshot ? buildAgentHostChatWorkspace(snapshot.directory ?? null) : directoryChanged ? undefined : prior?.workspace,
+				workspace: snapshot ? buildAgentHostChatWorkspace(snapshot.directory ?? null) : directoryChanged ? undefined : prior?.ownWorkspace.get(),
 				origin: thread.origin?.type === 'sideChat' ? thread.origin : thread.parentThreadId || thread.forkedFromId
 					? { type: 'fork' as const, parentThreadId: thread.parentThreadId ?? thread.forkedFromId!, parentSequence: detail?.sequence ?? 0 }
 					: { type: 'root' as const },
@@ -780,11 +782,11 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 				recap: thread.recap ?? undefined,
 				title: detail?.title || thread.title || localize('chat.title.new', 'New Chat'),
 				management: thread.manager ? { ...thread.manager } : undefined,
-				executionStatus: detail ? executionStatus(detail.turns.at(-1)?.status) : prior?.executionStatus ?? 'idle',
+				executionStatus: detail ? executionStatus(detail.turns.at(-1)?.status) : prior?.executionStatus.get() ?? 'idle',
 			};
 		}),
-		agentTree: session.status === 'active' ? agentTree?.map(toAgentTreeNode) ?? previous?.agentTree : undefined,
-	};
+		agentTree: session.status === 'active' ? agentTree?.map(toAgentTreeNode) ?? previous?.agentTree.get() : undefined,
+	} satisfies Parameters<typeof createSession>[0];
 }
 
 function toAgentTreeNode(node: AgentExecutionNode): AgentTreeNode {

@@ -1,3 +1,4 @@
+import { copyChat, copySession, createSession as buildSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
@@ -88,7 +89,7 @@ suite('Inbox session attention', () => {
 		initial.dispose();
 
 		fixture.setSessions([
-			{ ...old, chats: [{ ...old.chats[0], updatedAt: new Date(cutoff + 1) }] },
+			copySession(old, { chats: [copyChat(old.chats.get()[0]!, { updatedAt: new Date(cutoff + 1) })] }),
 			boundary, input, createSession('new', 'completed', cutoff + 1),
 		]);
 		const restored = fixture.createService();
@@ -260,11 +261,11 @@ function historical(service: InboxNotificationsService): string[] {
 	return [...service.sessionAttention.get()].filter(([, value]) => value.isHistoricalCompletion).map(([id]) => id);
 }
 
-function createSession(id: string, status: NonNullable<ISession['management']>['status'], timestamp: number): ISession {
-	return {
+function createSession(id: string, status: NonNullable<ReturnType<ISession['management']['get']>>['status'], timestamp: number): ISession {
+	return buildSession({
 		sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: id, origin: { type: 'root' }, status: 'active', management: { status, statusChangedAtUnixMs: timestamp } }],
-	};
+	});
 }
 
 function createPullRequest(number: number, overrides: Partial<IResolvedSessionPullRequest> = {}): IResolvedSessionPullRequest {

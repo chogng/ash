@@ -1,3 +1,4 @@
+import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
@@ -14,11 +15,11 @@ test('the Sessions application badge deduplicates attention reasons and clears o
 	using catalogChanged = new Emitter<void>();
 	using settingsChanged = new Emitter<IConfigurationChangeEvent>();
 	let enabled = true;
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'attention', title: 'Attention', status: 'active', nextApprovalMode: 'manual',
 		management: { status: 'needsInput', statusChangedAtUnixMs: 1 }, chats: [],
-	};
-	let catalog = [session, { ...session, sessionId: 'archived', status: 'archived' as const }];
+	});
+	let catalog = [session, copySession(session, { sessionId: 'archived', status: 'archived' as const })];
 	const published: IApplicationBadge[] = [];
 	const theme = { getColorCss: () => undefined };
 	const canvas = { getContext: () => null };
@@ -31,7 +32,7 @@ test('the Sessions application badge deduplicates attention reasons and clears o
 		} as unknown as IConfigurationService,
 		{ onDidColorThemeChange: Event.None, getColorTheme: () => theme } as unknown as IThemeService,
 		{ mainContainer: { ownerDocument: { createElement: () => canvas } } } as unknown as ILayoutService);
-	catalog = [...catalog, { ...session, sessionId: 'ci', management: undefined }];
+	catalog = [...catalog, copySession(session, { sessionId: 'ci', management: undefined })];
 	catalogChanged.fire();
 	const changed: IConfigurationChangeEvent = {
 		source: ConfigurationTarget.USER,

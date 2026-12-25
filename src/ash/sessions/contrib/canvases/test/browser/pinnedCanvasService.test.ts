@@ -1,3 +1,4 @@
+import { copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import assert from 'node:assert/strict';
@@ -123,7 +124,7 @@ suite('Pinned Canvas ownership', () => {
 		using original = fixture();
 		original.pins.pin(original.reference(0));
 		using f = fixture(original.storage.get('sessions.pinnedCanvases', StorageScope.PROFILE), null);
-		f.sessions.push({ sessionId: 'session', status: 'active', chats: [] } as unknown as ISession);
+		f.sessions.push(createSession({ sessionId: 'session', title: 'Conversation', status: 'active', chats: [], nextApprovalMode: 'manual' }));
 		f.catalog.fire();
 		const started = new DeferredPromise<void>();
 		const opened = new DeferredPromise<void>();
@@ -136,7 +137,7 @@ suite('Pinned Canvas ownership', () => {
 		const first = f.pins.show(pin);
 		await started.p;
 		const second = f.pins.show(pin);
-		f.sessions[0] = { ...f.sessions[0]!, title: 'Updated snapshot' };
+		f.sessions[0] = copySession(f.sessions[0]!, { title: 'Updated snapshot' });
 		f.catalog.fire();
 		assert.deepEqual(f.opened, ['instance-0']);
 		assert.equal(pin.reconnecting.get(), true);
@@ -154,7 +155,7 @@ suite('Pinned Canvas ownership', () => {
 		using original = fixture();
 		original.pins.pin(original.reference(0));
 		using f = fixture(original.storage.get('sessions.pinnedCanvases', StorageScope.PROFILE), null);
-		f.sessions.push({ sessionId: 'session', status: 'active', chats: [] } as unknown as ISession);
+		f.sessions.push(createSession({ sessionId: 'session', title: 'Conversation', status: 'active', chats: [], nextApprovalMode: 'manual' }));
 		f.catalog.fire();
 		const waiting = new DeferredPromise<void>();
 		let listings = 0;
@@ -211,7 +212,7 @@ suite('Pinned Canvas ownership', () => {
 		using original = fixture();
 		original.pins.pin(original.reference(0));
 		using f = fixture(original.storage.get('sessions.pinnedCanvases', StorageScope.PROFILE), null);
-		const owner = { sessionId: 'session', status: 'active', chats: [] } as unknown as ISession;
+		const owner = createSession({ sessionId: 'session', title: 'Conversation', status: 'active', chats: [], nextApprovalMode: 'manual' });
 		f.sessions.push(owner);
 		f.catalog.fire();
 		const started = new DeferredPromise<void>();
@@ -297,7 +298,7 @@ suite('Pinned Canvas ownership', () => {
 
 	test('catalog loss during disconnect preserves pins and a confirmed deletion retires them', () => {
 		using f = fixture();
-		f.sessions.push({ sessionId: 'session', title: 'Conversation', status: 'active', chats: [] } as unknown as ISession);
+		f.sessions.push(createSession({ sessionId: 'session', title: 'Conversation', status: 'active', chats: [], nextApprovalMode: 'manual' }));
 		f.pins.pin(f.reference(0));
 		f.connection.set('disconnected'); f.sessions.splice(0); f.catalog.fire();
 		assert.equal(f.pins.entries.get().length, 1);
@@ -320,7 +321,7 @@ suite('Pinned Canvas ownership', () => {
 	test('archiving the owner retires its pin without changing another pin', () => {
 		using f = fixture();
 		f.pins.pin(f.reference(0));
-		f.sessions.push({ sessionId: 'session', title: 'Conversation', status: 'archived', chats: [] } as unknown as ISession);
+		f.sessions.push(createSession({ sessionId: 'session', title: 'Conversation', status: 'archived', chats: [], nextApprovalMode: 'manual' }));
 		f.catalog.fire();
 		assert.equal(f.pins.entries.get().length, 0);
 	});

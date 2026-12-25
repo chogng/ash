@@ -67,7 +67,7 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 			if (management.state === 'ready') {
 				for (const [key, owner] of this.owners) {
 					const session = management.sessions.find(session => session.sessionId === owner.session.path.slice(1) && (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId);
-					if (!session && !this.pins.entries.get().some(pin => isCanvasOwner(pin.identity, owner)) || session?.status === 'archived' || session?.agentTree !== undefined && !session.chats.some(chat => chat.threadId === owner.chat.path.slice(1) && chat.status !== 'archived')) {
+					if (!session && !this.pins.entries.get().some(pin => isCanvasOwner(pin.identity, owner)) || session?.isArchived.get() === true || session?.agentTree.get() !== undefined && !session.chats.get().some(chat => chat.threadId === owner.chat.path.slice(1) && chat.isArchived.get() !== true)) {
 						this.owners.delete(key);
 						collection.removeOwner(owner);
 						this.removed.fire(owner);

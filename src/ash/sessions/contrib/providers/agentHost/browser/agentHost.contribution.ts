@@ -95,7 +95,7 @@ class AgentHost implements ISessionHost {
 		const files = lifetime.add(services.createInstance(SessionFileService, options.api, () => [
 			...options.workspace().folders.map(folder => ({ uri: folder.uri, target: { type: 'environment' as const, dirId: folder.id } })),
 			...sessions.sessions.filter(session => (session.providerId ?? providerId) === providerId)
-				.flatMap(session => [session.privateWorkspace ?? session.workspace, ...session.chats.map(chat => chat.privateWorkspace ?? chat.workspace), ...session.fileFolders ?? []]
+				.flatMap(session => [session.privateWorkspace.get() ?? session.workspace.get(), ...session.chats.get().map(chat => chat.privateWorkspace.get() ?? chat.workspace.get()), ...session.fileFolders.get() ?? []]
 					.flatMap(workspace => workspace ? [{
 						uri: sessionWorkspaceUri(workspace),
 						target: { type: 'session' as const, sessionId: session.backendSessionId ?? session.sessionId, path: workspace.root },

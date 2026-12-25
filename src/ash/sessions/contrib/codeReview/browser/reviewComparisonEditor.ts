@@ -186,7 +186,7 @@ export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWit
 			isCurrent: () => {
 				const active = this.sessions.active;
 				return this.isVisible() && this.input === input
-					&& active?.session.sessionId === target.sessionId && active.threadId === target.threadId && active.session.status !== 'archived';
+					&& active?.session.sessionId === target.sessionId && active.threadId === target.threadId && active.session.isArchived.get() !== true;
 			},
 			navigationRevision: () => this.sessions.navigationRevision,
 		};

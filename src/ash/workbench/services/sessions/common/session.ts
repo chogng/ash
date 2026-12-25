@@ -4,7 +4,7 @@ import type { AgentSessionActivity as SessionManagementInfo } from '../../../../
 export type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 import type { ApprovalMode, ChatAgent, ModelRef, SessionId, TaskSlashCommandName, ThreadId } from '../../chat/common/chatService.js';
 import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
-import type { IObservable } from '../../../../base/common/observable.js';
+import type { IObservable, IReader } from '../../../../base/common/observable.js';
 import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
@@ -89,7 +89,47 @@ export type ThreadOrigin =
 	| { readonly type: 'fork'; readonly parentThreadId: ThreadId; readonly parentSequence: number; }
 	| { readonly type: 'rewind'; readonly parentThreadId: ThreadId; readonly parentSequence: number; readonly beforeTurnId: string; }
 	| { readonly type: 'agentSpawn'; readonly parentThreadId: ThreadId; readonly parentSequence: number; readonly delegationId: string; };
-export type ChatStatus = 'active' | 'archived';
+export type SessionMembershipStatus = 'active' | 'archived';
+
+export const enum SessionStatus {
+	Untitled,
+	InProgress,
+	NeedsInput,
+	Completed,
+	Error,
+}
+
+export const enum ChatInteractivity {
+	Full = 'full',
+	DraftOnly = 'draft-only',
+	ReadOnly = 'read-only',
+	Hidden = 'hidden',
+}
+
+export interface ISessionCapabilities {
+	readonly supportsMultipleChats: boolean;
+	readonly supportsIndependentChatReadState: boolean;
+	readonly supportsFork: boolean;
+	readonly supportsRename: boolean;
+	readonly supportsDelete: boolean;
+	readonly supportsMoveChat: boolean;
+	readonly supportsChangeDirectory: boolean;
+}
+
+export const enum ChatModelSource {
+	Chosen = 'chosen',
+	CarriedOver = 'carriedOver',
+}
+
+export interface IChatCapabilities {
+	readonly supportsFork: boolean;
+	readonly supportsMove: boolean;
+}
+
+export interface IChatCheckpoints {
+	readonly firstCheckpointRef: string;
+	readonly lastCheckpointRef: string;
+}
 
 export function isInlineFollowUp(origin: ThreadOrigin): origin is Extract<ThreadOrigin, { type: 'sideChat'; }> {
 	return origin.type === 'sideChat' && origin.presentation === 'inline';
@@ -102,7 +142,7 @@ export interface AgentTreeNode {
 	readonly threadSequence: number;
 	readonly title: string;
 	readonly origin: ThreadOrigin;
-	readonly membershipStatus: ChatStatus;
+	readonly membershipStatus: SessionMembershipStatus;
 	readonly executionStatus: AgentThreadExecutionStatus;
 	readonly currentTurnId?: string;
 	readonly waitingReason?: AgentWaitingReason;
@@ -138,22 +178,82 @@ export function findAgentNode(nodes: readonly AgentTreeNode[], threadId: ThreadI
 	return undefined;
 }
 
-/** Coarse durable activity; this does not identify an exact Turn state or waiting reason. */
+/** Opaque catalog identity; opening always returns to the host's captured Session/Thread target. */
+export function sessionResource(kind: 'draft' | 'session' | 'thread', id: string, threadId?: string): URI {
+	return URI.from({ scheme: 'ash-agent-session', path: `/${kind}/${encodeURIComponent(id)}`, query: threadId === undefined ? '' : new URLSearchParams({ threadId }).toString() });
+}
+
+export function sessionResourceId(resource: URI, expectedKind: 'session' | 'draft' = 'session'): string | undefined {
+	if (resource.scheme !== 'ash-agent-session' || resource.authority || resource.query || resource.fragment) return undefined;
+	const [, kind, encoded, extra] = resource.path.split('/');
+	if (kind !== expectedKind || !encoded || extra !== undefined) return undefined;
+	try {
+		const id = decodeURIComponent(encoded);
+		return sessionResource(expectedKind, id).path === resource.path ? id : undefined;
+	} catch { return undefined; }
+}
+
+/** Stable for the lifetime of a thread in its provider's catalog. */
 export interface IChat {
+	readonly sessionId: SessionId;
+	readonly resource: URI;
 	readonly threadId: ThreadId;
 	readonly createdAt?: Date;
-	/** Per-chat activity from the provider; unknown timestamps stay absent. */
-	readonly updatedAt?: Date;
-	readonly workspace?: ISession['workspace'];
-	readonly privateWorkspace?: ISessionWorkspace;
-	/** Git metadata supplied by the provider for this chat's execution directory. */
-	readonly gitBranch?: ISessionGitBranch;
-	readonly origin: ThreadOrigin;
-	readonly status: ChatStatus;
-	readonly title?: string;
-	readonly recap?: string;
-	readonly executionStatus?: AgentThreadExecutionStatus;
-	readonly management?: SessionManagementInfo;
+	readonly privateWorkspace: IObservable<ISessionWorkspace | undefined>;
+	readonly ownWorkspace: IObservable<ISessionWorkspace | null | undefined>;
+	readonly gitBranch: IObservable<ISessionGitBranch | undefined>;
+	readonly recap: IObservable<string | undefined>;
+	readonly title: IObservable<string | undefined>;
+	readonly management: IObservable<SessionManagementInfo | undefined>;
+	readonly status: IObservable<SessionStatus>;
+	readonly isArchived: IObservable<boolean>;
+	readonly isRead: IObservable<boolean>;
+	readonly modelSource: IObservable<ChatModelSource | undefined>;
+	readonly interactivity: IObservable<ChatInteractivity>;
+	readonly capabilities: IObservable<IChatCapabilities>;
+	readonly modelId: IObservable<string | undefined>;
+	readonly mode: IObservable<{ readonly id: string; readonly kind: string } | undefined>;
+	readonly permissionLevel: IObservable<ApprovalMode>;
+	readonly changes: IObservable<readonly ISessionFileChange[]>;
+	readonly changesets: IObservable<readonly ISessionChangeset[] | undefined>;
+	readonly checkpoints: IObservable<IChatCheckpoints | undefined>;
+	readonly workspace: IObservable<ISessionWorkspace | null | undefined>;
+	readonly updatedAt: IObservable<Date | undefined>;
+	readonly executionStatus: IObservable<AgentThreadExecutionStatus | undefined>;
+	readonly origin: IObservable<ThreadOrigin>;
+}
+
+export interface ISession {
+	/** Changes after an accepted update even when the model retains its identity. */
+	readonly revision: number;
+	readonly memoryNamespace?: 'chat' | 'code';
+	readonly backendSessionId?: string;
+	readonly application?: ISessionApplication;
+	readonly source?: 'automation';
+	readonly privateWorkspace: IObservable<ISessionWorkspace | undefined>;
+	readonly fileFolders: IObservable<readonly ISessionWorkspace[] | undefined>;
+	readonly nextApprovalMode: IObservable<ApprovalMode>;
+	readonly artifacts?: IObservable<readonly ISessionArtifact[]>;
+	readonly agentTree: IObservable<readonly AgentTreeNode[] | undefined>;
+	readonly sessionId: SessionId;
+	readonly providerId: string;
+	readonly resource: URI;
+	readonly title: IObservable<string>;
+	readonly providerLabel: IObservable<string | undefined>;
+	readonly management: IObservable<SessionManagementInfo | undefined>;
+	readonly status: IObservable<SessionStatus>;
+	readonly workspace: IObservable<ISessionWorkspace | null | undefined>;
+	readonly isArchived: IObservable<boolean>;
+	readonly isRead: IObservable<boolean>;
+	readonly updatedAt: IObservable<Date | undefined>;
+	readonly capabilities: IObservable<ISessionCapabilities>;
+	readonly modelId: IObservable<string | undefined>;
+	readonly mode: IObservable<{ readonly id: string; readonly kind: string } | undefined>;
+	readonly permissionLevel: IObservable<ApprovalMode>;
+	readonly model: IObservable<ModelRef | null | undefined>;
+	readonly chats: IObservable<readonly IChat[]>;
+	readonly mainChat: IObservable<IChat | undefined>;
+	getChat(threadId: ThreadId): IChat | undefined;
 }
 
 export type SessionGitBranch = { readonly kind: 'current' | 'target'; readonly name: string; };
@@ -166,15 +266,14 @@ export interface ISessionGitBranch {
 
 /** Unhydrated chats inherit the session directory. An explicit null means the chat has no directory. */
 export function chatExecutionWorkspace(session: ISession, chat: IChat | undefined): ISessionWorkspace | null | undefined {
-	return chat?.privateWorkspace ?? (chat?.workspace === undefined ? session.privateWorkspace ?? session.workspace : chat.workspace);
+	return chat ? chat.workspace.get() : session.privateWorkspace.get() ?? session.workspace.get();
 }
 
 /** Session-wide repository views follow the root Thread's checkout. */
 export function sessionExecutionWorkspace(session: ISession): ISessionWorkspace | null | undefined {
-	return chatExecutionWorkspace(session, getMainChat(session));
+	return chatExecutionWorkspace(session, session.mainChat.get());
 }
 
-export type SessionStatus = 'active' | 'archived';
 /** Execution directory supplied by the Session or hydrated Thread domain snapshot. */
 export interface ISessionWorkspace {
 	/** Local sentinel or canonical remote URI authority, never a bare SSH alias. */
@@ -193,7 +292,7 @@ export function sessionWorkspaceUri(workspace: ISessionWorkspace): URI {
 export function sessionFileWorkspaces(session: ISession, workspace: ISessionWorkspace | null | undefined): readonly ISessionWorkspace[] {
 	if (!workspace) return [];
 	const uri = sessionWorkspaceUri(workspace);
-	return [workspace, ...(session.fileFolders ?? []).filter(folder =>
+	return [workspace, ...(session.fileFolders.get() ?? []).filter(folder =>
 		!extUriBiasedIgnorePathCase.isEqual(uri, sessionWorkspaceUri(folder)))];
 }
 
@@ -224,42 +323,14 @@ export interface ISessionApplication {
 	readonly label: string;
 }
 
-/** Frontend product model for one App Server Session tree. */
-export interface ISession {
-	/** Memory storage is determined by server access and stays fixed across work modes. */
-	readonly memoryNamespace?: 'chat' | 'code';
-	/** Provenance belongs to the provider registry; sessionId is the window identity. */
-	readonly providerId?: string;
-	readonly providerLabel?: string;
-	readonly backendSessionId?: string;
-	readonly application?: ISessionApplication;
-	readonly sessionId: SessionId;
-	readonly source?: 'automation';
-	readonly title: string;
-	readonly status: SessionStatus;
-	readonly model?: ModelRef | null;
-	readonly management?: SessionManagementInfo;
-	readonly workspace?: ISessionWorkspace | null;
-	/** App-allocated execution directory, excluded from the user's workspace and project catalog. */
-	readonly privateWorkspace?: ISessionWorkspace;
-	/** File roots granted to this Session independently of its execution directory. */
-	readonly fileFolders?: readonly ISessionWorkspace[];
-	readonly nextApprovalMode: ApprovalMode;
-	readonly chats: readonly IChat[];
-	/** Provider-owned artifacts and references. Absence means the provider has no projection. */
-	readonly artifacts?: IObservable<readonly ISessionArtifact[]>;
-	/** Server-owned projection; absent only before an active Session has been subscribed. */
-	readonly agentTree?: readonly AgentTreeNode[];
-}
-
 /** Independent root conversations can share a Session. Native providers use its ID for the main Thread. */
-export function getMainChat(session: ISession, chats: readonly IChat[] = session.chats): IChat | undefined {
-	return chats.find(chat => chat.threadId === session.sessionId) ?? chats.find(chat => chat.origin.type === 'root');
+export function getMainChat(session: ISession, chats: readonly IChat[], reader?: IReader): IChat | undefined {
+	return chats.find(chat => chat.threadId === session.sessionId) ?? chats.find(chat => chat.origin.read(reader).type === 'root');
 }
 
 /** Both Chat and Code attribute unscoped outputs to the main thread. */
 export function getChatSessionArtifacts(session: ISession, threadId: ThreadId, scope: 'thread' | 'reply' = 'thread'): readonly ISessionArtifact[] {
-	const main = getMainChat(session)?.threadId;
+	const main = session.mainChat.get()?.threadId;
 	const entries = new Map<string, ISessionArtifact>();
 	for (const artifact of session.artifacts?.get() ?? []) {
 		if ((artifact.chat ?? main) !== threadId) continue;

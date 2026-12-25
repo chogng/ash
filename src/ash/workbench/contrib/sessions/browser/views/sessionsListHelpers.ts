@@ -46,15 +46,15 @@ export function sessionBucket(session: SessionGroupingContext | undefined, group
 		case 'repository':
 			return repository ?? { id: '', label: localize('sessions.list.noRepositoryGroup', 'No Repository Information') };
 		case 'status':
-			return { id: session?.management?.status ?? '', label: statusLabel ?? localize('sessions.list.unknownStatusGroup', 'Unknown Status') };
+			return { id: session?.management.get()?.status ?? '', label: statusLabel ?? localize('sessions.list.unknownStatusGroup', 'Unknown Status') };
 		case 'environment': {
-			const workspace = session?.workspace;
+			const workspace = session?.workspace.get();
 			if (workspace?.runtime) {
 				const runtime = workspace.runtime;
 				return { id: JSON.stringify([runtime.providerId, runtime.hostAuthority, runtime.workspace]), label: runtime.workspace };
 			}
 			if (workspace) {
-				return { id: workspace.authorityId, label: workspace.authorityId === 'local' ? localize('sessions.list.localEnvironmentGroup', 'Local') : session?.providerLabel || workspace.authorityId };
+				return { id: workspace.authorityId, label: workspace.authorityId === 'local' ? localize('sessions.list.localEnvironmentGroup', 'Local') : session?.providerLabel?.get() || workspace.authorityId };
 			}
 			return { id: '', label: localize('sessions.list.noEnvironmentGroup', 'No Environment') };
 		}

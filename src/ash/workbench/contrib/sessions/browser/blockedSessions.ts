@@ -1,3 +1,4 @@
+import { SessionStatus } from '../../../services/sessions/common/session.js';
 import { derived, observableSignalFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { createUuid } from '../../../../base/common/uuid.js';
@@ -59,18 +60,18 @@ export class BlockedSessions implements IBlockedSessionsIndicatorService {
 			const visible = new Set(visibleSelections.flatMap(selection => selection.kind === 'session' ? [selection.active.session.sessionId] : []));
 			const blocked: IBlockedSession[] = [];
 			for (const session of catalog.sessions) {
-				if (session.status !== 'active' || visible.has(session.sessionId)
+				if (session.isArchived.get() !== false || visible.has(session.sessionId)
 					|| provider !== undefined && (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== provider) {
 					continue;
 				}
-				const chats = session.chats.filter(chat => chat.status === 'active' && chat.origin.type !== 'agentSpawn');
+				const chats = session.chats.get().filter(chat => chat.isArchived.get() === false && chat.origin.get().type !== 'agentSpawn');
 				const main = getMainChat(session, chats) ?? chats[0];
 				if (!main) continue;
-				const waiting = chats.find(chat => chat.management?.status === 'needsInput');
+				const waiting = chats.find(chat => chat.status.get() === SessionStatus.NeedsInput);
 				let item: IBlockedSession | undefined;
-				if (waiting || session.management?.status === 'needsInput') {
+				if (waiting || session.status.get() === SessionStatus.NeedsInput) {
 					const threadId = (waiting ?? main).threadId;
-					const status = waiting?.management ?? session.management;
+					const status = waiting?.management.get() ?? session.management.get();
 					item = { session, threadId, reason: 'input', occurrence: JSON.stringify(['input', threadId, status?.statusChangedAtUnixMs]) };
 				} else {
 					const checks = github.getSessionPullRequests(session.sessionId).filter(request => request.state === 'open' && request.status.hasFailingChecks);

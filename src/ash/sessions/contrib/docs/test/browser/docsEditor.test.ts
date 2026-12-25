@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { DocsDocument } from '../../browser/docsDocument.js';
 import { docx } from './docsFixture.js';
 import { IDocsService } from '../../common/docsService.js';
@@ -252,7 +253,7 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	using chat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
 	const selected: string[][] = [];
 	services.registerInstance(ISessionsManagementService, {
-		readCatalog: async () => ({ status: 'active', chats: [{ threadId: 'thread', status: 'active' }] }),
+		readCatalog: async () => createSession({ sessionId: 'session', title: 'Session', nextApprovalMode: 'manual', status: 'active', chats: [{ origin: { type: 'root' }, threadId: 'thread', status: 'active' }] }),
 		prepareThread: async () => undefined,
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {

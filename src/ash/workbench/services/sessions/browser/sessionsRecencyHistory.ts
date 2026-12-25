@@ -23,16 +23,25 @@ const storageKey = 'sessions.recencyHistory';
 const viewedPrefix = 'sessions.lastViewed.';
 const limit = 100;
 
+export function createLastViewedReader(storage: IStorageService) {
+	const changed = observableSignalFromEvent('lastViewed', listener => storage.onDidChangeValue(event => {
+		if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(viewedPrefix)) listener(event);
+	}));
+	return (entry: SessionRecencyEntry, reader?: IReader): number | undefined => {
+		changed.read(reader);
+		const timestamp = storage.getNumber(viewedPrefix + getRecencyEntryKey(entry), StorageScope.WORKSPACE);
+		return typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp > 0 ? timestamp : undefined;
+	};
+}
+
 /** Workspace-local MRU for durable conversations and custom views, independent of the window's traversal cursor. */
 export class SessionsRecencyHistory {
 	private history: readonly RecentVisit[];
-	private readonly viewedChanged;
+	readonly getLastViewedAt;
 
 	constructor(private readonly storage: IStorageService, private readonly stateScope?: string) {
 		this.history = this.load();
-		this.viewedChanged = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
-			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(viewedPrefix)) listener(event);
-		}));
+		this.getLastViewedAt = createLastViewedReader(storage);
 	}
 
 	get entries(): readonly RecentVisit[] {
@@ -77,11 +86,6 @@ export class SessionsRecencyHistory {
 		}
 	}
 
-	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined {
-		this.viewedChanged.read(reader);
-		const timestamp = this.storage.getNumber(viewedPrefix + getRecencyEntryKey(entry), StorageScope.WORKSPACE);
-		return typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp > 0 ? timestamp : undefined;
-	}
 
 	private get key(): string { return this.stateScope ? `${storageKey}.${this.stateScope}` : storageKey; }
 

@@ -1,3 +1,4 @@
+import { constObservable } from '../../../../../base/common/observable.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import { IContextKeyService, ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import assert from 'node:assert/strict';
@@ -26,7 +27,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 			using services = new InstantiationService();
 			const opened: IAgentWindowEntry[] = [];
 			registerHosts(services, opened);
-			services.registerInstance(ISessionsService, { getSelection: () => ({ activeSelection: { kind: 'session', active: { threadId: 'child', session: { sessionId: 'session', agentTree: [{ threadId: 'root', currentTurnId: 'root-turn', children: [{ threadId: 'child', currentTurnId: turnId, children: [] }] }] } } } }) } as unknown as ISessionsService);
+			services.registerInstance(ISessionsService, { getSelection: () => ({ activeSelection: { kind: 'session', active: { threadId: 'child', session: { sessionId: 'session', agentTree: constObservable([{ threadId: 'root', currentTurnId: 'root-turn', children: [{ threadId: 'child', currentTurnId: turnId, children: [] }] }]) } } } }) } as unknown as ISessionsService);
 			await services.invokeFunction(CommandsRegistry.getCommand('workbench.action.chat.openAgentDebugPanelForSession')!);
 			const resource = 'ash-agent-trace:/session?threadId=child' + (turnId ? '&turnId=child-turn' : '');
 			assert.deepEqual(opened.map(entry => ({ id: entry.id, content: entry.content, resource: entry.editorInput?.resource.toString() })), [{ id: 'trace', content: 'editor', resource }]);
@@ -40,7 +41,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 		const opened: IAgentWindowEntry[] = [];
 		registerHosts(services, opened);
 		const mode = AgentWindowModeContext.bindTo(services.get(IContextKeyService));
-		const selected = (id: string) => ({ kind: 'session', active: { session: { sessionId: id, agentTree: [] }, threadId: id + '-thread' } });
+		const selected = (id: string) => ({ kind: 'session', active: { session: { sessionId: id, agentTree: constObservable([]) }, threadId: id + '-thread' } });
 		let draft = false;
 		services.registerInstance(ISessionsService, {
 			getSelection: () => ({ activeSelection: selected('code') }),
@@ -67,7 +68,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 		registerHosts(services, opened);
 		let threadId = 'root';
 		services.registerInstance(ISessionsService, {
-			getSelection: () => ({ activeSelection: { kind: 'session', active: { session: { sessionId: 'saved' }, threadId } } }),
+			getSelection: () => ({ activeSelection: { kind: 'session', active: { session: { sessionId: 'saved', agentTree: constObservable(undefined) }, threadId } } }),
 		} as unknown as ISessionsService);
 		services.registerInstance(IAgentSessionService, {
 			read: async () => ({ agentTree: { roots: [{ threadId: 'root', currentTurnId: 'last' }] } }),

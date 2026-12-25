@@ -1,3 +1,4 @@
+import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -25,7 +26,7 @@ import { AgentWindowModeContext } from '../../../../../workbench/contrib/session
 import { ChatDebugOutput } from '../../browser/chatDebugOutput.js';
 
 function selection(sessionId: string): SessionsViewSelection {
-	return { kind: 'session', active: { session: { sessionId, title: sessionId }, threadId: 'root' } } as SessionsViewSelection;
+	return { kind: 'session', active: { session: createSession({ sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }] }), threadId: 'root' } } as SessionsViewSelection;
 }
 
 function record(sequence: number, type: string, extra: Record<string, unknown> = {}): AgentTraceEvent {

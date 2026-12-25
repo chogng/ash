@@ -4,7 +4,7 @@
 
 ## Scope
 
-The Sessions subsystem provides the provider-neutral model used by the Agents Window. Providers adapt backend-specific sessions and chats into shared domain objects. Sessions services aggregate those providers and own model and presentation orchestration.
+The Sessions subsystem provides the provider-neutral model used by the Agents Window. Providers adapt backend-specific sessions and chats into shared domain objects. Each provider owns its live models. Management aggregates providers and routes commands. Window services own presentation.
 
 This specification covers stable service ownership, domain contracts, and lifecycles. Layout, list presentation, and provider implementations have separate owning specifications in [README.md](README.md).
 
@@ -73,7 +73,7 @@ Sessions UI and contributions
 ISessionsService -------------------- visible and active state
         |
         v
-ISessionsManagementService ---------- model orchestration
+ISessionsManagementService ---------- aggregation and routing
         |
         v
 ISessionsProvidersService ----------- provider registry
@@ -111,11 +111,11 @@ never selects another execution authority.
 
 ### `ISessionsManagementService`
 
-The model-orchestration service:
+The management service
 
 - aggregates sessions and session types;
 - resolves workspaces and selects providers for new sessions;
-- owns pending workspace-session, quick-chat, and automation drafts;
+- keeps composer settings and coordinates draft preparation, retry and promotion;
 - routes model and lifecycle operations to the owning provider;
 - exposes provider-neutral lookup and recency APIs;
 - emits lifecycle notifications for operations initiated through the service.
@@ -148,58 +148,104 @@ presentation. Both use the native Chat model for reads, submissions and
 cancellation, the Workbench Chat renderer, and the same draft storage binding.
 Each presentation keeps its layout and model preference policy. Switching the
 retained panes transfers unsent drafts while the window Sessions service keeps
-one selection, arrangement and navigation history.
+independent compact Chat and Code selections and a shared navigation history.
 
 ### Scoped session context
 
-Surfaces that can represent a session other than the window-global active session use `ISessionContext`. Commands and menus resolve their target through that scope rather than assuming the active session.
+A surface supplies its own `ISessionContext`. Its host exposes the bound session, chat and chat URI. Editor commands use that context even when another pane has focus.
 
 ## Domain model
 
 The Agents window and Workbench Chat share the [Session and Chat model](../workbench/services/sessions/common/session.ts).
 
-### Identity
+### Public contract
 
-An `ISession` has a provider-owned resource URI, provider identifier, session type, and globally unique session identifier. An `IChat` has its own provider-owned resource URI. Consumers compare resource identity and do not parse provider URI formats.
+The [provider](../workbench/contrib/sessions/common/sessionsProvider.ts) and
+[management service](../workbench/contrib/sessions/common/sessionsManagement.ts)
+use `ISession` and `IChat` for catalog queries, paging, search, lifecycle operations
+and navigation. The same contract reaches Chat and Code. Backend records and
+model construction data stay inside adapters. Consumers keep model references
+and read their observables. Spreading a model into an object loses its behavior.
 
-### Observable state
+Each native Thread maps to one `IChat` within a Session. Management qualifies IDs
+by provider. `ISession.resource` identifies the catalog entry. `IChat.resource`
+identifies the conversation through `LocalChatSessionUri` with both qualified
+IDs. History and detached windows keep their existing catalog links.
 
-`ISession` and `IChat` are stable facades. Mutable state is exposed through `IObservable`, including status, title, workspace, chats, model, changes, archive state, and capabilities.
+### Publishing changes
 
-Consumers derive state from those observables. Provider events announce catalog membership changes; they are not a parallel state store.
+Each [provider catalog](../workbench/contrib/sessions/common/providerSessionCatalog.ts)
+owns one index of published sessions, paging cursors, pending refreshes and
+detail subscriptions. Management routes reads by provider and caches the
+ordered list only until the next provider event. Search results stay outside
+the index. Partial pages cannot evict existing entries.
 
-Drafts may expose `preparationProgress` with a startup phase, an action to open the existing log, and cancellation. This is transient provider-owned state, not chat history. Management retains the submitted input for the lifetime of the in-flight first request. The preparation view uses that snapshot in a view-owned chat model to render the request and progress with the normal transcript renderer, without registering, persisting, or sending that model. The chat composer remains visible with editing disabled and Stop available; the original new-session composer is retained so failed or canceled preparation preserves the submitted prompt and attachments.
+A new catalog generation retires pending work. Per-session reads check both
+model identity and revision. Concurrent notifications queue a follow-up read.
+A deletion blocks late replies for the rest of that generation. The
+[model adapter](../workbench/contrib/sessions/common/sessionModel.ts) updates
+accepted fields in a transaction and reconciles chats by Thread ID. Reordering
+retains the chat object. Removing it retires the identity. Moving it changes
+its chat URI. `onDidChangeSessions` carries added, changed and removed models.
+`onDidChange` also covers composer and navigation state.
 
-Sessions backed by a remote agent host may expose `remoteConnectionStatus`, derived from their backing provider; it is absent when the session has no remote host. Its session-facing disconnected variant may include a machine-readable failure reason.
-
-Providers may expose immutable creation provenance when a session was created by
-another session. `createdBySession` identifies the creating session and may also
-identify its chat and turn. The reference is observable so list presentation can
-keep related sessions together when creation metadata arrives after discovery.
-Creation paths that know the reference include it in the initial session
-publication.
+Reactive consumers use `.read(reader)` on the fields they display. Synchronous
+commands use `.get()` at the point of use. Capture a revision before an
+asynchronous operation that depends on a specific model version. Comparing
+object references alone cannot detect an intervening update.
 
 ### Sessions and chats
 
-A session groups one or more chats and exposes a main chat. Providers advertise multi-chat, fork, side-chat, and other operations through observable capabilities. Shared code gates affordances on those capabilities rather than provider identifiers.
+The Session owns the ordered `chats` and `mainChat` observables. The main chat
+matches the Session ID or falls back to the first root. It can be absent while
+loading. Use `getChat(threadId)` to resolve an explicit target.
 
-Chat origin and interactivity describe whether a chat is user-created, tool-created, interactive, read-only, or hidden. Presentation code uses those contracts instead of inferring behavior from resource shape.
+The window exposes `activePane` and `panes`. Its stable `gridHost` follows the
+selected pane. A detached pane binds just its own chat. Each
+[session host](../workbench/services/sessions/browser/sessionGridPane.ts)
+binds its own `session`, `chat` and `chatResource`. The compact host and the
+Code grid retain independent targets. Selecting a sibling or opening a detached
+editor leaves the provider's main chat unchanged. An unresolved pane can have
+no target. A draft has its own provisional session and chat.
 
-### Workspaces and quick chats
+Use `getSessionForChatResource(resource, reader?)` to resolve the exact pair.
+The resolver checks both IDs, current membership and the canonical URI. It
+also recognizes drafts and prepared conversations. Existing links and saved
+layouts retain their provider-qualified identifiers.
 
-`ISession.workspace` identifies the Session’s execution directory. `ISession.fileFolders` carries the server’s independently authorized file roots. `IChat.workspace` describes the effective workspace available to that chat and may be a subset of the session workspace. Each folder of a chat's workspace reports that folder's own repository and pull request information, so chats sharing a folder share its pull requests. Each folder also has its own Agent Merge settings: Agent Merge actions and indicators for the focused conversation follow the folder `IActiveSession.activeChat` works in, while session-wide surfaces such as the sessions list use the session folder (the main chat's). A folder that is a VS Code-created worktree (`<repo>.worktrees/<name>`) reports its repository as the folder's project, so a chat working in such a worktree shows that project. Filesystem-facing UI and actions for the focused conversation use `IActiveSession.activeChat.workspace`; session lifecycle, creation, and list presentation continue to use the aggregate session workspace. In the compact sessions list, a chat row shows the folder its chat works in, on hover or focus, when the session spans more than one project and the chat works in exactly one folder. A quick chat is workspace-less by product intent and is identified through `ISession.isQuickChat`. An absent workspace alone does not prove that a session is a quick chat because workspace state may still be hydrating.
+`status` represents activity through `Untitled`, `InProgress`, `NeedsInput`,
+`Completed` and `Error`. Use `isArchived` for membership and `isRead` for the
+workspace's last-viewed state. The chat's `origin` records its relationship to
+other threads. `interactivity` accounts for archive state on either owner.
+Capabilities describe provider support. Commands also check current permissions,
+activity and workspace constraints. A hydrated chat can supply its agent,
+model and approval mode. Absent overrides inherit session defaults.
+
+### Workspaces
+
+`ISession.workspace` describes the Session execution directory.
+`ISession.fileFolders` carries the independently authorized file roots.
+`IChat.workspace` is the effective directory for that conversation. An
+unresolved `ownWorkspace` inherits the Session directory. Explicit `null`
+keeps the conversation folderless. Private execution directories remain
+separate from user-selected workspace and project membership.
+
+Use the selected chat for filesystem actions and the Session for lifecycle
+actions. Code that decides whether to hydrate a chat checks its own directory
+so an inherited workspace cannot mask an unloaded checkout.
 
 A local Project can supply the default source folder when creating a Code Session. Chat membership alone grants no folder access. The Session retains its execution directory independently of later Project edits. Other Project folders are admitted as Session file roots. Files and file search include these grants alongside the focused conversation's actual checkout. The checkout supplies automatic repository instructions, model defaults, and skills.
 
 `ISessionsRecentWorkspacesService` owns persistent workspace dismissals shared by the new-session pickers. Provider-derived workspaces require a non-archived, non-external session; dismissals also prevent automatic selection and survive provider refreshes and reloads. Only a successful send from the new-session composer clears a dismissal, using the selected workspace captured before session preparation; browsing or sessions created elsewhere do not clear it.
 
-### Capabilities
-
-Capabilities describe operations supported by the backing provider and remain observable when support may change during hydration. Provider-specific checks belong in the provider; shared services and UI consume the capability contract.
-
 ### Changes
 
-Sessions expose compact aggregate change summaries; chats own file changes and selectable changeset catalogues. A provider may project a session-owned changeset into each chat catalogue, using the changeset resource to identify equivalent projections across chats. Every chat publishes a changeset observable; `undefined` means its catalogue has not been published yet and an empty array is an authoritative empty catalogue. The Changes editor shows the active chat's catalogue, including projected session-owned entries, and preserves its order. Transport, reconciliation, and backend metadata stay in the provider. Presentation stays in the owning changes and layout contributions.
+Each chat projects its conversation's Turn captures through `changesets`.
+An undefined catalogue means the conversation has not supplied it yet. An
+empty array means it supplied no live captures. `changes` includes only files
+already loaded at the matching revision. Resolving operations in the Changes
+editor reads the capture through ChatService. Ash supplies before and after
+content resources. Git checkpoint references stay undefined when unavailable.
 
 Features may extend individual changeset operation descriptors through contribution-owned contracts, keeping feature-specific capabilities out of `ISessionChangeset`. The Changes contribution defines the Create PR operation's preparation and submission contract and owns its form; providers attach that capability only to supported operations and own generation, creation, and transport. Preparation is read-only and returns repository and branch identity for submission to revalidate before mutations. Submission uses confirmed values, saving any Agent Merge configuration as session-only overrides after creation.
 
@@ -213,7 +259,7 @@ The [Changes editor review service](../workbench/contrib/sessionChanges/browser/
 
 Generated files and media are accessible from their replies, and the Artifacts workspace lists published documents. A GitHub record's `isArtifact` field distinguishes a produced result from a reference. GitHub owns attaching and removing references, and removing a reference does not alter the remote resource. PR actions resolve through the window's artifact integration registry, prepare after explicit selection and use the existing GitHub mutation API. PR Autopilot configuration and run history remain with App Server.
 
-`ISession.artifacts` exposes a provider-owned observable of `ISessionArtifact` references. An absent projection means the provider does not supply this capability; an empty list means it currently has no recorded artifacts. Entries distinguish produced outputs from references with `isArtifact`, retain their owning chat and optional origin, and point to resources without owning editable content. Session identity projection qualifies chat identities while preserving opaque artifact IDs and resource URIs. Chat and Code use `getChatSessionArtifacts` to select the current thread’s published outputs. The catalog identity distinguishes files, and the response item ID associates each file with its source reply. The local provider projects the profile artifact catalog, while remote providers cannot inherit the window's local documents. File models and working copies retain content, save, backup and recovery ownership. `IArtifactCatalogService` owns the renderer metadata projection and active provider account scopes; `IDocsService` owns Markdown import and import-receipt recovery. Native Docs creation belongs to `ash-documents`; `ash-artifact-catalog` persists metadata. Catalog reads never materialize document content.
+`ISession.artifacts` exposes a provider-owned observable of `ISessionArtifact` references. A published session keeps one observable across refreshes. When the provider changes the source, existing listeners follow the new source. An empty list means no artifacts are available. Entries distinguish produced outputs from references with `isArtifact`, retain their owning chat and optional origin, and point to resources without owning editable content. Session identity projection qualifies chat identities while preserving opaque artifact IDs and resource URIs. Chat and Code use `getChatSessionArtifacts` to select the current thread’s published outputs. The catalog identity distinguishes files, and the response item ID associates each file with its source reply. The local provider projects the profile artifact catalog, while remote providers cannot inherit the window's local documents. File models and working copies retain content, save, backup and recovery ownership. `IArtifactCatalogService` owns the renderer metadata projection and active provider account scopes; `IDocsService` owns Markdown import and import-receipt recovery. Native Docs creation belongs to `ash-documents`; `ash-artifact-catalog` persists metadata. Catalog reads never materialize document content.
 
 Desktop chats present live Canvases opened through the originating Thread's Browser Host or an admitted SDK Canvas provider. Main owns native page membership; providers own their applications, and the Workbench Canvas service projects editor identities and presentation metadata. Session selection controls eligibility even when Code covers the chat widget. Session-shared layouts retain sibling Chat canvases; Chat-scoped layouts admit only the selected Thread. Working-set application defers explicit opens and restores retained inputs without revealing a hidden editor area or taking focus.
 
@@ -229,19 +275,10 @@ GitHub resolves recorded associations even without a workspace and combines them
 
 ### Discovery and catalog
 
-A provider exposes:
-
-- stable identity and presentation metadata;
-- supported session types and their changes;
-- the current session catalog and catalog changes;
-- workspace browsing and resolution;
-- provider capabilities.
-
-Catalog events distinguish added, removed, and changed facades. Facade replacement is a separate `onDidReplaceSession` lifecycle notification; the management service also translates it into an ordinary catalog refresh. Mutable fields on a facade remain observable.
-
-A provider that supersedes sessions from another provider may implement `resolveSessionResource`. Open paths use this hook to redirect persisted or linked resources before lookup. Providers decline unfamiliar resources, in which case callers retain the original resource.
-
-A provider that must establish backend state before presenting a session may implement `prepareSessionForOpen`. Explicit opens await preparation; startup restoration invokes it asynchronously only for the active session so inactive restored slots stay lazy and one slow provider cannot block the grid.
+The registry exposes provider ID, label and order. The provider reports
+connection state and distinguishes a catalog invalidation from a single
+session change or confirmed deletion. The [publication rules](#publishing-changes)
+apply to full reloads, paged reads and detail refreshes.
 
 ### Drafts
 
@@ -251,23 +288,20 @@ An editor-window draft handoff fills the existing New Session composer only when
 
 The product protocol link `<product-protocol>://agents/new?prompt=<encoded text>&workspace=<optional encoded URI>` opens the Agents Window and applies its prompt and optional workspace through the same draft handoff. When `workspace` is omitted, the handoff explicitly selects No Workspace. Opening the link never submits the prompt, and an occupied composer remains unchanged.
 
-Automation editing uses an independent draft so it cannot replace the ordinary New Session composer. Providers advertise `supportsAutomationSessionConfiguration` when they restore `ISessionsProviderCreateSessionOptions.automationConfiguration` before the draft's first configuration resolution and implement `getAutomationSessionConfiguration` to capture the current template. The management service rejects canonical templates for providers without this capability, while deprecated flat aliases continue through ordinary model, mode, and permission operations. It distinguishes unsupported capture from a valid empty template, a replaced draft, and capture failure.
-
-Provider-specific configuration remains opaque to shared Sessions code. Scoped Automation and New Session surfaces consume the same provider menu contributions and `ISessionContext`; providers may advertise presentation capabilities such as a combined phone Mode/Model picker without exposing provider identity checks to shared UI.
-
 ### Operations
 
-Providers implement only operations advertised by their contracts, including request sending, model selection, rename, archive, read state, deletion, chat creation, and optional worktree disk-usage measurement. Shared cleanup UI consumes the optional measurement through the management service and remains independent of provider transport or filesystem details. Capability checks happen before invocation. Once invoked, an operation returns a defined result or rejects; unsupported behavior must not be reported as a success-shaped fallback.
+Management routes creation, subscription, interruption, rename, archive,
+restore and deletion to the owning provider. It checks optional operations
+such as moving a conversation or changing a directory before offering them.
+The provider owns backend-specific validation and resource handling.
 
 ### Provider ownership
 
-Backend state, transport, URI formats, recovery, and authentication remain inside provider contributions. Providers adapt those details into `ISession`, `IChat`, and shared operations.
+Backend state, transport, URI formats, recovery, and authentication remain inside provider contributions. Providers adapt those details to the shared domain model and operations.
 
-Provider-specific contracts are documented in:
-
-- [Copilot Chat provider](contrib/providers/copilotChatSessions/COPILOT_CHAT_SESSIONS_PROVIDER.md)
-- [Agent Host provider](contrib/providers/agentHost/AGENT_HOST_SESSIONS_PROVIDER.md)
-- [Remote Agent Host provider](contrib/providers/remoteAgentHost/REMOTE_AGENT_HOST_SESSIONS_PROVIDER.md)
+The [App Server adapter](../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.ts)
+maps native Session and Thread data. The [remote provider](../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHostSessionsProvider.ts)
+uses the same model contract.
 
 ## Principal lifecycle
 
@@ -277,7 +311,7 @@ Provider-specific contracts are documented in:
 provider contribution loads
     -> registerProvider(provider)
     -> management subscribes to provider state
-    -> aggregated types and sessions update
+    -> management publishes the accepted catalog
     -> consumers react through services and observables
 ```
 
@@ -285,26 +319,24 @@ Registration does not imply backend readiness. Providers publish usable types an
 
 ### New session
 
-```text
-user chooses a workspace and session type
-    -> ISessionsService presents the flow
-    -> ISessionsManagementService resolves trust and provider
-    -> provider creates a draft
-    -> management owns the pending draft
-    -> view service presents it
-```
-
-On first send, the provider creates or selects the chat, sends the request, and commits the session. Providers may preserve the draft facade or notify the management service through the separate replacement lifecycle. Consumers follow that lifecycle rather than assuming one strategy or a replacement field on a catalog event.
-
-Providers may expose an `ISessionConfigurationSnapshot` of resolved draft configuration. Providers normalize common properties, such as isolation, and retain the full provider-specific values separately in `providerConfig`. Management captures the snapshot before draft preparation or replacement and includes it in the successful first-request notification without interpreting provider values. Consumers use the typed common properties without knowing provider keys; the full snapshot is not a telemetry payload.
+`createNewSession` returns an `ISession` and `createNewChat` returns its
+provisional `IChat`. `IUntitledChatSession` holds serializable composer choices
+such as workspace, project and reasoning effort. Provider draft models live
+outside the durable catalog. Concurrent preparations share a creation and
+retry can reuse it. Foreground promotion emits `onDidReplaceSession` with the
+draft and published session. Navigation checks its revision before focusing
+the result. Background sends retain the composer.
 
 ### Existing session
 
-Requests route through `ISessionsManagementService` to the provider identified by the session. Providers update chat and session observables. Foreground sends may update view state through lifecycle notifications; background sends do not implicitly steal focus. After an explicit background first send is accepted, management publishes the durable session and gives the retained untitled composer a fresh, persisted backend creation identity. The composer keeps its own draft identity, and the confirmation captures the sent Session and Thread for explicit navigation.
+Ordinary Turn submissions route through `ISessionsManagementService.sendRequest` to the provider identified by the session. Providers update chat and session observables. Foreground sends may update view state through lifecycle notifications; background sends do not implicitly steal focus. After an explicit background first send is accepted, management publishes the durable session and gives the retained untitled composer a fresh, persisted backend creation identity. The composer keeps its own draft identity, and the confirmation captures the sent Session and Thread for explicit navigation.
 
 ### Multiple chats
 
-Creating or forking a chat is a capability-gated provider operation routed by the management service. Opening an existing chat is view orchestration: `ISessionsService` activates the session, resolves the chat from `session.chats`, and updates visible and active state. Chat-tab presentation remains view-owned configuration and is not carried through service open options.
+Creating or forking a Thread uses the owning provider. To open an existing
+chat the view service prepares the target, checks its navigation revision
+and selects the matching Thread. The [Session and Chat contract](#sessions-and-chats)
+defines main and active selection.
 
 ### Remote delegation
 
@@ -320,19 +352,17 @@ Inspection is a one-shot read of verified protocol state for the exact host-qual
 
 ## State propagation
 
-Use the narrowest mechanism that represents a change:
-
-- observables for mutable session or chat state;
-- provider events for catalog membership;
-- management events for operation lifecycle notifications;
-- direct service calls for orchestration and control flow.
+- Observables expose mutable Session and Chat state.
+- Provider events invalidate catalog data.
+- Management reports operation lifecycle changes.
+- Service calls initiate operations.
 
 Do not mirror observable state with events or use storage and provider internals as side channels between components.
 
 ## Provider checklist
 
-1. Implement `ISessionsProvider` under `contrib/providers/<provider>/browser/`.
-2. Adapt backend state into stable `ISession` and `IChat` facades.
+1. Implement `ISessionsProvider` under `workbench/contrib/sessions/providers/<provider>/browser/`.
+2. Follow the [public contract](#public-contract) and [publication lifecycle](#publishing-changes).
 3. Advertise types and capabilities truthfully and reactively.
 4. Register through the appropriate `sessions.*.main.ts` entry point.
 5. Keep shared contracts provider-neutral.
@@ -346,4 +376,3 @@ Do not mirror observable state with events or use storage and provider internals
 - [Layout](LAYOUT.md)
 - [Editor working sets](EDITOR_WORKING_SETS.md)
 - [Sessions list](SESSIONS_LIST.md)
-- [Mobile](MOBILE.md)

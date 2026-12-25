@@ -1,3 +1,4 @@
+import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
@@ -19,14 +20,14 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { SessionsSearchModel, type SearchResult } from '../../browser/searchModel.js';
 
 function fixture() {
-	const session: ISession = {
+	const session: ISession = createSession({
 		sessionId: 'alpha', title: 'Alpha review', providerLabel: 'Host A', status: 'active', nextApprovalMode: 'manual', agentTree: [],
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' } },
 			{ threadId: 'archived', status: 'archived', origin: { type: 'root' } },
 		],
-	};
-	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', title: 'Old review', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
+	});
+	const sessions = { onDidChange: Event.None, sessions: [session, copySession(session, { sessionId: 'old', title: 'Old review', status: 'archived' })], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
 		sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
@@ -50,7 +51,7 @@ suite('Sessions search model', () => {
 		const source = fixture();
 		const first = new DeferredPromise<readonly ISession[]>();
 		const started = new DeferredPromise<AbortSignal>();
-		const old = { ...source.sessions.sessions[0]!, sessionId: 'unloaded' };
+		const old = copySession(source.sessions.sessions[0]!, { sessionId: 'unloaded' });
 		source.sessions.searchSessions = async (text, signal) => {
 			if (text === 'original') {
 				await started.complete(signal);
@@ -95,9 +96,9 @@ suite('Sessions search model', () => {
 		const [alpha] = source.sessions.sessions;
 		const sessions = {
 			...source.sessions, sessions: [
-				{ ...alpha, chats: [...alpha.chats, { threadId: 'fork', title: 'Follow-up', status: 'active', origin: { type: 'root' } }] },
+				copySession(alpha, { chats: [...alpha.chats.get(), { threadId: 'fork', title: 'Follow-up', status: 'active', origin: { type: 'root' } }] }),
 				...source.sessions.sessions.slice(1),
-				{ ...alpha, sessionId: 'nearby', title: 'Nearby request' },
+				copySession(alpha, { sessionId: 'nearby', title: 'Nearby request' }),
 			]
 		} satisfies ISessionsManagementService;
 		const request = (repo: string, number: number, title = ''): IResolvedSessionPullRequest => ({
@@ -200,7 +201,7 @@ suite('Sessions search model', () => {
 		const [alpha] = source.sessions.sessions;
 		const sessions = {
 			...source.sessions,
-			sessions: [{ ...alpha, chats: [{ ...alpha.chats[0], createdAt: new Date(20), updatedAt: new Date(30) }] }],
+			sessions: [copySession(alpha, { chats: [copyChat(alpha.chats.get()[0]!, { createdAt: new Date(20), updatedAt: new Date(30) })] })],
 			untitledSessions: [{ ...draft, mode: 'chat', untitledSessionId: 'one' }, { ...draft, untitledSessionId: 'two' }],
 		} satisfies ISessionsManagementService;
 		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, source.github, source.chats, source.view);
@@ -222,7 +223,7 @@ suite('Sessions search model', () => {
 	test('both modes find the same threads outside the loaded catalog', async () => {
 		const source = fixture();
 		const [alpha] = source.sessions.sessions;
-		const session = { ...alpha, sessionId: 'unloaded', chats: [{ ...alpha.chats[0], updatedAt: new Date(42) }] };
+		const session = copySession(alpha, { sessionId: 'unloaded', chats: [copyChat(alpha.chats.get()[0]!, { updatedAt: new Date(42) })] });
 		let searches = 0;
 		source.sessions.searchSessions = async () => {
 			searches++;
