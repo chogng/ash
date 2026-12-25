@@ -288,13 +288,24 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		this.tabs.layout();
 	}
 
+	override updateWorkingCopy(editor: EditorTabDescriptor): void {
+		const rendered = this.renderedLabels.get(editor.instanceId);
+		if (!rendered) return;
+		this.editors = this.editors.map(item => item.instanceId === editor.instanceId ? editor : item);
+		const state = editor.hasExternalChange ? 'conflict' : editor.isDirty ? 'dirty' : undefined;
+		this.tabs.tabList.updateTabState(editor.instanceId, editor, state, this.tabAriaLabel(editor, rendered.label));
+	}
+
 	private updateTabAriaLabel(editor: EditorTabDescriptor, label: IResourceLabel): void {
 		const tabLabel = this.domNode.ownerDocument.getElementById(editor.tabId);
 		// A newly created label renders before TabList attaches its tab to the document.
-		if (!tabLabel) return;
+		if (tabLabel) tabLabel.setAttribute('aria-label', this.tabAriaLabel(editor, label));
+	}
+
+	private tabAriaLabel(editor: EditorTabDescriptor, label: IResourceLabel): string {
 		const state = editor.hasExternalChange ? localize('workbench.editor.externalChange', 'conflict with changes on disk') : editor.isDirty ? localize('workbench.editor.unsavedChanges', 'unsaved changes') : undefined;
 		const name = label.element.getAttribute('aria-label') ?? editorInputLabel(editor.input, this.labelService).name;
-		tabLabel.setAttribute('aria-label', state ? `${name}, ${state}` : name);
+		return state ? `${name}, ${state}` : name;
 	}
 
 	setConnectedToContent(touchesContent: boolean): void {

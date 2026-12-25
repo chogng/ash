@@ -277,7 +277,7 @@ export const syntaxLanguageDefinitions = [
 		"aliases": [
 			"js"
 		],
-		"editorBundled": false,
+		"editorBundled": true,
 		"editorPackage": "ash.javascript@ash"
 	},
 	{
@@ -290,7 +290,7 @@ export const syntaxLanguageDefinitions = [
 		"aliases": [
 			"jsx"
 		],
-		"editorBundled": false,
+		"editorBundled": true,
 		"editorPackage": "ash.javascript@ash"
 	},
 	{

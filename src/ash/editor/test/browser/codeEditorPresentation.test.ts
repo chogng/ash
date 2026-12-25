@@ -2093,7 +2093,6 @@ suite('textModel browser component', () => {
 
 		await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
 		await openEditor(page);
-		await page.clock.pauseAt(new Date('2026-01-01T00:00:05Z'));
 		const editor = page.locator('.stanza-editor');
 		const input = page.locator('.stanza-editor-input');
 		await expect(editor).toHaveAttribute('role', 'region');
@@ -2101,6 +2100,8 @@ suite('textModel browser component', () => {
 		await expect(input).toHaveAttribute('aria-multiline', 'true');
 		await expect(input).toHaveAttribute('aria-roledescription', 'code editor');
 		await expect(editor.locator('.stanza-editor-token.token-keyword').filter({ hasText: 'fn' }).first()).toBeVisible();
+		// Allow the initial asynchronous token paint to finish before freezing screen-reader timers.
+		await page.clock.pauseAt(new Date('2026-01-01T00:00:05Z'));
 		await input.focus();
 		await page.clock.runFor(32);
 		const screenReaderContent = input.locator('.stanza-native-screen-reader-content');

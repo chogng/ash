@@ -60,11 +60,22 @@ export class RectangleRenderer extends ViewEventHandler {
 		return event.scrollLeftChanged || event.scrollTopChanged;
 	}
 
-	public draw(viewportData: ViewportData): void {
+	/** Clear once, then let text continue in the same pass and submission. */
+	public beginFrame(encoder: GPUCommandEncoder, viewportData: ViewportData): GPURenderPassEncoder {
+		const pass = encoder.beginRenderPass({
+			label: 'Ash editor pass',
+			colorAttachments: [{
+				view: this.ctx.getCurrentTexture().createView(),
+				clearValue: { r: 0, g: 0, b: 0, a: 0 },
+				loadOp: 'clear',
+				storeOp: 'store',
+			}],
+		});
+		if (!this.shapes.entryCount) return pass;
 		const device = this.device;
 		const pipeline = this.pipeline;
 		const bindGroup = this.bindGroup;
-		if (!device || !pipeline || !bindGroup || !this.vertexBuffer.value || !this.layoutBuffer.value || !this.scrollBuffer.value) return;
+		if (!device || !pipeline || !bindGroup || !this.vertexBuffer.value || !this.layoutBuffer.value || !this.scrollBuffer.value) return pass;
 		this.updateShapeBuffer();
 		const width = this.canvas.width;
 		const height = this.canvas.height;
@@ -82,25 +93,14 @@ export class RectangleRenderer extends ViewEventHandler {
 			this.context.viewLayout.getCurrentScrollLeft() * devicePixelRatio,
 			(this.context.viewLayout.getCurrentScrollTop() - viewportData.bigNumbersDelta) * devicePixelRatio,
 		]));
-		const encoder = device.createCommandEncoder({ label: 'Ash rectangle frame' });
-		const pass = encoder.beginRenderPass({
-			label: 'Ash rectangle pass',
-			colorAttachments: [{
-				view: this.ctx.getCurrentTexture().createView(),
-				clearValue: { r: 0, g: 0, b: 0, a: 0 },
-				loadOp: 'clear',
-				storeOp: 'store',
-			}],
-		});
-		if (this.shapes.entryCount > 0 && contentLeft < width && height > 0) {
+		if (contentLeft < width && height > 0) {
 			pass.setPipeline(pipeline);
 			pass.setVertexBuffer(0, this.vertexBuffer.value.object);
 			pass.setBindGroup(0, bindGroup);
 			pass.setScissorRect(contentLeft, 0, width - contentLeft, height);
 			pass.draw(quadVertices.length / 2, this.shapes.entryCount);
 		}
-		pass.end();
-		device.queue.submit([encoder.finish()]);
+		return pass;
 	}
 
 	private async initialize(device: Promise<GPUDevice>): Promise<void> {

@@ -869,10 +869,34 @@ pub struct LanguageFoldingRangeDto {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct LanguageFoldingRangesParams {
+    pub document: LanguageDocumentDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub previous_result_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageFoldingSplice {
+    pub start: u32,
+    pub delete_count: u32,
+    pub suffix_shift: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct LanguageFoldingRangesResult {
     #[ts(type = "number")]
     pub revision: u64,
+    /// Complete result unless splice identifies the replaced window.
     pub ranges: Vec<LanguageFoldingRangeDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub splice: Option<LanguageFoldingSplice>,
 }
 
 /// Text replacements for one exact directory content baseline.

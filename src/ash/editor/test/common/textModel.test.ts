@@ -1,3 +1,4 @@
+import { SyntaxProviderRegistry } from '../../common/languageFeatureRegistry.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../common/model/textModelFeatures.js';
@@ -910,6 +911,34 @@ test('TextModel does not install language rules merely from its language id', ()
 	assert.equal(configurations.getLanguageConfiguration('typescript').comments?.lineCommentToken, '//');
 });
 
+test('an empty token result preserves the edited range and still clears prior tokens', async () => {
+	using registry = new SyntaxProviderRegistry();
+	let populated = false;
+	using registration = registry.register({
+		id: 'test.empty', languageIds: ['demo'],
+		provideTokens: () => ({ tokens: populated ? [{ range: new Range(2, 1, 2, 2), tokenType: 'string', modifiers: [] }] : [] }),
+	});
+	using model = new TextModel('a\nb\nc', { languageId: 'demo', tokenization: { syntaxProviderRegistry: registry } });
+	const signal = CancellationToken.None;
+	await model.tokenization.whenReady(signal);
+	const ranges: number[] = [];
+	using listener = model.onDidChangeTokens(event => ranges.push(...event.ranges.map(range => range.toLineNumber)));
+	const type = async () => {
+		ranges.length = 0;
+		model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+		await model.tokenization.whenReady(signal);
+	};
+	await type();
+	assert.deepEqual(ranges, [1]);
+	populated = true;
+	await type();
+	assert.equal(model.tokenization.tokenCount, 1);
+	populated = false;
+	await type();
+	assert.deepEqual(ranges, [1, 3]);
+	assert.equal(model.tokenization.tokenCount, 0);
+});
+
 test('large plain text searches for enclosing brackets without allocating fallback tokens', () => {
 	using configurations = createTestLanguageConfigurationService();
 	using model = new TextModel('{value}\n' + 'x'.repeat(5_000_001), { languageConfigurationService: configurations });
@@ -939,3 +968,21 @@ test('long-line policy retains character weights across LF, CRLF, edits and undo
 
 const modelFeatures = registerTextModelFeatures(createTextModelFeatures);
 afterModelFeatures(() => modelFeatures.dispose());
+
+test('generated line runs preserve reverse lookup through disjoint edits, undo and redo', () => {
+	using model = new TextModel('a\nb\nc\nd\ne');
+	const saved = model.getLineId(3);
+	model.applyOperations([
+		{ range: new Range(1, 2, 1, 2), text: '\n1\n2' },
+		{ range: new Range(4, 2, 5, 2), text: '' },
+	]);
+	const inserted = model.getLineId(1);
+	assert.equal(model.getLineIndex(saved), 5);
+	assert.equal(model.getLineIndex(inserted), 1);
+	model.undo();
+	assert.equal(model.getLineIndex(saved), 3);
+	assert.throws(() => model.getLineIndex(inserted), RangeError);
+	model.redo();
+	assert.equal(model.getLineId(1), inserted);
+	assert.equal(model.getLineIndex(saved), 5);
+});

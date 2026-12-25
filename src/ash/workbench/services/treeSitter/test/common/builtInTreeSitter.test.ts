@@ -324,6 +324,22 @@ for (const [language, text, valid] of [
 	});
 }
 
+test('Tree-sitter provider shifts a fold suffix without returning unchanged ranges', async () => {
+	using theme = new TestThemeService(getWorkbenchColorTheme('ash-dark'));
+	using model = new TextModel('fn main() {\n    call();\n}\n', {
+		languageId: 'rust',
+		tokenization: { createSyntaxTokenBackend: value => createTreeSitterSyntaxTokenBackend(value, configuration, library, theme) },
+	});
+	using features = new LanguageFeaturesService();
+	using providers = registerTestTreeSitterProviders(features, 'rust');
+	const provider = features.foldingRangeProvider.ordered(model)[0]!;
+	const first = await provider.provideFoldingRangeEdits!(model, undefined, CancellationToken.None);
+	assert.ok(first?.ranges.length);
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: '\n' }]);
+	const next = await provider.provideFoldingRangeEdits!(model, first, CancellationToken.None);
+	assert.deepEqual(next, { ranges: [], splice: { start: 0, deleteCount: 0, suffixShift: 1 } });
+});
+
 interface StructureFixture { language: string; text: string; symbols: string[]; folds: [number, number][]; noFolds?: boolean; exactSymbols?: boolean; }
 const structureFixtures = JSON.parse(readFileSync('test/fixtures/tree-sitter/structure.json', 'utf8')) as StructureFixture[];
 

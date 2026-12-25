@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../src/ash/base/common/cancellation.js';
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { WebWorkerService } from '../../../src/ash/platform/webWorker/browser/webWorkerServiceImpl.js';
 import { rustSyntaxFixture, rustSyntaxClientFixture, disconnectRustSyntaxFixture, reconnectRustSyntaxFixture } from '../../fixtures/browser/rustSyntaxHostFixture.js';
@@ -111,8 +112,8 @@ const integration = {
 	},
 	disconnectBackend: disconnectRustSyntaxFixture,
 	reconnectBackend: reconnectRustSyntaxFixture,
-	ready: () => model.tokenization.whenReady(new AbortController().signal),
-	facts: () => model.tokenization.syntaxTree!.getFacts(new AbortController().signal),
+	ready: () => model.tokenization.whenReady(CancellationToken.None),
+	facts: () => model.tokenization.syntaxTree!.getFacts(CancellationToken.None),
 	state: () => ({
 		language: model.getLanguageId(),
 		shared: !!model.tokenization.syntaxTree,

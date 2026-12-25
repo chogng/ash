@@ -460,3 +460,16 @@ test('unwrapped 100000-line views measure sparse injected rows without scanning 
 		assert.deepEqual(lines.createCoordinatesConverter().convertViewPositionToModelPosition(new Position(39_997, 5)), new Position(40_000, 3));
 	} finally { model.getLineContent = original; }
 });
+
+test('An early projection read during an edit publishes the new mapping once', () => {
+	using model = new TextModel('ab\ncd');
+	using early = model.onDidChangeContent(() => lines.ensureCurrent());
+	using lines = createViewModelLines(model, new FixedTextMeasurer(), { wrapping: EditorLineWrapping.On, wrapWidth: 20 });
+	let changes = 0;
+	using listener = lines.onDidChange(() => changes++);
+	model.applyOperations([{ range: new Range(1, 1, 1, 1), text: '😀\n' }]);
+	assert.equal(lines.projection.modelVersion, model.version);
+	assert.equal(changes, 1);
+	model.undo();
+	assert.equal(changes, 2);
+});

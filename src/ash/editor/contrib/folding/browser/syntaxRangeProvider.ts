@@ -66,7 +66,7 @@ export function mergeEditorFoldingRanges(...sources: readonly (readonly EditorFo
 		collapsed: false,
 		source: EditorFoldingRangeSource.Provider,
 	}));
-	return Object.freeze(normalizeFoldingRanges(ranges));
+	return Object.freeze(normalizeFoldingRanges(ranges, true));
 }
 
 function isFoldOpeningToken(token: string): boolean {
@@ -78,10 +78,10 @@ function appendRange(ranges: EditorFoldingRange[], startLineIndex: number, endLi
 	ranges.push(Object.freeze({ startLineIndex, endLineIndex, collapsed: false, source: EditorFoldingRangeSource.Provider }));
 }
 
-function normalizeFoldingRanges(ranges: readonly EditorFoldingRange[]): readonly EditorFoldingRange[] {
+function normalizeFoldingRanges(ranges: readonly EditorFoldingRange[], ranked = false): readonly EditorFoldingRange[] {
 	const ordered = [...ranges]
 		.filter(range => Number.isSafeInteger(range.startLineIndex) && Number.isSafeInteger(range.endLineIndex) && range.startLineIndex >= 0 && range.endLineIndex > range.startLineIndex)
-		.sort((left, right) => left.startLineIndex - right.startLineIndex || right.endLineIndex - left.endLineIndex);
+		.sort((left, right) => left.startLineIndex - right.startLineIndex || (ranked ? 0 : right.endLineIndex - left.endLineIndex));
 	const result: EditorFoldingRange[] = [];
 	const active: EditorFoldingRange[] = [];
 	for (const range of ordered) {

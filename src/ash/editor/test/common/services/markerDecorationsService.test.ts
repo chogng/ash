@@ -54,6 +54,31 @@ test('marker decorations are shared until the last editor releases the model', (
 	assert.equal(model.getAllDecorations().length, 0);
 });
 
+test('folding decorations do not re-read diagnostics or move existing markers', () => {
+	const setup = fixture();
+	using container = setup.container;
+	using markers = setup.markers;
+	using service = setup.service;
+	using model = new TextModel('head\n  body');
+	using changed = new Emitter<URI>();
+	let reads = 0;
+	const diagnostic = { range: new Range(2, 3, 2, 7), severity: LanguageDiagnosticSeverity.Warning, message: 'problem' };
+	using reference = service.acquire(model, {
+		onDidChangeDiagnostics: changed.event,
+		getDiagnostics: () => {
+			reads++;
+			return { resource: model.uri, revision: model.getVersionId(), diagnostics: [diagnostic] };
+		},
+	});
+	const before = reads;
+	const ids = model.deltaDecorations([], [{ range: new Range(1, 5, 2, 7), options: { description: 'folding-collapsed' } }]);
+	model.deltaDecorations(ids, []);
+	assert.equal(reads, before);
+	assert.deepEqual(service.getLiveMarkers(model.uri).map(([range]) => range), [diagnostic.range]);
+	changed.fire(model.uri);
+	assert.ok(reads > before);
+});
+
 test('markers follow edits and suppression restores the live range', () => {
 	const setup = fixture();
 	using container = setup.container;

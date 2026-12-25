@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../src/ash/base/common/cancellation.js';
 import { WebWorkerService } from '../../../src/ash/platform/webWorker/browser/webWorkerServiceImpl.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import { TreeSitterLibraryService, TreeSitterSyntaxProviders, createTreeSitterSyntaxSession } from '../../../src/ash/workbench/services/treeSitter/browser/treeSitterLibraryService.js';
@@ -99,7 +100,7 @@ const integration = {
 	stopUndo(): void { editor.pushUndoStop(); },
 	async preview(): Promise<{ hasString: boolean; unchanged: boolean; }> {
 		const version = model.version;
-		const tokens = await model.tokenization.tokenizeLinesAtAsync(1, ['fn preview() { "preview"; }'], new AbortController().signal);
+		const tokens = await model.tokenization.tokenizeLinesAtAsync(1, ['fn preview() { "preview"; }'], CancellationToken.None);
 		const line = tokens?.[0];
 		const hasString = line !== undefined && Array.from({ length: line.getCount() }, (_, index) => line.getStandardTokenType(index)).includes(StandardTokenType.String);
 		return { hasString, unchanged: model.version === version };

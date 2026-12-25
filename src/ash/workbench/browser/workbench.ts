@@ -885,6 +885,7 @@ export class Workbench extends Disposable {
 			languageService,
 			languageConfigurationService,
 			languageFeaturesService,
+			useRustTextBuffer: () => configuration.getValue<string>('editor.textBufferBackend') === 'rust',
 			createSyntaxSession: model => createTreeSitterSyntaxSession(model, configuration, treeSitterLibrary, themeService),
 			onDidChangeSyntaxBackend: Event.any(
 				treeSitterLibrary.onDidChange,

@@ -8,9 +8,9 @@ import type {
 	TreeSitterTokenStyle,
 	TreeSitterTokenizationMeasure,
 } from '../../../services/treeSitter/treeSitterLibraryService.js';
-import { raceCancellationError } from '../../../../../base/common/async.js';
+import { raceCancellationError, RunOnceScheduler, runWhenGlobalIdle } from '../../../../../base/common/async.js';
 import { Emitter } from '../../../../../base/common/event.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { Range } from '../../../core/range.js';
 import { LineRange, LineRangeSet } from '../../../core/ranges/lineRange.js';
 import { BackgroundTokenizationState, SynchronousTokenizationUnavailableError } from '../../../tokenizationTextModelPart.js';
@@ -24,11 +24,19 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	readonly onDidChangeTokens = this.changeEmitter.event;
 	readonly onDidEncounterError = this.errorEmitter.event;
 	private readonly rows = new Map<number, readonly RelativeToken[]>();
+	// Views request the same dense line for layout, direction and styling.
+	// Key by the immutable capture array; shifted rows and shorter edits must
+	// still rebuild their one-based, clipped ranges.
+	private recentStyledRows = 0;
+	private styledRows = new WeakMap<readonly RelativeToken[], { line: number; length: number; language: string; tokens: readonly LanguageToken[] }>();
 	private readonly accurate = new Set<number>();
 	private readonly styles = new Map<string, TreeSitterTokenStyle | undefined>();
 	private visible: readonly LineRange[] = [new LineRange(1, 2)];
 	private pending: Promise<void> = Promise.resolve();
 	private controller: CancellationTokenSource | undefined;
+	private readonly prefetch = this._register(new RunOnceScheduler(() => this.prepareNearby(), 100));
+	private readonly idle = this._register(new MutableDisposable<IDisposable>());
+	private background: CancellationTokenSource | undefined;
 	private factsQuery: CancellationTokenSource | undefined;
 	private factsRequest: { version: number; controller: CancellationTokenSource; promise: Promise<TreeSitterFacts>; } | undefined;
 	private parsedVersion = -1;
@@ -46,6 +54,14 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	) {
 		super();
 		this._register(session);
+		void session.initialPaint?.then(result => {
+			if (this.isDisposed || !result?.rows?.length || this.parsedVersion !== -1 || result.revision !== model.version) return;
+			for (const row of result.rows) {
+				this.rows.set(row.row, row.tokens);
+				this.count += row.tokens.length;
+			}
+			this.changeEmitter.fire([{ fromLineNumber: 1, toLineNumber: result.rows[result.rows.length - 1]!.row + 1 }]);
+		});
 		this.session.setTabSize(model.getOptions().tabSize);
 		this._register(model.onDidChangeOptions(event => {
 			if (!event.tabSize) return;
@@ -72,7 +88,14 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		}));
 		this.queueRefresh();
 	}
+	private cancelBackground(): void {
+		this.prefetch.cancel();
+		this.idle.clear();
+		this.background?.dispose(true);
+		this.background = undefined;
+	}
 	private invalidateQueries(): void {
+		this.cancelBackground();
 		this.controller?.dispose(true);
 		this.controller = undefined;
 		this.factsRequest?.controller.dispose(true);
@@ -122,16 +145,29 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	}
 	getLanguageTokens(line: number): readonly LanguageToken[] {
 		const length = this.model.getLineLength(line);
-		return (this.rows.get(line - 1) ?? []).flatMap(token => {
-			const language = token.languageId ?? this.model.getLanguageId();
+		const row = this.rows.get(line - 1);
+		if (!row?.length) return [];
+		const modelLanguage = this.model.getLanguageId();
+		const cached = this.styledRows.get(row);
+		if (cached?.line === line && cached.length === length && cached.language === modelLanguage) return cached.tokens;
+		const tokens = row.flatMap(token => {
+			const language = token.languageId ?? modelLanguage;
 			const key = JSON.stringify([token.name, language]);
 			if (!this.styles.has(key)) this.styles.set(key, this.resolveStyle(token.name, language));
 			const style = this.styles.get(key); if ((!style && !token.languageId) || token.start >= length) return [];
 			const { tokenType, modifiers, ...presentation } = style ?? { tokenType: 'source' };
 			return [{ range: new Range(line, token.start + 1, line, Math.min(length, token.end) + 1), tokenType, languageId: token.languageId, modifiers: modifiers ?? [], presentation }];
 		});
+		// Most visible code rows have few tokens and are revisited by both
+		// layout and painting. Bound retained styles even on a long scroll.
+		if (++this.recentStyledRows > 512) {
+			this.styledRows = new WeakMap();
+			this.recentStyledRows = 1;
+		}
+		this.styledRows.set(row, { line, length, language: modelLanguage, tokens: Object.freeze(tokens) });
+		return tokens;
 	}
-	resetStyles(): void { this.styles.clear(); this.changeEmitter.fire(this.visible.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumberExclusive - 1 }))); }
+	resetStyles(): void { this.styledRows = new WeakMap(); this.styles.clear(); this.changeEmitter.fire(this.visible.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumberExclusive - 1 }))); }
 	tokenizeLinesAt(line: number, _lines: readonly string[]): readonly LanguageToken[][] { throw new SynchronousTokenizationUnavailableError(line); }
 	async tokenizeLinesAtAsync(line: number, lines: readonly string[], token: CancellationToken): Promise<readonly (readonly LanguageToken[])[]> {
 		const result = await this.session.request('preview', { line, lines }, token);
@@ -202,6 +238,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		});
 	}
 	private refresh(): void {
+		this.cancelBackground();
 		const lineCount = this.model.getLineCount();
 		const viewport = new LineRangeSet();
 		for (const range of this.visible) {
@@ -225,15 +262,73 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		if (this.session.execution === 'rust') this.factsQuery?.dispose(true);
 		const controller = this.controller = new CancellationTokenSource();
 		this.requestedRanges = viewport.ranges;
+		const version = this.model.version, started = performance.now();
+		const stale = () => this.measure?.({ operation: 'query', version, completed: false, incremental: this.parsedVersion !== -1, lines: lineCount, duration: performance.now() - started });
 		this.pending = this.session.request('highlight', { ranges }, controller.token).then(result => {
-			if (controller.token.isCancellationRequested || this.isDisposed || result.revision !== this.model.version) return;
+			if (controller.token.isCancellationRequested || this.isDisposed || result.revision !== this.model.version) { stale(); return; }
 			this.controller = undefined;
-			for (const row of result.rows ?? []) { this.count += row.tokens.length - (this.rows.get(row.row)?.length ?? 0); this.rows.set(row.row, row.tokens); this.accurate.add(row.row); }
+			const applyStart = performance.now();
+			this.applyRows(result);
 			this.parsedVersion = result.revision;
 			this.applyBracketCoverage(viewport, result.brackets ?? []);
-			for (const sample of result.measures) this.measure?.(sample);
+			const applyMs = performance.now() - applyStart;
+			for (const sample of result.measures) this.measure?.(sample.operation === 'query' ? { ...sample, applyMs, version } : sample);
+			if (this.execution === 'rust') this.prefetch.schedule();
 			this.changeEmitter.fire(ranges.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber })));
-		}, error => { if (!controller.token.isCancellationRequested && !this.isDisposed) { this.failure = error; this.errorEmitter.fire(error); } });
+		}, error => {
+			if (controller.token.isCancellationRequested || this.isDisposed) { stale(); return; }
+			this.failure = error;
+			this.errorEmitter.fire(error);
+		});
+	}
+	private applyRows(result: TreeSitterSyntaxResult): void {
+		for (const row of result.rows ?? []) {
+			const previous = this.rows.get(row.row);
+			this.count += row.tokens.length - (previous?.length ?? 0);
+			if (!previous || previous.length < 64 || previous.length !== row.tokens.length || !previous.every((token, i) => {
+				const next = row.tokens[i]!;
+				return token.start === next.start && token.end === next.end && token.name === next.name && token.languageId === next.languageId;
+			})) this.rows.set(row.row, row.tokens);
+			this.accurate.add(row.row);
+		}
+	}
+	private prepareNearby(): void {
+		if (this.controller || this.parsedVersion !== this.model.version) return;
+		const coverage = new LineRangeSet([...this.coveredRanges.ranges]);
+		// Bound speculative work even for heavily folded or split views.
+		if (coverage.ranges.length > 8) return;
+		for (const range of this.coveredRanges.ranges) {
+			coverage.addRange(new LineRange(Math.max(1, range.startLineNumber - 32), Math.min(this.model.getLineCount() + 1, range.endLineNumberExclusive + 32)));
+		}
+		const missing = coverage.ranges.flatMap(range => this.coveredRanges.subtractFrom(range).ranges);
+		const controller = this.background = new CancellationTokenSource();
+		const cached = this.rows.keys();
+		const warm = async (lines: readonly LineRange[], nearby: boolean) => {
+			if (lines.length) {
+				const ranges = lines.map(range => ({ startLineNumber: range.startLineNumber, endLineNumber: range.endLineNumberExclusive - 1 }));
+				const result = await this.session.request('highlight', { ranges }, controller.token);
+				if (controller.token.isCancellationRequested || result.revision !== this.model.version) return;
+				this.applyRows(result);
+				if (nearby) this.applyBracketCoverage(coverage, result.brackets ?? []);
+			}
+			// Revisit previously painted rows at idle without retaining a second
+			// document-sized token cache for lines the user has never visited.
+			this.idle.value = runWhenGlobalIdle(() => {
+				const batch = new LineRangeSet();
+				for (let scanned = 0; scanned < 128; scanned++) {
+					const next = cached.next();
+					if (next.done) {
+						if (!batch.ranges.length) return;
+						break;
+					}
+					const row = next.value;
+					if (this.accurate.has(row) || row >= this.model.getLineCount()) continue;
+					batch.addRange(new LineRange(row + 1, row + 2));
+				}
+				void warm(batch.ranges, false).catch(() => undefined);
+			});
+		};
+		void warm(missing, true).catch(() => undefined);
 	}
 	private applyBracketCoverage(coverage: LineRangeSet, brackets: readonly TreeSitterBracket[]): void {
 		// A query can return ancestors whose opening delimiter is outside the requested lines.
@@ -250,5 +345,5 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		this.coveredRanges = coverage;
 	}
 
-	override dispose(): void { if (this.isDisposed) return; this.controller?.dispose(true); this.factsRequest?.controller.dispose(true); this.rows.clear(); super.dispose(); }
+	override dispose(): void { if (this.isDisposed) return; this.cancelBackground(); this.controller?.dispose(true); this.factsRequest?.controller.dispose(true); this.rows.clear(); super.dispose(); }
 }

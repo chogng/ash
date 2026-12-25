@@ -20,6 +20,7 @@ pub use document::{
 pub use error::SyntaxError;
 pub use language::SyntaxLanguage;
 pub use session::RevisionedFactsDelta;
+pub use session::ScheduledSyntaxSession;
 pub use session::SyntaxSession;
 pub use snapshot::{
     AnalysisLimits, DocumentSymbol, DocumentSymbolKind, FoldingRange, SelectionRange,

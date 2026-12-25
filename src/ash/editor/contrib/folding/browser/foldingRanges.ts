@@ -4,6 +4,7 @@ import { type TextModel } from '../../../common/model/textModel.js';
 export enum EditorFoldingRangeSource {
 	Manual = 'manual',
 	Provider = 'provider',
+	Recovered = 'recovered',
 }
 
 /** One inclusive physical-line range that can be collapsed without changing document text. */

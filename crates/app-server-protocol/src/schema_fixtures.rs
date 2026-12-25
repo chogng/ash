@@ -644,6 +644,15 @@ fn dto_driven_typescript_preserves_model_ref_and_patch_shape() {
     assert!(typescript.contains("export type SkillSourceConfigDto ="));
     assert!(typescript.contains("export type PluginRequestDto ="));
     assert!(typescript.contains("export type HookConfigDto ="));
+    assert!(typescript.contains(
+        "export type LanguageFoldingRangesParams = { document: LanguageDocumentDto, previousResultId?: string, };"
+    ));
+    assert!(typescript.contains(
+        "export type LanguageFoldingSplice = { start: number, deleteCount: number, suffixShift: number, };"
+    ));
+    assert!(typescript.contains(
+        "ranges: Array<LanguageFoldingRangeDto>, resultId?: string, splice?: LanguageFoldingSplice,"
+    ));
     assert!(typescript.contains("export type LanguageServerModeDto = \"disabled\" | \"enabled\";"));
     assert!(typescript.contains(r#""mcp/server/upsert": { method: "mcp/server/upsert" }"#));
     assert!(typescript.contains(r#""skill/source/add": { method: "skill/source/add" }"#));

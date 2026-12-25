@@ -1,4 +1,5 @@
 import { isNonEmptyArray } from '../../../base/common/arrays.js';
+import type { Range } from '../core/range.js';
 import { Position } from '../core/position.js';
 import { getLineTokensWithInjections, type TextModel } from '../model/textModel.js';
 import { PositionAffinity } from '../model.js';
@@ -27,10 +28,11 @@ export class EditorVisualLineProjection {
 		readonly modelVersion: number,
 		readonly logicalLineCount: number,
 		private readonly projectedLines: readonly EditorVisualLine[] | undefined,
-		private readonly visualLineStarts: readonly number[] | undefined,
+		private readonly visualLineStarts: readonly number[] | Uint32Array | undefined,
 		private readonly logicalLineVisibility: readonly boolean[] | undefined,
 		private readonly identityModel: TextModel | undefined,
 		private readonly injectedLines?: ReadonlyMap<number, ModelLineProjectionData>,
+		private readonly visibleRows?: Uint32Array,
 	) {
 		Object.freeze(this);
 	}
@@ -120,6 +122,40 @@ export class EditorVisualLineProjection {
 		return new EditorVisualLineProjection(model.version, model.lineCount, Object.freeze(lines), Object.freeze(starts), Object.freeze(Array.from({ length: model.lineCount }, () => true)), undefined);
 	}
 
+	/** Apply physical-line exclusions to the full projection, retaining one cursor row. */
+	withHiddenAreas(ranges: readonly Range[]): EditorVisualLineProjection {
+		const hidden = new Uint8Array(this.logicalLineCount);
+		for (const range of ranges) hidden.fill(1, range.startLineNumber - 1, range.endLineNumber);
+		if (!hidden.includes(0)) hidden[0] = 0;
+
+		// Unwrapped rows stay lazy even when most of the document remains visible.
+		if (this.identityModel) {
+			const anchors = new Uint32Array(this.logicalLineCount);
+			const rows = new Uint32Array(this.logicalLineCount);
+			let count = 0;
+			for (let i = 0; i < hidden.length; i++) {
+				if (!hidden[i]) rows[count++] = i;
+				anchors[i] = Math.max(0, count - 1);
+			}
+			return new EditorVisualLineProjection(this.modelVersion, this.logicalLineCount, undefined,
+				anchors, undefined, this.identityModel, this.injectedLines, rows.subarray(0, count));
+		}
+
+		const anchors: number[] = [];
+		const lines: EditorVisualLine[] = [];
+		for (let i = 0; i < hidden.length; i++) {
+			if (hidden[i]) {
+				// A hidden body maps to its header's final wrapped row.
+				anchors.push(Math.max(0, lines.length - 1));
+				continue;
+			}
+			anchors.push(lines.length);
+			const end = i + 1 < hidden.length ? this.firstVisualLineIndex(i + 1) : this.visualLineCount;
+			for (let row = this.firstVisualLineIndex(i); row < end; row++) lines.push(this.lineAt(row)!);
+		}
+		return EditorVisualLineProjection.fromVisibleLines(this.modelVersion, this.logicalLineCount, lines, anchors);
+	}
+
 	/**
 	 * Builds a visual projection whose lines may omit folded logical lines.
 	 *
@@ -182,18 +218,18 @@ export class EditorVisualLineProjection {
 		if (this.projectedLines) return this.projectedLines;
 		const cached = identityLineCache.get(this);
 		if (cached) return cached;
-		const lines = Object.freeze(Array.from({ length: this.logicalLineCount }, (_, lineIndex) => this.identityLineAt(lineIndex)));
+		const lines = Object.freeze(Array.from({ length: this.visualLineCount }, (_, lineIndex) => this.identityLineAt(lineIndex)));
 		identityLineCache.set(this, lines);
 		return lines;
 	}
 
 	get visualLineCount(): number {
-		return this.projectedLines?.length ?? this.logicalLineCount;
+		return this.projectedLines?.length ?? this.visibleRows?.length ?? this.logicalLineCount;
 	}
 
 	lineAt(visualLineIndex: number): EditorVisualLine | undefined {
 		if (this.projectedLines) return this.projectedLines[visualLineIndex];
-		return Number.isSafeInteger(visualLineIndex) && visualLineIndex >= 0 && visualLineIndex < this.logicalLineCount
+		return Number.isSafeInteger(visualLineIndex) && visualLineIndex >= 0 && visualLineIndex < this.visualLineCount
 			? this.identityLineAt(visualLineIndex)
 			: undefined;
 	}
@@ -273,7 +309,7 @@ export class EditorVisualLineProjection {
 		const logicalLineIndex = position.lineNumber - 1;
 		const columnIndex = position.column - 1;
 		validateLogicalLineIndex(logicalLineIndex, this.logicalLineCount);
-		if (this.identityModel) return logicalLineIndex;
+		if (this.identityModel) return this.firstVisualLineIndex(logicalLineIndex);
 		const first = this.firstVisualLineIndex(logicalLineIndex);
 		if (!this.logicalLineVisibility![logicalLineIndex]) return first;
 		const lastExclusive = logicalLineIndex + 1 < this.logicalLineCount
@@ -293,12 +329,13 @@ export class EditorVisualLineProjection {
 		return this.visualLineCount;
 	}
 
-	private identityLineAt(lineIndex: number): EditorVisualLine {
+	private identityLineAt(visualLineIndex: number): EditorVisualLine {
+		const lineIndex = this.visibleRows?.[visualLineIndex] ?? visualLineIndex;
 		const model = this.identityModel!;
 		if (model.version !== this.modelVersion) throw new Error('Unwrapped visual line projection is stale');
 		const data = this.injectedLines?.get(lineIndex + 1);
 		return Object.freeze({
-			visualLineIndex: lineIndex,
+			visualLineIndex,
 			logicalLineIndex: lineIndex,
 			startColumn: data ? data.translateToInputOffset(0, data.getMinOutputOffset(0)) : 0,
 			endColumn: data ? data.translateToInputOffset(0, data.getMaxOutputOffset(0)) : model.getLineLength(lineIndex + 1),

@@ -248,3 +248,32 @@ test('Manual folds collapse on creation and removal respects cursor and selectio
 	folding.removeManualRanges([new Range(8, 1, 8, 1)]);
 	assert.deepEqual(folding.regions.map(region => region.source), [EditorFoldingRangeSource.Provider]);
 });
+
+test('scroll readers share fold snapshots until text or collapse state changes', () => {
+	using model = new TextModel('head\nbody\nend');
+	using folding = new EditorFoldingModel(model);
+	folding.setProviderRanges([{ startLineIndex: 0, endLineIndex: 2 }]);
+	const initial = folding.regions;
+	assert.equal(folding.regions, initial);
+	folding.toggleAtLine(0);
+	assert.equal(initial[0].collapsed, false);
+	assert.equal(folding.regions[0].collapsed, true);
+	const collapsed = folding.regions;
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'new\n' }]);
+	assert.notEqual(folding.regions, collapsed);
+	assert.equal(folding.regions[0].startLineIndex, 1);
+});
+
+test('manual headers take priority and temporarily missing collapsed providers recover', () => {
+	using model = new TextModel('a\nb\nc\nd\ne\nf\ng');
+	using folding = new EditorFoldingModel(model);
+	folding.addManualRange(1, 3);
+	folding.setProviderRanges([{ startLineIndex: 0, endLineIndex: 2 }, { startLineIndex: 1, endLineIndex: 4 }, { startLineIndex: 4, endLineIndex: 5 }]);
+	assert.deepEqual(folding.regions.map(r => [r.startLineIndex, r.endLineIndex]), [[1, 3], [4, 5]]);
+	folding.toggleAtLine(4);
+	folding.setProviderRanges([]);
+	assert.equal(folding.regions[1].source, EditorFoldingRangeSource.Recovered);
+	folding.setProviderRanges([{ startLineIndex: 4, endLineIndex: 6 }], [new Range(6, 1, 6, 1)]);
+	assert.equal(folding.regions[1].source, EditorFoldingRangeSource.Provider);
+	assert.equal(folding.regions[1].collapsed, false);
+});

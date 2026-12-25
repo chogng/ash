@@ -221,6 +221,37 @@ import { TreeSitterWorker } from '../../common/services/treeSitter/treeSitterWor
 import { getLanguageFoldingRules } from '../../../platform/language/common/languageFolding.generated.js';
 import { TreeSitterSyntaxTokenBackend } from '../../common/model/tokens/treeSitter/treeSitterSyntaxTokenBackend.js';
 
+test('visible syntax is ready before nearby work and a new viewport preempts prefetch', async () => {
+	using model = new TextModel('x\n'.repeat(400));
+	const calls: number[][] = [];
+	const started = new DeferredPromise<CancellationToken>();
+	const release = new DeferredPromise<void>();
+	using backend = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request(_operation, data, token) {
+			const { ranges } = data as { ranges: { startLineNumber: number; }[]; };
+			calls.push(ranges.map(range => range.startLineNumber));
+			if (calls.length === 2) {
+				await started.complete(token);
+				await release.p;
+			}
+			return { revision: model.version, measures: [], rows: ranges.map(range => ({ row: range.startLineNumber - 1, tokens: [] })) };
+		},
+	}, () => undefined);
+	backend.setVisibleLines([{ startLineNumber: 100, endLineNumber: 100 }]);
+	await backend.whenReady(CancellationToken.None);
+	assert.ok(backend.hasAccurateTokensForLine(100));
+	const token = await started.p;
+	assert.deepEqual(calls, [[100], [68, 101]]);
+	backend.setVisibleLines([{ startLineNumber: 300, endLineNumber: 300 }]);
+	await backend.whenReady(CancellationToken.None);
+	assert.ok(token.isCancellationRequested);
+	await release.complete();
+	await Promise.resolve();
+	assert.ok(backend.hasAccurateTokensForLine(300));
+	assert.ok(!backend.hasAccurateTokensForLine(68));
+});
+
 test('a changed viewport preempts structure work without rejecting its shared consumers', async () => {
 	using model = new TextModel('function first() {}\nfunction second() {}');
 	const calls: string[] = [];
@@ -658,6 +689,16 @@ test('Rust session composes an input burst and pipelines its query without waiti
 	for (let index = 0; index < 10; index++) model.applyOperations([{ range: new Range(1, 14, 1, 14), text: 'x' }]);
 	await session.request('facts', {}, CancellationToken.None);
 	assert.deepEqual(calls, ['update-11', 'query-11']);
+	for (let index = 0; index < 80; index++) {
+		model.applyOperations([{ range: new Range(1, 14, 1, 14), text: 'x' }]);
+		await Promise.resolve();
+	}
+	const latest = session.request('highlight', {}, CancellationToken.None);
+	await Promise.resolve();
+	assert.deepEqual(calls, ['update-11', 'query-11']);
+	releases.shift()!();
+	await latest;
+	assert.deepEqual(calls, ['update-11', 'query-11', 'update-91', 'query-91']);
 	session.dispose();
 	for (const release of releases) release();
 });
@@ -707,7 +748,7 @@ test('Rust input batches preserve Unicode, overlapping edits, multiple cursors, 
 	model.applyOperations(cursors.filter((_, index) => index % 2 === 0));
 	model.applyOperations(cursors.filter((_, index) => index % 2 !== 0));
 	await session.request('facts', {}, CancellationToken.None);
-	assert.deepEqual(updates.slice(-2), [model.version - 1, model.version], 'disjoint edits split at the transport limit without losing their base');
+	assert.deepEqual(updates.slice(-2), [model.version - 2, model.version], 'oversized batches preserve their base without sending intermediate versions');
 });
 
 test('Rust session drops cancelled intermediate queries and unsent edits on disposal', async () => {
@@ -753,14 +794,19 @@ test('Rust facts apply text shifts and splices, and recover from a cancelled uno
 		async analyze() { throw new Error('unused'); }, async selectionRanges() { throw new Error('unused'); },
 	};
 	const session = createAppServerTreeSitterSession(api, model, 'deltas');
+	using listener = model.onDidChangeContent(change => session.update(change));
 	replies.push(delta(1, { baseRevision: null, edits: [], symbols: { ...empty, items: [sym('a', 0), sym('b', 1)] }, folds: { ...empty, items: [{ startLineIndex: 0, endLineIndex: 1 }] }, diagnostics: empty }));
 	const initial = (await session.request('facts', {}, CancellationToken.None)).facts!;
+	model.applyOperations([{ range: new Range(1, 1, 1, 1), text: '\n' }]);
 	replies.push(delta(2, { baseRevision: 1, edits: [{ range: r(0, 0, 0), end: { lineIndex: 1, columnIndex: 0 } }], symbols: { ...empty, start: 0, deleteCount: 1, items: [sym('aNew', 1)] }, folds: empty, diagnostics: empty }));
+	replies.unshift(delta(1, { baseRevision: null, edits: [], symbols: empty, folds: empty, diagnostics: empty }));
+	await assert.rejects(session.request('facts', {}, CancellationToken.None), /Obsolete syntax result/);
 	const next = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.deepEqual(next.symbols.map(symbol => [symbol.name, symbol.range.startLineNumber]), [['aNew', 2], ['b', 3]]);
 	assert.deepEqual(next.folds, [{ startLineIndex: 1, endLineIndex: 2 }]);
 	assert.equal(initial.symbols[1]!.range.startLineNumber, 2, 'a captured base is immutable');
 
+	model.applyOperations([{ range: new Range(1, 1, 3, 1), text: '\nfunction aNew() {}\n' }]);
 	replies.push(delta(3, { baseRevision: 2, edits: [{ range: { start: { lineIndex: 0, columnIndex: 0 }, end: { lineIndex: 2, columnIndex: 0 } }, end: { lineIndex: 2, columnIndex: 0 } }], symbols: empty, folds: empty, diagnostics: empty }));
 	const replaced = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.deepEqual(replaced.folds, [{ startLineIndex: 0, endLineIndex: 2 }], 'a multiline replacement can move interior starts even with zero net line delta');
@@ -771,15 +817,17 @@ test('Rust facts apply text shifts and splices, and recover from a cancelled uno
 	await assert.rejects(cancelled);
 	// The backend may have advanced without the consumer observing its result.
 	// Its full response resets the baseline to the current revision.
+	model.setValue('function fresh() {}');
 	replies.push(delta(4, { baseRevision: null, edits: [], symbols: { ...empty, items: [sym('fresh', 0)] }, folds: empty, diagnostics: empty }));
 	const recovered = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.deepEqual(recovered.symbols.map(symbol => symbol.name), ['fresh']);
+	model.applyOperations([{ range: new Range(1, 20, 1, 20), text: ' ' }]);
 	replies.push(delta(5, { baseRevision: 4, edits: [], symbols: empty, folds: empty, diagnostics: empty }));
 	const unchanged = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.equal(unchanged.symbols, recovered.symbols, 'unchanged revisions preserve symbol identities');
 	assert.equal(unchanged.folds, recovered.folds);
 	assert.equal(unchanged.diagnostics, recovered.diagnostics);
-	assert.deepEqual(requested, [undefined, 1, 2, 3, 4]);
+	assert.deepEqual(requested, [undefined, 1, 1, 2, 3, 4]);
 	session.dispose();
 });
 
@@ -798,3 +846,80 @@ test('Python default queries highlight decorators, functions and Unicode strings
 
 const modelFeatures = registerTextModelFeatures(createTextModelFeatures);
 afterModelFeatures(() => modelFeatures.dispose());
+
+test('a large Rust document paints a bounded prefix without certifying it as accurate', async () => {
+	using model = new TextModel('// comment\n'.repeat(100_000), { languageId: 'javascript' });
+	const opened: [string, number][] = [];
+	const closed: string[] = [];
+	const full = new DeferredPromise<void>();
+	const api: ISyntaxApi = {
+		isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
+		async open(params) { opened.push([params.documentId, params.text.length]); },
+		async close(params) { closed.push(params.documentId); },
+		async query(params) {
+			const prefix = params.documentId.endsWith('-prefix');
+			if (!prefix) await full.p;
+			return {
+				revision: params.revision, incremental: false, parseMs: 1, queryMs: 1, facts: null, brackets: [],
+				rows: [{ row: 0, tokens: [{ start: 0, end: 10, name: prefix ? 'comment' : 'source' }] }],
+			};
+		},
+		async update() {}, async analyze() { throw new Error(); }, async selectionRanges() { throw new Error(); },
+	};
+	const session = createAppServerTreeSitterSession(api, model, 'large');
+	using value = new TreeSitterSyntaxTokenBackend(model, session, tokenType => ({ tokenType }));
+	await session.initialPaint;
+	assert.deepEqual(closed, ['large-prefix']);
+	assert.equal(value.getLanguageTokens(1)[0]?.tokenType, 'comment');
+	assert.equal(value.hasAccurateTokensForLine(1), false);
+	assert.deepEqual(value.getTokenCaptures(1), []);
+	await full.complete();
+	await value.whenReady(CancellationToken.None);
+	assert.deepEqual(opened, [['large-prefix', 96 * 11], ['large', model.getValueLength()]]);
+	assert.equal(value.getTokenCaptures(1)[0]?.name, 'source');
+});
+
+test('a slow prefix can paint while the full Rust document is opening', async () => {
+	using model = new TextModel('// comment\n'.repeat(100_000), { languageId: 'javascript' });
+	const opening = new DeferredPromise<void>();
+	const full = new DeferredPromise<void>();
+	const api: ISyntaxApi = {
+		isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
+		async open(params) {
+			if (params.documentId === 'slow') {
+				await opening.complete();
+				await full.p;
+			}
+		},
+		async query(params) {
+			await opening.p;
+			return {
+				revision: params.revision, incremental: false, parseMs: 1, queryMs: 1, facts: null, brackets: [],
+				rows: [{ row: 0, tokens: [{ start: 0, end: 10, name: 'comment' }] }],
+			};
+		},
+		async close() {}, async update() {}, async analyze() { throw new Error(); }, async selectionRanges() { throw new Error(); },
+	};
+	using session = createAppServerTreeSitterSession(api, model, 'slow');
+	try {
+		assert.equal((await session.initialPaint)?.rows?.[0]?.tokens[0]?.name, 'comment');
+	} finally {
+		await full.complete();
+	}
+});
+
+test('first paint arriving after an edit is ignored', async () => {
+	using model = new TextModel('abc');
+	const full = new DeferredPromise<void>();
+	const revision = model.version;
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		initialPaint: Promise.resolve({ revision, rows: [{ row: 0, tokens: [{ start: 0, end: 2, name: 'stale' }] }] }),
+		update() {}, setTabSize() {}, dispose() {}, [Symbol.dispose]() {},
+		async request() { await full.p; return { revision: model.version, rows: [], measures: [] }; },
+	}, tokenType => ({ tokenType }));
+	model.applyOperations([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+	await Promise.resolve();
+	assert.deepEqual(value.getLanguageTokens(1), []);
+	await full.complete();
+	await value.whenReady(CancellationToken.None);
+});

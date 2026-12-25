@@ -1,73 +1,109 @@
 import { EditorFoldingRangeSource, type EditorFoldingRange } from './foldingRanges.js';
 import { type TextModel } from '../../../common/model/textModel.js';
+import type { FoldingMarkers } from '../../../common/languages/languageConfiguration.js';
 
 export interface EditorIndentFoldingOptions {
 	readonly tabSize?: number;
+	readonly offSide?: boolean;
+	readonly markers?: FoldingMarkers;
+	readonly limit?: number;
+	readonly report?: (total: number) => void;
 }
 
-/** Computes provider-owned fold ranges from decreasing leading indentation. */
-export function computeEditorIndentFoldingRanges(model: TextModel, options: EditorIndentFoldingOptions = {}): readonly EditorFoldingRange[] {
-	const tabSize = readTabSize(options.tabSize);
-	const stack: IndentLine[] = [];
-	const ranges: EditorFoldingRange[] = [];
-	let previous: IndentLine | undefined;
-	for (let lineIndex = 0; lineIndex < model.lineCount; lineIndex += 1) {
-		const text = model.getLineContent((lineIndex) + 1);
-		if (isBlank(text)) continue;
-		const indentation = leadingIndentation(text, tabSize);
-		while (true) {
-			const previousTop = stack.at(-1);
-			if (!previousTop || previousTop.indentation < indentation) break;
-			const previous = stack.pop()!;
-			appendRange(ranges, previous.lineIndex, lineIndex - 1);
+// One word per line, shared with crates/folding. Regexes stay in the JS realm.
+const blank = 0xffffffff;
+const open = 0x40000000;
+const close = 0x80000000;
+const mask = open - 1;
+
+export function readIndentFacts(model: TextModel, options: EditorIndentFoldingOptions, first: number, count: number): Uint32Array {
+	const tabSize = options.tabSize ?? model.getOptions().tabSize;
+	if (!Number.isSafeInteger(tabSize) || tabSize < 1 || tabSize > 64) throw new RangeError('Indent folding tab size must be an integer from 1 through 64');
+	const start = options.markers && new RegExp(options.markers.start);
+	const end = options.markers && new RegExp(options.markers.end);
+	const facts = new Uint32Array(count);
+	// Avoid one piece-tree lookup per line on an initial scan. Bound the
+	// temporary string for fragmented documents and keep edits line-local.
+	const bulk = first === 0 && count === model.lineCount && count >= 256 && model.getValueLength() <= 8 * 1024 * 1024
+		? model.createVersionedSnapshot().getText() : undefined;
+	let offset = 0;
+	for (let i = 0; i < count; i++) {
+		const text = bulk ?? model.getLineContent(first + i + 1);
+		const from = offset;
+		let until = text.length;
+		if (bulk !== undefined && i + 1 < count) {
+			until = text.indexOf('\n', from);
+			offset = until + 1;
+			if (text.charCodeAt(until - 1) === 13) until--;
 		}
-		if (previous && indentation > previous.indentation) stack.push(previous);
-		previous = { lineIndex, indentation };
+		let indent = 0;
+		let column = from;
+		while (column < until) {
+			const code = text.charCodeAt(column);
+			if (code === 32) indent++;
+			else if (code === 9) indent += tabSize - indent % tabSize;
+			else break;
+			column++;
+		}
+		if (column === until) {
+			facts[i] = blank;
+			continue;
+		}
+		if (start && end) {
+			start.lastIndex = end.lastIndex = 0;
+			const line = text.slice(from, until);
+			if (start.test(line)) indent |= open;
+			else if (end.test(line)) indent |= close;
+		}
+		facts[i] = indent;
 	}
-	while (stack.length > 0) {
-		const previous = stack.pop()!;
-		appendRange(ranges, previous.lineIndex, model.lineCount - 1);
+	return facts;
+}
+
+export function indentRange(startLineIndex: number, endLineIndex: number): EditorFoldingRange {
+	return Object.freeze({ startLineIndex, endLineIndex, collapsed: false, source: EditorFoldingRangeSource.Provider });
+}
+
+/** Synchronous fallback while the browser module loads or when Wasm is unavailable. */
+export function computeEditorIndentFoldingRanges(model: TextModel, options: EditorIndentFoldingOptions = {}): readonly EditorFoldingRange[] {
+	const facts = readIndentFacts(model, options, 0, model.lineCount);
+	const pairs = new Map<number, number>();
+	const starts: number[] = [];
+	if (options.markers) {
+		for (let i = 0; i < facts.length; i++) {
+			if (facts[i] === blank) continue;
+			if (facts[i] & open) starts.push(i);
+			if (facts[i] & close && starts.length) pairs.set(starts.pop()!, i);
+		}
+	}
+	const ranges: EditorFoldingRange[] = [];
+	const headers: number[] = [];
+	const scopes: number[] = [];
+	let last = -1;
+	let pending = false;
+	for (let i = 0; i <= facts.length; i++) {
+		const fact = facts[i] ?? 0;
+		if (fact === blank) continue;
+		const closing = (fact & close) !== 0;
+		const indent = fact & mask;
+		const floor = scopes[scopes.length - 1] ?? 0;
+		while (headers.length > floor && (closing || (facts[headers[headers.length - 1]] & mask) >= indent)) {
+			ranges.push(indentRange(headers.pop()!, options.offSide ? last : i - 1));
+		}
+		if (pending && !closing && indent > (facts[last] & mask)) headers.push(last);
+		const end = pairs.get(i);
+		if (closing) scopes.pop();
+		if (end !== undefined) {
+			scopes.push(headers.length);
+			ranges.push(indentRange(i, end));
+		}
+		pending = !closing && end === undefined;
+		last = i;
+	}
+	options.report?.(ranges.length);
+	if (options.limit !== undefined && ranges.length > options.limit) {
+		ranges.sort((a, b) => (facts[a.startLineIndex] & mask) - (facts[b.startLineIndex] & mask) || a.startLineIndex - b.startLineIndex);
+		ranges.length = options.limit;
 	}
 	return Object.freeze(ranges);
-}
-
-interface IndentLine {
-	readonly lineIndex: number;
-	readonly indentation: number;
-}
-
-function appendRange(ranges: EditorFoldingRange[], startLineIndex: number, endLineIndex: number): void {
-	if (endLineIndex <= startLineIndex) return;
-	ranges.push(Object.freeze({
-		startLineIndex,
-		endLineIndex,
-		collapsed: false,
-		source: EditorFoldingRangeSource.Provider,
-	}));
-}
-
-function isBlank(text: string): boolean {
-	return /^[\t ]*$/u.test(text);
-}
-
-function leadingIndentation(text: string, tabSize: number): number {
-	let indentation = 0;
-	for (const character of text) {
-		if (character === ' ') {
-			indentation += 1;
-		} else if (character === '\t') {
-			indentation += tabSize - indentation % tabSize;
-		} else {
-			break;
-		}
-	}
-	return indentation;
-}
-
-function readTabSize(value: number | undefined): number {
-	const tabSize = value ?? 4;
-	if (!Number.isSafeInteger(tabSize) || tabSize < 1 || tabSize > 64) {
-		throw new RangeError('Indent folding tab size must be an integer from 1 through 64');
-	}
-	return tabSize;
 }

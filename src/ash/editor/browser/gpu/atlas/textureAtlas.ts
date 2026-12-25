@@ -20,7 +20,7 @@ export class TextureAtlas extends Disposable {
 	private readonly _warmedUpRasterizers = new Set<number>();
 	private readonly _allocatorType: AllocatorType;
 	private readonly _pages: TextureAtlasPage[] = [];
-	private readonly _glyphPageIndex: GlyphMap<number> = new NKeyMap();
+	private readonly _glyphCache: GlyphMap<Readonly<ITextureAtlasPageGlyph>> = new NKeyMap();
 	private readonly _onDidDeleteGlyphs = this._register(new Emitter<void>());
 	public readonly onDidDeleteGlyphs: Event<void> = this._onDidDeleteGlyphs.event;
 	public readonly pageSize: number;
@@ -43,7 +43,7 @@ export class TextureAtlas extends Disposable {
 		const firstPage = new TextureAtlasPage(0, this.pageSize, this._allocatorType, this._colorMap);
 		this._pages.push(firstPage);
 		const nullRasterizer = new GlyphRasterizer(1, '', 1, this._decorationStyleCache);
-		firstPage.getGlyph(nullRasterizer, '', 0, 0);
+		firstPage.addGlyph(nullRasterizer, '', 0, 0);
 		nullRasterizer.dispose();
 	}
 
@@ -52,7 +52,7 @@ export class TextureAtlas extends Disposable {
 		this._warmedUpRasterizers.clear();
 		dispose(this._pages);
 		this._pages.length = 0;
-		this._glyphPageIndex.clear();
+		this._glyphCache.clear();
 		this._initFirstPage();
 		this._onDidDeleteGlyphs.fire();
 	}
@@ -64,13 +64,15 @@ export class TextureAtlas extends Disposable {
 			this._warmedUpRasterizers.add(rasterizer.id);
 			this._warmUpAtlas(rasterizer);
 		}
-		const pageIndex = this._glyphPageIndex.get(chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey) ?? 0;
-		return this._tryGetGlyph(pageIndex, rasterizer, chars, tokenMetadata, decorationStyleSetId);
+		const cached = this._glyphCache.get(chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey);
+		if (cached) return cached;
+		const glyph = this._tryGetGlyph(0, rasterizer, chars, tokenMetadata, decorationStyleSetId);
+		this._glyphCache.set(glyph, chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey);
+		return glyph;
 	}
 
 	private _tryGetGlyph(pageIndex: number, rasterizer: IGlyphRasterizer, chars: string, tokenMetadata: number, decorationStyleSetId: number): Readonly<ITextureAtlasPageGlyph> {
-		this._glyphPageIndex.set(pageIndex, chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey);
-		return this._pages[pageIndex]!.getGlyph(rasterizer, chars, tokenMetadata, decorationStyleSetId)
+		return this._pages[pageIndex]!.addGlyph(rasterizer, chars, tokenMetadata, decorationStyleSetId)
 			?? (pageIndex + 1 < this._pages.length
 				? this._tryGetGlyph(pageIndex + 1, rasterizer, chars, tokenMetadata, decorationStyleSetId)
 				: this._getGlyphFromNewPage(rasterizer, chars, tokenMetadata, decorationStyleSetId));
@@ -81,8 +83,7 @@ export class TextureAtlas extends Disposable {
 		const pageIndex = this._pages.length;
 		const page = new TextureAtlasPage(pageIndex, this.pageSize, this._allocatorType, this._colorMap);
 		this._pages.push(page);
-		this._glyphPageIndex.set(pageIndex, chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey);
-		const glyph = page.getGlyph(rasterizer, chars, tokenMetadata, decorationStyleSetId);
+		const glyph = page.addGlyph(rasterizer, chars, tokenMetadata, decorationStyleSetId);
 		if (!glyph) throw new RangeError('WebGPU glyph exceeds the texture atlas page size');
 		return glyph;
 	}

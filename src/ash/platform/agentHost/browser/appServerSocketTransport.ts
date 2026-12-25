@@ -13,6 +13,7 @@ const maxFrameBytes = 320 * 1024 * 1024;
 
 interface SocketConnection extends IAddressProvider {
 	getMetadata(): unknown;
+	prepareDecode?(previousBytes: number, nextBytes: number): void;
 }
 
 /** Keeps the Rust JSONL protocol above the byte carrier and owns one connected socket at a time. */
@@ -144,6 +145,7 @@ export class AppServerSocketTransport extends Disposable implements AppServerTra
 			this.emit(WEB_APP_SERVER_CLOSED_EVENT, { message: 'App Server frame exceeds transport capacity' });
 			return false;
 		}
+		this.connection.prepareDecode?.(this.bufferedBytes, this.bufferedBytes + data.byteLength);
 		// Fixed pages own retained bytes with one copy, independent of packet size.
 		// The frame limit also bounds the number of pages even for one-byte packets.
 		let offset = 0;

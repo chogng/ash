@@ -84,7 +84,14 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 		this.renderedTokens = this.semanticTokens
 			? overlayTokenSources(lexicalSource, this._register(new StyledTokenSource(this.semanticTokens, 'semantic')))
 			: lexicalSource;
+		let previousCount = this.languageTokenLineIndex.tokenCount;
 		this._register(this.languageTokenLineIndex.onDidChange(event => {
+			// An empty worker response after an empty index changes no token.
+			// The content listener already invalidates edited lines. Invalidating
+			// the whole document here also discards every reusable bracket node.
+			const unchangedEmpty = previousCount === 0 && event.tokenCount === 0;
+			previousCount = event.tokenCount;
+			if (unchangedEmpty) return;
 			if (!this.lineBackend.value && event.reason !== LanguageResultStoreChangeReason.ModelChanged) {
 				this.changeEmitter.fire(undefined);
 			}

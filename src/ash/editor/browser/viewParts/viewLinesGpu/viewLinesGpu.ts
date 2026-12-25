@@ -6,6 +6,7 @@ import { ViewGpuContext } from '../../gpu/viewGpuContext.js';
 import { GPULifecycle } from '../../gpu/gpuDisposable.js';
 import { GlyphRasterizer } from '../../gpu/raster/glyphRasterizer.js';
 import { BindingId, type GpuLineGeometry, type IGpuRenderStrategy } from '../../gpu/gpu.js';
+import { loadGlyphFrame, type GlyphFrameModule } from '../../gpu/renderStrategy/glyphFrame.js';
 import { FullFileRenderStrategy } from '../../gpu/renderStrategy/fullFileRenderStrategy.js';
 import { ViewportRenderStrategy } from '../../gpu/renderStrategy/viewportRenderStrategy.js';
 import { type RenderingContext } from '../../view/renderingContext.js';
@@ -14,7 +15,7 @@ import { type ViewContext } from '../../../common/viewModel/viewContext.js';
 import { Position } from '../../../common/core/position.js';
 import { Range } from '../../../common/core/range.js';
 import { HorizontalPosition, HorizontalRange, type IViewLines, LineVisibleRanges } from '../../view/renderingContext.js';
-import { type ViewRevealRangeRequestEvent } from '../../../common/viewEvents.js';
+import { type ViewRevealRangeRequestEvent, type ViewTokensChangedEvent } from '../../../common/viewEvents.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { type ViewportData } from '../../../common/viewLayout/viewLinesViewportData.js';
 import { ViewLineOptions } from '../viewLines/viewLineOptions.js';
@@ -40,11 +41,13 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 	private uploadedPageVersions: number[] = [];
 	private readonly rasterizer = this._register(new MutableDisposable<GlyphRasterizer>());
 	private device: GPUDevice | undefined;
+	private frameModule: GlyphFrameModule | undefined;
 	private initialized = false;
 	private failed = false;
 	private lastLineGeometries: ReadonlyMap<number, GpuLineGeometry> | undefined;
 	private lastViewportData: ViewportData | undefined;
 	private visibleObjectCount = 0;
+	private readonly uploadedLayout = new Float32Array(6);
 	private readonly initialization = new CancellationTokenSource();
 
 	constructor(
@@ -86,6 +89,13 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 	public override onLineMappingChanged(): boolean { return true; }
 	public override onRevealRangeRequest(_event: ViewRevealRangeRequestEvent): boolean { return true; }
 	public override onScrollChanged(): boolean { return true; }
+	// A prefix highlight can arrive after the first text frame without a
+	// content edit or a scroll. Invalidate GPU text just like the DOM rows.
+	public override onTokensChanged(event: ViewTokensChangedEvent): boolean {
+		const viewport = this.lastViewportData;
+		return !viewport || event.ranges.some(range => range.fromLineNumber <= viewport.endLineNumber && range.toLineNumber >= viewport.startLineNumber);
+	}
+	public override onTokensColorsChanged(): boolean { this.renderStrategy.value?.reset(); return true; }
 	public override onThemeChanged(): boolean { return true; }
 	public override onZonesChanged(): boolean { return true; }
 
@@ -174,9 +184,12 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 	}
 
 	public async initWebgpu(): Promise<void> {
+		const bindings = loadGlyphFrame();
 		const pendingDevice = ViewGpuContext.device;
 		const device = ViewGpuContext.deviceSync ?? (pendingDevice ? await raceCancellation(pendingDevice, this.initialization.token) : undefined);
 		if (this.isDisposed || !device) return;
+		this.frameModule = await raceCancellation(bindings, this.initialization.token);
+		if (this.isDisposed) return;
 		this.device = device;
 		const renderer = new WeakRef(this);
 		void device.lost.then(() => renderer.deref()?.fallbackToDom());
@@ -307,9 +320,18 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 		for (let pageIndex = 0; pageIndex < atlas.pages.length; pageIndex++) {
 			const page = atlas.pages[pageIndex]!;
 			if (this.uploadedPageVersions[pageIndex] === page.version) continue;
-			const glyphValues = new Float32Array(TextureAtlasPage.maximumGlyphCount * GLYPH_INFO_FLOATS);
-			for (const glyph of page.glyphs) {
-				const offset = glyph.glyphIndex * GLYPH_INFO_FLOATS;
+			// Atlas pages are append-only. Each editor tracks its own uploaded
+			// prefix, reset on page eviction and texture replacement.
+			const first = this.uploadedPageVersions[pageIndex] ?? 0;
+			const glyphValues = new Float32Array((page.version - first) * GLYPH_INFO_FLOATS);
+			let left = atlas.pageSize, top = atlas.pageSize, right = 0, bottom = 0;
+			for (let i = first; i < page.version; i++) {
+				const glyph = page.glyphs[i]!;
+				const offset = (glyph.glyphIndex - first) * GLYPH_INFO_FLOATS;
+				left = Math.min(left, glyph.x);
+				top = Math.min(top, glyph.y);
+				right = Math.max(right, glyph.x + glyph.w);
+				bottom = Math.max(bottom, glyph.y + glyph.h);
 				glyphValues[offset] = glyph.x;
 				glyphValues[offset + 1] = glyph.y;
 				glyphValues[offset + 2] = glyph.w;
@@ -319,14 +341,14 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 			}
 			this.device!.queue.writeBuffer(
 				this.glyphStorageBuffer.value!.object,
-				pageIndex * glyphValues.byteLength,
+				(pageIndex * TextureAtlasPage.maximumGlyphCount + first) * GLYPH_INFO_FLOATS * Float32Array.BYTES_PER_ELEMENT,
 				glyphValues as Float32Array<ArrayBuffer>,
 			);
-			if (page.usedArea.right > 0 && page.usedArea.bottom > 0) {
+			if (right > left && bottom > top) {
 				this.device!.queue.copyExternalImageToTexture(
-					{ source: page.source },
-					{ texture: this.atlasTexture.value!.object, origin: { x: 0, y: 0, z: pageIndex } },
-					{ width: page.usedArea.right, height: page.usedArea.bottom },
+					{ source: page.source, origin: { x: left, y: top } },
+					{ texture: this.atlasTexture.value!.object, origin: { x: left, y: top, z: pageIndex } },
+					{ width: right - left, height: bottom - top },
 				);
 			}
 			this.uploadedPageVersions[pageIndex] = page.version;
@@ -336,26 +358,17 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 	private draw(viewportData: ViewportData): void {
 		const dimensions = this.viewGpuContext.canvasDevicePixelDimensions.get();
 		const contentLeft = Math.ceil(this.viewGpuContext.contentLeft.get() * this.viewGpuContext.devicePixelRatio.get());
-		this.device!.queue.writeBuffer(this.layoutInfoBuffer.value!.object, 0, new Float32Array([
-			dimensions.width,
-			dimensions.height,
-			contentLeft,
-			0,
-			Math.max(0, dimensions.width - contentLeft),
-			dimensions.height,
-		]));
+		const layout = this.uploadedLayout;
+		if (layout[0] !== dimensions.width || layout[1] !== dimensions.height || layout[2] !== contentLeft) {
+			layout[0] = dimensions.width;
+			layout[1] = dimensions.height;
+			layout[2] = contentLeft;
+			layout[4] = Math.max(0, dimensions.width - contentLeft);
+			layout[5] = dimensions.height;
+			this.device!.queue.writeBuffer(this.layoutInfoBuffer.value!.object, 0, layout);
+		}
 		const encoder = this.device!.createCommandEncoder({ label: 'Stanza ViewLinesGpu frame' });
-		const textureView = this.viewGpuContext.ctx.getCurrentTexture().createView();
-		this.viewGpuContext.rectangleRenderer.draw(viewportData);
-		const pass = encoder.beginRenderPass({
-			label: 'Stanza ViewLinesGpu pass',
-			colorAttachments: [{
-				view: textureView,
-				clearValue: { r: 0, g: 0, b: 0, a: 0 },
-				loadOp: 'load',
-				storeOp: 'store',
-			}],
-		});
+		const pass = this.viewGpuContext.rectangleRenderer.beginFrame(encoder, viewportData);
 		if (this.visibleObjectCount > 0 && contentLeft < dimensions.width) {
 			pass.setPipeline(this.pipeline!);
 			pass.setBindGroup(0, this.bindGroup!);
@@ -380,13 +393,13 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 
 	private ensureRenderStrategy(viewportData: ViewportData): void {
 		if (this.renderStrategy.value?.type === 'viewport') { return; }
-		let fullFile = viewportData.endLineNumber < FullFileRenderStrategy.maxSupportedLines;
+		let fullFile = !this.frameModule && viewportData.endLineNumber < FullFileRenderStrategy.maxSupportedLines;
 		for (let line = viewportData.startLineNumber; fullFile && line <= viewportData.endLineNumber; line++) {
 			fullFile = this._context.viewModel.getLineMaxColumn(line) < FullFileRenderStrategy.maxSupportedColumns;
 		}
 		if (fullFile && this.renderStrategy.value) { return; }
 		const Strategy = fullFile ? FullFileRenderStrategy : ViewportRenderStrategy;
-		const strategy = new Strategy(this._context, this.viewGpuContext, this.device!, { value: this.rasterizer.value! });
+		const strategy = new Strategy(this._context, this.viewGpuContext, this.device!, { value: this.rasterizer.value! }, this.frameModule);
 		this.renderStrategy.value = strategy;
 		this.renderStrategyBindGroupListener.value = strategy.onDidChangeBindGroupEntries(() => this.rebuildBindGroup());
 	}

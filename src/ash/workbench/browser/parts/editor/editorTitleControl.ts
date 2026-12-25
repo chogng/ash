@@ -244,6 +244,14 @@ export class EditorTitleControl extends Disposable {
 		this.lockIndicator.textContent = locked ? localize('workbench.editorGroupLocked', 'Locked') : '';
 	}
 
+	updateWorkingCopy(instanceId: string, isDirty: boolean, hasExternalChange: boolean): void {
+		const tab = this.editors.find(item => item.instanceId === instanceId);
+		if (!tab || (tab.isDirty === isDirty && tab.hasExternalChange === hasExternalChange)) return;
+		const updated = { ...tab, isDirty, hasExternalChange };
+		this.editors = this.editors.map(item => item === tab ? updated : item);
+		this.tabs.updateWorkingCopy(updated);
+	}
+
 	setEditors(
 		editors: readonly EditorTabDescriptor[],
 		activeInput: IResourceEditorInput | undefined,

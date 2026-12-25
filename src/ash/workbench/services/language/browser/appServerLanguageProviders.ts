@@ -1,5 +1,5 @@
-import { VSBuffer } from '../../../../base/common/buffer.js';
-import { raceCancellationError } from '../../../../base/common/async.js';
+import { exceedsLanguageDocumentBudget, languageDocumentDelay, largeDocumentLength } from './languageDocumentBudget.js';
+import { raceCancellationError, timeout } from '../../../../base/common/async.js';
 import { throwIfCancelled, CancellationTokenSource, withAbortSignal, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { MarkdownString, MarkdownStringTextNewlineStyle } from '../../../../base/common/htmlContent.js';
 import { noneDisposable, Disposable, MutableDisposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -23,7 +23,33 @@ import { AppServerLanguageSupport } from './appServerLanguageSupport.js';
 import { languageWorkspaceDirId, resolveAppServerLanguageDirAccess } from './appServerLanguageWorkspace.js';
 
 type LocationKind = 'declaration' | 'definition' | 'implementation' | 'typeDefinition' | 'references';
-const APP_SERVER_LANGUAGE_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+// Background providers share the quiet period for one revision. Explicit
+// navigation, completion and formatting commands bypass this gate.
+const pendingRevisions = new WeakMap<ITextModel, { version: number; ready: Promise<void> }>();
+
+async function backgroundRevisionReady(model: ITextModel, token: CancellationToken): Promise<boolean> {
+	const length = model.getValueLength();
+	const delay = languageDocumentDelay(length);
+	if (!delay) return true;
+	const version = model.getVersionId();
+	let pending = pendingRevisions.get(model);
+	if (pending?.version !== version) {
+		pending = { version, ready: timeout(delay) };
+		pendingRevisions.set(model, pending);
+	}
+	const ready = pending.ready;
+	// A single multi-megabyte snapshot can occupy a frame. Let queued input
+	// and paint run between serializations, even when many providers are ready at once.
+	if (length >= largeDocumentLength) {
+		pending.ready = ready.then(async () => {
+			if (model.isDisposed() || model.getVersionId() !== version || token.isCancellationRequested) return;
+			await timeout(0);
+			await timeout(16);
+		});
+	}
+	await raceCancellationError(ready, token);
+	return !model.isDisposed() && model.getVersionId() === version;
+}
 
 interface LanguageWorkspaceRoot {
 	readonly id: string;
@@ -458,6 +484,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		};
 	}
 	async provideInlayHints(model: ITextModel, range: Range, token: CancellationToken) {
+		if (!await backgroundRevisionReady(model, token)) return { hints: Object.freeze([]), ...noneDisposable };
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri, range };
 		const root = workspaceRootForResource(this.workspace, request.resource);
 		const document = languageInlayHintsDocument(root, request);
@@ -476,6 +503,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		};
 	}
 	async provideLinkedEditingRanges(model: ITextModel, position: Position, token: CancellationToken): Promise<languages.LinkedEditingRanges | undefined> {
+		if (!await backgroundRevisionReady(model, token)) return undefined;
 		const document = this.documentForModel(model);
 		if (!document) return undefined;
 		const result = await this.requestFeature('linkedEditingRanges', document, token, signal => this.api.linkedEditingRanges({ document, position: dtoPosition(position) }, { signal }));
@@ -496,6 +524,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 	}
 
 	async provideDocumentSemanticTokens(model: ITextModel, _lastResultId: string | null, token: CancellationToken) {
+		if (!await backgroundRevisionReady(model, token)) return undefined;
 		if (model.isTooLargeForTokenization() || model.isTooLargeForSyncing()) return undefined;
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
 		const root = workspaceRootForResource(this.workspace, request.resource);
@@ -529,6 +558,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 	}
 
 	async provideDocumentSymbols(model: ITextModel, token: CancellationToken): Promise<readonly languages.DocumentSymbol[]> {
+		if (!await backgroundRevisionReady(model, token)) return Object.freeze([]);
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
 		const document = this.documentForRequest(request);
 		if (!document) return Object.freeze([]);
@@ -539,6 +569,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 	}
 
 	async provideCodeLenses(model: ITextModel, token: CancellationToken): Promise<languages.CodeLensList> {
+		if (!await backgroundRevisionReady(model, token)) return Object.freeze({ lenses: Object.freeze([]) });
 		const document = this.documentForModel(model);
 		if (!document) return Object.freeze({ lenses: Object.freeze([]) });
 		const result = await this.requestFeature('codeLens', document, token, signal => this.api.codeLenses({ document }, { signal }));
@@ -555,6 +586,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 	}
 
 	async provideLinks(model: ITextModel, token: CancellationToken): Promise<languages.ILinksList> {
+		if (!await backgroundRevisionReady(model, token)) return { links: Object.freeze([]) };
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
 		const document = this.documentForRequest(request);
 		if (!document) return { links: Object.freeze([]) };
@@ -571,6 +603,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 	}
 
 	async provideDocumentColors(model: ITextModel, token: CancellationToken) {
+		if (!await backgroundRevisionReady(model, token)) return Object.freeze([]);
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
 		const document = this.documentForRequest(request);
 		if (!document || !this.capabilities.get(`${workspaceRootForResource(this.workspace, request.resource).id}:${request.languageId}`)?.features.has('documentColors')) return Object.freeze([]);
@@ -592,14 +625,20 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 	}
 
 	async provideFoldingRanges(model: ITextModel, context: languages.FoldingContext, token: CancellationToken) {
+		return (await this.provideFoldingRangeEdits(model, undefined, token))?.ranges;
+	}
+
+	async provideFoldingRangeEdits(model: ITextModel, previous: languages.FoldingRangeSnapshot | undefined, token: CancellationToken): Promise<languages.FoldingRangeUpdate | undefined> {
+		if (!await backgroundRevisionReady(model, token)) return undefined;
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
 		const document = this.documentForRequest(request);
-		if (!document) return Object.freeze([]);
+		if (!document) return undefined;
 		throwIfCancelled(token);
-		const result = await this.requestFeature('foldingRanges', document, token, signal => this.api.foldingRanges({ document }, { signal }));
+		const result = await this.requestFeature('foldingRanges', document, token, signal => this.api.foldingRanges({ document, ...(previous?.resultId ? { previousResultId: previous.resultId } : {}) }, { signal }));
 		throwIfCancelled(token);
-		if (!result || result.revision !== request.snapshot.version) return Object.freeze([]);
-		return Object.freeze(result.ranges.map(item => Object.freeze({ start: item.startLineIndex + 1, end: item.endLineIndex + 1, ...(item.kind ? { kind: languages.FoldingRangeKind.fromValue(item.kind) } : {}) })));
+		if (!result || result.revision !== request.snapshot.version) return undefined;
+		const ranges = Object.freeze(result.ranges.map(item => Object.freeze({ start: item.startLineIndex + 1, end: item.endLineIndex + 1, ...(item.kind ? { kind: languages.FoldingRangeKind.fromValue(item.kind) } : {}) })));
+		return { ranges, resultId: result.resultId, splice: result.splice };
 	}
 
 	private requestFeature<T>(feature: LanguageServerFeatureDto, document: { readonly dirId?: string; readonly languageId: string; readonly path: string; }, token: CancellationToken, invoke: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
@@ -768,7 +807,7 @@ async function requestWithCapability<T>(capabilities: ReadonlyMap<string, Server
 function languageDocument(root: LanguageWorkspaceRoot, request: languages.LanguageLocationRequest | languages.LanguageHierarchyRequest | languages.LanguageRenameRequest | languages.LanguageCodeActionRequest) {
 	if (request.model.isTooLargeForSyncing()) return undefined;
 	const text = request.snapshot.getText();
-	if (VSBuffer.fromString(text).byteLength > APP_SERVER_LANGUAGE_DOCUMENT_MAX_BYTES) return undefined;
+	if (exceedsLanguageDocumentBudget(text)) return undefined;
 	return { ...(root.wireId ? { dirId: root.wireId } : {}), path: workspaceRelativePath(root.uri, request.resource), languageId: request.languageId, revision: request.snapshot.version, text };
 }
 
@@ -780,7 +819,7 @@ function languageCompletionDocument(root: LanguageWorkspaceRoot, request: langua
 function languageSnapshotDocument(root: LanguageWorkspaceRoot, request: { readonly resource?: URI; readonly languageId: string; readonly snapshot: { readonly version: number; getText(): string; }; }) {
 	if (!request.resource) return undefined;
 	const text = request.snapshot.getText();
-	if (VSBuffer.fromString(text).byteLength > APP_SERVER_LANGUAGE_DOCUMENT_MAX_BYTES) return undefined;
+	if (exceedsLanguageDocumentBudget(text)) return undefined;
 	return { ...(root.wireId ? { dirId: root.wireId } : {}), path: workspaceRelativePath(root.uri, request.resource), languageId: request.languageId, revision: request.snapshot.version, text };
 }
 

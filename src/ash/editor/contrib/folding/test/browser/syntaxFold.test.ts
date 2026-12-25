@@ -1,3 +1,8 @@
+import { DeferredPromise } from '../../../../../base/common/async.js';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import type { FoldingRange, FoldingRangeProvider, FoldingRangeUpdate } from '../../../../common/languages.js';
+import { LanguageFeaturesService } from '../../../../common/services/languageFeaturesService.js';
+import { FoldingRangeService } from '../../common/languageFoldingRanges.js';
 import { createTextModelFeatures } from '../../../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
@@ -70,3 +75,62 @@ test('token change listeners see bracket ranges for the edited text immediately'
 
 const modelFeatures = registerTextModelFeatures(createTextModelFeatures);
 afterModelFeatures(() => modelFeatures.dispose());
+
+test('provider order wins same-line conflicts independently of end line', () => {
+	const first = { startLineIndex: 0, endLineIndex: 2 };
+	const second = { startLineIndex: 0, endLineIndex: 5 };
+	assert.equal(mergeEditorFoldingRanges([first], [second])[0].endLineIndex, 2);
+});
+
+test('provider requests run concurrently, isolate errors and distinguish absence from empty results', async () => {
+	using model = new TextModel('a\nb\nc\nd');
+	using features = new LanguageFeaturesService();
+	using service = new FoldingRangeService(model, features.foldingRangeProvider);
+	const first = new DeferredPromise<readonly FoldingRange[]>();
+	const errors: unknown[] = [];
+	let started = false;
+	const result = service.provideFoldingRanges(model.getLanguageId(), CancellationToken.None, [
+		{ provideFoldingRanges: () => first.p },
+		{ provideFoldingRanges: () => { throw new Error('unavailable'); } },
+		{ provideFoldingRanges: () => { started = true; return [{ start: 1, end: 4 }, { start: 2, end: 5 }]; } },
+	], error => errors.push(error));
+	assert.ok(started);
+	await first.complete([{ start: 1, end: 2 }]);
+	assert.deepEqual(await result, [{ start: 1, end: 2 }, { start: 1, end: 4 }]);
+	assert.equal(errors.length, 1);
+	assert.equal(await service.provideFoldingRanges(model.getLanguageId(), CancellationToken.None, [{ provideFoldingRanges: () => null }]), undefined);
+	assert.deepEqual(await service.provideFoldingRanges(model.getLanguageId(), CancellationToken.None, [{ provideFoldingRanges: () => [] }]), []);
+});
+
+test('folding edits reuse unchanged snapshots and reject damaged or superseded updates', async () => {
+	using model = new TextModel('a\nb\nc\nd\ne\nf');
+	using features = new LanguageFeaturesService();
+	using service = new FoldingRangeService(model, features.foldingRangeProvider);
+	const late = new DeferredPromise<FoldingRangeUpdate>();
+	const ids: (string | undefined)[] = [];
+	let full = 0;
+	const provider: FoldingRangeProvider = {
+		provideFoldingRanges: () => { full++; return [{ start: 1, end: 6 }]; },
+		provideFoldingRangeEdits: (_, base) => {
+			ids.push(base?.resultId);
+			switch (ids.length) {
+				case 1: return { resultId: 'a', ranges: [{ start: 1, end: 2 }, { start: 3, end: 4 }] };
+				case 2: return late.p;
+				case 3: return { resultId: 'b', splice: { start: 1, deleteCount: 0, suffixShift: 2 }, ranges: [{ start: 3, end: 4 }] };
+				case 4: return { resultId: 'c', splice: { start: 3, deleteCount: 0, suffixShift: 0 }, ranges: [] };
+				default: return { resultId: 'broken', splice: { start: 8, deleteCount: 1, suffixShift: 0 }, ranges: [] };
+			}
+		},
+	};
+	const query = () => service.provideFoldingRanges(model.getLanguageId(), CancellationToken.None, [provider]);
+	await query();
+	const old = query();
+	const applied = await query();
+	assert.deepEqual(applied, [{ start: 1, end: 2 }, { start: 3, end: 4 }, { start: 5, end: 6 }]);
+	await late.complete({ resultId: 'obsolete', ranges: [] });
+	assert.equal(await old, undefined);
+	assert.strictEqual(await query(), applied);
+	assert.deepEqual(await query(), [{ start: 1, end: 6 }]);
+	assert.equal(full, 1);
+	assert.deepEqual(ids, [undefined, 'a', 'a', 'b', 'c']);
+});

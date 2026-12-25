@@ -342,6 +342,39 @@ test('Line and block decoration parts project standard model options', () => {
 	dom.window.close();
 });
 
+test('minimap coalesces same-size edits and cancels pending paint on disposal', async () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	try {
+		let paints = 0;
+		recordCanvasPaint(dom, () => paints++);
+		using model = new TextModel('same\nnext');
+		using view = new View({
+			container: requiredElement(dom.window.document, 'main'), model,
+			lineHeight: 20, textMeasurer: new FixedTextMeasurer(),
+		});
+		view.layout({ width: 300, height: 80 });
+		view.render(true, true);
+		const initial = paints;
+		assert.ok(initial > 0);
+		const edit = (text: string) => {
+			model.applyEdits([{ range: new Range(1, 1, 1, 2), text }]);
+			view.render(true, true);
+		};
+		edit('a');
+		edit('b');
+		assert.equal(paints, initial);
+		await new Promise(resolve => setTimeout(resolve, 32));
+		view.render(true, false);
+		assert.equal(paints, initial + 1);
+		edit('c');
+		view.dispose();
+		await new Promise(resolve => setTimeout(resolve, 32));
+		assert.equal(paints, initial + 1);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Quick Diff decorations project into the overview ruler and minimap gutter', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	const minimapPaint = recordCanvasPaint(dom);
@@ -408,6 +441,43 @@ test('Overview ruler omits cursor markers when hideCursorInOverviewRuler is enab
 
 	assert.deepEqual(overviewCursorColors(paint), []);
 	dom.window.close();
+});
+
+test('caret geometry ignores the previous DOM between an edit and rendering', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	try {
+		const document = dom.window.document;
+		const createRange = document.createRange.bind(document);
+		let reads = 0;
+		document.createRange = () => {
+			const range = createRange();
+			range.getClientRects = () => {
+				reads++;
+				return [testRectangle(120, 0, 0)] as unknown as DOMRectList;
+			};
+			return range;
+		};
+		using model = new TextModel('abc אבג');
+		using view = new View({
+			container: requiredElement(document, 'main'), model, minimap: { enabled: false },
+			textMeasurer: new FixedTextMeasurer(), textDirection: EditorTextDirection.Auto,
+		});
+		view.layout({ width: 300, height: 80 });
+		view.render(true, false);
+		const position = new Position(1, 2);
+		view.getPositionContentCoordinates(position);
+		assert.ok(reads > 0);
+		model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+		const previous = reads;
+		view.getPositionContentCoordinates(position);
+		assert.equal(reads, previous);
+		view.render(true, false);
+		const rendered = reads;
+		view.getPositionContentCoordinates(position);
+		assert.ok(reads > rendered);
+	} finally {
+		dom.window.close();
+	}
 });
 
 test('Decoration overlays use browser range rectangles for RTL text', async () => {
@@ -642,7 +712,7 @@ interface CanvasPaint {
 	readonly height: number;
 }
 
-function recordCanvasPaint(dom: JSDOM): CanvasPaint[] {
+function recordCanvasPaint(dom: JSDOM, onMinimapPaint?: () => void): CanvasPaint[] {
 	const paint: CanvasPaint[] = [];
 	let frame = 0;
 	const getContext = function (this: HTMLCanvasElement) {
@@ -657,7 +727,7 @@ function recordCanvasPaint(dom: JSDOM): CanvasPaint[] {
 			createImageData(width: number, height: number): ImageData {
 				return { width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' };
 			},
-			putImageData(): void { },
+			putImageData(): void { if (kind === 'minimap') onMinimapPaint?.(); },
 			fillRect(left: number, top: number, width: number, height: number): void {
 				paint.push({ frame, kind, canvasHeight: canvas.height, fill: String(this.fillStyle), left, top, width, height });
 			},

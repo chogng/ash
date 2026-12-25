@@ -2,7 +2,7 @@ import './media/sectionHeaders.css';
 import { StandardTokenType } from '../../../common/encodedTokenAttributes.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { type ILanguageConfigurationService } from '../../../common/languages/languageConfigurationRegistry.js';
-import { findSectionHeaders, type SectionHeader, type FindSectionHeaderOptions } from '../../../common/services/findSectionHeaders.js';
+import { findSectionHeaders, scanSectionHeaders, type SectionHeader, type FindSectionHeaderOptions } from '../../../common/services/findSectionHeaders.js';
 import { type TextModel } from '../../../common/model/textModel.js';
 import { type View } from '../../../browser/view.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
@@ -16,6 +16,8 @@ export class SectionHeadersController extends Disposable {
 	private decorationKey = '';
 	private readonly decorations: IEditorDecorationsCollection;
 	private readonly refresh = this._register(new RunOnceScheduler(() => this.update(), 250));
+	private scan: Generator<void, SectionHeader[]> | undefined;
+	private readonly resume = this._register(new RunOnceScheduler(() => this.advanceScan(), 0));
 	private cached: { version: number; windows: string; rules: FindSectionHeaderOptions['foldingRules']; headers: readonly SectionHeader[]; } | undefined;
 	constructor(
 		private readonly viewport: View,
@@ -28,6 +30,7 @@ export class SectionHeadersController extends Disposable {
 		if (model !== viewport.textModel) throw new TypeError('Stanza section header dependencies must share a text model');
 		this.decorations = editor.createDecorationsCollection();
 		this._register(toDisposable(() => {
+			this.scan = undefined;
 			this.decorations.clear();
 			for (const line of viewport.domNode.domNode.querySelectorAll<HTMLElement>('.view-line.section-header')) {
 				line.classList.remove('section-header', 'section-header-separator');
@@ -35,34 +38,60 @@ export class SectionHeadersController extends Disposable {
 			}
 		}));
 		this._register(viewport.onDidChangeLayout(() => {
-			if (!this.refresh.isScheduled()) this.update();
+			if (!this.scan && !this.refresh.isScheduled()) this.update();
 		}));
 		this._register(model.onDidChangeContent(() => {
 			// Full-document map headers are coalesced away from the typing path.
-			if (editor.getOption(EditorOption.minimap).enabled) this.refresh.schedule();
+			if (editor.getOption(EditorOption.minimap).enabled) this.scheduleRefresh();
 			else this.update();
 		}));
 		this._register(model.onDidChangeTokens(() => {
-			if (!this.refresh.isScheduled()) this.update();
+			if (!this.scan && !this.refresh.isScheduled()) this.update();
 		}));
 		this._register(editor.onDidChangeConfiguration(event => {
 			if (event.hasChanged(EditorOption.minimap)) {
 				this.cached = undefined;
-				this.refresh.schedule(0);
+				this.scheduleRefresh(0);
 			}
 		}));
 		this._register(model.onDidChangeLanguage(() => {
 			this.cached = undefined;
-			this.refresh.schedule(0);
+			this.scheduleRefresh(0);
 		}));
 		this._register(configurations.onDidChange(event => {
 			if (event.affects(model.getLanguageId())) {
 				this.cached = undefined;
-				this.refresh.schedule(0);
+				this.scheduleRefresh(0);
 			}
 		}));
-		if (editor.getOption(EditorOption.minimap).enabled) this.refresh.schedule(0);
+		if (editor.getOption(EditorOption.minimap).enabled) this.scheduleRefresh(0);
 		else this.update();
+	}
+
+	private scheduleRefresh(delay = 250): void {
+		this.resume.cancel();
+		this.scan = undefined;
+		this.refresh.schedule(delay);
+	}
+
+	private advanceScan(): void {
+		const scan = this.scan;
+		if (!scan) return;
+		const deadline = performance.now() + 3;
+		do {
+			const result = scan.next();
+			if (result.done) {
+				this.scan = undefined;
+				this.cached = {
+					version: this.model.version, windows: `0:${this.model.getLineCount()}`,
+					rules: this.configurations.getLanguageConfiguration(this.model.getLanguageId()).foldingRules,
+					headers: result.value,
+				};
+				this.update();
+				return;
+			}
+		} while (performance.now() < deadline);
+		this.resume.schedule();
 	}
 
 	private isComment(lineNumber: number, column: number): boolean {
@@ -98,6 +127,11 @@ export class SectionHeadersController extends Disposable {
 		if (minimap.enabled) windows.splice(0, windows.length, { start: 0, end: this.model.getLineCount() });
 		const key = windows.map(window => `${window.start}:${window.end}`).join(',');
 		if (!this.cached || this.cached.version !== this.model.version || this.cached.windows !== key || this.cached.rules !== configuration.foldingRules) {
+			if (minimap.enabled) {
+				this.scan = scanSectionHeaders(this.model, { ...options, foldingRules: configuration.foldingRules });
+				this.advanceScan();
+				return;
+			}
 			const headers = windows.flatMap(({ start, end }) => findSectionHeaders({
 				getLineCount: () => end - start,
 				getLineContent: line => this.model.getLineContent(line + start),

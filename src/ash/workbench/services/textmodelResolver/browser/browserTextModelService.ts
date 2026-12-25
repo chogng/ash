@@ -103,7 +103,26 @@ interface SaveRecoveryState {
 	error: unknown;
 }
 
+async function loadTextKernel() {
+	const bindings = await import('../../../../../../.build/text/web/ash_text.js');
+	await bindings.default();
+	return () => new bindings.Store();
+}
+
+let kernel: Promise<Awaited<ReturnType<typeof loadTextKernel>> | undefined> | undefined;
+
+function acquireTextKernel() {
+	// Share one warning and fallback across concurrent opens. A later open
+	// can retry after a transient Wasm fetch or initialization failure.
+	return kernel ??= loadTextKernel().catch(error => {
+		kernel = undefined;
+		console.warn('Rust text buffer unavailable, using TypeScript', error);
+		return undefined;
+	});
+}
+
 export interface BrowserTextModelServiceOptions {
+	readonly useRustTextBuffer?: () => boolean;
 	readonly createSyntaxTokenBackend?: TokenizationTextModelPartOptions['createSyntaxTokenBackend'];
 	readonly createSyntaxSession?: TokenizationTextModelPartOptions['createSyntaxSession'];
 	readonly onDidChangeSyntaxBackend?: Event<void>;
@@ -230,6 +249,9 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		if (!resourceStore || typeof resourceStore.resolve !== 'function' || typeof resourceStore.save !== 'function' || typeof resourceStore.onDidChange !== 'function') {
 			throw new TypeError('Text model service requires a text resource store');
 		}
+		// Overlap the optional module fetch with Workbench startup. File opens
+		// still check the live setting and share the same initialization.
+		if (options.useRustTextBuffer?.()) void acquireTextKernel();
 		this.stored = new StoredFileWorkingCopyManager(
 			this.uriIdentity.extUri, resourceStore.onDidChange, entry => this.disposeEntry(entry),
 			(entry, signal, reconcile) => this.readRefresh(entry, signal, reconcile), !!resourceStore.isPresent,
@@ -249,6 +271,9 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		const current = this.manager(resource).get(resource);
 		if (current) return this.acquireReference(current, signal, options);
 
+		// File I/O and Wasm initialization are independent. Attach the fallback
+		// immediately so a failed or cancelled read cannot orphan a rejection.
+		const loadingKernel = this.options.useRustTextBuffer?.() ? acquireTextKernel() : undefined;
 		const content = await this.resolveContent({
 			resource,
 			languageId: input.languageId ?? this.options.languageService?.guessLanguageIdByFilepathOrFirstLine(resource) ?? undefined,
@@ -256,6 +281,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			...(input.readFile === undefined ? {} : { readFile: input.readFile }),
 			...(input.encoding === undefined ? {} : { encoding: input.encoding }),
 		}, signal);
+		const textKernel = loadingKernel && await loadingKernel;
 		throwIfCancelled(signal, 'Text model acquisition was cancelled');
 		this.ensureAlive();
 		const concurrent = this.manager(resource).get(resource);
@@ -273,6 +299,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 					: this.options.languageService.createByFilepathOrFirstLine(resource, firstLine(content.text))
 			: undefined;
 		const model = new TextModel(modelText(content), {
+			...(textKernel ? { textKernel } : {}),
 			resource,
 			languageConfigurationService: this.options.languageConfigurationService,
 			languageId: languageSelection?.languageId ?? input.languageId,

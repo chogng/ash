@@ -12,6 +12,31 @@ export interface IAppServerByteTransport extends IDisposable {
 	close(): Promise<void>;
 }
 
+/** Batch partial pipe reads before crossing the Desktop MessagePort. A complete
+ * JSONL line always leaves immediately, including any trailing partial line.
+ * Each returned array owns its storage independently of the carrier. */
+export class AppServerReadBuffer {
+	private pending: Uint8Array | undefined;
+	private used = 0;
+
+	push(chunk: Uint8Array): Uint8Array | undefined {
+		const size = this.used + chunk.byteLength;
+		if (size < 256 * 1024 && !chunk.includes(10)) {
+			this.pending ??= new Uint8Array(256 * 1024);
+			this.pending.set(chunk, this.used);
+			this.used = size;
+			return undefined;
+		}
+		if (!this.pending) return new Uint8Array(chunk);
+		const result = new Uint8Array(size);
+		result.set(this.pending.subarray(0, this.used));
+		result.set(chunk, this.used);
+		this.pending = undefined;
+		this.used = 0;
+		return result;
+	}
+}
+
 // A local carrier installs and verifies the bundled backend on first use before
 // it can forward initialize. Main and Renderer must allow that same cold start.
 export const LOCAL_APP_SERVER_INITIALIZE_TIMEOUT_MS = 90_000;

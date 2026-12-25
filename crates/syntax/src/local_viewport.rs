@@ -1,0 +1,191 @@
+//! Validate a token edit against its complete enclosing JS/TS statement.
+//! The shifted tree is only used for this query. It never becomes the
+//! incremental parser's baseline or the source of published document facts.
+use super::*;
+
+// Bound both the local grammar invocation and the shape walk. The previous
+// binding path allowed up to 4 KiB of source plus 4 KiB of inserted text.
+const MAX_STATEMENT_BYTES: usize = 8192;
+
+fn supported_statement(statement: Node<'_>, text: &Rope) -> bool {
+    let declaration = if statement.kind() == "export_statement" {
+        let Some(decl) = statement.child_by_field_name("declaration") else {
+            return false;
+        };
+        decl
+    } else {
+        statement
+    };
+    let last = text.byte(declaration.end_byte() - 1);
+    match declaration.kind() {
+        "function_declaration" | "generator_function_declaration" | "class_declaration" => {
+            last == b'}'
+        }
+        "lexical_declaration" | "variable_declaration" | "expression_statement" => {
+            last == b';'
+                && (declaration.start_position().row == declaration.end_position().row
+                    || declaration
+                        .named_child(0)
+                        .and_then(|child| child.child_by_field_name("value"))
+                        .is_some_and(|value| {
+                            matches!(value.kind(), "arrow_function" | "function_expression")
+                        }))
+        }
+        _ => false,
+    }
+}
+
+fn supported_token(kind: &str, value: RopeSlice<'_>) -> bool {
+    match kind {
+        "identifier"
+        | "property_identifier"
+        | "shorthand_property_identifier"
+        | "type_identifier" => value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$')),
+        "number" => value.bytes().all(|b| b.is_ascii_digit()),
+        "string_fragment" => value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'-')),
+        _ => false,
+    }
+}
+
+impl SyntaxDocument {
+    pub(crate) fn checked_viewport_document(
+        &self,
+        text: &Rope,
+        revision: DocumentRevision,
+        base: Range<usize>,
+        current: Range<usize>,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Option<Self>, SyntaxError> {
+        if !matches!(
+            self.language,
+            SyntaxLanguage::Javascript | SyntaxLanguage::Typescript
+        ) || self.configuration.injections.is_some()
+            || self.tree.root_node().has_error()
+            || base.start != current.start
+            || current.len() > MAX_STATEMENT_BYTES
+        {
+            return Ok(None);
+        }
+        // Anchor insertions to the preceding byte. Never assume that the
+        // grammar gives an insertion at a token boundary to the same leaf.
+        let root = self.tree.root_node();
+        let anchor = if base.is_empty() {
+            base.start.saturating_sub(1)
+        } else {
+            base.start
+        };
+        let Some(token) = root.descendant_for_byte_range(anchor, base.end) else {
+            return Ok(None);
+        };
+        if token.child_count() != 0 || token.start_byte() > anchor || token.end_byte() < base.end {
+            return Ok(None);
+        }
+        let Some(statement) = root.child_with_descendant(token) else {
+            return Ok(None);
+        };
+        let start = statement.start_byte();
+        let end = statement.end_byte() - base.len() + current.len();
+        // Keep statement entry stable, including the first token of an
+        // expression statement following automatic semicolon insertion.
+        if token.start_byte() <= start
+            || statement.byte_range().len() > MAX_STATEMENT_BYTES
+            || end - start > MAX_STATEMENT_BYTES
+            || !supported_statement(statement, &self.text)
+        {
+            return Ok(None);
+        }
+        let token_end = token.end_byte() - base.len() + current.len();
+        if !supported_token(token.kind(), self.text.byte_slice(token.byte_range()))
+            || !supported_token(token.kind(), text.byte_slice(token.start_byte()..token_end))
+        {
+            return Ok(None);
+        }
+
+        // Reparse from a complete statement boundary, including the function
+        // signature, its nested scopes and closing delimiter when applicable.
+        let mut parser = Parser::new();
+        parser
+            .set_language(&self.tree.language())
+            .map_err(|source| SyntaxError::Language {
+                language: self.language,
+                source,
+            })?;
+        let fragment: Rope = text.byte_slice(start..end).into();
+        let local = parse_cancellable(&mut parser, &fragment, None, cancelled)?;
+        let root = local.root_node();
+        if root.has_error() || root.child_count() != 1 {
+            return Ok(None);
+        }
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
+        // The session already owns the accepted Rope. Shift just the tree.
+        let mut tree = self.tree.clone();
+        tree.edit(&InputEdit {
+            start_byte: base.start,
+            old_end_byte: base.end,
+            new_end_byte: current.end,
+            start_position: point_at(&self.text, base.start).into(),
+            old_end_position: point_at(&self.text, base.end).into(),
+            new_end_position: point_at(text, current.end).into(),
+        });
+        let Some(shifted) = tree.root_node().descendant_for_byte_range(start, end) else {
+            return Ok(None);
+        };
+        if shifted.kind() != statement.kind()
+            || !same_statement(shifted, root.child(0).unwrap(), start)
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            language: self.language,
+            revision,
+            text: text.clone(),
+            parser,
+            tree,
+            configuration: Arc::clone(&self.configuration),
+            limits: self.limits,
+            editor_cache: RefCell::default(),
+            injection_cache: RefCell::default(),
+        }))
+    }
+}
+
+fn same_statement(old: Node<'_>, new: Node<'_>, offset: usize) -> bool {
+    let mut a = old.walk();
+    let mut b = new.walk();
+    loop {
+        let (x, y) = (a.node(), b.node());
+        if x.kind_id() != y.kind_id()
+            || x.grammar_id() != y.grammar_id()
+            || x.child_count() != y.child_count()
+            || x.start_byte() != offset + y.start_byte()
+            || x.end_byte() != offset + y.end_byte()
+            || a.field_id() != b.field_id()
+            || x.is_extra() != y.is_extra()
+        {
+            return false;
+        }
+        if a.goto_first_child() {
+            if !b.goto_first_child() {
+                return false;
+            }
+            continue;
+        }
+        while !a.goto_next_sibling() {
+            if !a.goto_parent() {
+                return true;
+            }
+            if !b.goto_parent() {
+                return false;
+            }
+        }
+        if !b.goto_next_sibling() {
+            return false;
+        }
+    }
+}

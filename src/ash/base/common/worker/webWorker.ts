@@ -51,18 +51,30 @@ export class IdleWebWorkerClient extends Disposable {
 		this.idle = this._register(new RunOnceScheduler(() => this.reset(), idleTimeoutMs));
 	}
 
-	public async request(data: object, signal: AbortSignal): Promise<unknown> {
-		this.assertNotDisposed();
-		signal.throwIfAborted();
-		this.idle.cancel();
+	private ensureClient(): IWebWorkerClient<object> {
 		if (!this.client.value) {
 			const client = this.createClient();
 			this.client.value = client;
 			this.failure.value = client.onDidFail(() => this.reset());
 		}
+		return this.client.value;
+	}
+
+	/** Overlap worker startup with receipt of a large request. */
+	public prepare(): void {
+		this.assertNotDisposed();
+		this.ensureClient();
+		if (!this.pending) this.idle.schedule();
+	}
+
+	public async request(data: object, signal: AbortSignal): Promise<unknown> {
+		this.assertNotDisposed();
+		signal.throwIfAborted();
+		this.idle.cancel();
+		const client = this.ensureClient();
 		this.pending++;
 		try {
-			return await this.client.value.request(++this.nextRequest, data, signal);
+			return await client.request(++this.nextRequest, data, signal);
 		} finally {
 			this.pending--;
 			if (this.pending === 0 && this.client.value) {

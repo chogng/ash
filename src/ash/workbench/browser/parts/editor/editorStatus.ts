@@ -44,6 +44,7 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 	private readonly pickerResources = this._register(new DisposableStore());
 	private readonly editorListeners = this._register(new DisposableMap<ICodeEditor, IDisposable>());
 	private activeControl: ICodeEditor | undefined;
+	private readonly renderedEntries = new Map<string, IStatusbarEntry>();
 
 	constructor(
 		@IEditorPart private readonly editorPart: IEditorPart,
@@ -64,7 +65,11 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 		for (const editor of codeEditors.listCodeEditors()) { this.trackEditor(editor); }
 		this._register(models.onDidChangeEncoding(() => this.updateEntries()));
 		this._register(languages.onDidChange(() => this.updateEntries()));
-		this._register(editorPart.onDidChangeEditors(() => this.update()));
+		this._register(editorPart.onDidChangeEditors(change => {
+			// Entries depend on content, selection, read-only and conflict state, not the dirty flag.
+			if (change.kind === 'groupChanged' && change.event.kind === 'editorStateChanged' && change.event.dirtyOnly) return;
+			this.update();
+		}));
 		this._register(accessibility.onDidChangeScreenReaderOptimized(() => this.updateScreenReaderMode()));
 		this.update();
 		this.updateScreenReaderMode();
@@ -131,6 +136,8 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 	}
 
 	private update(): void {
+		// Entry actions capture the active control. Rebind them even when two editors show the same text.
+		this.renderedEntries.clear();
 		this.paneListeners.clear();
 		this.controlListeners.clear();
 		const pane = this.editorPart.activePane;
@@ -150,7 +157,6 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 		}
 		if (isEditorPaneWithStatus(pane)) { this.paneListeners.add(pane.onDidChangeStatus(() => this.updateEntries())); }
 		if (pane?.workingCopy) {
-			this.paneListeners.add(pane.workingCopy.onDidChangeDirty(() => this.updateEntries()));
 			this.paneListeners.add(pane.workingCopy.onDidChangeExternalChange(() => this.updateEntries()));
 		}
 		const editor = this.activeControl;
@@ -252,11 +258,18 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 		await this.commands.executeCommand(item.id, size);
 	}
 
-	private setEntry(slot: MutableDisposable<IStatusbarEntryAccessor>, entry: IStatusbarEntry | undefined, id: string, priority: number): void {
+	private setEntry(slot: MutableDisposable<IStatusbarEntryAccessor>, entry: Pick<IStatusbarEntry, 'text' | 'ariaLabel' | 'tooltip' | 'run'> | undefined, id: string, priority: number): void {
 		if (!entry) {
+			this.renderedEntries.delete(id);
 			slot.clear();
 			return;
 		}
+		// Model, pane and cursor events can describe the same edit. Each accessor update
+		// synchronously refreshes the status bar, including entries owned by other features.
+		const previous = this.renderedEntries.get(id);
+		if (slot.value && previous && previous.text === entry.text && previous.ariaLabel === entry.ariaLabel
+			&& previous.tooltip === entry.tooltip && !!previous.run === !!entry.run) return;
+		this.renderedEntries.set(id, entry);
 		if (slot.value) slot.value.update(entry);
 		else slot.value = this.statusbar.addEntry(entry, { id, alignment: StatusbarAlignment.Right, priority });
 	}

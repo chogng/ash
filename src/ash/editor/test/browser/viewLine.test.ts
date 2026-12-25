@@ -268,3 +268,30 @@ test('Trusted short ASCII ranges avoid layout and preserve shaped range fallback
 function rectangle(left: number, top: number, width: number): DOMRect {
 	return { left, top, width, height: 20, right: left + width, bottom: top + 20, x: left, y: top, toJSON: () => ({}) } as DOMRect;
 }
+
+test('Dense line decoration changes preserve unaffected spans and rebuild when boundaries move', async () => {
+	const { projectStanzaSemanticTokenLine } = await import('../../browser/viewParts/viewLines/viewLine.js');
+	const dom = new JSDOM();
+	try {
+		const line = dom.window.document.createElement('span');
+		const text = 'ab'.repeat(100);
+		const tokens = Array.from({ length: 100 }, (_, i) => ({
+			startColumn: i * 2, endColumn: i * 2 + 2, presentation: SemanticTokenPresentation.String,
+		}));
+		const decorate = (end: number) => new InlineDecoration(new Range(1, 1, 1, end), 'highlight', InlineDecorationType.Regular);
+		projectStanzaSemanticTokenLine(line, text, tokens, 4);
+		const retained = line.children[50];
+		const firstText = line.firstChild!.firstChild;
+		projectStanzaSemanticTokenLine(line, text, tokens, 4, [decorate(3)]);
+		assert.equal(line.querySelector('.highlight')?.textContent, 'ab');
+		assert.equal(line.children[50], retained);
+		assert.equal(line.firstChild!.firstChild, firstText);
+		projectStanzaSemanticTokenLine(line, text, tokens, 4);
+		assert.equal(line.querySelector('.highlight'), null);
+		projectStanzaSemanticTokenLine(line, text, tokens, 4, [decorate(2)]);
+		assert.equal(line.querySelector('.highlight')?.textContent, 'a');
+		assert.equal(line.textContent, text);
+	} finally {
+		dom.window.close();
+	}
+});

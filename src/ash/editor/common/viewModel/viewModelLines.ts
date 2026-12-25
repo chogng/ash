@@ -132,7 +132,9 @@ export class ViewModelLinesFromProjectedModel extends Disposable implements ICur
 			onDidChange: this.onDidChange,
 		});
 		if (this.usesInitialMeasurement()) this.startInitialMeasurement();
-		this._register(this.model.onDidChangeContent(() => this.refresh()));
+		// Cursor translation can already have refreshed the projection during
+		// the internal view-model phase of this same edit.
+		this._register(this.model.onDidChangeContent(() => this.ensureCurrent()));
 	}
 
 	get textModel(): TextModel {
@@ -183,7 +185,12 @@ export class ViewModelLinesFromProjectedModel extends Disposable implements ICur
 	}
 
 	setHiddenAreas(ranges: readonly Range[]): boolean {
-		const next = ranges.map(range => this.model.validateRange(range));
+		// Fold bodies use column one at both ends. Valid whole-line ranges
+		// need no text lookup for column clamping or surrogate boundaries.
+		const count = this.model.lineCount;
+		const next = ranges.map(range => range instanceof Range && range.startColumn === 1 && range.endColumn === 1
+			&& Number.isInteger(range.startLineNumber) && Number.isInteger(range.endLineNumber)
+			&& range.startLineNumber >= 1 && range.endLineNumber <= count ? range : this.model.validateRange(range));
 		if (rangesEqual(this.hiddenAreas, next)) return false;
 		this.hiddenAreas = next;
 		this.rebuildVisibleProjection();
@@ -496,31 +503,7 @@ export class ViewModelLinesFromProjectedModel extends Disposable implements ICur
 
 	private createVisibleProjection(source: EditorVisualLineProjection): EditorVisualLineProjection {
 		if (this.hiddenAreas.length === 0) return source;
-		const visibleLogicalLines = Array.from(
-			{ length: source.logicalLineCount },
-			(_, lineIndex) => this.isLogicalLineVisible(lineIndex),
-		);
-		// A text editor retains one cursor row when hidden ranges cover a shrinking model.
-		if (!visibleLogicalLines.some(Boolean)) visibleLogicalLines[0] = true;
-		Object.freeze(visibleLogicalLines);
-		// The unwrapped projection is lazy. Reading source.lines would allocate
-		// and cache a row object for every hidden line on each editor mount.
-		const lines: EditorVisualLine[] = [];
-		for (let logicalLineIndex = 0; logicalLineIndex < source.logicalLineCount; logicalLineIndex++) {
-			if (!visibleLogicalLines[logicalLineIndex]) continue;
-			const start = source.firstVisualLineIndex(logicalLineIndex);
-			const end = logicalLineIndex + 1 < source.logicalLineCount
-				? source.firstVisualLineIndex(logicalLineIndex + 1)
-				: source.visualLineCount;
-			for (let index = start; index < end; index++) lines.push(source.lineAt(index)!);
-		}
-		const anchors = createVisualLineAnchors(source, visibleLogicalLines, lines);
-		return EditorVisualLineProjection.fromVisibleLines(source.modelVersion, source.logicalLineCount, lines, anchors);
-	}
-
-	private isLogicalLineVisible(lineIndex: number): boolean {
-		const lineNumber = lineIndex + 1;
-		return !this.hiddenAreas.some(range => range.startLineNumber <= lineNumber && lineNumber <= range.endLineNumber);
+		return source.withHiddenAreas(this.hiddenAreas);
 	}
 
 	private mapViewLines<T>(startLineNumber: number, endLineNumber: number, read: (modelLineNumber: number) => T): T[] {
@@ -756,32 +739,6 @@ class ViewModelCoordinatesConverter implements ICoordinatesConverter {
 	public getViewLineNumberOfModelPosition(modelLineNumber: number, modelColumn: number): number {
 		return this.convertModelPositionToViewPosition(new Position(modelLineNumber, modelColumn)).lineNumber;
 	}
-}
-
-function createVisualLineAnchors(
-	source: EditorVisualLineProjection,
-	visibleLogicalLines: readonly boolean[],
-	lines: readonly EditorVisualLine[],
-): readonly number[] {
-	const first = Array.from({ length: source.logicalLineCount }, () => -1);
-	const last = Array.from({ length: source.logicalLineCount }, () => -1);
-	for (let visualLineIndex = 0; visualLineIndex < lines.length; visualLineIndex += 1) {
-		const line = lines[visualLineIndex]!;
-		if (line.firstForLogicalLine) first[line.logicalLineIndex] = visualLineIndex;
-		if (line.lastForLogicalLine) last[line.logicalLineIndex] = visualLineIndex;
-	}
-	let previousVisible = -1;
-	const anchors: number[] = [];
-	for (let logicalLineIndex = 0; logicalLineIndex < source.logicalLineCount; logicalLineIndex += 1) {
-		if (visibleLogicalLines[logicalLineIndex]) {
-			previousVisible = last[logicalLineIndex]!;
-			anchors.push(first[logicalLineIndex]!);
-		} else {
-			// Leading hidden lines anchor to the first visible row; folded bodies anchor to their preceding header.
-			anchors.push(previousVisible < 0 ? 0 : previousVisible);
-		}
-	}
-	return Object.freeze(anchors);
 }
 
 function readWrapping(value: EditorLineWrapping | undefined): EditorLineWrapping {

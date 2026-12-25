@@ -117,3 +117,14 @@ class ArkdownBuildTests(unittest.TestCase):
 
 class DiffBuildTests(ArkdownBuildTests):
     module = wasm.DIFF
+
+
+class EditorViewBuildTests(ArkdownBuildTests):
+    module = wasm.EDITOR_VIEW
+
+    def test_cargo_artifact_name(self) -> None:
+        self.assertIn("ash_editor_view_bg.wasm", self.module.outputs)
+
+
+class TextBuildTests(ArkdownBuildTests):
+    module = wasm.TEXT

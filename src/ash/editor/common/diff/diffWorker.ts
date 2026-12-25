@@ -120,10 +120,12 @@ class WorkerLineMatcher {
 		}
 		if (start === end && start === otherEnd) return [];
 		if (start === end || start === otherEnd) return [[start, end, start, otherEnd]];
-		// The JS strings already exist. Prove independent substitutions here
-		// before encoding and indexing a large unchanged middle again in Wasm.
-		if (end === otherEnd && end - start >= 256) {
-			const spans = independentReplacements(original, modified, start, end, trim);
+		// Avoid encoding and indexing the unchanged middle when there is
+		// only one optimal alignment of the remaining rows.
+		if (Math.min(end, otherEnd) - start >= 256) {
+			const spans = end === otherEnd
+				? independentReplacements(original, modified, start, end, trim)
+				: oneSidedChanges(original, modified, start, end, otherEnd, trim);
 			if (spans) return spans;
 		}
 		const a = before.slice(left, leftEnd);
@@ -160,8 +162,35 @@ class WorkerLineMatcher {
 	}
 }
 
-/** If no replaced line occurs on the other side, every equal line must
- * match at its current index. Any ambiguity goes to the general matcher. */
+/** Greedily match the shorter side at its earliest possible positions.
+ * A different embedding would shift its last differing match into the
+ * skipped run immediately following it. Reject that ambiguity. */
+function oneSidedChanges(original: string[], modified: string[], start: number, end: number, otherEnd: number, trim: boolean): Span[] | undefined {
+	const inserting = end < otherEnd;
+	const shorter = inserting ? original : modified;
+	const longer = inserting ? modified : original;
+	const shortEnd = Math.min(end, otherEnd);
+	const longEnd = Math.max(end, otherEnd);
+	const spans: Span[] = [];
+	let j = start;
+	let previous: string | undefined;
+	for (let i = start; i <= shortEnd; i++) {
+		const from = j;
+		const target = i < shortEnd ? (trim ? shorter[i]!.trim() : shorter[i]!) : undefined;
+		while (j < longEnd) {
+			const value = trim ? longer[j]!.trim() : longer[j]!;
+			if (value === target) break;
+			if (value === previous || longEnd - j <= shortEnd - i) return undefined;
+			j++;
+		}
+		if (from < j) spans.push(inserting ? [i, i, from, j] : [from, j, i, i]);
+		previous = target;
+		j++;
+	}
+	return spans;
+}
+
+/** Prove the equal rows form the unique longest common subsequence. */
 function independentReplacements(original: string[], modified: string[], start: number, end: number, trim: boolean): Span[] | undefined {
 	const removed = new Set<string>();
 	const added = new Set<string>();
@@ -183,9 +212,33 @@ function independentReplacements(original: string[], modified: string[], start: 
 		}
 	}
 	if (run < end) spans.push([run, end, run, end]);
-	for (let i = start; i < end; i++) {
-		const line = trim ? original[i]!.trim() : original[i]!;
-		if ((removed.has(line) || added.has(line)) && line === (trim ? modified[i]!.trim() : modified[i])) return undefined;
+	// Cross-matches between edits were excluded above. If all additions are
+	// novel, every unchanged modified row must be matched (and vice versa).
+	let novelAdditions = true;
+	let novelRemovals = true;
+	let position = start;
+	for (const [from, to] of spans) {
+		for (; position < from; position++) {
+			const line = trim ? original[position]!.trim() : original[position]!;
+			if (novelAdditions && added.has(line)) novelAdditions = false;
+			if (novelRemovals && removed.has(line)) novelRemovals = false;
+			if (!novelAdditions && !novelRemovals) return undefined;
+		}
+		position = to;
+	}
+	if (novelAdditions && novelRemovals) return spans;
+
+	// The first row shifted left or the last row shifted right would have
+	// to match inside the immediately adjacent edit. Rule out both choices.
+	const rows = novelAdditions ? original : modified;
+	const key = (i: number) => trim ? rows[i]!.trim() : rows[i]!;
+	for (const [from, to] of spans) {
+		const previous = from > start ? key(from - 1) : undefined;
+		const next = to < end ? key(to) : undefined;
+		for (let i = from; i < to; i++) {
+			const line = key(i);
+			if (line === previous || line === next) return undefined;
+		}
 	}
 	return spans;
 }

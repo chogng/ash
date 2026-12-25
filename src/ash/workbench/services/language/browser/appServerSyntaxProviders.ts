@@ -2,6 +2,7 @@ import { ITextModel } from '../../../../editor/common/model.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { supportsTreeSitterDiagnostics, syntaxLanguageForEditorLanguage, syntaxEditorLanguageIds } from '../../../../platform/syntax/common/syntaxApi.js';
 export { syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
+import { foldingRangeUpdate } from '../../../../editor/contrib/folding/common/languageFoldingRanges.js';
 import { SymbolKinds, FoldingContext, createLanguageFeatureRequest, nestDocumentSymbols } from '../../../../editor/common/languages.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
@@ -10,7 +11,7 @@ import type { ISyntaxApi, SyntaxAnalyzeResult, SyntaxDiagnostic, SyntaxSelection
 import { Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { type TextSnapshot } from '../../../../editor/common/core/textChange.js';
-import { type DocumentSymbol, type DocumentSymbolProvider, type FoldingRange, type FoldingRangeProvider, type SelectionRangeProvider, type SyntaxProvider, type SyntaxProviderRequest, LanguageDiagnosticSeverity, type LanguageDiagnosticResult } from '../../../../editor/common/languages.js';
+import { type DocumentSymbol, type DocumentSymbolProvider, type FoldingRange, type FoldingRangeProvider, type FoldingRangeSnapshot, type SelectionRangeProvider, type SyntaxProvider, type SyntaxProviderRequest, LanguageDiagnosticSeverity, type LanguageDiagnosticResult } from '../../../../editor/common/languages.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 
 const MAX_SYNTAX_INPUT_BYTES = 4 * 1024 * 1024;
@@ -66,11 +67,17 @@ class AppServerSyntaxProvider extends Disposable implements SyntaxProvider, Docu
 		return result ? projectAppServerSyntaxSymbols(result, request.snapshot, request.languageId) : Object.freeze([]);
 	}
 
-	async provideFoldingRanges(document: ITextModel, context: FoldingContext, token: CancellationToken): Promise<readonly FoldingRange[]> {
+	async provideFoldingRangeEdits(document: ITextModel, previous: FoldingRangeSnapshot | undefined, token: CancellationToken) {
+		const ranges = await this.provideFoldingRanges(document, {}, token);
+		return ranges && foldingRangeUpdate(previous, ranges, (next, old, shift) =>
+			next.start === old.start + shift && next.end === old.end + shift, range => range.start, range => range);
+	}
+
+	async provideFoldingRanges(document: ITextModel, context: FoldingContext, token: CancellationToken): Promise<readonly FoldingRange[] | undefined> {
 		if (token.isCancellationRequested) return [];
 		const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
 		const result = await this.analyze(request.model, request.languageId, request.snapshot, token);
-		return result ? projectAppServerSyntaxFoldingRanges(result, request.snapshot) : Object.freeze([]);
+		return result ? projectAppServerSyntaxFoldingRanges(result, request.snapshot) : undefined;
 	}
 
 	async provideSelectionRanges(document: ITextModel, positions: Position[], token: CancellationToken): Promise<{ range: Range; }[][]> {

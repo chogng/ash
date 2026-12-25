@@ -16,6 +16,8 @@ use crate::language::LanguageConfiguration;
 mod editor;
 #[path = "injections.rs"]
 mod injections;
+#[path = "local_viewport.rs"]
+mod local_viewport;
 use crate::{
     AnalysisLimits, DocumentSymbol, DocumentSymbolKind, FoldingRange, SelectionRange,
     SyntaxDiagnostic, SyntaxDiagnosticKind, SyntaxError, SyntaxLanguage, SyntaxPoint, SyntaxRange,
@@ -207,21 +209,39 @@ impl SyntaxDocument {
         next_revision: DocumentRevision,
         edits: &[SyntaxEdit],
     ) -> Result<Vec<SyntaxEdit>, SyntaxError> {
+        self.update_cancellable(next_revision, edits, &|| false)
+    }
+
+    pub(crate) fn validate_batch<'a>(
+        &self,
+        text: &Rope,
+        edits: &'a [SyntaxEdit],
+    ) -> Result<Vec<&'a SyntaxEdit>, SyntaxError> {
+        let edits = validated_edits(text, edits)?;
+        let removed_len = edits.iter().map(|edit| edit.range.len()).sum::<usize>();
+        let replacement_len = edits
+            .iter()
+            .map(|edit| edit.replacement.len())
+            .sum::<usize>();
+        let next_len = text.len_bytes() - removed_len + replacement_len;
+        validate_document_size(next_len, self.limits)?;
+
+        Ok(edits)
+    }
+
+    pub(crate) fn update_cancellable(
+        &mut self,
+        next_revision: DocumentRevision,
+        edits: &[SyntaxEdit],
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Vec<SyntaxEdit>, SyntaxError> {
         if next_revision <= self.revision {
             return Err(SyntaxError::NonIncreasingRevision {
                 current: self.revision,
                 requested: next_revision,
             });
         }
-        let edits = validated_edits(&self.text, edits)?;
-        let removed_len = edits.iter().map(|edit| edit.range.len()).sum::<usize>();
-        let replacement_len = edits
-            .iter()
-            .map(|edit| edit.replacement.len())
-            .sum::<usize>();
-        let next_len = self.text.len_bytes() - removed_len + replacement_len;
-        validate_document_size(next_len, self.limits)?;
-
+        let edits = self.validate_batch(&self.text, edits)?;
         // Hosts can replace a whole snapshot for a structural-only revision, or
         // send a broad replacement containing a small text change. Preserve the
         // unchanged input so Tree-sitter and the fact caches can reuse it. Validate
@@ -235,16 +255,24 @@ impl SyntaxDocument {
             return Ok(reduced);
         }
         let edits = reduced.iter().collect::<Vec<_>>();
-        let parsed = parse_edits(&mut self.parser, &self.text, &self.tree, &edits)?;
+        let restored = self.editor_cache.get_mut().restored_tree(&edits);
+        let parsed = parse_edits(
+            &mut self.parser,
+            &self.text,
+            &self.tree,
+            &edits,
+            restored,
+            cancelled,
+        )?;
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
 
         // Commit only after parsing succeeds. The fork shares untouched Rope nodes,
         // so validation or parse failure keeps both authoritative text and tree intact.
-        self.editor_cache.get_mut().apply_edits(
-            &edits,
-            &self.text,
-            &parsed.edited_tree,
-            &parsed.tree,
-        );
+        self.editor_cache
+            .get_mut()
+            .apply_edits(&edits, &self.text, parsed.edited_tree);
         self.text = parsed.text;
         self.tree = parsed.tree;
         self.injection_cache.get_mut().clear();
@@ -292,8 +320,23 @@ fn parse_rope(
     text: &Rope,
     old_tree: Option<&Tree>,
 ) -> Result<Tree, SyntaxError> {
+    parse_cancellable(parser, text, old_tree, &|| false)
+}
+
+fn parse_cancellable(
+    parser: &mut Parser,
+    text: &Rope,
+    old_tree: Option<&Tree>,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Tree, SyntaxError> {
     let mut progress = ParseProgress::new(text.len_bytes());
-    let mut callback = |state: &ParseState| progress.advance(state.current_byte_offset());
+    let mut callback = |state: &ParseState| {
+        if cancelled() {
+            ControlFlow::Break(())
+        } else {
+            progress.advance(state.current_byte_offset())
+        }
+    };
     parse_rope_with_options(
         parser,
         text,
@@ -390,11 +433,34 @@ fn parse_edits(
     text: &Rope,
     tree: &Tree,
     edits: &[&SyntaxEdit],
+    restored: Option<Tree>,
+    cancelled: &impl Fn() -> bool,
 ) -> Result<ParsedEdit, SyntaxError> {
+    let (next_text, edited_tree) = edit_input(text, tree, edits, cancelled)?;
+    let tree = match restored {
+        Some(tree) => tree,
+        None => parse_cancellable(parser, &next_text, Some(&edited_tree), cancelled)?,
+    };
+    Ok(ParsedEdit {
+        text: next_text,
+        tree,
+        edited_tree,
+    })
+}
+
+fn edit_input(
+    text: &Rope,
+    tree: &Tree,
+    edits: &[&SyntaxEdit],
+    cancelled: &impl Fn() -> bool,
+) -> Result<(Rope, Tree), SyntaxError> {
     let mut next_text = text.clone();
     let mut edited_tree = tree.clone();
     // Descending old-document ranges keep all remaining byte offsets unchanged.
     for edit in edits {
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
         let start_point = point_at(text, edit.range.start);
         let old_end_point = point_at(text, edit.range.end);
         edited_tree.edit(&InputEdit {
@@ -410,12 +476,7 @@ fn parse_edits(
         next_text.remove(start..end);
         next_text.insert(start, &edit.replacement);
     }
-    let tree = parse_rope(parser, &next_text, Some(&edited_tree))?;
-    Ok(ParsedEdit {
-        text: next_text,
-        tree,
-        edited_tree,
-    })
+    Ok((next_text, edited_tree))
 }
 
 /// Query predicates also consume chunked source, including captures spanning leaves.

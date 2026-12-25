@@ -15,6 +15,9 @@ pub(crate) fn build() -> io::Result<Runtime> {
     Builder::new_multi_thread()
         .enable_all()
         .worker_threads(2)
+        // Polling the managed startup future can overflow the default worker
+        // stack on macOS before the first document request is accepted.
+        .thread_stack_size(16 * 1024 * 1024)
         .thread_name("ash-app-server")
         .build()
 }

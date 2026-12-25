@@ -85,6 +85,32 @@ function notifyFeatures(events: FakeServerEvents, features: readonly LanguageSer
 	});
 }
 
+test('large background requests discard stale revisions before sending full text', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/one') });
+	const api = new FakeLanguageApi();
+	api.negotiateCapabilities = false;
+	const revisions: number[] = [];
+	api.documentSymbols = async ({ document }) => {
+		revisions.push(document.revision);
+		return { revision: document.revision, symbols: [] };
+	};
+	const events = new FakeServerEvents();
+	using providers = createProviders(languages, api, workspace, { events });
+	using model = new TextModel('value\n'.repeat(180_000), { languageId: 'rust', resource: URI.file('/one/main.rs') });
+	notifyFeatures(events, ['documentSymbols']);
+	await tick();
+	const symbols = languages.documentSymbolProvider.ordered(model)[0]!;
+	const stale = symbols.provideDocumentSymbols(model, CancellationToken.None);
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+	using source = new CancellationTokenSource();
+	const cancelled = Promise.resolve(symbols.provideDocumentSymbols(model, source.token));
+	source.cancel();
+	await assert.rejects(cancelled, isCancellationError);
+	await Promise.all([stale, symbols.provideDocumentSymbols(model, CancellationToken.None)]);
+	assert.deepEqual(revisions, [model.getVersionId()]);
+});
+
 test('every model provider requires its own negotiated capability in the owning directory', async () => {
 	using languages = new LanguageFeaturesService();
 	using workspace = new TestWorkspaceService({
@@ -366,6 +392,28 @@ async function definition(languages: LanguageFeaturesService, model: TextModel, 
 	assert.ok(Array.isArray(result));
 	return result;
 }
+
+test('App Server folding requests carry the accepted result ID and return only the replacement window', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('C:/project') });
+	const api = new FakeLanguageApi();
+	const seen: (string | undefined)[] = [];
+	api.foldingRanges = async params => {
+		seen.push(params.previousResultId);
+		return {
+			revision: params.document.revision, resultId: 'new',
+			splice: { start: 0, deleteCount: 1, suffixShift: 1 },
+			ranges: [{ startLineIndex: 0, endLineIndex: 2, kind: null, collapsedText: null }],
+		};
+	};
+	using providers = createProviders(languages, api, workspace);
+	await tick();
+	using model = new TextModel('a\nb\nc\nd\ne', { languageId: 'typescript', resource: URI.file('C:/project/main.ts') });
+	const provider = languages.foldingRangeProvider.ordered(model)[0]!;
+	const result = await provider.provideFoldingRangeEdits!(model, { resultId: 'old', ranges: [{ start: 1, end: 2 }, { start: 3, end: 4 }] }, CancellationToken.None);
+	assert.deepEqual(seen, ['old']);
+	assert.deepEqual(result, { resultId: 'new', splice: { start: 0, deleteCount: 1, suffixShift: 1 }, ranges: [{ start: 1, end: 3 }] });
+});
 
 test('App Server language providers map cross-resource locations without double-encoding paths', async () => {
 	using languages = new LanguageFeaturesService();

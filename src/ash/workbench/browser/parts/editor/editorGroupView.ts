@@ -776,9 +776,15 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 				if (current !== languageId) { languageId = current; this.publishEditorState(entry); }
 			});
 		}
-		paneInstance.observeWorkingCopy(() => {
-			if (entry.preview && getEditorWorkingCopies(entry.paneInstance.pane).some(copy => copy.isDirty)) this.model.pin(entry.input);
-			this.publishEditorState(entry);
+		paneInstance.observeWorkingCopy(change => {
+			if (entry.preview && entry.isDirty) {
+				this.model.pin(entry.input);
+				this.publishEditorState(entry);
+			} else if (this.paneEntries.get(entry.instanceId) === entry) {
+				const editor = this.editorState(entry);
+				this.titleControl.updateWorkingCopy(entry.instanceId, editor.isDirty, editor.hasExternalChange);
+				this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorStateChanged', editor, ...(change === 'dirty' && { dirtyOnly: true as const }) }));
+			}
 		});
 		this.ordinaryContent = undefined;
 		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorOpened', editor: this.editorState(entry) }));

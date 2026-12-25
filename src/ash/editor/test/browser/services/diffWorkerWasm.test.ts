@@ -121,6 +121,37 @@ suite('Editor diff Wasm', () => {
 		assert.equal(loaded, false);
 	});
 
+	test('unique sparse edits skip Wasm in both directions, even when distant rows repeat', async () => {
+		const rows = Array.from({ length: 600 }, (_, i) => i % 7 ? 'line ' + i : '  }');
+		const replacements = rows.map((line, i) => i % 70 ? line : 'new ' + i);
+		const insertions = rows.flatMap((line, i) => i % 70 ? [line] : ['extra', 'more', line]);
+		for (const changed of [replacements, insertions]) {
+			for (const [a, b] of [[rows, changed], [changed, rows]] as const) {
+				const input = request(a.join('\n'), b.map(line => line.trim()).join('\n'), { ignoreTrimWhitespace: true });
+				const signal = new AbortController().signal;
+				let loaded = false;
+				const handler = createDiffWorkerHandler(async () => { loaded = true; return () => undefined; });
+				const result = await handler.handleRequest({ request: input }, signal);
+				assert.deepEqual(result, await diffWorkerHandler.handleRequest({ request: input }, signal));
+				assert.equal(loaded, false);
+			}
+		}
+	});
+
+	test('ambiguous insertions and mixed edits retain the general matching order', async () => {
+		const rows = Array.from({ length: 400 }, (_, i) => 'line ' + i);
+		for (const middle of ['line 100', 'replacement']) {
+			const changed = ['start', ...rows, 'end'];
+			changed.splice(102, middle === 'replacement' ? 1 : 0, middle);
+			const input = request(rows.join('\n'), changed.join('\n'));
+			const signal = new AbortController().signal;
+			let loaded = false;
+			const handler = createDiffWorkerHandler(async () => { loaded = true; return () => undefined; });
+			assert.deepEqual(await handler.handleRequest({ request: input }, signal), await diffWorkerHandler.handleRequest({ request: input }, signal));
+			assert.equal(loaded, true);
+		}
+	});
+
 	test('ambiguous replacements with repeated lines go through the general matcher', async () => {
 		for (const variant of ['shared', 'shifted']) {
 			const before = Array.from({ length: 350 }, (_, i) => 'line' + i);

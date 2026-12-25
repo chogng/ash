@@ -55,3 +55,36 @@ test('section headers scan only visible chunks and reuse text candidates on toke
 
 const codeFeatures = registerTestCodeEditorFeatures();
 afterCodeFeatures(() => codeFeatures.dispose());
+
+test('minimap scans discard an edited revision before publishing headers', async () => {
+	using model = new TextModel('// #region Old\n' + 'x\n'.repeat(50_000) + '// #region Tail');
+	model.setLanguage('javascript');
+	using configurations = createTestLanguageConfigurationService();
+	const view = { textModel: model, domNode: { domNode: document.createElement('div') }, onDidChangeLayout: Event.None } as unknown as View;
+	const published: string[][] = [];
+	let complete!: () => void;
+	const ready = new Promise<void>(resolve => complete = resolve);
+	const editor = {
+		getOption: () => ({ enabled: true, showRegionSectionHeaders: true }),
+		onDidChangeConfiguration: Event.None,
+		createDecorationsCollection: () => ({
+			clear() { },
+			set(items: { options: { minimap: { sectionHeaderText: string; }; }; }[]) {
+				published.push(items.map(item => item.options.minimap.sectionHeaderText));
+				complete();
+			},
+		}),
+	} as unknown as ICodeEditor;
+	const read = model.getLineContent.bind(model);
+	let queued = false;
+	model.getLineContent = line => {
+		if (!queued) {
+			queued = true;
+			queueMicrotask(() => model.applyOperations([{ range: new Range(1, 12, 1, 15), text: 'New' }]));
+		}
+		return read(line);
+	};
+	using controller = new SectionHeadersController(view, model, editor, configurations, () => ({ findRegionSectionHeaders: true, findMarkSectionHeaders: false, markSectionHeaderRegex: '' }));
+	await ready;
+	assert.deepEqual(published, [['New', 'Tail']]);
+});

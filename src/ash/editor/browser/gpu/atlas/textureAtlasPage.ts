@@ -1,7 +1,6 @@
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { NKeyMap } from '../../../../base/common/map.js';
-import { type IBoundingBox, type IGlyphRasterizer } from '../raster/raster.js';
-import { type GlyphMap, type IReadableTextureAtlasPage, type ITextureAtlasAllocator, type ITextureAtlasPageGlyph } from './atlas.js';
+import { type IGlyphRasterizer } from '../raster/raster.js';
+import { type IReadableTextureAtlasPage, type ITextureAtlasAllocator, type ITextureAtlasPageGlyph } from './atlas.js';
 import { TextureAtlasShelfAllocator } from './textureAtlasShelfAllocator.js';
 import { TextureAtlasSlabAllocator } from './textureAtlasSlabAllocator.js';
 
@@ -9,11 +8,8 @@ export type AllocatorType = 'shelf' | 'slab' | ((canvas: OffscreenCanvas, textur
 
 export class TextureAtlasPage extends Disposable implements IReadableTextureAtlasPage {
 	public static readonly maximumGlyphCount = 5_000;
-	private _version = 0;
-	private _usedArea: IBoundingBox = { left: 0, top: 0, right: 0, bottom: 0 };
 	private readonly _canvas: OffscreenCanvas;
-	private readonly _glyphMap: GlyphMap<ITextureAtlasPageGlyph> = new NKeyMap();
-	private readonly _glyphInOrderSet = new Set<ITextureAtlasPageGlyph>();
+	private readonly _glyphs = new Array<ITextureAtlasPageGlyph>();
 	private readonly _allocator: ITextureAtlasAllocator;
 
 	constructor(textureIndex: number, pageSize: number, allocatorType: AllocatorType, private readonly _colorMap: string[]) {
@@ -30,29 +26,17 @@ export class TextureAtlasPage extends Disposable implements IReadableTextureAtla
 		}));
 	}
 
-	public get version(): number { return this._version; }
-	public get usedArea(): Readonly<IBoundingBox> { return this._usedArea; }
+	public get version(): number { return this._glyphs.length; }
 	public get source(): OffscreenCanvas { return this._canvas; }
-	public get glyphs(): IterableIterator<ITextureAtlasPageGlyph> { return this._glyphInOrderSet.values(); }
+	public get glyphs(): readonly ITextureAtlasPageGlyph[] { return this._glyphs; }
 
-	public getGlyph(rasterizer: IGlyphRasterizer, chars: string, tokenMetadata: number, decorationStyleSetId: number): Readonly<ITextureAtlasPageGlyph> | undefined {
-		return this._glyphMap.get(chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey)
-			?? this._createGlyph(rasterizer, chars, tokenMetadata, decorationStyleSetId);
-	}
-
-	private _createGlyph(rasterizer: IGlyphRasterizer, chars: string, tokenMetadata: number, decorationStyleSetId: number): Readonly<ITextureAtlasPageGlyph> | undefined {
-		if (this._glyphInOrderSet.size >= TextureAtlasPage.maximumGlyphCount) return undefined;
+	/** TextureAtlas owns the cache across pages. Append dense entries only. */
+	public addGlyph(rasterizer: IGlyphRasterizer, chars: string, tokenMetadata: number, decorationStyleSetId: number): Readonly<ITextureAtlasPageGlyph> | undefined {
+		if (this._glyphs.length >= TextureAtlasPage.maximumGlyphCount) return undefined;
 		const glyph = this._allocator.allocate(rasterizer.rasterizeGlyph(chars, tokenMetadata, decorationStyleSetId, this._colorMap));
 		if (!glyph) return undefined;
-		this._glyphMap.set(glyph, chars, tokenMetadata, decorationStyleSetId, rasterizer.cacheKey);
-		this._glyphInOrderSet.add(glyph);
-		this._version++;
-		this._usedArea = {
-			left: 0,
-			top: 0,
-			right: Math.max(this._usedArea.right, glyph.x + glyph.w),
-			bottom: Math.max(this._usedArea.bottom, glyph.y + glyph.h),
-		};
+		if (glyph.glyphIndex !== this._glyphs.length) throw new RangeError('Expected a consecutive atlas glyph index');
+		this._glyphs.push(glyph);
 		return glyph;
 	}
 

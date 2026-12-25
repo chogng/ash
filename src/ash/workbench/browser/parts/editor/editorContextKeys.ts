@@ -4,7 +4,7 @@ import type { IContextKey } from '../../../../platform/contextkey/common/context
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { isTextResourceLanguageInput, resolveTextResourceLanguageId, type TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalVisibleContext, ResourceContext, ResourceDirnameContext, ResourceExtensionContext, ResourceFilenameContext, ResourceLanguageIdContext, ResourcePathContext, ResourceSchemeContext, ResourceSetContext } from '../../../common/contextkeys.js';
-import type { EditorGroupChangeEvent, EditorGroupState, IEditorStateSource } from '../../../services/editor/common/editorState.js';
+import type { EditorGroupChangeEvent, EditorGroupState, EditorIdentifier, IEditorStateSource } from '../../../services/editor/common/editorState.js';
 import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
 import type { IEditorPaneRegistry } from '../../editor.js';
@@ -25,6 +25,7 @@ export interface EditorGroupContextKeySource {
 export class EditorContextKeyController extends Disposable {
 	private readonly keys: EditorContextKeyBindings;
 	private readonly workingCopyListener = this._register(new MutableDisposable<IDisposable>());
+	private projectedEditor: EditorIdentifier | undefined;
 	private activeWorkingCopy: IWorkingCopy | undefined;
 
 	constructor(
@@ -39,7 +40,16 @@ export class EditorContextKeyController extends Disposable {
 			this.update(keys);
 			return keys;
 		});
-		this._register(this.source.onDidChangeEditors(() => this.update()));
+		this._register(this.source.onDidChangeEditors(change => {
+			if (change.kind === 'groupChanged' && change.event.kind === 'editorStateChanged' && change.event.dirtyOnly) {
+				const { editor } = change.event;
+				if (this.projectedEditor?.groupId === editor.groupId && this.projectedEditor.instanceId === editor.instanceId) {
+					this.keys.activeEditorDirty.set(editor.isDirty);
+				}
+				return;
+			}
+			this.update();
+		}));
 		this._register(this.editorRegistry.onDidChange(() => this.update()));
 		this._register(toDisposable(() => this.reset()));
 	}
@@ -48,6 +58,7 @@ export class EditorContextKeyController extends Disposable {
 		const state = this.source.getEditorState();
 		const group = state.groups.find(candidate => candidate.id === state.activeGroupId);
 		const activeEditor = group?.editors.find(candidate => candidate.instanceId === state.activeEditor?.instanceId);
+		this.projectedEditor = state.isModalEditorVisible ? undefined : state.activeEditor;
 		const input = state.isModalEditorVisible ? this.source.activeInput : activeEditor?.input;
 		const pane = state.isModalEditorVisible ? this.source.activePane : undefined;
 		const workingCopy = pane?.workingCopy;
@@ -76,6 +87,7 @@ export class EditorContextKeyController extends Disposable {
 	}
 
 	private reset(): void {
+		this.projectedEditor = undefined;
 		this.activeWorkingCopy = undefined;
 		this.workingCopyListener.clear();
 		this.contextKeyService.bufferChangeEvents(() => {
@@ -100,7 +112,13 @@ export class EditorGroupContextKeyController extends Disposable {
 			this.update(keys);
 			return keys;
 		});
-		this._register(this.source.onDidChangeEditors(() => this.update()));
+		this._register(this.source.onDidChangeEditors(event => {
+			if (event.kind === 'editorStateChanged' && event.dirtyOnly) {
+				if (event.editor.isActive) this.keys.activeEditorDirty.set(event.editor.isDirty);
+				return;
+			}
+			this.update();
+		}));
 		this._register(toDisposable(() => resetEditorContextKeys(this.contextKeyService, this.keys)));
 	}
 

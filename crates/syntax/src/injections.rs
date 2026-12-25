@@ -13,7 +13,7 @@ use super::RopeTextProvider;
 use super::SyntaxDocument;
 use super::SyntaxError;
 use super::SyntaxLanguage;
-use super::parse_rope;
+use super::parse_cancellable;
 use crate::language::LanguageConfiguration;
 
 type InjectionKey = (SyntaxLanguage, Vec<(usize, usize)>);
@@ -255,9 +255,6 @@ impl SyntaxDocument {
             );
             let mut cache = self.injection_cache.borrow_mut();
             // This cache holds only derived parser state, and is discarded on text edits.
-            if cache.len() >= 256 && !cache.contains_key(&key) {
-                cache.clear();
-            }
             if !cache.contains_key(&key) {
                 let mut parser = Parser::new();
                 let configuration = LanguageConfiguration::load(language, &mut parser)?;
@@ -265,7 +262,15 @@ impl SyntaxDocument {
                 parser
                     .set_included_ranges(&ranges)
                     .expect("ordered injection ranges");
-                let tree = parse_rope(&mut parser, &self.text, None)?;
+                let tree = parse_cancellable(&mut parser, &self.text, None, cancelled)?;
+                // Small parses may finish before the first progress callback.
+                // Do not evict another region or publish this one after cancellation.
+                if cancelled() {
+                    return Err(SyntaxError::ParseCancelled);
+                }
+                if cache.len() >= 256 {
+                    cache.clear();
+                }
                 cache.insert(
                     key.clone(),
                     Box::new(Self {

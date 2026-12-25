@@ -19,6 +19,7 @@ test('Minimap owns one canvas and removes its DOM node on disposal', () => {
 		readLayout: () => { throw new Error('not rendered'); },
 		readVisualProjection: () => { throw new Error('not rendered'); },
 		readProjectionRevision: () => 0,
+		requestRender: () => { },
 		scrollTo: () => { },
 	});
 	host.append(minimap.getDomNode().domNode);

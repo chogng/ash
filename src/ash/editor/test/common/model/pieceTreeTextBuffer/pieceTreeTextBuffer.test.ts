@@ -9,6 +9,18 @@ import { PieceTreeTextBuffer } from '../../../../common/model/pieceTreeTextBuffe
 import { PieceTreeTextBufferBuilder } from '../../../../common/model/pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js';
 import { DefaultEndOfLine, FindMatch, SearchData, ValidAnnotatedEditOperation } from '../../../../common/model.js';
 
+test('split and rejoined pieces keep line offsets across original and appended text', () => {
+	using buffer = new PieceTreeTextBuffer('a\nb\nc\n');
+	applyOffsetEdit(buffer, 2, 2, '😀\n');
+	applyOffsetEdit(buffer, 5, 5, 'second\n');
+	applyOffsetEdit(buffer, 4, 4, 'inside\n');
+	assert.deepEqual(buffer.getLinesContent(), ['a', '😀inside', '', 'second', 'b', 'c', '']);
+	applyOffsetEdit(buffer, 2, 19, '');
+	assert.deepEqual(buffer.getLinesContent(), ['a', 'b', 'c', '']);
+	assert.equal(buffer.getOffsetAt(3, 1), 4);
+	assertTreeInvariants(buffer);
+});
+
 test('PieceTreeTextBuffer matches a string oracle and red-black invariants across deterministic edits', () => {
 	const random = createRandom(0x71ece);
 	const buffer = new PieceTreeTextBuffer('seed\n😀text');

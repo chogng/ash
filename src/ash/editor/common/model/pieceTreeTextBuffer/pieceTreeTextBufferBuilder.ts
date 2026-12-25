@@ -1,7 +1,8 @@
 import { CharCode } from '../../../../base/common/charCode.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { containsRTL, isBasicASCII } from '../../../../base/common/strings.js';
-import { DefaultEndOfLine, type ITextBuffer, type ITextBufferBuilder, type ITextBufferFactory } from '../../model.js';
+import { DefaultEndOfLine, type ITextBufferBuilder, type ITextBufferFactory } from '../../model.js';
+import type { TextKernelFactory } from './rustTextBuffer.js';
 import { PieceTreeTextBuffer } from './pieceTreeTextBuffer.js';
 
 class PieceTreeTextBufferFactory implements ITextBufferFactory {
@@ -23,11 +24,10 @@ class PieceTreeTextBufferFactory implements ITextBufferFactory {
 		return this._cr + this._crlf > totalEOLCount / 2 ? '\r\n' : '\n';
 	}
 
-	create(defaultEOL: DefaultEndOfLine): { textBuffer: PieceTreeTextBuffer; disposable: IDisposable; } {
+	create(defaultEOL: DefaultEndOfLine, kernel?: TextKernelFactory): { textBuffer: PieceTreeTextBuffer; disposable: IDisposable; } {
 		const eol = this._getEOL(defaultEOL);
-		let value = this._chunks.join('');
-		if (this._normalizeEOL) value = value.replace(/\r\n|\r|\n/g, eol);
-		const textBuffer = new PieceTreeTextBuffer(value, eol, this._bom, this._normalizeEOL);
+		const value = this._chunks.join('');
+		const textBuffer = new PieceTreeTextBuffer(value, eol, this._bom, this._normalizeEOL, kernel);
 		return { textBuffer, disposable: textBuffer };
 	}
 
@@ -129,8 +129,13 @@ export class PieceTreeTextBufferBuilder implements ITextBufferBuilder {
 }
 
 /** Selects the private TextBuffer implementation used by TextModel and worker mirrors. */
-export function createPieceTreeTextBuffer(text: string, defaultEOL: DefaultEndOfLine = DefaultEndOfLine.LF): ITextBuffer {
+export function createPieceTreeTextBuffer(text: string, defaultEOL: DefaultEndOfLine = DefaultEndOfLine.LF, kernel?: TextKernelFactory): PieceTreeTextBuffer {
+	// Single-string LF input needs neither chunk statistics nor EOL rewriting.
+	if (!text.includes('\r')) {
+		const eol = defaultEOL === DefaultEndOfLine.LF || text.includes('\n') ? '\n' : '\r\n';
+		return new PieceTreeTextBuffer(text, eol, '', false, kernel);
+	}
 	const builder = new PieceTreeTextBufferBuilder();
 	builder.acceptChunk(text);
-	return builder.finish().create(defaultEOL).textBuffer;
+	return builder.finish().create(defaultEOL, kernel).textBuffer;
 }

@@ -1,5 +1,5 @@
 import { IWebWorkerService } from '../../webWorker/browser/webWorkerService.js';
-import { createAppServerFrameDecoder } from '../browser/appServerFrameDecoder.js';
+import { createAppServerFrameDecoder, workerFrameBytes } from '../browser/appServerFrameDecoder.js';
 import { appServerConnectionChannel, LOCAL_APP_SERVER_DIAGNOSTICS_CHANNEL, LOCAL_APP_SERVER_RESTART_CHANNEL, type AppServerConnectionTarget, type LocalAppServerDiagnosticOperation } from '../common/appServerTransport.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
@@ -52,13 +52,17 @@ export class LocalAgentHostServiceClient extends Disposable {
 			// Recovery owns rejection reporting and the bounded retry budget.
 			void this.connect().catch(() => { });
 		}, options.connection, options.initializeTimeoutMs, () => this.client.drainForRestart()));
+		const decoder = createAppServerFrameDecoder(workers);
 		const transport = this._register(instantiationService.createInstance(AppServerSocketTransport, {
+			prepareDecode: (previous: number, next: number) => {
+				if (previous < workerFrameBytes && next >= workerFrameBytes) decoder.prepare();
+			},
 			getAddress: async () => ({ connectTo: new ManagedRemoteConnection(this.connectionId), connectionToken: undefined }),
 			getMetadata: () => this.connectionMetadata,
 		}));
 		this.client = new AppServerProtocolClient(transport, {
 			...options, getInitializationDiagnostics: () => this.carrier.getInitializationDiagnostics(),
-		}, createAppServerFrameDecoder(workers));
+		}, decoder);
 		this._register(toDisposable(() => this.client.dispose()));
 		this.recovery = this._register(new AppServerConnectionRecovery(
 			this.client,

@@ -1,3 +1,4 @@
+import type { LineIds } from './lineIds.js';
 import { type OffsetTextEdit } from './historyCoalescing.js';
 import { Selection } from '../core/selection.js';
 import { TextChange } from '../core/textChange.js';
@@ -13,7 +14,7 @@ export interface TextModelHistoryEntry {
 	readonly editsEOL: EndOfLineSequence;
 	readonly eol: EndOfLineSequence;
 	readonly historyGroup: UndoRedoGroup | undefined;
-	readonly lineIds: readonly string[] | undefined;
+	readonly lineIds: LineIds | undefined;
 	readonly beforeCursorState: Selection[] | null;
 	readonly afterCursorState: Selection[] | null;
 }
@@ -24,41 +25,87 @@ export interface TextModelHistorySnapshot {
 	readonly textUnits: number;
 }
 
+/** A document owns exactly one pair of history stacks. Rust retains host
+ * objects by reference so selections and extension groups keep their identity. */
+export interface HistoryStore {
+	history_len(redo: boolean): number;
+	history_units(): number;
+	history_entry(redo: boolean, index: number): TextModelHistoryEntry | undefined;
+	history_pop(redo: boolean): TextModelHistoryEntry | undefined;
+	history_clear(redo: boolean): void;
+	history_push(redo: boolean, entry: TextModelHistoryEntry, units: number, group: number, replace: boolean, capture: boolean): void;
+	history_trim(count: number, units: number, protectedId: number): void;
+}
+
+class LocalHistory implements HistoryStore {
+	private readonly undo: TextModelHistoryEntry[] = [];
+	private readonly redo: TextModelHistoryEntry[] = [];
+	private units = 0;
+
+	private stack(redo: boolean) { return redo ? this.redo : this.undo; }
+	history_len(redo: boolean) { return this.stack(redo).length; }
+	history_units() { return this.units; }
+	history_entry(redo: boolean, index: number) { return this.stack(redo)[index]; }
+
+	history_pop(redo: boolean) {
+		const entry = this.stack(redo).pop();
+		if (entry) this.units -= entry.textUnits;
+		return entry;
+	}
+
+	history_clear(redo: boolean): void {
+		const stack = this.stack(redo);
+		for (const entry of stack) this.units -= entry.textUnits;
+		stack.length = 0;
+	}
+
+	history_push(redo: boolean, entry: TextModelHistoryEntry, units: number, _group: number, replace: boolean): void {
+		if (replace) this.history_pop(redo);
+		this.stack(redo).push(entry);
+		this.units += units;
+	}
+
+	history_trim(count: number, units: number, protectedId: number): void {
+		while (this.undo.length + this.redo.length > count || this.units > units) {
+			if (this.undo.length === 1 && this.undo[0]!.historyGroup?.id === protectedId) break;
+			const removed = (this.undo.length ? this.undo : this.redo).shift()!;
+			this.units -= removed.textUnits;
+		}
+	}
+}
+
 export class TextModelHistory {
-	private readonly undoStack: TextModelHistoryEntry[] = [];
-	private readonly redoStack: TextModelHistoryEntry[] = [];
-	private historyTextUnits = 0;
 	private protectedGroup: UndoRedoGroup | undefined;
 	private stackElementOpen = false;
 
 	constructor(
 		private readonly transactionLimit: number,
 		private readonly textUnitLimit: number,
+		private store: HistoryStore = new LocalHistory(),
 	) { }
 
 	get canUndo(): boolean {
-		return this.undoStack.length > 0;
+		return this.store.history_len(false) > 0;
 	}
 
 	get canRedo(): boolean {
-		return this.redoStack.length > 0;
+		return this.store.history_len(true) > 0;
 	}
 
 	createSnapshot(): TextModelHistorySnapshot | undefined {
 		if (this.protectedGroup) return undefined;
 		return Object.freeze({
-			undo: Object.freeze(this.undoStack.map(cloneEntry)),
-			redo: Object.freeze(this.redoStack.map(cloneEntry)),
-			textUnits: this.historyTextUnits,
+			undo: Object.freeze(this.entries(false).map(cloneEntry)),
+			redo: Object.freeze(this.entries(true).map(cloneEntry)),
+			textUnits: this.store.history_units(),
 		});
 	}
 
 	restoreSnapshot(snapshot: TextModelHistorySnapshot): void {
 		if (this.protectedGroup) throw new Error('Cannot restore undo and redo while a history revision is active');
 		this.reset();
-		this.undoStack.push(...snapshot.undo.map(cloneEntry));
-		this.redoStack.push(...snapshot.redo.map(cloneEntry));
-		this.historyTextUnits = this.undoStack.concat(this.redoStack).reduce((total, entry) => total + entry.textUnits, 0);
+		for (const entry of snapshot.undo) this.append(false, cloneEntry(entry), false, false);
+		for (const entry of snapshot.redo) this.append(true, cloneEntry(entry), false, false);
 		this.stackElementOpen = false;
 		this.trim();
 	}
@@ -68,7 +115,7 @@ export class TextModelHistory {
 	}
 
 	popStackElement(): void {
-		this.stackElementOpen = this.undoStack.length > 0 && this.redoStack.length === 0;
+		this.stackElementOpen = this.store.history_len(false) > 0 && this.store.history_len(true) === 0;
 	}
 
 	isRevisionActive(historyGroup: UndoRedoGroup): boolean {
@@ -93,7 +140,7 @@ export class TextModelHistory {
 		this.assertProtectedGroup(historyGroup);
 		this.protectedGroup = undefined;
 		this.trim();
-		return this.undoStack.some(
+		return this.entries(false).some(
 			entry => entry.historyGroup === historyGroup,
 		);
 	}
@@ -102,7 +149,7 @@ export class TextModelHistory {
 		historyGroup: UndoRedoGroup,
 	): TextModelHistoryEntry | undefined {
 		this.assertProtectedGroup(historyGroup);
-		const entry = this.undoStack[this.undoStack.length - 1];
+		const entry = this.peek(false);
 		return entry?.historyGroup === historyGroup ? entry : undefined;
 	}
 
@@ -115,7 +162,7 @@ export class TextModelHistory {
 	): TextModelHistoryEntry | undefined {
 		this.assertProtectedGroup(historyGroup);
 		this.protectedGroup = undefined;
-		const entry = this.undoStack[this.undoStack.length - 1];
+		const entry = this.peek(false);
 		if (!entry) return undefined;
 		if (entry.historyGroup !== historyGroup) {
 			throw new Error('The active history revision is not the latest undo step');
@@ -127,8 +174,8 @@ export class TextModelHistory {
 		historyGroup: UndoRedoGroup | undefined,
 		accepts: (entry: TextModelHistoryEntry) => boolean,
 	): TextModelHistoryEntry | undefined {
-		if (this.redoStack.length > 0) return undefined;
-		const previous = this.undoStack[this.undoStack.length - 1];
+		if (!this.stackElementOpen || this.canRedo) return undefined;
+		const previous = this.peek(false);
 		const canAppend = this.stackElementOpen && (
 			historyGroup === undefined || previous?.historyGroup === historyGroup
 		);
@@ -143,7 +190,7 @@ export class TextModelHistory {
 		textChanges: readonly TextChange[],
 		afterCursorState: Selection[] | null = previous.afterCursorState,
 	): void {
-		if (this.undoStack[this.undoStack.length - 1] !== previous) {
+		if (this.peek(false) !== previous) {
 			throw new Error('Only the latest undo entry can be replaced');
 		}
 		const replacement = createEntry(
@@ -158,8 +205,7 @@ export class TextModelHistory {
 			afterCursorState,
 			textChanges,
 		);
-		this.historyTextUnits += replacement.textUnits - previous.textUnits;
-		this.undoStack[this.undoStack.length - 1] = replacement;
+		this.append(false, replacement, true);
 		this.trim();
 	}
 
@@ -170,12 +216,12 @@ export class TextModelHistory {
 		editsEOL: EndOfLineSequence,
 		eol: EndOfLineSequence,
 		historyGroup: UndoRedoGroup | undefined,
-		lineIds?: readonly string[],
+		lineIds?: LineIds,
 		beforeCursorState: Selection[] | null = null,
 		afterCursorState: Selection[] | null = null,
 		textChanges: readonly TextChange[] = [],
 	): void {
-		this.push(this.undoStack, edits, transactionId, alternativeVersionId, editsEOL, eol, historyGroup, lineIds, beforeCursorState, afterCursorState, textChanges);
+		this.append(false, createEntry(edits, transactionId, alternativeVersionId, editsEOL, eol, historyGroup, lineIds, beforeCursorState, afterCursorState, textChanges));
 		this.stackElementOpen = true;
 		this.trim();
 	}
@@ -187,32 +233,32 @@ export class TextModelHistory {
 		editsEOL: EndOfLineSequence,
 		eol: EndOfLineSequence,
 		historyGroup: UndoRedoGroup | undefined,
-		lineIds?: readonly string[],
+		lineIds?: LineIds,
 		beforeCursorState: Selection[] | null = null,
 		afterCursorState: Selection[] | null = null,
 		textChanges: readonly TextChange[] = [],
 	): void {
-		this.push(this.redoStack, edits, transactionId, alternativeVersionId, editsEOL, eol, historyGroup, lineIds, beforeCursorState, afterCursorState, textChanges);
+		this.append(true, createEntry(edits, transactionId, alternativeVersionId, editsEOL, eol, historyGroup, lineIds, beforeCursorState, afterCursorState, textChanges));
 		this.stackElementOpen = false;
 		this.trim();
 	}
 
 	takeUndo(): TextModelHistoryEntry | undefined {
-		return this.take(this.undoStack);
+		return this.take(false);
 	}
 
 	takeRedo(): TextModelHistoryEntry | undefined {
-		return this.take(this.redoStack);
+		return this.take(true);
 	}
 
 	clearRedo(): void {
-		this.clear(this.redoStack);
+		if (this.canRedo) this.store.history_clear(true);
 	}
 
-	reset(): void {
-		this.undoStack.length = 0;
-		this.redoStack.length = 0;
-		this.historyTextUnits = 0;
+	reset(store?: HistoryStore): void {
+		this.store.history_clear(false);
+		this.store.history_clear(true);
+		if (store) this.store = store;
 		this.protectedGroup = undefined;
 		this.stackElementOpen = false;
 	}
@@ -221,61 +267,27 @@ export class TextModelHistory {
 		this.reset();
 	}
 
-	private push(
-		stack: TextModelHistoryEntry[],
-		edits: readonly OffsetTextEdit[],
-		transactionId: number,
-		alternativeVersionId: number,
-		editsEOL: EndOfLineSequence,
-		eol: EndOfLineSequence,
-		historyGroup: UndoRedoGroup | undefined,
-		lineIds?: readonly string[],
-		beforeCursorState: Selection[] | null = null,
-		afterCursorState: Selection[] | null = null,
-		textChanges: readonly TextChange[] = [],
-	): void {
-		const entry = createEntry(edits, transactionId, alternativeVersionId, editsEOL, eol, historyGroup, lineIds, beforeCursorState, afterCursorState, textChanges);
-		stack.push(entry);
-		this.historyTextUnits += entry.textUnits;
+	peek(redo: boolean): TextModelHistoryEntry | undefined {
+		const length = this.store.history_len(redo);
+		return length ? this.store.history_entry(redo, length - 1) : undefined;
 	}
 
-	private take(
-		stack: TextModelHistoryEntry[],
-	): TextModelHistoryEntry | undefined {
-		const entry = stack.pop();
-		if (entry) {
-			this.historyTextUnits -= entry.textUnits;
-			this.stackElementOpen = false;
-		}
+	private entries(redo: boolean): TextModelHistoryEntry[] {
+		return Array.from({ length: this.store.history_len(redo) }, (_, i) => this.store.history_entry(redo, i)!);
+	}
+
+	private append(redo: boolean, entry: TextModelHistoryEntry, replace = false, capture = true): void {
+		this.store.history_push(redo, entry, entry.textUnits, entry.historyGroup?.id ?? -1, replace, capture && !entry.historyGroup && entry.edits.length > 0);
+	}
+
+	private take(redo: boolean): TextModelHistoryEntry | undefined {
+		const entry = this.store.history_pop(redo);
+		if (entry) this.stackElementOpen = false;
 		return entry;
 	}
 
-	private clear(stack: TextModelHistoryEntry[]): void {
-		for (const entry of stack) {
-			this.historyTextUnits -= entry.textUnits;
-		}
-		stack.length = 0;
-	}
-
 	private trim(): void {
-		while (
-			this.undoStack.length + this.redoStack.length >
-			this.transactionLimit ||
-			this.historyTextUnits > this.textUnitLimit
-		) {
-			if (
-				this.protectedGroup &&
-				this.undoStack.length === 1 &&
-				this.undoStack[0].historyGroup === this.protectedGroup
-			) {
-				break;
-			}
-			const stack = this.undoStack.length > 0
-				? this.undoStack
-				: this.redoStack;
-			const [removed] = stack.splice(0, 1);
-			this.historyTextUnits -= removed.textUnits;
-		}
+		this.store.history_trim(this.transactionLimit, this.textUnitLimit, this.protectedGroup?.id ?? -1);
 	}
 
 	private assertProtectedGroup(historyGroup: UndoRedoGroup): void {
@@ -292,7 +304,7 @@ function createEntry(
 	editsEOL: EndOfLineSequence,
 	eol: EndOfLineSequence,
 	historyGroup: UndoRedoGroup | undefined,
-	lineIds?: readonly string[],
+	lineIds?: LineIds,
 	beforeCursorState: Selection[] | null = null,
 	afterCursorState: Selection[] | null = null,
 	textChanges: readonly TextChange[] = [],

@@ -1,3 +1,4 @@
+use crate::AnalysisLimits;
 use crate::DocumentRevision;
 use crate::EditorFacts;
 use crate::EditorFactsDelta;
@@ -7,6 +8,8 @@ use crate::SyntaxError;
 use crate::SyntaxLanguage;
 use crate::SyntaxSnapshot;
 use crate::Utf16PositionIndex;
+use ropey::Rope;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -66,7 +69,13 @@ impl SyntaxSession {
         text: &str,
     ) -> Result<Self, SyntaxError> {
         let started = Instant::now();
-        let document = SyntaxDocument::open(language, revision, text)?;
+        // Shared sessions query viewport ranges on demand. Keep the smaller
+        // snapshot budget for callers that materialize all facts on open.
+        let limits = AnalysisLimits {
+            max_document_bytes: 20 * 1024 * 1024,
+            ..AnalysisLimits::default()
+        };
+        let document = SyntaxDocument::open_with_limits(language, revision, text, limits)?;
         Ok(Self {
             document,
             analysis: Analysis::Shared(FactsHistory::default()),
@@ -97,6 +106,15 @@ impl SyntaxSession {
         revision: DocumentRevision,
         edits: &[SyntaxEdit],
     ) -> Result<(), SyntaxError> {
+        self.update_cancellable(revision, edits, &|| false)
+    }
+
+    fn update_cancellable(
+        &mut self,
+        revision: DocumentRevision,
+        edits: &[SyntaxEdit],
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<(), SyntaxError> {
         match &mut self.analysis {
             Analysis::Complete(snapshot) => {
                 *snapshot = self.document.apply_edits(revision, edits)?
@@ -107,7 +125,9 @@ impl SyntaxSession {
                 let previous: Option<ropey::Rope> =
                     history.latest.as_ref().map(|_| self.document.text().into());
                 let started = Instant::now();
-                let effective = self.document.update_edits(revision, edits)?;
+                let effective = self
+                    .document
+                    .update_cancellable(revision, edits, cancelled)?;
                 self.parse_time += started.elapsed();
                 if let Some(previous) = previous {
                     let edits = fact_edits(previous.slice(..), &effective);
@@ -201,6 +221,192 @@ fn fact_edits(text: ropey::RopeSlice<'_>, edits: &[SyntaxEdit]) -> Vec<[usize; 6
             ]
         })
         .collect()
+}
+
+/// Keeps the accepted source separate from the last successfully parsed tree.
+/// A superseded query can abandon its fork without rolling back an acknowledged edit.
+pub struct ScheduledSyntaxSession {
+    parsed: SyntaxSession,
+    revision: DocumentRevision,
+    text: Rope,
+    changes: Vec<Change>,
+}
+
+struct Change {
+    base: Range<usize>,
+    current: Range<usize>,
+}
+
+impl ScheduledSyntaxSession {
+    pub fn new(parsed: SyntaxSession) -> Self {
+        Self {
+            revision: parsed.document.revision(),
+            text: parsed.document.text().into(),
+            parsed,
+            changes: Vec::new(),
+        }
+    }
+
+    pub fn revision(&self) -> DocumentRevision {
+        self.revision
+    }
+
+    pub fn byte_offset_at_utf16_index(&self, requested: usize) -> Option<usize> {
+        let index = self.text.try_utf16_cu_to_char(requested).ok()?;
+        (self.text.char_to_utf16_cu(index) == requested).then(|| self.text.char_to_byte(index))
+    }
+
+    pub fn update(
+        &mut self,
+        revision: DocumentRevision,
+        edits: &[SyntaxEdit],
+    ) -> Result<(), SyntaxError> {
+        if revision <= self.revision {
+            return Err(SyntaxError::NonIncreasingRevision {
+                current: self.revision,
+                requested: revision,
+            });
+        }
+        if self.parsed.snapshot().is_some() {
+            self.parsed.update(revision, edits)?;
+            self.text = self.parsed.document.text().into();
+        } else {
+            for edit in self.parsed.document.validate_batch(&self.text, edits)? {
+                self.stage(edit);
+            }
+        }
+        self.revision = revision;
+        Ok(())
+    }
+
+    // Changes stay disjoint in both coordinate systems. Touching replacements
+    // become one span, including edits within a previous insertion or deletion.
+    fn stage(&mut self, edit: &SyntaxEdit) {
+        let range = edit.range();
+        let first = self
+            .changes
+            .partition_point(|c| c.current.end < range.start);
+        let last = self
+            .changes
+            .partition_point(|c| c.current.start <= range.end);
+        let map_gap = |index: usize, offset: usize| {
+            if index == 0 {
+                offset
+            } else {
+                let prev = &self.changes[index - 1];
+                prev.base.end + (offset - prev.current.end)
+            }
+        };
+        let mut start = range.start;
+        let mut end = range.end;
+        if first < last {
+            start = start.min(self.changes[first].current.start);
+            end = end.max(self.changes[last - 1].current.end);
+        }
+        let base = map_gap(first, start)..map_gap(last, end);
+        let shift = |offset: usize| offset - range.len() + edit.replacement().len();
+        for change in &mut self.changes[last..] {
+            change.current = shift(change.current.start)..shift(change.current.end);
+        }
+        self.changes.splice(
+            first..last,
+            [Change {
+                base,
+                current: start..shift(end),
+            }],
+        );
+        let at = self.text.byte_to_char(range.start);
+        self.text.remove(at..self.text.byte_to_char(range.end));
+        self.text.insert(at, edit.replacement());
+    }
+
+    /// The accepted text may be ahead of the structural tree.
+    pub fn line_count(&self) -> usize {
+        self.text.len_lines()
+    }
+
+    pub fn is_incremental(&self) -> bool {
+        self.revision != self.parsed.initial_revision
+    }
+
+    pub fn utf16_column(&self, point: crate::SyntaxPoint) -> usize {
+        self.text
+            .line(point.row)
+            .byte_slice(..point.column)
+            .len_utf16_cu()
+    }
+
+    pub fn take_parse_time(&mut self) -> Duration {
+        self.parsed.take_parse_time()
+    }
+
+    /// Only viewport queries may use the checked projection. The next
+    /// structural request still consumes every staged edit via prepare().
+    /// The duration covers the query alone, excluding tree preparation.
+    pub fn query_viewport(
+        &mut self,
+        ranges: &[Range<usize>],
+        tab_size: usize,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<(Vec<crate::EditorRow>, Vec<crate::EditorBracket>, Duration), SyntaxError> {
+        if self.parsed.snapshot().is_some() {
+            return Err(SyntaxError::RequiresSharedSession);
+        }
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
+        let local = if let [change] = self.changes.as_slice() {
+            let started = Instant::now();
+            let view = self.parsed.document.checked_viewport_document(
+                &self.text,
+                self.revision,
+                change.base.clone(),
+                change.current.clone(),
+                cancelled,
+            )?;
+            self.parsed.parse_time += started.elapsed();
+            view
+        } else {
+            None
+        };
+        let doc = if let Some(doc) = &local {
+            doc
+        } else {
+            self.prepare(cancelled)?.document()
+        };
+        let queried = Instant::now();
+        let (rows, brackets) = doc.editor_viewport(ranges, tab_size, cancelled)?;
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
+        Ok((rows, brackets, queried.elapsed()))
+    }
+
+    pub fn prepare(
+        &mut self,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<&mut SyntaxSession, SyntaxError> {
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
+        if self.revision != self.parsed.document.revision() {
+            let edits = self
+                .changes
+                .iter()
+                .map(|change| {
+                    SyntaxEdit::replace(
+                        change.base.clone(),
+                        self.text.byte_slice(change.current.clone()).to_string(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            self.parsed
+                .update_cancellable(self.revision, &edits, cancelled)?;
+            self.changes.clear();
+            self.text = self.parsed.document.text().into();
+        }
+        Ok(&mut self.parsed)
+    }
 }
 
 #[cfg(test)]

@@ -35,6 +35,7 @@ use ash_app_server_protocol::protocol::syntax::SyntaxUpdateParams;
 use ash_async_utils::CancellationToken;
 use ash_syntax::DocumentRevision;
 use ash_syntax::DocumentSymbolKind;
+use ash_syntax::ScheduledSyntaxSession;
 use ash_syntax::SyntaxDiagnosticKind;
 use ash_syntax::SyntaxDocument;
 use ash_syntax::SyntaxEdit;
@@ -52,7 +53,8 @@ use std::time::Instant;
 
 /// Owns connection-scoped syntax documents; request cancellation shares the RPC registry.
 pub(super) struct SyntaxRequestProcessor {
-    syntax_documents: Mutex<std::collections::HashMap<(u64, String), Arc<Mutex<SyntaxSession>>>>,
+    syntax_documents:
+        Mutex<std::collections::HashMap<(u64, String), Arc<Mutex<ScheduledSyntaxSession>>>>,
     request_scheduler: super::request_serialization::RequestScheduler,
     request_cancellations: super::request_serialization::RequestCancellationRegistry,
 }
@@ -93,7 +95,7 @@ impl SyntaxRequestProcessor {
             .map_err(|_| internal_error())?
             .insert(
                 (connection.connection_id, params.document_id),
-                Arc::new(Mutex::new(session)),
+                Arc::new(Mutex::new(ScheduledSyntaxSession::new(session))),
             );
         result(&())
     }
@@ -117,7 +119,7 @@ impl SyntaxRequestProcessor {
             .map_err(|_| internal_error())?
             .insert(
                 (connection.connection_id, params.document_id),
-                Arc::new(Mutex::new(session)),
+                Arc::new(Mutex::new(ScheduledSyntaxSession::new(session))),
             );
         result(&())
     }
@@ -142,15 +144,12 @@ impl SyntaxRequestProcessor {
         let session = self.syntax_document(connection, &params.document_id)?;
         let mut session = session.lock().map_err(|_| internal_error())?;
         validate_revision(&session, params.revision)?;
-        if session.snapshot().is_some() {
-            return Err(invalid_params());
-        }
         let ranges = params
             .ranges
             .iter()
             .map(|range| {
                 if range.start_line_index >= range.end_line_index
-                    || range.end_line_index > session.document().line_count()
+                    || range.end_line_index > session.line_count()
                 {
                     Err(invalid_params())
                 } else {
@@ -158,7 +157,7 @@ impl SyntaxRequestProcessor {
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let started = Instant::now();
+        let started;
         let cancelled = || cancellation.is_cancelled();
         let mut response = SyntaxQueryResult {
             revision: params.revision,
@@ -174,26 +173,20 @@ impl SyntaxRequestProcessor {
                 if ranges.iter().map(std::ops::Range::len).sum::<usize>() > 10_000 {
                     return Err(invalid_params());
                 }
-                for range in &ranges {
-                    response.rows.extend(project_rows(
-                        session
-                            .document()
-                            .editor_highlight(range.clone(), &cancelled)
-                            .map_err(syntax_error)?,
-                    ));
-                }
-                let brackets = session
-                    .document()
-                    .editor_brackets(&ranges, params.tab_size, &cancelled)
+                let (rows, brackets, query_time) = session
+                    .query_viewport(&ranges, params.tab_size, &cancelled)
                     .map_err(syntax_error)?;
+                started = Instant::now();
+                response.query_ms = query_time.as_secs_f64() * 1000.0;
+                response.rows = project_rows(rows);
                 let range = |value: &SyntaxRange| SyntaxRangeDto {
                     start: SyntaxPositionDto {
                         line_index: value.start.row,
-                        column_index: session.document().utf16_column(value.start),
+                        column_index: session.utf16_column(value.start),
                     },
                     end: SyntaxPositionDto {
                         line_index: value.end.row,
-                        column_index: session.document().utf16_column(value.end),
+                        column_index: session.utf16_column(value.end),
                     },
                 };
                 response.brackets = brackets
@@ -211,6 +204,11 @@ impl SyntaxRequestProcessor {
                     .collect();
             }
             SyntaxQueryKindDto::Facts => {
+                let session = session.prepare(&cancelled).map_err(syntax_error)?;
+                if session.snapshot().is_some() {
+                    return Err(invalid_params());
+                }
+                started = Instant::now();
                 let requested = params
                     .facts_revision
                     .map(DocumentRevision::new)
@@ -280,6 +278,11 @@ impl SyntaxRequestProcessor {
                 });
             }
             SyntaxQueryKindDto::Preview => {
+                let session = session.prepare(&cancelled).map_err(syntax_error)?;
+                if session.snapshot().is_some() {
+                    return Err(invalid_params());
+                }
+                started = Instant::now();
                 let row = params.line_index.ok_or_else(invalid_params)?;
                 if row >= session.document().line_count()
                     || params.lines.is_empty()
@@ -300,7 +303,7 @@ impl SyntaxRequestProcessor {
             .check()
             .map_err(|_| syntax_error(SyntaxError::ParseCancelled))?;
         response.parse_ms = session.take_parse_time().as_secs_f64() * 1000.0;
-        response.query_ms = started.elapsed().as_secs_f64() * 1000.0;
+        response.query_ms += started.elapsed().as_secs_f64() * 1000.0;
         result(&response)
     }
 
@@ -327,7 +330,7 @@ impl SyntaxRequestProcessor {
         let params: SyntaxUpdateParams = decode(params)?;
         let session = self.syntax_document(connection, &params.document_id)?;
         let mut session = session.lock().map_err(|_| internal_error())?;
-        if session.document().revision().value() != params.previous_revision
+        if session.revision().value() != params.previous_revision
             || params.revision <= params.previous_revision
         {
             return Err(invalid_params());
@@ -335,11 +338,9 @@ impl SyntaxRequestProcessor {
         let mut edits = Vec::with_capacity(params.edits.len());
         for edit in params.edits {
             let start = session
-                .document()
                 .byte_offset_at_utf16_index(edit.start_offset)
                 .ok_or_else(invalid_params)?;
             let end = session
-                .document()
                 .byte_offset_at_utf16_index(edit.end_offset)
                 .ok_or_else(invalid_params)?;
             edits.push(SyntaxEdit::replace(start..end, edit.text));
@@ -357,8 +358,9 @@ impl SyntaxRequestProcessor {
     ) -> Result<Value, RpcError> {
         let params: SyntaxAnalyzeParams = decode(params)?;
         let document = self.syntax_document(connection, &params.document_id)?;
-        let document = document.lock().map_err(|_| internal_error())?;
+        let mut document = document.lock().map_err(|_| internal_error())?;
         validate_revision(&document, params.revision)?;
+        let document = document.prepare(&|| false).map_err(syntax_error)?;
         let Some(snapshot) = document.snapshot() else {
             return Err(invalid_params());
         };
@@ -372,8 +374,9 @@ impl SyntaxRequestProcessor {
     ) -> Result<Value, RpcError> {
         let params: SyntaxSelectionRangesParams = decode(params)?;
         let document = self.syntax_document(connection, &params.document_id)?;
-        let document = document.lock().map_err(|_| internal_error())?;
+        let mut document = document.lock().map_err(|_| internal_error())?;
         validate_revision(&document, params.revision)?;
+        let document = document.prepare(&|| false).map_err(syntax_error)?;
         let mut ranges = Vec::new();
         for requested in params.ranges {
             let requested = byte_range_for_utf16(document.document(), requested)
@@ -422,7 +425,7 @@ impl SyntaxRequestProcessor {
         &self,
         connection: &ConnectionState,
         document_id: &str,
-    ) -> Result<Arc<Mutex<SyntaxSession>>, RpcError> {
+    ) -> Result<Arc<Mutex<ScheduledSyntaxSession>>, RpcError> {
         validate_document_id(document_id)?;
         self.syntax_documents
             .lock()
@@ -451,8 +454,8 @@ fn project_rows(rows: Vec<ash_syntax::EditorRow>) -> Vec<SyntaxRowDto> {
         .collect()
 }
 
-fn validate_revision(document: &SyntaxSession, revision: u64) -> Result<(), RpcError> {
-    if document.document().revision().value() != revision {
+fn validate_revision(document: &ScheduledSyntaxSession, revision: u64) -> Result<(), RpcError> {
+    if document.revision().value() != revision {
         return Err(invalid_params());
     }
     Ok(())

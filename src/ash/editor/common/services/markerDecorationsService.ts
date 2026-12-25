@@ -54,7 +54,11 @@ export class MarkerDecorationsService extends Disposable implements IMarkerDecor
 				if (uri.toString() === model.uri.toString()) this.synchronize(model, current, true);
 			}));
 			state.store.add(model.onWillDispose(() => this.remove(model, current)));
-			state.store.add(model.onDidChangeDecorations(() => this.synchronize(model, current, false)));
+			// Only text edits move tracked marker and suppression ranges. Gutter
+			// updates such as folding can replace many decorations without moving any.
+			state.store.add(model.onDidChangeContent(() => {
+				if (current.owned.length) this.synchronize(model, current, false);
+			}));
 			this.synchronize(model, state, true);
 		}
 		state.references++;

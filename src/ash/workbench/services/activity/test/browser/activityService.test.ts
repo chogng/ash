@@ -109,8 +109,14 @@ test('Activity Bar badge menu uses Chinese labels and restores independent visib
 			localizationService: { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => catalog.bundles[bundle]?.[key] ?? fallback },
 		}, activity);
 
+		let measurements = 0;
+		Object.defineProperty(bar.domNode, 'clientHeight', { get() { measurements++; return 0; } });
+		const retained = bar.domNode.querySelector('[data-action-id="badge-first"]');
 		using first = activity.showViewContainerActivity('badge-first', { badge: new NumberBadge(1, () => 'First activity') });
 		using second = activity.showViewContainerActivity('badge-second', { badge: new NumberBadge(2, () => 'Second activity') });
+		assert.equal(bar.domNode.querySelector('[data-action-id="badge-first"]'), retained);
+		assert.equal(retained?.querySelector('.ash-composite-bar-badge')?.textContent, '1');
+		assert.equal(measurements, 0, 'badge updates preserve the vertical layout');
 		const tab = bar.domNode.querySelector<HTMLElement>('[data-action-id="badge-first"]')!;
 		tab.focus();
 		tab.addEventListener('contextmenu', event => bar.showContextMenu(event), { once: true });

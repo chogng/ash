@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { h } from '../../../base/browser/dom.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
@@ -11,6 +13,7 @@ import { RectangleRenderer } from '../../browser/gpu/rectangleRenderer.js';
 import { DecorationStyleCache, type IDecorationStyleSet } from '../../browser/gpu/css/decorationStyleCache.js';
 import { type ViewContext } from '../../common/viewModel/viewContext.js';
 import { type ViewGpuContext } from '../../browser/gpu/viewGpuContext.js';
+import { ViewTokensChangedEvent } from '../../common/viewEvents.js';
 import { ViewLineRenderingData } from '../../common/viewModel.js';
 import { TextDirection } from '../../common/model.js';
 import { ColorId, StandardTokenType, type ITokenPresentation } from '../../common/encodedTokenAttributes.js';
@@ -123,6 +126,40 @@ for (const [property, value] of [
 	}
 }
 
+test('Rust GPU frames pack visible glyphs, retain accurate offsets and skip unchanged writes', async () => {
+	const { ViewportRenderStrategy } = await import('../../browser/gpu/renderStrategy/viewportRenderStrategy.js');
+	const url = pathToFileURL('.build/editor-view/web/ash_editor_view.js');
+	const bindings = await import(url.href);
+	const { memory } = bindings.initSync({ module: await readFile(new URL('ash_editor_view_bg.wasm', url)) });
+	withGpuBufferUsage(() => {
+		const harness = createStrategyHarness();
+		using strategy = new ViewportRenderStrategy(harness.context, harness.gpuContext, harness.device,
+			{ value: harness.rasterizer }, { memory, GlyphFrame: bindings.GlyphFrame });
+		const writes = () => harness.writes.filter(write => write.label === 'Ash Rust GPU glyphs');
+		const semantic = Object.freeze([Object.freeze({ startColumn: 0, endColumn: 1, semanticType: 'variable' })]);
+		Object.assign(harness.gpuContext, { getSemanticTokens: () => semantic, semanticStyleKey: {} });
+		const initial = viewport(['a\t👩‍💻b', '', 'x'], 3500);
+		assert.equal(strategy.update(initial, viewLineOptions()), 4);
+		assert.equal(writes()[0]!.values.length, 4 * 4);
+		assert.deepEqual(writes()[0]!.values.slice(0, 12), [0, 13, 1, 0, 32, 13, 1, 0, 40, 13, 1, 0]);
+		assert.deepEqual(strategy.lineGeometries.get(3499)?.leftByOffset, [0, 8, 32, 32, 32, 32, 32, 40, 48]);
+		harness.writes.length = 0;
+		harness.glyphs.length = 0;
+		assert.equal(strategy.update(initial, viewLineOptions()), 4);
+		assert.equal(writes().length, 0);
+		assert.equal(harness.glyphs.length, 0);
+		Object.assign(harness.gpuContext, { semanticStyleKey: {} });
+		strategy.update(initial, viewLineOptions());
+		assert.equal(harness.glyphs.length, 4);
+		Object.assign(harness.gpuContext, { canRender: () => false });
+		assert.equal(strategy.update(initial, viewLineOptions()), 0);
+		strategy.draw({ draw: () => assert.fail('stale glyphs') } as unknown as GPURenderPassEncoder, initial);
+		Object.assign(harness.gpuContext, { canRender: () => true });
+		assert.equal(strategy.update(initial, viewLineOptions()), 4);
+		assert.equal(writes().at(-1)?.values.length, 16);
+	});
+});
+
 test('Full-file GPU strategy writes canonical cells and draws from the document row', async () => {
 	const { FullFileRenderStrategy } = await import('../../browser/gpu/renderStrategy/fullFileRenderStrategy.js');
 	withGpuBufferUsage(() => {
@@ -231,13 +268,17 @@ test('GPU strategies send semantic colors and font styles to the glyph atlas', a
 	withGpuBufferUsage(() => {
 		for (const Strategy of [ViewportRenderStrategy, FullFileRenderStrategy]) {
 			const harness = createStrategyHarness();
+			let resolutions = 0;
 			Object.assign(harness.gpuContext, {
-				getSemanticTokens: () => [{ startColumn: 1, endColumn: 2, semanticType: 'variable', semanticModifiers: [] }],
-				resolveSemanticStyle: resolver.resolve.bind(resolver),
+				getSemanticTokens: () => [{ startColumn: 1, endColumn: 4, semanticType: 'variable', semanticModifiers: [] }],
+				resolveSemanticStyle: (...args: Parameters<typeof resolver.resolve>) => { resolutions++; return resolver.resolve(...args); },
 			});
 			using strategy = new Strategy(harness.context, harness.gpuContext, harness.device, { value: harness.rasterizer });
-			strategy.update(viewport(['ab']), viewLineOptions());
-			assert.equal(harness.glyphs.length, 2);
+			strategy.update(viewport(['abcde']), viewLineOptions());
+			assert.equal(harness.glyphs.length, 5);
+			assert.equal(resolutions, 3);
+			assert.equal(harness.glyphs[4]?.styleSetId, 0);
+			assert.equal(harness.glyphs[3]?.styleSetId, harness.glyphs[1]?.styleSetId);
 			assert.equal(harness.glyphs[0]?.styleSetId, 0);
 			assert.equal(TokenMetadata.getFontStyle(harness.glyphs[1]!.metadata), FontStyle.Italic | FontStyle.Underline);
 			assert.equal(ViewGpuContext.decorationStyleCache.getStyleSet(harness.glyphs[1]!.styleSetId)?.color, 0x123456ff);
@@ -312,7 +353,9 @@ test('Rectangle GPU rendering draws a clear pass into the caller-owned frame', a
 		await ready.p;
 		assert.equal(eventHandlerCount, 1);
 		assert.equal(configured, true);
-		renderer.draw({ bigNumbersDelta: 0 } as ViewportData);
+		const pass = renderer.beginFrame(encoder, { bigNumbersDelta: 0 } as ViewportData);
+		assert.equal(ended, false);
+		pass.end();
 		const attachment = [...(passes[0]?.colorAttachments ?? [])][0] as GPURenderPassColorAttachment | undefined;
 		assert.deepEqual({
 			passCount: passes.length,
@@ -381,6 +424,9 @@ test('GPU initialization and canvas resizing request a fresh host frame and stop
 			{ requests, dirty: view.shouldRender(), handlers: handlers.size },
 			{ requests: 2, dirty: true, handlers: 1 },
 		);
+		view.onDidRender();
+		view.handleEvents([new ViewTokensChangedEvent([{ fromLineNumber: 1, toLineNumber: 96 }])]);
+		assert.equal(view.shouldRender(), true);
 		view.onDidRender();
 		dimensions.set({ width: 400, height: 300 });
 		assert.deepEqual({ requests, dirty: view.shouldRender() }, { requests: 3, dirty: true });

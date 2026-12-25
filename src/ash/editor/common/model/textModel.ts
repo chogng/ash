@@ -1,3 +1,4 @@
+import { GeneratedIds, type LineIds } from './lineIds.js';
 import { TextModelFeatureHost, type TextModelTokenizationOptions } from './textModelFeatures.js';
 import * as languages from '../languages.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
@@ -38,11 +39,13 @@ import { UndoRedoGroup } from '../../../platform/undoRedo/common/undoRedo.js';
 import type { IBracketPairsTextModelPart } from '../textModelBracketPairs.js';
 import { LineTokens } from '../tokens/lineTokens.js';
 import type { IViewModel } from '../viewModel.js';
+import type { TextKernelFactory } from './pieceTreeTextBuffer/rustTextBuffer.js';
 import { createPieceTreeTextBuffer } from './pieceTreeTextBuffer/pieceTreeTextBufferBuilder.js';
 
 interface OffsetEdit extends OffsetTextEdit { }
 
 interface AnnotatedOffsetEdit extends OffsetEdit {
+	readonly validatedRange?: Range;
 	readonly identifier: IIdentifiedSingleEditOperation['identifier'];
 	readonly forceMoveMarkers: boolean;
 	readonly isAutoWhitespaceEdit: boolean;
@@ -50,6 +53,7 @@ interface AnnotatedOffsetEdit extends OffsetEdit {
 }
 
 interface PreparedEdit extends AnnotatedOffsetEdit {
+	readonly replacedText?: string;
 	readonly range: Range;
 }
 
@@ -66,7 +70,7 @@ interface CommitContext {
 	readonly editSource?: TextModelEditSource;
 	readonly eol?: EndOfLineSequence;
 	readonly transactionId?: number;
-	readonly lineIds?: readonly LineId[];
+	readonly lineIds?: LineIds;
 	readonly resultingSelection?: Selection[] | null;
 	readonly cursorStateComputer?: ICursorStateComputer | null;
 }
@@ -76,7 +80,7 @@ interface CommitResult {
 	readonly inverseEdits: OffsetEdit[];
 	readonly inverseEditOperations: IValidEditOperation[];
 	readonly textChanges: TextChange[];
-	readonly previousLineIds: readonly LineId[] | undefined;
+	readonly previousLineIds: LineIds | undefined;
 }
 
 export interface TextModelHistoryLimit {
@@ -93,6 +97,7 @@ export interface TextModelMaintenanceOptions {
 }
 
 export interface TextModelOptions {
+	readonly textKernel?: TextKernelFactory;
 	readonly resource?: URI;
 	readonly languageId?: string;
 	readonly isForSimpleWidget?: boolean;
@@ -142,7 +147,7 @@ export interface TextModelUndoRedoSnapshot {
 	readonly history: TextModelHistorySnapshot;
 	readonly nextTransactionId: number;
 	readonly alternativeVersionId: number;
-	readonly lineIds: readonly LineId[] | undefined;
+	readonly lineIds: LineIds | undefined;
 	readonly nextGeneratedLineIdentity: number;
 }
 
@@ -190,13 +195,16 @@ export class TextModel implements ITextModel {
 	private editParticipant: TextModelEditParticipant | undefined;
 	private readonly maintenance: TextModelMaintenanceOptions | undefined;
 	private readonly pendingMaintenance = this._register(new MutableDisposable<IDisposable>());
-	private buffer: ITextBuffer;
+	private buffer: ReturnType<typeof createPieceTreeTextBuffer>;
+	private readonly textKernel: TextKernelFactory | undefined;
 	private extensionSnapshot: LineDocumentSnapshot | undefined;
 	private readonly lineIdGenerator: () => LineId;
 	private readonly issuedLineIds = new Set<LineId>();
 	private nextGeneratedLineIdentity = 1;
 	private readonly lineMetadata: LineSemanticAttributes;
-	private plainLineIds: readonly LineId[] | undefined;
+	private generatedIndex?: { ids: GeneratedIds; lookup: (id: string) => number };
+	private readonly usesGeneratedIds: boolean;
+	private plainLineIds: LineIds | undefined;
 	private plainLineSnapshot: LineDocumentSnapshot | undefined;
 	private plainLineIndex: { readonly ids: readonly LineId[]; readonly indices: ReadonlyMap<LineId, number>; } | undefined;
 	readonly largeFile: TextModelLargeFilePolicy;
@@ -255,17 +263,16 @@ export class TextModel implements ITextModel {
 			'historyLimit.textUnits',
 		);
 		this.maintenance = readMaintenanceOptions(options.maintenance);
-		this.history = new TextModelHistory(
-			historyTransactionLimit,
-			historyTextUnitLimit,
-		);
 		if (options.extensionSnapshot && options.lineIds) throw new TypeError('Extension-backed TextModel identities come from its snapshot');
 		if (options.lineIdGenerator !== undefined && typeof options.lineIdGenerator !== 'function') {
 			throw new TypeError('TextModel lineIdGenerator must be a function');
 		}
+		this.usesGeneratedIds = options.lineIdGenerator === undefined && options.lineIds === undefined;
 		this.lineIdGenerator = options.lineIdGenerator ?? (() => `line:${this.nextGeneratedLineIdentity++}`);
 		this.extensionSnapshot = options.extensionSnapshot;
-		this.buffer = createPieceTreeTextBuffer(this.extensionSnapshot?.getText() ?? initialText, this.modelOptionsValue.defaultEOL);
+		this.textKernel = options.textKernel;
+		this.buffer = createPieceTreeTextBuffer(this.extensionSnapshot?.getText() ?? initialText, this.modelOptionsValue.defaultEOL, this.textKernel);
+		this.history = new TextModelHistory(historyTransactionLimit, historyTextUnitLimit, this.buffer.rust?.store);
 		if (!this.extensionSnapshot) {
 			this.plainLineIds = this.initializeLineIds(options.lineIds, options.lineIdGenerator === undefined);
 			// Plain editors materialize semantic line records only when a caller asks for them.
@@ -311,7 +318,7 @@ export class TextModel implements ITextModel {
 	getLineId(lineIndex: number): LineId {
 		this.assertNotDisposed();
 		if (!Number.isSafeInteger(lineIndex) || lineIndex < 0) throw new RangeError('Line index is outside the TextModel');
-		const id = this.extensionSnapshot ? this.extensionSnapshot.lines.at(lineIndex)?.id : this.plainLineIds?.[lineIndex];
+		const id = this.extensionSnapshot ? this.extensionSnapshot.lines.at(lineIndex)?.id : this.plainLineIds?.at(lineIndex);
 		if (id === undefined) throw new RangeError('Line index is outside the TextModel');
 		return id;
 	}
@@ -321,6 +328,10 @@ export class TextModel implements ITextModel {
 		let lineIndex: number;
 		if (this.extensionSnapshot) {
 			lineIndex = this.extensionSnapshot.lines.indexOf(lineId);
+		} else if (this.plainLineIds instanceof GeneratedIds) {
+			const ids = this.plainLineIds;
+			if (this.generatedIndex?.ids !== ids) this.generatedIndex = { ids, lookup: ids.reverseIndex() };
+			lineIndex = this.generatedIndex.lookup(lineId);
 		} else {
 			const ids = this.plainLineIds!;
 			if (this.plainLineIndex?.ids !== ids) this.plainLineIndex = { ids, indices: new Map(ids.map((id, index) => [id, index])) };
@@ -454,11 +465,12 @@ export class TextModel implements ITextModel {
 			this.plainLineSnapshot = undefined;
 			this.plainLineIndex = undefined;
 		}
-		const identitySequences = new Set<readonly LineId[]>(snapshot.lineIds ? [snapshot.lineIds] : []);
+		const identitySequences = new Set<LineIds>(snapshot.lineIds ? [snapshot.lineIds] : []);
 		for (const entry of [...snapshot.history.undo, ...snapshot.history.redo]) {
 			if (entry.lineIds) identitySequences.add(entry.lineIds);
 		}
 		for (const ids of identitySequences) {
+			if (this.usesGeneratedIds && ids instanceof GeneratedIds) continue;
 			for (const id of ids) this.issuedLineIds.add(id);
 		}
 		this.nextGeneratedLineIdentity = Math.max(this.nextGeneratedLineIdentity, snapshot.nextGeneratedLineIdentity);
@@ -815,7 +827,12 @@ export class TextModel implements ITextModel {
 		if (this.editParticipant) { this.publishTextChange(result.change); return; }
 		this.history.prepareForEdit(undefined);
 		this.history.clearRedo();
-		if (coalescingEntry) {
+		if (coalescingEntry && !coalescingEntry.historyGroup && coalescingEntry.edits.length === 0
+			&& coalescingEntry.textChanges.length === 0 && targetEOL === coalescingEntry.eol) {
+			// Two opposite EOL changes in one open step restore the saved version.
+			this.history.takeUndo();
+			this._alternativeVersion = coalescingEntry.alternativeVersionId;
+		} else if (coalescingEntry) {
 			const textChanges = compressConsecutiveTextChanges([...coalescingEntry.textChanges], result.textChanges);
 			this.history.replaceUndoEntry(coalescingEntry, inverseEditsFromTextChanges(textChanges), textChanges, null);
 		} else {
@@ -1550,16 +1567,26 @@ export class TextModel implements ITextModel {
 				'ReplacePrevious requires an active history revision',
 			);
 		}
-		const validatedOperations = this.validateEditOperations(editOperations);
-		const offsetEdits = validatedOperations.map(edit => {
-			const range = edit.range;
+		const point = editOperations.length === 1 && Range.isEmpty(editOperations[0]!.range);
+		const kernel = this.buffer.rust && !point && this.buffer.getEOL() === '\n' ? this.buffer.rust : undefined;
+		const lineStart = kernel && editOperations.length === 1 ? kernel.resolveLine(editOperations[0]!) : undefined;
+		const offsets = kernel && editOperations.length > 1 ? kernel.resolve(editOperations) : undefined;
+		const sortedOffsetEdits = editOperations.map<AnnotatedOffsetEdit>((operation, index) => {
+			const caret = point && this.buffer.rust
+				? this.buffer.rust.caretAt(operation.range.startLineNumber, operation.range.startColumn) : undefined;
+			const edit = offsets || lineStart !== undefined || caret !== undefined ? operation : this.validateEditOperation(operation);
+			const range = caret !== undefined || lineStart !== undefined ? Range.lift(edit.range) : edit.range;
 			return {
-				startOffset: this.offsetAt(range.getStartPosition()),
-				endOffset: this.offsetAt(range.getEndPosition()),
+				validatedRange: range instanceof Range && !offsets ? range : undefined,
+				startOffset: offsets ? offsets[4 * index]! : lineStart !== undefined ? lineStart + range.startColumn - 1 : caret ?? this.buffer.getOffsetAt(range.startLineNumber, range.startColumn),
+				endOffset: offsets ? offsets[4 * index + 2]! : lineStart !== undefined ? lineStart + range.endColumn - 1 : caret ?? this.buffer.getOffsetAt(range.endLineNumber, range.endColumn),
 				text: this.normalizeTextToBufferEOL(edit.text ?? ''),
+				identifier: edit.identifier ?? null,
+				forceMoveMarkers: edit.forceMoveMarkers ?? false,
+				isAutoWhitespaceEdit: edit.isAutoWhitespaceEdit ?? false,
+				_isTracked: edit._isTracked ?? false,
 			};
-		});
-		const sortedOffsetEdits = [...offsetEdits].sort(compareOffsetEdits);
+		}).sort(compareOffsetEdits);
 		const coalescingEntry = this.findCoalescingEntry(
 			sortedOffsetEdits,
 			options.historyGroup,
@@ -1567,8 +1594,8 @@ export class TextModel implements ITextModel {
 		);
 		const previousAlternativeVersionId = this._alternativeVersion;
 		const previousEOL = this.getEndOfLineSequence();
-		const result = this.commitEditOperations(
-			validatedOperations,
+		const result = this.commitAnnotatedOffsetEdits(
+			sortedOffsetEdits,
 			{
 				reason: TextModelChangeReason.Edit,
 				transactionId: coalescingEntry?.transactionId,
@@ -1692,7 +1719,7 @@ export class TextModel implements ITextModel {
 		if (typeof text !== 'string') {
 			throw new TypeError('TextModel reset text must be a string');
 		}
-		const nextBuffer = createPieceTreeTextBuffer(text, this.modelOptionsValue.defaultEOL);
+		const nextBuffer = createPieceTreeTextBuffer(text, this.modelOptionsValue.defaultEOL, this.textKernel);
 		const previousBuffer = this.buffer;
 		let result: CommitResult | undefined;
 		try {
@@ -1709,7 +1736,7 @@ export class TextModel implements ITextModel {
 			nextBuffer.dispose();
 			throw error;
 		}
-		this.history.reset();
+		this.history.reset(nextBuffer.rust?.store);
 		this.buffer = nextBuffer;
 		previousBuffer.dispose();
 		if (result) {
@@ -1737,7 +1764,7 @@ export class TextModel implements ITextModel {
 		this.ensureDirectTextMutationAllowed();
 		if (this.editParticipant) return this.editParticipant.undo();
 		this.history.prepareForEdit(undefined);
-		const entry = this.history.takeUndo();
+		const entry = this.history.peek(false);
 		if (!entry) return undefined;
 		const previousAlternativeVersionId = this._alternativeVersion;
 		const previousEOL = this.getEndOfLineSequence();
@@ -1754,6 +1781,7 @@ export class TextModel implements ITextModel {
 		if (!result) {
 			throw new Error('Undo history contained an empty transaction');
 		}
+		this.history.takeUndo();
 		this.history.pushRedo(
 			result.inverseEdits,
 			entry.transactionId,
@@ -1776,7 +1804,7 @@ export class TextModel implements ITextModel {
 		this.ensureDirectTextMutationAllowed();
 		if (this.editParticipant) return this.editParticipant.redo();
 		this.history.prepareForEdit(undefined);
-		const entry = this.history.takeRedo();
+		const entry = this.history.peek(true);
 		if (!entry) return undefined;
 		const previousAlternativeVersionId = this._alternativeVersion;
 		const previousEOL = this.getEndOfLineSequence();
@@ -1793,6 +1821,7 @@ export class TextModel implements ITextModel {
 		if (!result) {
 			throw new Error('Redo history contained an empty transaction');
 		}
+		this.history.takeRedo();
 		this.history.pushUndo(
 			result.inverseEdits,
 			entry.transactionId,
@@ -1858,7 +1887,9 @@ export class TextModel implements ITextModel {
 	): CommitResult | undefined {
 		return this.commitAnnotatedOffsetEdits(
 			edits.map(edit => ({
-				...edit,
+				startOffset: edit.startOffset,
+				endOffset: edit.endOffset,
+				text: edit.text,
 				identifier: null,
 				forceMoveMarkers: false,
 				isAutoWhitespaceEdit: false,
@@ -1899,8 +1930,8 @@ export class TextModel implements ITextModel {
 		const eolChanged = targetEOL !== previousEOL;
 		if (prepared.length === 0 && !eolChanged) return undefined;
 		const previousLineIds = this.plainLineIds;
-		const reservedLineIds = new Set<LineId>();
-		let nextLineIds: readonly LineId[] | undefined;
+		let reservedLineIds: Set<LineId> | undefined;
+		let nextLineIds: LineIds | undefined;
 		if (previousLineIds) {
 			if (context.lineIds !== undefined) {
 				// History retains immutable identity sequences created by this model.
@@ -1914,7 +1945,8 @@ export class TextModel implements ITextModel {
 				// and its lookup index instead of copying all lines on each keystroke.
 				nextLineIds = previousLineIds;
 			} else {
-				nextLineIds = this.mapLineIds(this.projectLineIds(prepared), reservedLineIds);
+				reservedLineIds = new Set<LineId>();
+				nextLineIds = this.projectLineIds(prepared, reservedLineIds);
 			}
 		}
 
@@ -1927,29 +1959,31 @@ export class TextModel implements ITextModel {
 			} else this.editParticipant.beforeEdit(prepared);
 		}
 
-		const bufferResult = this.buffer.applyEdits(
-			prepared.map(edit => new ValidAnnotatedEditOperation(
-				edit.identifier ?? null,
-				edit.range,
-				edit.text,
-				edit.forceMoveMarkers,
-				edit.isAutoWhitespaceEdit,
-				edit._isTracked,
-			)),
-			this.modelOptionsValue.trimAutoWhitespace,
-			true,
-		);
+		const replay = context.transactionId === undefined ? undefined
+			: context.reason === TextModelChangeReason.Undo ? 'undo'
+			: context.reason === TextModelChangeReason.Redo ? 'redo' : undefined;
+		const bufferResult = this.buffer.rust && prepared.length && prepared[0]!.replacedText !== undefined
+			? this.buffer.applyTransaction(prepared, replay)
+			: this.buffer.applyEdits(
+					prepared.map(edit => new ValidAnnotatedEditOperation(
+						edit.identifier ?? null,
+						edit.range,
+						edit.text,
+						edit.forceMoveMarkers,
+						edit.isAutoWhitespaceEdit,
+						edit._isTracked,
+					)),
+					this.modelOptionsValue.trimAutoWhitespace,
+					true,
+				);
 		const inverseEditOperations = bufferResult.reverseEdits ?? [];
-		const textChanges = inverseEditOperations
-			.map((operation, index) => ({ index, textChange: operation.textChange }))
-			.sort((left, right) => left.textChange.oldPosition - right.textChange.oldPosition || left.index - right.index)
-			.map(entry => entry.textChange);
-		const inverseEdits = inverseEditOperations.map<OffsetEdit>(operation => ({
-			startOffset: this.buffer.getOffsetAt(operation.range.startLineNumber, operation.range.startColumn),
-			endOffset: this.buffer.getOffsetAt(operation.range.endLineNumber, operation.range.endColumn),
-			text: operation.text,
-		})).sort(compareOffsetEdits);
-		const internalChanges = bufferResult.changes.slice().sort((left, right) => left.rangeOffset - right.rangeOffset || left.rangeLength - right.rangeLength);
+		// prepareEdits sorted the input. The buffer preserves request order for
+		// inverse edits and reports content changes in descending offset order.
+		const textChanges = inverseEditOperations.map(operation => operation.textChange);
+		const inverseEdits = textChanges.map<OffsetEdit>(change => ({
+			startOffset: change.newPosition, endOffset: change.newEnd, text: change.oldText,
+		}));
+		const internalChanges = bufferResult.changes.length < 2 ? bufferResult.changes : bufferResult.changes.slice().reverse();
 		const appliedChanges = Object.freeze(
 			internalChanges
 				.map<TextModelContentChange>(change => Object.freeze({
@@ -1962,7 +1996,7 @@ export class TextModel implements ITextModel {
 		if (nextLineIds) {
 			if (nextLineIds.length !== this.buffer.getLineCount()) throw new Error('TextModel line identity mapping diverged from the ITextBuffer');
 			this.plainLineIds = nextLineIds;
-			for (const lineId of reservedLineIds) this.issuedLineIds.add(lineId);
+			if (reservedLineIds) for (const lineId of reservedLineIds) this.issuedLineIds.add(lineId);
 			this.plainLineSnapshot = undefined;
 		}
 		this.trackedRanges.acceptChanges(internalChanges);
@@ -2011,7 +2045,7 @@ export class TextModel implements ITextModel {
 		});
 		return {
 			change,
-			inverseEdits: normalizeInverseEdits(committedInverseEdits),
+			inverseEdits: committedInverseEdits.length < 2 ? committedInverseEdits : normalizeInverseEdits(committedInverseEdits),
 			inverseEditOperations,
 			textChanges,
 			previousLineIds,
@@ -2061,12 +2095,16 @@ export class TextModel implements ITextModel {
 	}
 
 	private prepareEdits(edits: readonly AnnotatedOffsetEdit[], replayingHistory: boolean): PreparedEdit[] {
+		const eol = this.buffer.getEOL();
+		if (replayingHistory && edits.length === 1 && this.buffer.rust && !this.editParticipant
+			&& eol === '\n' && !edits[0]!.text.includes('\r') && !edits[0]!.isAutoWhitespaceEdit) {
+			this.assertOffsetRange(edits[0]!);
+			return this.buffer.rust.inspect(edits);
+		}
 		const sorted = edits.map(edit => {
 			this.assertOffsetRange(edit);
-			return {
-				...edit,
-				text: this.normalizeTextToBufferEOL(edit.text),
-			};
+			const text = normalizeTextToEOL(edit.text, eol);
+			return text === edit.text ? edit : { ...edit, text };
 		}).sort(compareOffsetEdits);
 
 		for (let index = 1; index < sorted.length; index += 1) {
@@ -2082,6 +2120,18 @@ export class TextModel implements ITextModel {
 			) {
 				throw new RangeError('Text edits must not overlap');
 			}
+		}
+
+		if (this.buffer.rust && sorted.length && eol === '\n'
+			&& !this.editParticipant && !sorted.some(edit => edit.isAutoWhitespaceEdit)) {
+			const single = sorted[0]!;
+			if (sorted.length === 1 && single.validatedRange) {
+				const replacedText = this.buffer.rust.read(single.startOffset, single.endOffset);
+				if (single.text === replacedText && !single.forceMoveMarkers && !replayingHistory) return [];
+				return [{ ...single, range: single.validatedRange, replacedText }];
+			}
+			const inspected = this.buffer.rust.inspect(sorted);
+			return replayingHistory ? inspected : inspected.filter(edit => edit.forceMoveMarkers || edit.text !== edit.replacedText);
 		}
 
 		return sorted.flatMap<PreparedEdit>(edit => {
@@ -2174,7 +2224,7 @@ export class TextModel implements ITextModel {
 		return { version: this._version, change };
 	}
 
-	private initializeLineIds(lineIds: readonly LineId[] | undefined, useDefaultGenerator: boolean): readonly LineId[] {
+	private initializeLineIds(lineIds: readonly LineId[] | undefined, useDefaultGenerator: boolean): LineIds {
 		if (lineIds !== undefined) {
 			if (!Array.isArray(lineIds) || lineIds.length !== this.buffer.getLineCount()) {
 				throw new RangeError(`TextModel requires exactly ${this.buffer.getLineCount()} line ids`);
@@ -2184,27 +2234,29 @@ export class TextModel implements ITextModel {
 			return validated;
 		}
 		if (useDefaultGenerator) {
-			// This model owns the monotonic generator and the initially empty ID set.
-			// Custom generators and supplied identities keep their validation.
-			return Object.freeze(Array.from({ length: this.buffer.getLineCount() }, () => {
-				const id = `line:${this.nextGeneratedLineIdentity++}`;
-				this.issuedLineIds.add(id);
-				return id;
-			}));
+			const count = this.buffer.getLineCount();
+			this.nextGeneratedLineIdentity += count;
+			return GeneratedIds.initial(count);
 		}
 		return Object.freeze(Array.from({ length: this.buffer.getLineCount() }, () => this.allocateLineId()));
 	}
 
-	private projectLineIds(prepared: readonly PreparedEdit[]): readonly (LineId | undefined)[] {
+	private projectLineIds(prepared: readonly PreparedEdit[], reserved: Set<LineId>): LineIds {
 		const lineEdit = LengthEdit.create(prepared.map(edit => new LengthReplacement(
 			new OffsetRange(edit.range.startLineNumber, edit.range.endLineNumber),
 			countEOL(edit.text)[0],
 		)));
-		const projected = lineEdit.applyArray<LineId | undefined>(this.plainLineIds!, undefined);
+		const ids = this.plainLineIds!;
+		if (this.usesGeneratedIds && ids instanceof GeneratedIds) {
+			const result = ids.replace(lineEdit.replacements, this.nextGeneratedLineIdentity);
+			for (const edit of lineEdit.replacements) this.nextGeneratedLineIdentity += edit.newLength;
+			return result;
+		}
+		const projected = lineEdit.applyArray<LineId | undefined>(ids instanceof GeneratedIds ? [...ids] : ids, undefined);
 		const expected = this.buffer.getLineCount() + prepared.reduce((delta, edit) =>
 			delta + countEOL(edit.text)[0] - (edit.range.endLineNumber - edit.range.startLineNumber), 0);
 		if (projected.length !== expected) throw new Error('TextModel line identity projection does not match the edit ranges');
-		return projected;
+		return this.mapLineIds(projected, reserved);
 	}
 
 	private mapLineIds(projected: readonly (LineId | undefined)[], reserved: Set<LineId>): readonly LineId[] {
@@ -2255,9 +2307,9 @@ export class TextModel implements ITextModel {
 		return normalizeTextToEOL(text, this.buffer.getEOL());
 	}
 
-	private translateHistoryEdits(edits: readonly OffsetEdit[], editsEOL: EndOfLineSequence): OffsetEdit[] {
+	private translateHistoryEdits(edits: readonly OffsetEdit[], editsEOL: EndOfLineSequence): readonly OffsetEdit[] {
 		const currentEOL = this.getEndOfLineSequence();
-		if (editsEOL === currentEOL) return edits.map(edit => ({ ...edit }));
+		if (editsEOL === currentEOL) return edits;
 		using sourceBuffer = createPieceTreeTextBuffer(
 			normalizeTextToEOL(this.buffer.createSnapshot().getText(), endOfLineText(editsEOL)),
 			editsEOL === EndOfLineSequence.CRLF ? DefaultEndOfLine.CRLF : DefaultEndOfLine.LF,

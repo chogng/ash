@@ -1,6 +1,6 @@
 import { withAbortSignal, CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import { ITextFileService } from '../../textfile/common/textfiles.js';
-import { VSBuffer } from '../../../../base/common/buffer.js';
+import { exceedsLanguageDocumentBudget, languageDocumentDelay, largeDocumentLength } from './languageDocumentBudget.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, combinedDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { type URI } from '../../../../base/common/uri.js';
@@ -21,7 +21,6 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { languageWorkspaceDirId, resolveAppServerLanguageDirAccess } from './appServerLanguageWorkspace.js';
 import { type ILanguageDiagnosticsService, type LanguageDiagnosticSnapshot } from '../common/languageDiagnosticsService.js';
 
-const MAX_LANGUAGE_DOCUMENT_BYTES = 10 * 1024 * 1024;
 const SYNCHRONIZE_DELAY_MS = 150;
 const UNSUPPORTED_DIAGNOSTIC_ERROR_NAMES: ReadonlySet<AppServerErrorName> = new Set(['LanguageServiceUnavailable', 'PermissionRequired']);
 
@@ -223,7 +222,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			this.serverSnapshots.delete(key);
 			this.changeEmitter.fire(resource);
 		}
-		this.schedule(entry, true);
+		// Do not serialize two full snapshots in the first render task.
+		this.schedule(entry, model.getValueLength() < largeDocumentLength);
 		return toDisposable(() => this.release(key, entry));
 	}
 
@@ -302,7 +302,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		entry.timer = setTimeout(() => {
 			entry.timer = undefined;
 			this.enqueueSynchronization(entry);
-		}, SYNCHRONIZE_DELAY_MS);
+		}, Math.max(SYNCHRONIZE_DELAY_MS, languageDocumentDelay(entry.model.getValueLength())));
 	}
 
 	private enqueueSynchronization(entry: LanguageDocumentEntry, savedText?: string): void {
@@ -311,7 +311,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		const languageGeneration = entry.languageGeneration;
 		const snapshot = entry.model.createVersionedSnapshot();
 		const text = snapshot.getText();
-		if (VSBuffer.fromString(text).byteLength > MAX_LANGUAGE_DOCUMENT_BYTES) return;
+		if (exceedsLanguageDocumentBudget(text)) return;
 		entry.queue = entry.queue.catch(() => undefined).then(async () => {
 			if (!this.languageAllowed || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry) return;
 			const document = { ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, languageId: entry.languageId, revision: snapshot.version, text };

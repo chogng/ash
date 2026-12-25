@@ -85,6 +85,13 @@ export class CompositeBarAction extends Disposable implements IAction {
 		return this.options.checked;
 	}
 
+	setBadge(badge: CompositeBarActionOptions['badge']): void {
+		const previous = this.options.badge;
+		if (previous?.count === badge?.count && previous?.description === badge?.description) return;
+		this._options = { ...this.options, badge };
+		this.changed.fire();
+	}
+
 	setChecked(checked: boolean): void {
 		if (this.options.checked === checked) return;
 		this._options = { ...this.options, checked };
@@ -143,7 +150,8 @@ export class CompositeActionViewItem extends ActionViewItem {
 		container.classList.add('ash-composite-bar-item');
 		container.classList.add('ash-composite-bar-destination');
 		if (!(this.compositeAction instanceof CompositeBarAction)) { throw new TypeError('Composite tabs require a CompositeBarAction'); }
-		const options = this.compositeAction.options;
+		const composite = this.compositeAction;
+		const options = composite.options;
 		const updateSelection = (): void => {
 			container.classList.toggle('checked', this.compositeAction.checked === true);
 			container.setAttribute('aria-selected', String(this.compositeAction.checked === true));
@@ -152,9 +160,11 @@ export class CompositeActionViewItem extends ActionViewItem {
 		this._register(this.compositeAction.onDidChange(updateSelection));
 		container.id = options.tabId;
 		container.setAttribute('role', 'tab');
-		container.setAttribute('aria-label', options.badge ? `${options.label}, ${options.badge.description}` : options.label);
 		if (options.panelId) container.setAttribute('aria-controls', options.panelId);
-		this.setupDelayedHover(container, options.badge ? `${this.compositeAction.tooltip}, ${options.badge.description}` : this.compositeAction.tooltip);
+		this.setupDelayedHover(container, () => {
+			const badge = composite.options.badge;
+			return badge ? `${composite.tooltip}, ${badge.description}` : composite.tooltip;
+		});
 		const action = h(container.ownerDocument, 'span');
 		action.className = 'ash-composite-bar-action';
 		const label = this._register(new IconLabel(action, {
@@ -167,20 +177,29 @@ export class CompositeActionViewItem extends ActionViewItem {
 		focusRing.className = 'ash-composite-bar-focus-ring';
 		focusRing.setAttribute('aria-hidden', 'true');
 		container.append(focusRing);
-		if (options.badge && options.badgeEnabled && options.badge.count > 0) {
-			const count = options.badge.count;
+		let badge: HTMLElement | undefined;
+		const updateBadge = (): void => {
+			const { label, badge: activity, badgeEnabled } = composite.options;
+			container.setAttribute('aria-label', activity ? `${label}, ${activity.description}` : label);
+			if (!activity || !badgeEnabled || activity.count <= 0) {
+				badge?.remove();
+				badge = undefined;
+				return;
+			}
+			if (!badge) {
+				badge = h(container.ownerDocument, 'span', {
+					className: 'ash-composite-bar-badge', attributes: { 'aria-hidden': 'true' },
+				});
+				container.append(badge);
+			}
+			const count = activity.count;
 			const text = count >= 1000 ? `${Math.trunc(count / 1000)}K${count % 1000 === 0 ? '' : '+'}` : String(count);
-			// Activity badges are part of the navigation item's presentation: abbreviated text,
-			// overlay geometry, region colors and the tab's accessible description belong together.
-			// Using the inline CountBadge here would require overriding its internal presentation.
-			const badge = h(container.ownerDocument, 'span', {
-				className: 'ash-composite-bar-badge',
-				attributes: { 'aria-hidden': 'true' },
-			}, text);
+			badge.textContent = text;
 			badge.classList.toggle('long-count', text.length >= 3);
-			container.append(badge);
-			this._register(toDisposable(() => badge.remove()));
-		}
+		};
+		updateBadge();
+		this._register(composite.onDidChange(updateBadge));
+		this._register(toDisposable(() => badge?.remove()));
 		this._register(addDisposableListener(container, 'click', (event) => {
 			event.preventDefault();
 			event.stopPropagation();

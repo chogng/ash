@@ -303,6 +303,13 @@ const properties: Record<string, JsonSchema> = {
 		tags: ['experimental'],
 		description: 'Verify asynchronous tokenization against the synchronous tokenizer.',
 	},
+	'editor.textBufferBackend': {
+		type: 'string',
+		enum: ['typescript', 'rust'],
+		default: 'typescript',
+		tags: ['experimental'],
+		description: 'Select the text buffer for newly opened files. Reload the window to switch existing editors.',
+	},
 	'editor.experimental.treeSitterTelemetry': {
 		type: 'boolean',
 		default: false,
@@ -579,6 +586,15 @@ for (const [key, defaultValue, title, description] of [
 		},
 	});
 }
+
+configurationRegistry.registerConfiguration<'typescript' | 'rust'>({
+	key: 'editor.textBufferBackend',
+	defaultValue: 'typescript',
+	parse(value) {
+		if (value === 'typescript' || value === 'rust') return value;
+		throw new RangeError('Expected typescript or rust');
+	},
+});
 
 // Schema entries alone do not participate in effective configuration values.
 // Keep optional performance measurements disabled until explicitly requested.

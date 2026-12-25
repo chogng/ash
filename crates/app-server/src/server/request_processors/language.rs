@@ -2173,7 +2173,7 @@ fn absolute_byte_offset(text: &str, position: LanguageDocumentPosition) -> Optio
     None
 }
 
-fn indexed_range_to_utf16(
+pub(super) fn indexed_range_to_utf16(
     coordinates: &mut DocumentCoordinates<'_>,
     range: std::ops::Range<usize>,
 ) -> Option<LanguageRangeDto> {

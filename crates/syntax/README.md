@@ -20,6 +20,7 @@ Server DTO。
 | API / type                         | 当前职责                                                                                                         | 明确不做                                          |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | `SyntaxDocument`                   | 保存一个打开文档的 Rope、parser、tree、revision 与 limits                                                        | 文件加载、保存、dirty state、并发调度             |
+| `ScheduledSyntaxSession`           | 合并相对已提交版本的编辑，按已接收文本校验视口坐标，区分局部视图与结构查询 | 持有 UI、启动工作线程或发布过期结果 |
 | `SyntaxLanguage`                   | 选择 crate 内已注册且经过测试的 grammar/query 组合                                                               | 接受任意 native grammar pointer 或用户 query      |
 | `DocumentRevision`                 | 绑定宿主权威文本和派生 snapshot；更新时必须单调增加                                                              | 充当磁盘 revision、Git identity 或全局 sequence   |
 | `SyntaxEdit`                       | 以当前文档的 UTF-8 byte range 表达 replace/insert/delete；`apply_edits` 原子接收同一旧 revision 上的非重叠 batch | 接受编辑器 UTF-16 position 或猜测编码             |
@@ -123,12 +124,23 @@ host adapter；修改 symbol category 时必须同步检查未来 workspace inde
 
 ## 共用后台树的按需查询
 
-Desktop 共享模式调用 `update_edits` 更新树而不计算整份 snapshot，并取得实际应用的 UTF-8 编辑范围。
+Desktop 共享会话按 UTF-8 字节数限制文档大小，上限为 20 MiB。完整快照仍默认限制为 4 MiB。
+高亮按行扫描捕获边界，重叠区域优先选取模式优先级高的捕获，同级取后出现的捕获。每段文本只计算一次 UTF-16 长度。
+Desktop 共享模式下，`ScheduledSyntaxSession` 分开记录已接收的文本版本和已解析的版本。
+更新先校验当前 Rope 上的全部编辑，再合并为相对已解析文本的替换区间。相邻或重叠区间合并，远处的独立编辑保留各自的范围。
+查询先核对已接收版本，按需解析合并后的文本。取消检查覆盖编辑、解析进度回调和提交前的边界。
+取消时保留已接收的文本和替换区间，下一次查询仍从最后提交的树出发。若输入和删除完全抵消，只推进版本。
 `ash-syntax::SyntaxSession` 从编辑前的 Rope 快照计算有效替换范围的 UTF-16 坐标，并为客户端已确认的修订保留增量基线。App Server 按连接管理文档句柄并投递查询结果。
-同一查询前多次更新的解析计时累计返回，覆盖一次输入引起的多个模型 revision。`editor_highlight` 只查询
-视口并返回 UTF-16 行捕获，`editor_brackets` 返回视口及祖先括号，`editor_facts` 从同一树
-用解析器实际使用的 edited Tree 记录 changed ranges，与显式编辑范围一起定位顶层子树区间，
-仅对这些区间重做查询；不再独立编辑另一份旧树后重复做整树比较。
+解析计时累计到成功返回查询为止，包含已提交的树更新，未计入被取消的解析尝试。
+App Server 通过 `ScheduledSyntaxSession::query_viewport` 取得同一版本的高亮与括号，括号查询复用本次高亮已准备的嵌入语言树。
+高亮只查询视口并返回 UTF-16 行捕获，括号查询覆盖视口及祖先。查询使用完整文档树或经过局部校验的同版本视图。
+局部截断输入可能改变跨行注释、模板字符串或嵌入语言的含义，未经验证的局部树不能标记为准确。
+
+结构查询始终使用完整文档树。首次编辑保留解析器使用的已平移旧树，之后的编辑继续平移这份结构基线。
+`editor_facts` 在有结构请求时才比较基线和当前树的 changed ranges，并合并显式编辑范围，
+避免遗漏语法形状不变的改名。跨过多个版本也只比较一次。取消后仍保留基线与待处理区间。
+在一次有效编辑后，缓存用弱引用记录原结构快照。只有下一次编辑的范围和替换字节完全还原原文，
+且快照仍存活时，才能直接复用原树。版本提交、坐标更新、取消检查和嵌入语言失效照常执行。
 多光标编辑保留彼此独立的区间，中间未变子树直接复用，即使 parser 重新分配了它们的 node ID。不可变
 `EditorFacts` 共享未变子树；每个子树仅在新建时把范围转换成相对原点的 UTF-16 坐标。
 `EditorFacts::delta` 依据子树复用区间与事实数量前缀直接生成局部 splice，不重建整份
@@ -159,8 +171,7 @@ CR 仍占 UTF-8/UTF-16 列，单独 CR 和 Unicode 分隔符不增加物理行�
 字符，再检查 round-trip，拒绝 surrogate pair 中间位置，不把向下取整的字符索引当作合法输入。
 解析回调允许 Tree-sitter 从 UTF-8 字符内部请求原始字节，查询捕获的文本提供方可跨多个 chunk。
 
-编辑范围仍针对同一个旧版本并降序处理；文本和 Tree 都先创建共享 fork，只有解析成功后才提交
-revision 与结构缓存变更。预览也使用独立 Rope/tree fork，通过同一增量编辑流程生成临时结果，
+解析时按已解析版本的坐标降序处理合并后的编辑。解析成功后才提交新的树版本和结构缓存。预览也使用独立 Rope/tree fork，通过同一增量编辑流程生成临时结果，
 不改变文档 revision、文本或 facts 缓存。Rope 代替平面行索引，避免每次编辑复制全部行起点。
 
 后端结构处理的手动性能夹具可运行：
@@ -173,3 +184,162 @@ just test ash-app-server-runtime --lib shared_facts_latency_probe -- --ignored -
 1 万、10 万行级文件的头部、中部、末尾，并检查局部补丁大小。该测试不包含窗口绘制或 IPC；
 10 万行回归另外断言局部编辑不遍历全文，Unicode/CRLF、取消、跳过版本、tab size 与结果限额
 由确定性测试验证。
+
+## P0 可视区域语法恢复
+
+`ash-syntax` 负责版本合并、增量树、查询与缓存一致性。宿主负责队列、视口优先级和结果应用。
+常规文件和大文件的停止输入至可视区域准确 P95 目标分别低于 50 ms 和 100 ms。
+旧版本覆盖和输入结束后可执行的历史任务均应为零。最终全文件 token 应与同一语法的全新解析逐行一致。
+
+原生探针强制走解析路径，单独测量文本和树编辑、解析、缓存失效、提交、前 40 行查询及后续结构请求。
+`propagate` 只计结构缓存失效，`ready` 不含后续 `facts`。两者需配合阅读，延后比较仍有成本。
+
+```sh
+just test ash-syntax --lib visible_recovery_phase_probe -- --ignored --nocapture
+```
+
+macOS 对照需准备当前源码的 Ash Desktop 和安装在 /Applications 的 VS Code。驱动使用隔离配置。
+VS Code 驱动依赖该版本的 TextModel 挂载入口，启动时校验入口并在输入前关闭调试器。
+
+```sh
+set -e
+out=.build/editor-perf/syntax-crate
+mkdir -p "$out"
+for scenario in toggle identifier; do
+  node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 "$scenario" > "$out/ash-$scenario.jsonl"
+  node scripts/editor-text-poc/tx/vscode-syntax-recovery.mjs 20 9 "$scenario" > "$out/vscode-$scenario.jsonl"
+done
+node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" > "$out/report.md"
+```
+
+两个驱动打开相同的 6,343 行和 201,040 行 JavaScript。每次确认文本与版本后等待 32 ms。
+首轮额外输入两键，每轮末键从 keydown 时间戳计至该版本前 24 行均报告准确。toggle 在行首交替插入和删除，
+identifier 持续扩展变量名，用于检验无法复用旧版本时的成本。Ash 两种文本缓冲都使用 Rust 解析。
+各列独立取 P95，不能相加。Queue 只覆盖已记录的查询等待，Parse 不含取消的尝试。
+该测试比较产品的模型就绪时间。两端语法规则不同，准确标记不能验证逐 token 等价或屏幕绘制时间。
+
+### 解析器复用审计
+
+```sh
+just test ash-syntax --lib parser_reuse_audit -- --ignored --nocapture
+```
+
+该探针只在测试中编译。固定 Tree-sitter 版本后再比较事件计数，升级时需核对原生日志格式。
+第一遍关闭日志计时。第二遍传入相同文本和同一份已编辑旧树，统计解析器事件。
+使用下列对照区分失效范围、语法规则和历史快照的影响。
+
+- `unchanged_ms` 强制将原文与未编辑的旧树交还解析器，排除编辑坐标和失效标记。生产代码跳过空编辑。
+- `identifier`、`continued`、`middle`、`end` 依次向首行、中部和末行的标识符追加字符。
+  每次排除快照命中，并与全新解析逐节点比较类型、字段、子节点数和范围。
+  两种大小的 JavaScript 平铺 const 夹具在最后一次追加后还会分批比较全文件高亮。
+- 分块、var 和 TypeScript grammar 对照分别改变代码结构、声明关键字和解析规则，只测第一次追加。
+  这里的 TypeScript 指语法包，Desktop 表格里的 TypeScript 指文本缓冲。
+- `inverse` 通过文档更新入口提交逆向编辑。Backspace 释放历史基线，Undo/Redo 保留快照。
+  这只测 crate 收到编辑后的恢复能力，宿主是否仍持有快照需要单独观察。
+
+`tree_us` 独立重放一次 Tree::edit，`edit_us` 包含 Rope 和树编辑。两者不能相加。
+`cold_ms` 是新 Parser 对同一 Rope 的完整解析，初始化和语言设置单列为 `init_us`。
+`lex_bytes` 统计 ASCII 夹具的 consume 和 skip，包含重复访问，不代表去重后的字节覆盖。
+`reuse` 是原生复用事件数。第一棵树存活时，`reused` 和 `new` 按公共树对应位置的节点 ID 计数，
+不包含隐藏的重复规则和临时分配。结构不变时 `ranges` 可以为零，仍需保留显式文本变更。
+`replaced` 统计替换的顶层结构缓存条目，`diff_ms` 单独复测结构比较，该工作已包含在 `facts_ms` 中。
+RSS 来自进程级 ps 采样，含分配器保留和先前用例的内存。仅首个用例的首次采样适合估算增量。
+
+### 查询职责与两个完成时点
+
+`editor.rs` 管理编辑器数据、缓存生命周期和私有 `QueryInput`。一次借用绑定同版本的 Rope、树、
+语法配置与修订号。视口查询从本次查询的树读取 included ranges。解析器仍由文档拥有。
+
+- `editor/viewport.rs` 负责行着色、嵌入语言与括号。它可以读取已验证的缩进信息，不触发全局结构请求。
+- `editor/structure.rs` 按需计算折叠、符号与语法错误，取消时不发布未完成的结果。
+- `editor/delta.rs` 对两个不可变结构快照生成补丁。消费者只可在对应基线上应用补丁。
+
+Interactive Recovery 从最后一次输入计至当前版本的可见着色、局部结构和交互就绪。
+Desktop 对照目前只测其中的模型着色。Background Completion 从同一输入计至该版本的文档树、
+符号与折叠全部就绪。按需任务未触发或缺少某一项的可观测信号时，标为未测。
+语言服务提供的 Semantic Tokens、类型和诊断应单独计时。
+原生审计的 `viewport_ready_ms` 和 `structure_ready_ms` 分别计至前 24 行高亮与括号返回、
+后续文档结构请求完成。二者共享编辑起点，串行测量，不含 IPC、宿主交互或绘制，不能相加。
+
+若前台接入 TextMate，应独立维护版本与行状态，
+使用有效前置状态，传播至收敛。后台 Tree-sitter 和语义服务各自提交带版本的结果，
+宿主应用时核对文档、版本及取消状态。旧结构不可把新文本标记为准确。
+固定行数不构成语法边界。局部解析需要证明入口状态、出口状态及宿主边界仍有效，
+无法证明时向可靠祖先扩大解析范围。回归测试覆盖远处一个字符令整个视口进入或退出块注释的情况。
+
+### 按顶层语句校验局部视图
+
+Desktop 共享会话对 JavaScript、TypeScript 的单个合并区间尝试局部校验。旧文档必须无语法错误且无嵌入规则。
+编辑限于一个 ASCII 标识符、属性名、类型名、十进制整数或简单字符串片段，不能触及语句首个 token。
+校验范围包含完整顶层语句，支持以右花括号结束的函数、生成器和类，以及显式分号结束的单行声明、
+表达式和以箭头函数或函数表达式为首个初始化值的多行变量声明。导出声明保留 export 上下文。
+新旧语句各限 8192 字节。临时 Parser 使用相同语法重新解析新语句，逐节点检查
+类型、语法符号、字段、子节点数量及字节边界，并与已平移坐标的完整旧树对照。任何不确定情况回到文档解析。
+
+校验通过后使用最新 Rope 和临时树重新执行着色与括号查询，名称相关谓词仍按新文本求值。
+局部视图不会提交为后台树，也不会清空待处理编辑。后续结构、选择和预览请求仍经 `prepare`，
+从上次已提交的版本解析全部合并编辑。此路径按需执行，不保证空闲时已有完整结构。
+文档版本、取消和结果发布仍受宿主原有检查保护。Web Worker 路径保持原样。
+
+```sh
+just test ash-syntax --lib binding_recovery_probe -- --ignored --nocapture
+just test ash-syntax --lib function_recovery_probe -- --ignored --nocapture
+out=.build/editor-perf/syntax-crate
+mkdir -p "$out/with-facts"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 identifier --facts > "$out/with-facts/ash-identifier.jsonl"
+node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" "$out/with-facts"
+```
+
+原生探针在文件头、中、尾各执行二十次连续追加，分别记录 24 行视口的 P95 和随后一次
+结构请求耗时，并对照冷解析检查全文件着色。Desktop 的 `--facts` 模式在每轮末键的可见高亮
+就绪后请求同版本结构。输出 `structureMs` 从该键的 keydown 时间戳计至结构结果返回，
+包含前台阶段。与不主动请求结构的默认测试分开报告。
+
+函数体场景在第二行持续扩展返回表达式的属性名。对照使用相同的文件、光标位置和按键序列。
+
+```sh
+out=.build/editor-perf/syntax-crate/function-after
+mkdir -p "$out/with-facts"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 function > "$out/ash-function.jsonl"
+node scripts/editor-text-poc/tx/vscode-syntax-recovery.mjs 20 9 function > "$out/vscode-function.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 function --facts > "$out/with-facts/ash-function.jsonl"
+node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" "$out/with-facts" --function
+```
+
+### Tree-sitter 原生工作量
+
+以下命令在 Apple Silicon 上使用当前 Cargo 源码和 Ash 的预编译语法库。脚本只给系统临时目录内的
+运行时副本加计数器，使用连续 ASCII 输入。它统计工作量，耗时以关闭日志的原生审计为准。
+
+```sh
+python3 scripts/editor-text-poc/tx/tree-sitter-work.py \
+  ~/.cargo/registry/src/*/tree-sitter-0.26.11 \
+  third_party/.cache/ash-grammars/0.1.1/aarch64-apple-darwin-*/lib/libash_grammars.a
+```
+
+在 201,040 条平铺声明中，重复规则规约有 201,038 次同时存在 repetition shift。
+`parser.c` 跳过该移进动作，但规约按动作总数设置 fragile。边缘子树标记还会通过
+`ts_subtree_summarize_children` 传播。规约、标记与下次复用遭拒分属不同事件。
+多候选动作不能直接推断出多个活跃栈，也不能据此删除保护条件。
+
+`get_changed_ranges.c` 在节点前的空白处向上寻找可见祖先。平铺声明间的换行使迭代器反复回到
+有变更标记的根节点。即使最终范围为空，仍需要比较各条声明和间隔。去掉声明间换行、
+每组加入真实语法块都是诊断对照，不能直接改写用户文件或据此推定任意区间可以独立解析。
+
+#### 重复规则复用与结构比较实验
+
+给上述命令添加 `--experiment` 可在临时副本中分别运行原始规则和实验规则。
+实验只对名称含 repeat、且另一个候选动作恰好是 repetition shift 的二选一规约
+取消由动作数量产生的 fragile 标记。保留多路径、解析栈版本、首叶及状态一致性检查。
+`fragile`、`leaf` 和 `repeat_mismatch` 分别记录 fragile 拒绝、首叶检查失败、
+已选重复子树因状态不匹配而被拆开。三者不可相加作为失效节点数。
+两套规则均使用原始规则的冷解析逐节点核对。计数器影响耗时，重点比较工作量。
+
+`proof_ms` 试测同一语法下两棵无错误、无分段输入的树是否结构相同。
+共享子树直接跳过，其余检查内部符号、产生式、跨度、子节点等。无法确认时仍需原生比较。
+实验始终独立调用原生比较核对，结构相同也必须保留文本编辑失效范围。
+该试验依赖 Tree-sitter 内部表示，不进入产品构建。平铺声明和带语法块声明需分开报告，
+后者可能让原生比较提前结束，额外的结构检查反而增加开销。
+
+实际视口沿宿主语法确认的嵌入范围查询。嵌入解析沿用宿主取消信号，取消后不提交未完成的子树。
+括号查询跳过整个根范围都在视口之外的嵌入树。多个捕获之间可能有跨区括号，因此保留中间间隔。

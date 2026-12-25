@@ -9,6 +9,8 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 
 export const ITreeSitterLibraryService = createDecorator<ITreeSitterLibraryService>('treeSitterLibraryService');
 export interface TreeSitterSyntaxSession extends IDisposable {
+	/** Optional first paint only. Never certifies syntax or structural facts. */
+	readonly initialPaint?: Promise<Pick<TreeSitterSyntaxResult, 'revision' | 'rows'> | undefined>;
 	readonly execution?: 'rust' | 'worker';
 	update(change: TextModelChange): void;
 	setTabSize(tabSize: number): void;
@@ -30,6 +32,10 @@ export interface TreeSitterTokenStyle extends LanguageTokenPresentation {
 
 export interface TreeSitterTokenizationMeasure {
 	readonly operation: 'parse' | 'query' | 'facts';
+	/** Renderer request to dispatch, excluding transport and server queueing. */
+	readonly queueMs?: number;
+	readonly applyMs?: number;
+	readonly version?: number;
 	readonly duration: number;
 	readonly incremental: boolean;
 	readonly completed: boolean;

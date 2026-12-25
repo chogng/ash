@@ -5,6 +5,7 @@ import type { LanguageToken, ResolvedSemanticToken } from '../tokens/languageTok
 export function resolveSemanticTokenPresentation(token: ResolvedSemanticToken, theme: IColorTheme, enabled: boolean): NonNullable<LanguageToken['presentation']> {
 	const syntax = token.syntaxPresentation ?? {};
 	const semantic = enabled && token.semanticType ? theme.getTokenStyleMetadata(token.semanticType, token.semanticModifiers ?? [], token.semanticLanguage ?? '') : undefined;
+	if (!semantic) return syntax;
 	const foreground = semantic?.foreground === undefined ? syntax.foreground : theme.tokenColorMap[semantic.foreground];
 	const flags = new Set(syntax.fontStyle ?? []);
 	let hasStyle = syntax.fontStyle !== undefined;

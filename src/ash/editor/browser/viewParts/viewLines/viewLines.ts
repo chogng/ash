@@ -402,7 +402,9 @@ export class ViewLines extends ViewPart implements IViewLines {
 	}
 
 	public visibleRangeForPosition(position: Position): HorizontalPosition | null {
-		if (this.isGpuLine(position.lineNumber)) return null;
+		// After invalidation the retained DOM still describes the previous text.
+		// Let reveal use current model metrics until renderText installs the new rows.
+		if (!this.lastViewportData || this.isGpuLine(position.lineNumber)) return null;
 		const visibleRanges = this._visibleRangesForLineRange(position.lineNumber, position.column, position.column);
 		if (!visibleRanges) return null;
 		const left = visibleRanges.ranges[0]?.left;
@@ -480,11 +482,14 @@ export class ViewLines extends ViewPart implements IViewLines {
 				}
 			}
 		}
+		const projected = projectSemanticTokens(tokens, visualLine);
+		const styled = semanticHighlightingEnabled && projected.some(token => token.semanticType)
+			? projected.map(token => token.semanticType ? {
+				...token, syntaxPresentation: resolveSemanticTokenPresentation(token, this._context.theme.value, true),
+			} : token) : projected;
 		line.renderLine(
 			lineData.content,
-			projectSemanticTokens(tokens, visualLine).map(token => ({
-				...token, syntaxPresentation: resolveSemanticTokenPresentation(token, this._context.theme.value, semanticHighlightingEnabled),
-			})),
+			styled,
 			0,
 			inlineDecorations,
 			viewLineNumber,
@@ -563,6 +568,7 @@ function projectSemanticTokens(tokens: readonly ResolvedSemanticToken[], line: E
 }
 
 function clipSemanticTokens(tokens: readonly ResolvedSemanticToken[], startColumn: number, endColumn: number): readonly ResolvedSemanticToken[] {
+	if (startColumn === 0 && (!tokens.length || tokens[tokens.length - 1]!.endColumn <= endColumn)) return tokens;
 	return Object.freeze(tokens.flatMap(token => {
 		const start = Math.max(token.startColumn, startColumn);
 		const end = Math.min(token.endColumn, endColumn);

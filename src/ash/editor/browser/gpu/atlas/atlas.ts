@@ -1,5 +1,5 @@
 import { type NKeyMap } from '../../../../base/common/map.js';
-import { type IBoundingBox, type IRasterizedGlyph } from '../raster/raster.js';
+import { type IRasterizedGlyph } from '../raster/raster.js';
 
 export interface ITextureAtlasPageGlyph {
 	readonly pageIndex: number;
@@ -22,8 +22,7 @@ export interface ITextureAtlasAllocator {
 
 export interface IReadableTextureAtlasPage {
 	readonly version: number;
-	readonly usedArea: Readonly<IBoundingBox>;
-	readonly glyphs: IterableIterator<Readonly<ITextureAtlasPageGlyph>>;
+	readonly glyphs: readonly Readonly<ITextureAtlasPageGlyph>[];
 	readonly source: OffscreenCanvas;
 	getUsagePreview(): Promise<Blob>;
 	getStats(): string;

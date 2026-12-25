@@ -19,11 +19,12 @@ use ash_app_server_protocol::protocol::language::LanguageDocumentSymbolDto;
 use ash_app_server_protocol::protocol::language::LanguageDocumentSymbolsResult;
 use ash_app_server_protocol::protocol::language::LanguageFoldingRangeDto;
 use ash_app_server_protocol::protocol::language::LanguageFoldingRangeKindDto;
-use ash_app_server_protocol::protocol::language::LanguageFoldingRangesResult;
+use ash_app_server_protocol::protocol::language::LanguageFoldingRangesParams;
 use ash_app_server_protocol::protocol::language::LanguageResolveCodeLensParams;
 use ash_app_server_protocol::protocol::language::LanguageResolveDocumentLinkParams;
 use ash_app_server_protocol::protocol::language::LanguageTextEditDto;
 use ash_async_utils::CancellationToken;
+use ash_lsp_manager::DocumentCoordinates;
 use ash_lsp_manager::LanguageCodeLens;
 use ash_lsp_manager::LanguageColor;
 use ash_lsp_manager::LanguageCommand;
@@ -39,6 +40,7 @@ use serde_json::Value;
 use super::RpcError;
 use super::language_operations::byte_range_to_utf16;
 use super::language_operations::decode_language_operation;
+use super::language_operations::indexed_range_to_utf16;
 use super::language_operations::language_error;
 use super::language_operations::utf8_byte_range;
 
@@ -109,10 +111,10 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             LspManagerRequestResult::RequestFailed { .. } => Vec::new(),
             _ => return Err(language_error(AppServerErrorName::LanguageRequestFailed)),
         };
-        let symbols = symbols
-            .into_iter()
-            .filter_map(|symbol| document_symbol_to_dto(&params.document.text, symbol))
-            .collect();
+        // Reuse line and UTF-16 checkpoints across the entire outline. Scanning
+        // the file prefix for every endpoint can starve viewport requests.
+        let mut coordinates = DocumentCoordinates::new(&params.document.text);
+        let symbols = document_symbols_to_dto(&mut coordinates, symbols, cancellation)?;
         result(&LanguageDocumentSymbolsResult {
             revision: params.document.revision,
             symbols,
@@ -350,10 +352,11 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
         params: &Value,
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
-        let params: LanguageDocumentFeaturesParams = decode_language_operation(params)?;
+        let params: LanguageFoldingRangesParams = decode_language_operation(params)?;
         let (source_path, revision, runtime) = self
             .prepare_document_feature_request(&params.document, cancellation)
             .await?;
+        let folds = runtime.folding_results(&source_path);
         let request_id = runtime
             .manager()
             .ok_or_else(|| language_error(AppServerErrorName::LanguageServiceUnavailable))?
@@ -365,7 +368,6 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
         {
             LspManagerRequestResult::FoldingRanges(result) => result.ranges,
-            LspManagerRequestResult::RequestFailed { .. } => Vec::new(),
             _ => return Err(language_error(AppServerErrorName::LanguageRequestFailed)),
         };
         let ranges = ranges
@@ -381,10 +383,11 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
                 collapsed_text: range.collapsed_text,
             })
             .collect();
-        result(&LanguageFoldingRangesResult {
-            revision: params.document.revision,
+        result(&folds.publish(
+            params.document.revision,
+            params.previous_result_id.as_deref(),
             ranges,
-        })
+        ))
     }
 
     async fn prepare_document_feature_request(
@@ -417,22 +420,34 @@ impl<'ctx, C: LanguageDocumentRequestProcessorContext + ?Sized>
     }
 }
 
-fn document_symbol_to_dto(
-    text: &str,
-    symbol: LanguageDocumentSymbol,
-) -> Option<LanguageDocumentSymbolDto> {
-    Some(LanguageDocumentSymbolDto {
-        name: symbol.name,
-        detail: symbol.detail,
-        symbol_kind: symbol.symbol_kind,
-        range: byte_range_to_utf16(text, symbol.range.byte_range())?,
-        selection_range: byte_range_to_utf16(text, symbol.selection_range.byte_range())?,
-        children: symbol
-            .children
-            .into_iter()
-            .filter_map(|child| document_symbol_to_dto(text, child))
-            .collect(),
-    })
+fn document_symbols_to_dto(
+    coordinates: &mut DocumentCoordinates<'_>,
+    symbols: Vec<LanguageDocumentSymbol>,
+    cancellation: &CancellationToken,
+) -> Result<Vec<LanguageDocumentSymbolDto>, RpcError> {
+    let mut result = Vec::with_capacity(symbols.len());
+    for symbol in symbols {
+        if cancellation.is_cancelled() {
+            return Err(language_error(AppServerErrorName::RequestCancelled));
+        }
+        let Some(range) = indexed_range_to_utf16(coordinates, symbol.range.byte_range()) else {
+            continue;
+        };
+        let Some(selection_range) =
+            indexed_range_to_utf16(coordinates, symbol.selection_range.byte_range())
+        else {
+            continue;
+        };
+        result.push(LanguageDocumentSymbolDto {
+            name: symbol.name,
+            detail: symbol.detail,
+            symbol_kind: symbol.symbol_kind,
+            range,
+            selection_range,
+            children: document_symbols_to_dto(coordinates, symbol.children, cancellation)?,
+        });
+    }
+    Ok(result)
 }
 
 fn command_to_dto(command: LanguageCommand) -> LanguageCommandDto {

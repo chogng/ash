@@ -27,15 +27,31 @@ const CHUNK_SIZE = 100;
 const MAX_SECTION_LINES = 5;
 
 export function findSectionHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): SectionHeader[] {
+	return finishScan(scanSectionHeaders(model, options));
+}
+
+export function collectMarkHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): SectionHeader[] {
+	return finishScan(scanMarkHeaders(model, options));
+}
+
+function finishScan(scan: Generator<void, SectionHeader[]>): SectionHeader[] {
+	let result = scan.next();
+	while (!result.done) result = scan.next();
+	return result.value;
+}
+
+/** Yield between batches without breaking multiline matches or changing header order. */
+export function* scanSectionHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): Generator<void, SectionHeader[]> {
 	let headers: SectionHeader[] = [];
-	if (options.findRegionSectionHeaders && options.foldingRules?.markers) headers = headers.concat(collectRegionHeaders(model, options));
-	if (options.findMarkSectionHeaders) headers = headers.concat(collectMarkHeaders(model, options));
+	if (options.findRegionSectionHeaders && options.foldingRules?.markers) headers = headers.concat(yield* collectRegionHeaders(model, options));
+	if (options.findMarkSectionHeaders) headers = headers.concat(yield* scanMarkHeaders(model, options));
 	return headers;
 }
 
-function collectRegionHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): SectionHeader[] {
+function* collectRegionHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): Generator<void, SectionHeader[]> {
 	const headers: SectionHeader[] = [];
 	for (let lineNumber = 1; lineNumber <= model.getLineCount(); lineNumber += 1) {
+		if (lineNumber > 1 && (lineNumber - 1) % 2048 === 0) yield;
 		const lineContent = model.getLineContent(lineNumber);
 		const match = lineContent.match(options.foldingRules!.markers!.start);
 		if (!match) continue;
@@ -47,7 +63,7 @@ function collectRegionHeaders(model: ISectionHeaderFinderTarget, options: FindSe
 	return headers;
 }
 
-export function collectMarkHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): SectionHeader[] {
+function* scanMarkHeaders(model: ISectionHeaderFinderTarget, options: FindSectionHeaderOptions): Generator<void, SectionHeader[]> {
 	const headers: SectionHeader[] = [];
 	if (!options.markSectionHeaderRegex?.trim()) return headers;
 	const multiline = isMultilineRegexSource(options.markSectionHeaderRegex);
@@ -55,6 +71,7 @@ export function collectMarkHeaders(model: ISectionHeaderFinderTarget, options: F
 	if (regExpLeadsToEndlessLoop(regex)) return headers;
 	const endLineNumber = model.getLineCount();
 	for (let startLine = 1; startLine <= endLineNumber; startLine += CHUNK_SIZE - MAX_SECTION_LINES) {
+		if (startLine > 1 && (startLine - 1) % (20 * (CHUNK_SIZE - MAX_SECTION_LINES)) === 0) yield;
 		const endLine = Math.min(startLine + CHUNK_SIZE - 1, endLineNumber);
 		const lines = Array.from({ length: endLine - startLine + 1 }, (_, index) => model.getLineContent(startLine + index));
 		const text = lines.join('\n');

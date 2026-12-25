@@ -1774,6 +1774,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-editor-view"
+version = "0.1.0"
+dependencies = [
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "ash-environment"
 version = "0.1.0"
 dependencies = [
@@ -2105,6 +2112,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "ash-folding"
+version = "0.1.0"
+dependencies = [
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -3919,6 +3933,13 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tree-sitter",
+]
+
+[[package]]
+name = "ash-text"
+version = "0.1.0"
+dependencies = [
+ "wasm-bindgen",
 ]
 
 [[package]]

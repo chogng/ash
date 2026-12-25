@@ -275,7 +275,14 @@ export type { ResolvedSemanticToken, SemanticTokenSource } from '../../../common
 // Token batches can change other lines. Keep the successful DOM input here so
 // both visible rows and inline deleted zones retain unchanged spans and mapping.
 // Weak keys let the row/zone owner release this render cache with its DOM.
-const renderedLineInputs = new WeakMap<HTMLElement, { readonly key: string; readonly mapping: CharacterMapping; }>();
+const denseTokenKeys = new WeakMap<readonly ResolvedSemanticToken[], string>();
+const renderedLineInputs = new WeakMap<HTMLElement, {
+	readonly key: string;
+	readonly tokenKey: string;
+	readonly decorationKey: string;
+	readonly mapping: CharacterMapping;
+	readonly segments?: { boundaries: number[]; decorated: Set<number> };
+}>();
 
 /** Projects one line transactionally while preserving its exact source text. */
 export function projectStanzaSemanticTokenLine(
@@ -290,9 +297,16 @@ export function projectStanzaSemanticTokenLine(
 	validateLineTokens(lineText, tokens);
 	if (!Number.isSafeInteger(tabSize) || tabSize < 1) throw new RangeError('Stanza semantic line tab size must be a positive safe integer');
 	const visibleText = stopRenderingLineAfter < 0 ? lineText : lineText.slice(0, stopRenderingLineAfter);
-	const key = JSON.stringify([visibleText, visibleText.length < lineText.length, tokens, tabSize, inlineDecorations, lineNumber]);
+	const inputs = JSON.stringify([visibleText, visibleText.length < lineText.length, tabSize, lineNumber]);
+	let tokenKey = denseTokenKeys.get(tokens);
+	if (tokenKey === undefined) {
+		tokenKey = JSON.stringify(tokens);
+		if (tokens.length >= 64 && Object.isFrozen(tokens) && tokens.every(Object.isFrozen)) denseTokenKeys.set(tokens, tokenKey);
+	}
+	const decorationKey = JSON.stringify(inlineDecorations);
 	const previous = renderedLineInputs.get(element);
-	if (previous?.key === key) {
+	const sameTokens = previous?.key === inputs && previous.tokenKey === tokenKey;
+	if (sameTokens && previous.decorationKey === decorationKey) {
 		return previous.mapping;
 	}
 	const ownerDocument = element.ownerDocument;
@@ -310,6 +324,13 @@ export function projectStanzaSemanticTokenLine(
 		.filter(decoration => decoration.range.startColumn - 1 <= visibleText.length);
 	const boundary = (column: number) => Math.max(0, Math.min(visibleText.length, column));
 	const boundaries = [...new Set([0, visibleText.length, ...tokens.flatMap(token => [boundary(token.startColumn), boundary(token.endColumn)]), ...lineDecorations.flatMap(decoration => [boundary(decoration.range.startColumn - 1), boundary(decoration.range.endColumn - 1)])])].sort((left, right) => left - right);
+	// Decoration updates on dense lines often touch just two brackets. Keep
+	// unchanged spans when every segment still maps to the same DOM child.
+	const segments = boundaries.length > 64 && !lineDecorations.some(d => d.type === InlineDecorationType.WidthOnly)
+		? { boundaries, decorated: new Set<number>() } : undefined;
+	const old = sameTokens ? previous.segments : undefined;
+	const reuse = segments && old && old.boundaries.length === boundaries.length
+		&& boundaries.every((value, index) => value === old.boundaries[index]) ? old : undefined;
 	const characterMapping = new CharacterMapping(visibleText.length + 1, Math.max(1, boundaries.length - 1));
 	let visibleColumn = 0;
 	if (visibleText.length === 0) {
@@ -330,6 +351,7 @@ export function projectStanzaSemanticTokenLine(
 		fragment.append(h(ownerDocument, 'span'));
 		appendDecorations(InlineDecorationType.After);
 	}
+	let tokenIndex = 0;
 	for (let index = 0; index + 1 < boundaries.length; index += 1) {
 		const startColumn = boundaries[index]!;
 		const endColumn = boundaries[index + 1]!;
@@ -339,8 +361,16 @@ export function projectStanzaSemanticTokenLine(
 			injectedElement.className = decoration.inlineClassName;
 			fragment.append(injectedElement);
 		}
-		const token = tokens.find(candidate => candidate.startColumn <= startColumn && candidate.endColumn >= endColumn);
+		while (tokenIndex < tokens.length && tokens[tokenIndex]!.endColumn <= startColumn) tokenIndex++;
+		const token = tokenIndex < tokens.length && tokens[tokenIndex]!.startColumn <= startColumn ? tokens[tokenIndex] : undefined;
 		const decorations = lineDecorations.filter(decoration => decoration.type !== InlineDecorationType.WidthOnly && decoration.range.startColumn - 1 <= startColumn && decoration.range.endColumn - 1 >= endColumn);
+		for (let offset = startColumn; offset < endColumn; offset += 1) {
+			characterMapping.setColumnInfo(offset + 1, index, offset - startColumn, visibleColumn);
+			visibleColumn += visibleText.charCodeAt(offset) === 9 ? tabSize - visibleColumn % tabSize : 1;
+		}
+		if (endColumn === visibleText.length) characterMapping.setColumnInfo(visibleText.length + 1, index, endColumn - startColumn, visibleColumn);
+		if (decorations.length) segments?.decorated.add(index);
+		else if (reuse && !reuse.decorated.has(index)) continue;
 		const tokenElement = h(ownerDocument, 'span');
 		if (token || decorations.length > 0) tokenElement.className = 'stanza-editor-token';
 		if (token?.presentation) tokenElement.classList.add(token.presentation);
@@ -359,24 +389,34 @@ export function projectStanzaSemanticTokenLine(
 			tokenElement.style.width = `${fixedWidth}em`;
 			if (tokenElement.textContent === '\uFFFC') tokenElement.dataset.ashInlineObject = 'true';
 		}
-		for (let offset = startColumn; offset < endColumn; offset += 1) {
-			characterMapping.setColumnInfo(offset + 1, index, offset - startColumn, visibleColumn);
-			visibleColumn += visibleText.charCodeAt(offset) === 9 ? tabSize - visibleColumn % tabSize : 1;
+		if (reuse) {
+			// Replacing a bracket span forces layout of the whole inline row.
+			// A foreground-only change can keep both the span and its text node.
+			const current = element.children[index]!;
+			const nextClass = tokenElement.className;
+			if (current.hasAttribute('class')) tokenElement.className = current.className;
+			else tokenElement.removeAttribute('class');
+			if (current.isEqualNode(tokenElement)) {
+				if (current.className !== nextClass) current.className = nextClass;
+			} else {
+				tokenElement.className = nextClass;
+				current.replaceWith(tokenElement);
+			}
+		} else {
+			fragment.append(tokenElement);
 		}
-		if (endColumn === visibleText.length) characterMapping.setColumnInfo(visibleText.length + 1, index, endColumn - startColumn, visibleColumn);
-		fragment.append(tokenElement);
 	}
-	if (fragment.textContent !== visibleText) {
+	if (!reuse && fragment.textContent !== visibleText) {
 		throw new Error('Stanza semantic token projection changed line text');
 	}
-	if (visibleText.length < lineText.length) {
+	if (!reuse && visibleText.length < lineText.length) {
 		const marker = h(ownerDocument, 'span');
 		marker.className = 'mtkcontrol';
 		marker.textContent = '…';
 		fragment.append(marker);
 	}
-	reset(element, fragment);
-	renderedLineInputs.set(element, { key, mapping: characterMapping });
+	if (!reuse) reset(element, fragment);
+	renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, segments, mapping: characterMapping });
 	return characterMapping;
 }
 
@@ -422,8 +462,10 @@ function validateLineTokens(lineText: string, tokens: readonly ResolvedSemanticT
 	}
 }
 
+const presentations = new Set(Object.values(SemanticTokenPresentation));
+
 function validatePresentation(presentation: SemanticTokenPresentation): void {
-	if (!Object.values(SemanticTokenPresentation).includes(presentation)) {
+	if (!presentations.has(presentation)) {
 		throw new TypeError(`Unknown Stanza semantic token presentation '${presentation}'`);
 	}
 }

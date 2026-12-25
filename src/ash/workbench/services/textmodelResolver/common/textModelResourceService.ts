@@ -80,7 +80,7 @@ export interface TextModelWorkingCopyReference extends TextModelReference {
 
 /** Per-acquisition presentation policy; model lifetime and syntax preparation remain service-owned. */
 export interface TextModelAcquireOptions {
-	/** A hidden pane may build in parallel with syntax setup, then await tokenization.whenReady before publication. */
+	/** Set to false to display text while syntax loads. Callers can still await tokenization.whenReady. */
 	readonly waitForSyntax?: boolean;
 	/** Set to false for views that use the text model without requesting language extensions. */
 	readonly activateLanguageFeatures?: boolean;

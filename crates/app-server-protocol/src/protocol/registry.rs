@@ -2094,7 +2094,11 @@ use crate::protocol::language::LanguageFoldingRangeDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageFoldingRangeKindDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageFoldingRangesParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageFoldingRangesResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageFoldingSplice;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageFormattingOptionsDto;
 #[cfg(any(test, feature = "export"))]
@@ -5950,7 +5954,7 @@ client_methods! {
         cancellation: "operationId",
     },
     LanguageFoldingRanges => "language/foldingRanges" {
-        params: LanguageOperationParams<LanguageDocumentFeaturesParams>,
+        params: LanguageOperationParams<LanguageFoldingRangesParams>,
         response: LanguageFoldingRangesResult,
         serialization: None,
         cancellation: "operationId",
@@ -8717,7 +8721,9 @@ typescript_bindings! {
     LanguageColorPresentationsResult,
     LanguageFoldingRangeKindDto,
     LanguageFoldingRangeDto,
+    LanguageFoldingRangesParams,
     LanguageFoldingRangesResult,
+    LanguageFoldingSplice,
     LanguageLocationsParams,
     LanguageLocationDto,
     LanguageLocationsResult,

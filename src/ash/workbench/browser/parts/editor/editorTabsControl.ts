@@ -47,6 +47,8 @@ export abstract class EditorTabsControl extends Disposable {
 		this._register(toDisposable(() => this.domNode.remove()));
 	}
 
+	updateWorkingCopy(_editor: EditorTabDescriptor): void { }
+
 	abstract setEditors(editors: readonly EditorTabDescriptor[], activeInput: IResourceEditorInput | undefined, selectedIds?: ReadonlySet<EditorInstanceId>): void;
 }
 

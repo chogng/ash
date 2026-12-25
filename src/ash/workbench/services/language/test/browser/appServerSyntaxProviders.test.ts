@@ -88,6 +88,7 @@ test('Frontend tokens remain independent of App Server diagnostics, symbols, fol
 	assert.ok(diagnostics.value.diagnostics.some(diagnostic => diagnostic.code === 'syntax-missing' && diagnostic.source === 'ash-syntax'));
 	assert.deepEqual(documentSymbols.map(symbol => [symbol.name, symbol.kind]), [['main', SymbolKind.Function]]);
 	assert.deepEqual(foldingRanges, [{ start: 1, end: 4 }]);
+	assert.equal(await folding.provideFoldingRanges('rust'), foldingRanges);
 	assert.ok(structural);
 	assert.equal(model.getTextInRange(Range.lift(structural[0]![0]!.range)), 'fn main() {\n  /* hi\n  */\n}');
 	assert.equal(selectionCalls, 1);

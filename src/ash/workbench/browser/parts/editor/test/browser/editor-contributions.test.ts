@@ -1,3 +1,4 @@
+import type { EditorPartChangeEvent } from '../../../../../services/editor/common/editorState.js';
 import { StatusbarService } from '../../../statusbar/statusbarPart.js';
 import { IFileTextModelService } from '../../../../../services/textmodelResolver/common/textModelResourceService.js';
 import '../../../../../../editor/test/browser/testEditorDom.js';
@@ -188,7 +189,7 @@ test('EditorAutoSave clears a delay timer through the window that created it', a
 
 test('EditorStatusContribution projects and clears active pane status', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const editorChanges = new Emitter<void>();
+	const editorChanges = new Emitter<EditorPartChangeEvent>();
 	const workingCopy = new TestWorkingCopy(URI.file('C:\\project\\status.ts'));
 	const pane = new TestStatusPane(dom.window.document, workingCopy);
 	const input: IResourceEditorInput = { resource: workingCopy.resource, languageId: 'typescript' };
@@ -207,33 +208,44 @@ test('EditorStatusContribution projects and clears active pane status', () => {
 
 	assert.deepEqual(statusTexts(statusbar), ['TypeScript', 'LF', 'UTF-8', 'Ln 4, Col 9']);
 	state.activeInput = { ...input, readOnly: true };
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
 	assert.equal(statusTexts(statusbar)[0], 'Read-only');
 	using welcomePane = new TestStatusPane(dom.window.document, undefined);
 	state.activeInput = { resource: URI.parse('ash-welcome:/welcome'), readOnly: true };
 	state.activePane = welcomePane;
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
 	assert.ok(!statusTexts(statusbar).includes('Read-only'));
 	state.activeInput = input;
 	state.activePane = pane;
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
+	const reads = pane.statusReads;
 	workingCopy.markDirty();
-	editorChanges.fire();
+	editorChanges.fire({
+		kind: 'groupChanged', groupId: 1,
+		event: {
+			kind: 'editorStateChanged', dirtyOnly: true,
+			editor: {
+				groupId: 1, instanceId: 'test', paneId: pane.id, input, index: 0, isActive: true,
+				isPreview: false, isSticky: false, isDirty: true, canRevert: true, hasExternalChange: false,
+			},
+		},
+	});
+	assert.equal(pane.statusReads, reads);
 	assert.deepEqual(statusTexts(statusbar), ['TypeScript', 'LF', 'UTF-8', 'Ln 4, Col 9']);
 	state.activeInput = { ...input, readOnly: true };
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
 	assert.equal(statusTexts(statusbar)[0], 'Read-only');
 	state.activeInput = input;
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
 	workingCopy.setExternalChange(true);
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
 	assert.equal(statusTexts(statusbar)[0], 'Conflict');
 	pane.setStatus({ lineNumber: 10, columnNumber: 2, selectionCount: 3, languageId: 'json', encoding: 'UTF-8', endOfLine: 'CRLF' });
 	assert.deepEqual(statusTexts(statusbar), ['Conflict', 'JSON', 'CRLF', 'UTF-8', '3 selections']);
 
 	state.activeInput = undefined;
 	state.activePane = undefined;
-	editorChanges.fire();
+	editorChanges.fire({ kind: 'activeGroupChanged', groupId: 1 });
 	assert.deepEqual(statusTexts(statusbar), []);
 
 	pane.dispose();
@@ -323,7 +335,8 @@ class TestStatusPane extends EditorPane implements IEditorPane {
 		super('test.status', services.get(IThemeService), services.get(IStorageService));
 		this._register(services);
 	}
-	getStatus(): EditorPaneStatus { return this.status; }
+	statusReads = 0;
+	getStatus(): EditorPaneStatus { this.statusReads++; return this.status; }
 	setStatus(status: EditorPaneStatus): void { this.status = status; this.statusEmitter.fire(); }
 	public override create(parent: HTMLElement): void {
 		super.create(parent);
@@ -382,8 +395,15 @@ test('Editor status actions update the real model and clear when the active edit
 	const entry = (suffix: string) => statusbar.getEntries(StatusbarAlignment.Right).find(item => item.id === `ash.status.editor.${suffix}`)!.entry;
 	assert.equal(entry('eol').text, 'CRLF');
 	model.updateOptions({ tabSize: 4, indentSize: 4, insertSpaces: false });
+	let notifications = 0;
+	using listener = statusbar.onDidChangeEntries(() => notifications++);
 	editor.setSelection(new Range(1, 2, 1, 2));
+	assert.equal(notifications, 1, 'only the cursor entry changed');
 	assert.equal(entry('cursor').text, 'Ln 1, Col 5');
+	editor.updateOptions({ readOnly: true });
+	assert.equal(entry('eol').run, undefined);
+	editor.updateOptions({ readOnly: false });
+	assert.equal(typeof entry('eol').run, 'function');
 	assert.equal(entry('indentation').text, 'Tab Size: 4');
 	editor.setSelection(new Range(1, 2, 1, 4));
 	assert.equal(entry('cursor').text, 'Ln 1, Col 7 (2 selected)');

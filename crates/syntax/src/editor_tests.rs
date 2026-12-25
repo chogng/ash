@@ -588,3 +588,200 @@ fn markdown_snapshot_edit_latency_probe() {
         }
     }
 }
+
+#[test]
+fn viewport_bracket_indent_matches_fresh_lines_across_edits_and_tab_sizes() {
+    let text = format!(
+        "function f() {{\n{}\n  x();\n\t}}",
+        "\twork();\n".repeat(500)
+    );
+    let mut doc =
+        SyntaxDocument::open(SyntaxLanguage::Javascript, DocumentRevision::new(1), &text).unwrap();
+    let close = doc.line_count() - 1;
+    let pair_indent = |doc: &SyntaxDocument| {
+        doc.editor_brackets(&[200..201], 4, &|| false)
+            .unwrap()
+            .into_iter()
+            .find(|pair| pair.text == "{")
+            .unwrap()
+            .min_indent
+    };
+    assert_eq!(pair_indent(&doc), 2);
+    doc.editor_facts(4, &|| false).unwrap();
+    assert_eq!(pair_indent(&doc), 2);
+    assert_eq!(doc.bracket_indent(1, close, 1, &|| false).unwrap(), 1);
+    assert!(matches!(
+        doc.bracket_indent(1, close, 4, &|| true),
+        Err(SyntaxError::ParseCancelled)
+    ));
+    let at = text.find("  x").unwrap();
+    doc.update_edits(DocumentRevision::new(2), &[SyntaxEdit::delete(at..at + 2)])
+        .unwrap();
+    assert_eq!(pair_indent(&doc), 0);
+    doc.editor_facts(4, &|| false).unwrap();
+    assert_eq!(pair_indent(&doc), 0);
+}
+
+#[test]
+fn exact_inverse_reuses_a_live_snapshot_but_never_pins_it() {
+    let rev = DocumentRevision::new;
+    let text = "const name = '😀';\nconst next = 42;";
+    let mut doc = SyntaxDocument::open(SyntaxLanguage::Javascript, rev(1), text).unwrap();
+    let original = doc.editor_facts(4, &|| false).unwrap();
+    let at = text.find('😀').unwrap();
+    doc.update_edits(rev(2), &[SyntaxEdit::replace(at..at + 4, "x")])
+        .unwrap();
+    let changed = doc.editor_facts(4, &|| false).unwrap();
+    let undo = SyntaxEdit::replace(at..at + 1, "😀");
+    let different = SyntaxEdit::replace(at..at + 1, "🦀");
+    assert!(
+        doc.editor_cache
+            .borrow()
+            .restored_tree(&[&different])
+            .is_none()
+    );
+    assert!(
+        doc.update_cancellable(rev(3), std::slice::from_ref(&undo), &|| true)
+            .is_err()
+    );
+    assert_eq!(doc.revision(), rev(2));
+    doc.update_edits(rev(3), &[undo]).unwrap();
+    // A cloned tree has its own root handle, but shares the edited declaration.
+    assert_eq!(
+        doc.tree.root_node().child(0).unwrap().id(),
+        original.tree.root_node().child(0).unwrap().id()
+    );
+    assert_eq!(doc.text(), text);
+    let current = doc.editor_facts(4, &|| false).unwrap();
+    assert_eq!(current.revision(), rev(3));
+    assert_eq!(
+        current.delta(None, &[]).symbols.items,
+        original.delta(None, &[]).symbols.items
+    );
+    let redo = SyntaxEdit::replace(at..at + 4, "x");
+    assert!(doc.editor_cache.borrow().restored_tree(&[&redo]).is_some());
+    drop(changed);
+    assert!(doc.editor_cache.borrow().restored_tree(&[&redo]).is_none());
+}
+
+#[test]
+fn deferred_structural_comparison_survives_skipped_revisions_and_cancellation() {
+    let rev = DocumentRevision::new;
+    let language = SyntaxLanguage::Javascript;
+    let text = "function first() {}\nfunction second() {}\nfunction last() {}\n";
+    let mut doc = SyntaxDocument::open(language, rev(1), text).unwrap();
+    doc.editor_facts(4, &|| false).unwrap();
+    doc.update_edits(rev(2), &[SyntaxEdit::insert(0, "/*😀\n")])
+        .unwrap();
+    doc.editor_highlight(1..3, &|| false).unwrap();
+    let end = doc.text().line_to_byte(3);
+    doc.update_edits(rev(3), &[SyntaxEdit::insert(end, "*/\n")])
+        .unwrap();
+    let calls = std::cell::Cell::new(0);
+    assert!(
+        doc.editor_facts(4, &|| {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        })
+        .is_err()
+    );
+    doc.update_edits(rev(4), &[SyntaxEdit::insert(0, "\n")])
+        .unwrap();
+    let cold = SyntaxDocument::open(language, rev(4), doc.text().to_string()).unwrap();
+    let facts = |doc: &SyntaxDocument| doc.editor_facts(4, &|| false).unwrap().delta(None, &[]);
+    let cached = facts(&doc);
+    let fresh = facts(&cold);
+    assert_eq!(cached.symbols.items, fresh.symbols.items);
+    assert_eq!(cached.folds.items, fresh.folds.items);
+    assert_eq!(cached.diagnostics.items, fresh.diagnostics.items);
+}
+
+impl EditorFacts {
+    pub(crate) fn audit_replaced(&self, previous: &Self) -> usize {
+        assert_eq!(self.nodes.len(), previous.nodes.len());
+        self.nodes
+            .iter()
+            .zip(&previous.nodes)
+            .filter(|(a, b)| !Arc::ptr_eq(a, b))
+            .count()
+    }
+}
+
+#[test]
+fn viewport_depends_on_state_beyond_a_fixed_partition() {
+    // A one-byte edit turns a line comment into an opener. Neither the
+    // viewport nor either adjacent 256-line partition contains a delimiter.
+    let rev = DocumentRevision::new;
+    let language = SyntaxLanguage::Javascript;
+    let middle = "const local = 42;\n".repeat(1536);
+    let mut doc = SyntaxDocument::open(language, rev(1), format!("//\n{middle}// */\n")).unwrap();
+    let before = doc.editor_highlight(769..793, &|| false).unwrap();
+    for (version, replacement) in [(2, "*"), (3, "/")] {
+        doc.update_edits(rev(version), &[SyntaxEdit::replace(1..2, replacement)])
+            .unwrap();
+        let actual = doc.editor_highlight(769..793, &|| false).unwrap();
+        assert_eq!(actual == before, version == 3);
+        let fresh = SyntaxDocument::open(language, rev(version), doc.text().to_string()).unwrap();
+        assert_eq!(actual, fresh.editor_highlight(769..793, &|| false).unwrap());
+    }
+    let template =
+        SyntaxDocument::open(language, rev(1), format!("const text = `\n{middle}`;\n")).unwrap();
+    assert_ne!(
+        template.editor_highlight(769..793, &|| false).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn cancelled_injection_is_not_published_and_retry_matches_cold_viewport() {
+    let text = format!("<script>\n{}</script>", "call(42);\n".repeat(2_000));
+    let open =
+        || SyntaxDocument::open(SyntaxLanguage::Html, DocumentRevision::new(1), &text).unwrap();
+    let doc = open();
+    let checks = std::cell::Cell::new(0);
+    let result = doc.visit_injections(
+        doc.tree.root_node(),
+        1..2,
+        &|| {
+            checks.set(checks.get() + 1);
+            checks.get() >= 3
+        },
+        0,
+        &mut |_, _, _| panic!("cancelled child must not reach the visitor"),
+    );
+    assert!(matches!(result, Err(SyntaxError::ParseCancelled)));
+    assert!(doc.injection_cache.borrow().is_empty());
+    let rows = doc.editor_viewport(&[1..2], 4, &|| false).unwrap();
+    assert_eq!(doc.injection_cache.borrow().len(), 1);
+    assert_eq!(rows, open().editor_viewport(&[1..2], 4, &|| false).unwrap());
+}
+
+#[test]
+fn embedded_brackets_are_local_to_requested_ranges_after_outline_and_boundary_edit() {
+    let rev = DocumentRevision::new;
+    let text =
+        "<script>\nfoo(1);\n</script>\n<script>\nbar(2);\n</script>\n<script>\nbaz(3);\n</script>";
+    let open = |v, s: &str| SyntaxDocument::open(SyntaxLanguage::Html, rev(v), s).unwrap();
+    let mut doc = open(1, text);
+    doc.editor_facts(4, &|| false).unwrap();
+    assert_eq!(doc.injection_cache.borrow().len(), 3);
+    let ranges = [1..2, 7..8];
+    let visible = doc.editor_viewport(&ranges, 4, &|| false).unwrap();
+    assert_eq!(
+        visible,
+        open(1, text)
+            .editor_viewport(&ranges, 4, &|| false)
+            .unwrap()
+    );
+    assert!(visible.1.iter().any(|b| b.opening.start.row == 7));
+    assert!(visible.1.iter().all(|b| b.opening.start.row != 4));
+    let offset = text.find("</script>").unwrap();
+    doc.update_edits(rev(2), &[SyntaxEdit::delete(offset..offset + 9)])
+        .unwrap();
+    assert!(doc.injection_cache.borrow().is_empty());
+    let fresh = open(2, &doc.text().to_string());
+    assert_eq!(
+        doc.editor_viewport(&[4..5], 4, &|| false).unwrap(),
+        fresh.editor_viewport(&[4..5], 4, &|| false).unwrap()
+    );
+}

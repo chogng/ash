@@ -168,7 +168,15 @@ export class CompositeBar extends Disposable {
 			this._register(observeResize(this.domNode, () => layout.schedule()));
 		}
 		this._register(activityService.onDidChangeActivity(container => {
-			if (typeof container === 'string' || container.location === this.location) this.render();
+			if (typeof container !== 'string' && container.location !== this.location) return;
+			// Vertical badges overlay fixed-height icons. A dirty-state change does
+			// not affect how many fit, so keep the current overflow partition.
+			if (this.orientation === 'vertical') {
+				const id = typeof container === 'string' ? container : container.id;
+				this.compositeActions.get(id)?.setBadge(this.getBadge(id));
+			} else {
+				this.render();
+			}
 		}));
 		this._register(onDidChangeLanguage(() => this.render()));
 		this.render();

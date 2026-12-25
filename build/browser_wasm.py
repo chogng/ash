@@ -23,15 +23,22 @@ class BrowserModule:
     dependencies: tuple[str, ...] = ()
 
     @property
+    def stem(self) -> str:
+        return "ash_" + self.name.replace("-", "_")
+
+    @property
     def outputs(self) -> tuple[str, ...]:
         return tuple(
-            f"ash_{self.name}{suffix}"
+            f"{self.stem}{suffix}"
             for suffix in (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
         )
 
 
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
 DIFF = BrowserModule("diff", "release")
+EDITOR_VIEW = BrowserModule("editor-view", "release")
+TEXT = BrowserModule("text", "release")
+FOLDING = BrowserModule("folding", "release")
 
 
 def input_digest(root: Path, module: BrowserModule) -> str:
@@ -135,7 +142,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
             root
             / ".build/cargo/wasm32-unknown-unknown"
             / module.profile
-            / f"ash_{module.name}.wasm"
+            / f"{module.stem}.wasm"
         )
         with tempfile.TemporaryDirectory(
             prefix="bindings-", dir=directory
@@ -160,5 +167,5 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
 
 
 if __name__ == "__main__":
-    for module in (ARKDOWN, DIFF):
+    for module in (ARKDOWN, DIFF, EDITOR_VIEW, TEXT, FOLDING):
         print(f"Prepared {module.name}: {prepare(module)}")

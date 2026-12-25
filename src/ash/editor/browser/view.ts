@@ -297,11 +297,14 @@ export class View extends ViewEventHandler {
 				? this._register(new ViewGpuContext(this.viewContext, lineNumber => {
 					const visualLine = this.visualProjection.lineAt(lineNumber - 1);
 					if (!visualLine || visualLine.projectionData?.injectionOffsets) return [];
-					return options.semanticTokenSource?.getLineTokens(visualLine.logicalLineIndex).flatMap(token => {
+					const tokens = options.semanticTokenSource?.getLineTokens(visualLine.logicalLineIndex);
+					if (!tokens?.length) return [];
+					if (visualLine.startColumn === 0 && tokens[tokens.length - 1]!.endColumn <= visualLine.endColumn) return tokens;
+					return tokens.flatMap(token => {
 						const startColumn = Math.max(token.startColumn, visualLine.startColumn);
 						const endColumn = Math.min(token.endColumn, visualLine.endColumn);
 						return endColumn > startColumn ? [{ ...token, startColumn: startColumn - visualLine.startColumn, endColumn: endColumn - visualLine.startColumn }] : [];
-					}) ?? [];
+					});
 				}, theme => {
 					const preference = options.configurationService?.getValue<boolean | 'configuredByTheme'>(EditorSemanticHighlightingConfiguration);
 					return preference === true || (preference !== false && theme.semanticHighlighting === true);

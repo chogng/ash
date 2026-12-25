@@ -30,6 +30,10 @@ export class MultiRowEditorControl extends EditorTabsControl {
 		this.ordinaryRow.domNode.hidden = true;
 	}
 
+	override updateWorkingCopy(editor: EditorTabDescriptor): void {
+		(editor.sticky ? this.stickyRow : this.ordinaryRow).updateWorkingCopy(editor);
+	}
+
 	get rowCount(): number {
 		return this.currentRows;
 	}

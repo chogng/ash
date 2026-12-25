@@ -203,7 +203,14 @@ function fullUpdate(tokens: readonly LanguageToken[]): LanguageTokenIndexUpdate 
 }
 
 function preserveUnaffectedLines(state: LanguageTokenIndexState, change: TextModelChange): LanguageTokenIndexUpdate {
-	if (state.tokenCount === 0 || change.changes.length === 0) return Object.freeze({ state, rebuiltLineCount: 0, reusedLineCount: state.lines.length });
+	// After the first keystroke the edited line usually has no tokens left.
+	// Further inline edits cannot move or invalidate any other indexed line.
+	if (state.tokenCount === 0 || change.changes.every(edit =>
+		edit.range.startLineNumber === edit.range.endLineNumber &&
+		!state.statesByLine.has(edit.range.startLineNumber - 1) && !/[\r\n]/u.test(edit.text)
+	)) {
+		return Object.freeze({ state, rebuiltLineCount: 0, reusedLineCount: state.lines.length });
+	}
 	const changes = [...change.changes].sort((left, right) => Position.compare(left.range.getStartPosition(), right.range.getStartPosition()));
 	const lineStates: LanguageTokenLineState[] = [];
 	const ranges: LanguageTokenLineItemRange[] = [];
@@ -425,6 +432,7 @@ function assertLineIndex(lineIndex: number): void {
 /** Lazily styles one model token index and invalidates its cached lines with that index. */
 export class StyledTokenSource extends Disposable implements SemanticTokenSource {
 	private readonly lineTokens = new Map<number, readonly ResolvedSemanticToken[]>();
+	private readonly denseLines = new WeakMap<readonly LanguageToken[], { language: string; tokens: readonly ResolvedSemanticToken[] }>();
 	private cachedModelVersion = -1;
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changeEmitter.event;
@@ -458,7 +466,14 @@ export class StyledTokenSource extends Disposable implements SemanticTokenSource
 		}
 		let tokens = this.lineTokens.get(lineIndex);
 		if (!tokens) {
-			tokens = resolveLineTokens(this.source.getLineTokens(lineIndex), this.kind, this.source.textModel.getLanguageId());
+			const input = this.source.getLineTokens(lineIndex);
+			const language = this.source.textModel.getLanguageId();
+			const cached = this.denseLines.get(input);
+			if (cached?.language === language) tokens = cached.tokens;
+			else {
+				tokens = resolveLineTokens(input, this.kind, language);
+				if (input.length >= 64 && Object.isFrozen(input)) this.denseLines.set(input, { language, tokens });
+			}
 			this.lineTokens.set(lineIndex, tokens);
 		}
 		return tokens;
@@ -512,11 +527,15 @@ function mergeResolvedLineTokens(base: readonly ResolvedSemanticToken[], overlay
 	if (base.length === 0) return overlay;
 	const boundaries = [...new Set([...base.flatMap(token => [token.startColumn, token.endColumn]), ...overlay.flatMap(token => [token.startColumn, token.endColumn])])].sort((left, right) => left - right);
 	const result: ResolvedSemanticToken[] = [];
+	// Each layer is sorted and non-overlapping. Advance past each token once.
+	let semanticIndex = 0, lexicalIndex = 0;
 	for (let index = 0; index + 1 < boundaries.length; index += 1) {
 		const startColumn = boundaries[index]!;
 		const endColumn = boundaries[index + 1]!;
-		const semantic = overlay.find(token => token.startColumn <= startColumn && token.endColumn >= endColumn);
-		const lexical = base.find(token => token.startColumn <= startColumn && token.endColumn >= endColumn);
+		while (semanticIndex < overlay.length && overlay[semanticIndex]!.endColumn <= startColumn) semanticIndex++;
+		while (lexicalIndex < base.length && base[lexicalIndex]!.endColumn <= startColumn) lexicalIndex++;
+		const semantic = semanticIndex < overlay.length && overlay[semanticIndex]!.startColumn <= startColumn ? overlay[semanticIndex] : undefined;
+		const lexical = lexicalIndex < base.length && base[lexicalIndex]!.startColumn <= startColumn ? base[lexicalIndex] : undefined;
 		const token = semantic ?? lexical;
 		if (!token) continue;
 		result.push(Object.freeze({

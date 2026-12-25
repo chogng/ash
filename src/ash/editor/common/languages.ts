@@ -691,6 +691,16 @@ export interface FoldingRange {
 
 export interface FoldingContext { }
 
+export interface FoldingRangeSnapshot {
+	readonly resultId?: string;
+	readonly ranges: readonly FoldingRange[];
+}
+
+export interface FoldingRangeUpdate extends FoldingRangeSnapshot {
+	/** Replace a window in the supplied snapshot and shift the remaining suffix. */
+	readonly splice?: { readonly start: number; readonly deleteCount: number; readonly suffixShift: number };
+}
+
 export interface LanguageFoldingRangeRequest extends LanguageFeatureRequest {
 	readonly resource?: URI;
 }
@@ -699,6 +709,7 @@ export interface FoldingRangeProvider {
 	/** Stable identity for selecting a provider independently of registration order. */
 	readonly id?: string;
 	readonly onDidChange?: Event<this>;
+	provideFoldingRangeEdits?(model: model.ITextModel, previous: FoldingRangeSnapshot | undefined, token: CancellationToken): ProviderResult<FoldingRangeUpdate>;
 	provideFoldingRanges(model: model.ITextModel, context: FoldingContext, token: CancellationToken): ProviderResult<readonly FoldingRange[]>;
 }
 
@@ -1807,8 +1818,8 @@ export interface LanguageDiagnosticResult {
 }
 
 export function createLanguageDiagnosticSnapshotNormalizer(snapshot: TextSnapshot): (value: LanguageDiagnosticResult) => LanguageDiagnosticResult {
-	const lines = snapshot.getText().split('\n');
-	return value => normalizeLanguageDiagnosticResult(value, range => assertDiagnosticSnapshotRange(lines, range, 'Language diagnostic'));
+	let lines: string[] | undefined;
+	return value => normalizeLanguageDiagnosticResult(value, range => assertDiagnosticSnapshotRange(lines ??= snapshot.getText().split('\n'), range, 'Language diagnostic'));
 }
 
 export function normalizeLanguageDiagnosticResult(value: LanguageDiagnosticResult, validateRange: (range: Range) => void): LanguageDiagnosticResult {

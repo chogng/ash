@@ -475,3 +475,21 @@ function serializeTokens(tokens: readonly LanguageToken[]): readonly unknown[] {
 		entry.modifiers,
 	]);
 }
+
+test('Repeated inline edits reuse the remaining token index until a line break moves it', () => {
+	using model = new TextModel('a\nb');
+	using store = createLanguageTokenStore(model);
+	acceptTokens(store, model, 1, [token(0, 0, 1, 'first'), token(1, 0, 1, 'second')]);
+	using index = new LanguageTokenLineIndex(store);
+	const insert = (text: string) => model.applyOperations([{ range: new Range(1, 1, 1, 1), text }]);
+	insert('x');
+	const retained = index.lines;
+	assert.equal(index.tokenCount, 1);
+	insert('😀');
+	assert.equal(index.lines, retained);
+	assert.equal(index.modelVersion, model.version);
+	insert('\n');
+	assert.deepEqual(index.lines.map(line => line.lineIndex), [2]);
+	model.undo();
+	assert.deepEqual(index.lines.map(line => line.lineIndex), [1]);
+});

@@ -325,7 +325,9 @@ export class TextResourceEditor extends AbstractTextCodeEditor<EditorPanePart> i
 		let workingCopy: EditorWorkingCopy | undefined;
 		const beforeSaveHooks: Array<() => void | Promise<void>> = [];
 		try {
-			modelReference = isProvidedResource ? undefined : await this.modelService.acquire(input, signal);
+			// The live editor subscribes to token changes. Publish text while its
+			// viewport is being parsed, including when the grammar is still loading.
+			modelReference = isProvidedResource ? undefined : await this.modelService.acquire(input, signal, { waitForSyntax: false });
 			const model = providedInput ? (await providedInput.resolve()).textEditorModel : modelReference!.model;
 			throwIfCancelled(signal, 'Code editor input loading was cancelled');
 			if (!(model instanceof TextModel)) throw new TypeError('Text resource editor requires a TextModel');

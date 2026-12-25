@@ -25,6 +25,21 @@ test('small frames decode synchronously and the Worker is lazy and reused for la
 	}
 });
 
+test('preparing the decoder starts one worker and expires even if the frame never completes', () => {
+	const ports: TestAppServerDecodePort[] = [];
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using decoder = new AppServerFrameDecoder(() => { const port = new TestAppServerDecodePort(); ports.push(port); return port; });
+		decoder.prepare();
+		decoder.prepare();
+		assert.equal(ports.length, 1);
+		mock.timers.tick(60_000);
+		assert.equal(ports[0]!.isDisposed, true);
+	} finally {
+		mock.timers.reset();
+	}
+});
+
 test('the decoder releases its Worker after the last request and recreates it on demand', async () => {
 	const ports: TestAppServerDecodePort[] = [];
 	mock.timers.enable({ apis: ['setTimeout'] });

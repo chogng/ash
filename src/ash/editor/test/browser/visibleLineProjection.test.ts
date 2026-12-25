@@ -39,6 +39,21 @@ test('Hidden lines and single-line coordinate queries do not materialize the ful
 	assert.equal(lines.getViewLineCount(), 10_000);
 });
 
+test('sparse folds stay lazy and overlapping hidden areas share the visible header', () => {
+	using model = new TextModel('row\n'.repeat(9999) + 'last');
+	using lines = createViewModelLines(model);
+	const converter = lines.createCoordinatesConverter();
+	let reads = 0;
+	const read = model.getLineLength.bind(model);
+	model.getLineLength = line => { reads++; return read(line); };
+	lines.setHiddenAreas([new Range(7, 1, 10, 1), new Range(3, 1, 8, 1)]);
+	assert.equal(lines.getViewLineCount(), 9992);
+	assert.deepEqual(converter.convertModelPositionToViewPosition(new Position(9, 2)), new Position(2, 4));
+	assert.deepEqual(converter.convertViewPositionToModelPosition(new Position(3, 1)), new Position(11, 1));
+	assert.equal(lines.getViewLineContent(9992), 'last');
+	assert.ok(reads < 30, 'unwrapped folds should read only requested rows');
+});
+
 test('Leading hidden lines map to the start of the first visible line', () => {
 	using model = new TextModel('hidden\nalso hidden\nvisible\nlast');
 	using lines = createViewModelLines(model);

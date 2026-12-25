@@ -220,6 +220,14 @@ export class TabList<T> extends Disposable {
 		}
 	}
 
+	/** State indicators have a reserved slot and do not change tab order or size. */
+	updateTabState(id: string, value: T, state: string | undefined, ariaLabel: string): void {
+		const action = this.actions.get(id);
+		if (!action) return;
+		action.tab = { ...action.tab, value, state, ariaLabel };
+		this.views.get(id)!.update();
+	}
+
 	setTabs(
 		tabs: readonly TabListItem<T>[],
 		selectedId: string | undefined,

@@ -41,7 +41,7 @@ DiffEngine::compute[_bytes][_cancellable]
 
 `editor_line_spans` 比较两份 LF 文本，保留末尾空行。每个变更用四个 `u32` 表示原文起止行和新文起止行，均从 0 开始，结束行不计入区间。空数组表示没有变更。启用 `ignoreTrimWhitespace` 时，行首尾空白遵循 JavaScript 的 `trim()` 语义。
 
-浏览器构建通过 `build/browser_wasm.py` 生成 `.build/diff/web`。编辑器 Worker 先排除相同的首尾行。等长文本中，如果每个替换行都不会出现在对侧，Worker 可直接确定对应关系。其余需要匹配的文本交给 `editorLineSpans`。Wasm 按上述顺序返回扁平的 `Uint32Array`。Worker 还原行偏移，沿用编辑器的边界对齐、移动检测和 UTF-16 行内高亮。统计请求直接使用行区间。
+浏览器构建通过 `build/browser_wasm.py` 生成 `.build/diff/web`。编辑器 Worker 先排除相同的首尾行。等长文本中，如果一侧的替换行在对侧都不存在，且另一侧的替换区间无法匹配相邻的未改行，Worker 可直接确定行对应关系。纯插入或删除时，Worker 按顺序匹配较短的一侧，检查跳过的行是否会产生第二种匹配。其余需要匹配的文本交给 `editorLineSpans`。Wasm 按上述顺序返回扁平的 `Uint32Array`。Worker 还原行偏移，沿用编辑器的边界对齐、移动检测和 UTF-16 行内高亮。统计请求直接使用行区间。
 
 快照预览在 Worker 计算时建立行索引，校验和渲染共用这份索引。较大的完整结果在没有移动信息时通过可转移的 `ArrayBuffer` 返回，包含行区间和行内列范围。接收端检查记录长度后，沿用普通结果的坐标校验。
 

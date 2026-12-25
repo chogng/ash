@@ -4,6 +4,8 @@ import type { IWebWorkerService } from '../../webWorker/browser/webWorkerService
 import { WebWorkerDescriptor } from '../../webWorker/browser/webWorkerDescriptor.js';
 import { appServerDecodeChannel, decodeAppServerFrame, readDecodedAppServerFrame, type AppServerDecodeContext, type DecodedAppServerFrame } from './appServerProtocolDecoding.js';
 
+export const workerFrameBytes = 256 * 1024;
+
 /** Owns one lazy decoder Worker for a Renderer connection. Small frames stay synchronous. */
 export class AppServerFrameDecoder extends Disposable {
 	private readonly worker: IdleWebWorkerClient | undefined;
@@ -18,9 +20,14 @@ export class AppServerFrameDecoder extends Disposable {
 		}
 	}
 
+	public prepare(): void {
+		try { this.worker?.prepare(); }
+		catch { /* Normal decode will report any persistent startup failure. */ }
+	}
+
 	public decode(frame: string, byteLength: number, context: AppServerDecodeContext): DecodedAppServerFrame | Promise<DecodedAppServerFrame> {
 		this.assertNotDisposed();
-		if (byteLength < 256 * 1024 || !this.worker) return decodeAppServerFrame(frame, context);
+		if (byteLength < workerFrameBytes || !this.worker) return decodeAppServerFrame(frame, context);
 		return this.worker.request({ frame, context }, new AbortController().signal).then(value => readDecodedAppServerFrame(value, context));
 	}
 

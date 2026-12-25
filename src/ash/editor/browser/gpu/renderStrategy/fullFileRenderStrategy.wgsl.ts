@@ -2,7 +2,7 @@ import { TextureAtlas } from '../atlas/textureAtlas.js';
 import { TextureAtlasPage } from '../atlas/textureAtlasPage.js';
 import { BindingId } from '../gpu.js';
 
-export const fullFileRenderStrategyWgsl = /* wgsl */ `
+export const renderStrategyWgsl = (packed: boolean) => /* wgsl */ `
 struct GlyphInfo {
   atlasPosition: vec2f,
   size: vec2f,
@@ -11,7 +11,7 @@ struct GlyphInfo {
 
 struct Cell {
   position: vec2f,
-  unused: vec2f,
+  ${packed ? '' : 'unused: vec2f,'}
   glyphIndex: f32,
   pageIndex: f32,
 }

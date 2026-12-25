@@ -1,3 +1,4 @@
+import { foldingRangeUpdate } from '../../../../editor/contrib/folding/common/languageFoldingRanges.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { withAbortSignal } from '../../../../base/common/cancellation.js';
 import type { TextModelSyntaxSession } from '../../../../editor/common/tokenizationTextModelPart.js';
@@ -156,7 +157,7 @@ export function createTreeSitterSyntaxSession(model: TextModel, configuration: I
 				...(fontStyle?.length ? { fontStyle } : {}),
 			};
 		}, measure: configuration.getValue('editor.experimental.treeSitterTelemetry') === true ? sample => {
-			performance.measure(`ash.treeSitter.${sample.operation}`, { start: performance.now() - sample.duration, duration: sample.duration, detail: { ...sample, version: model.version, model: model.uri.path, execution: session.execution } });
+			performance.measure(`ash.treeSitter.${sample.operation}`, { start: performance.now() - sample.duration, duration: sample.duration, detail: { ...sample, version: sample.version ?? model.version, model: model.uri.path, execution: session.execution } });
 		} : undefined
 	};
 }
@@ -200,9 +201,14 @@ export class TreeSitterSyntaxProviders extends Disposable {
 			}
 		}));
 		registration.add(this.features.foldingRangeProvider.register(languages, {
-			id, provideFoldingRanges: async (document, context, token) => (await document.tokenization.syntaxTree?.getFacts(token))?.folds.map(fold => ({
-				start: fold.startLineIndex + 1, end: fold.endLineIndex + 1, ...(fold.kind ? { kind: FoldingRangeKind.fromValue(fold.kind) } : {}),
-			})) ?? []
+			id,
+			provideFoldingRanges: async (document, context, token) => (await document.tokenization.syntaxTree?.getFacts(token))?.folds.map(projectFold),
+			provideFoldingRangeEdits: async (document, previous, token) => {
+				const facts = await document.tokenization.syntaxTree?.getFacts(token);
+				return facts && foldingRangeUpdate(previous, facts.folds, (fold, range, shift) =>
+					fold.startLineIndex + 1 === range.start + shift && fold.endLineIndex + 1 === range.end + shift && fold.kind === range.kind?.value,
+					fold => fold.startLineIndex + 1, projectFold);
+			},
 		}));
 		registration.add(this.features.selectionRangeProvider.register(languages, {
 			provideSelectionRanges: async (document, positions, token) => {
@@ -245,4 +251,8 @@ export class TreeSitterSyntaxProviders extends Disposable {
 		if (this.isDisposed || model.isDisposed() || model.getVersionId() !== version) throw new CancellationError();
 		return nestDocumentSymbols(symbols);
 	}
+}
+
+function projectFold(fold: TreeSitterFacts['folds'][number]) {
+	return { start: fold.startLineIndex + 1, end: fold.endLineIndex + 1, ...(fold.kind ? { kind: FoldingRangeKind.fromValue(fold.kind) } : {}) };
 }

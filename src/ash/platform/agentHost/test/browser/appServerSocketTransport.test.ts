@@ -13,7 +13,7 @@ import { InstantiationService } from '../../../instantiation/common/instantiatio
 import { IRemoteSocketFactoryService, RemoteSocketFactoryService } from '../../../remote/common/remoteSocketFactoryService.js';
 import { ManagedRemoteConnection, RemoteConnectionType, WebSocketRemoteConnection } from '../../../remote/common/remoteAuthorityResolver.js';
 import { AppServerSocketTransport } from '../../browser/appServerSocketTransport.js';
-import { AppServerFrame, getAppServerReadConsumption, WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT } from '../../common/appServerTransport.js';
+import { AppServerFrame, AppServerReadBuffer, getAppServerReadConsumption, WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT } from '../../common/appServerTransport.js';
 
 class PeerSocket extends Disposable implements ISocket {
 	private readonly data = this._register(new Emitter<VSBuffer>());
@@ -311,4 +311,23 @@ test('a managed peer end retires the protocol lease even without a close event',
 	socket.endPeer();
 	assert.equal(closed, 1);
 	assert.equal(socket.isDisposed, true);
+});
+
+test('Desktop batches fragmented replies until a newline or a bounded byte threshold', () => {
+	const reads = new AppServerReadBuffer();
+	const buffer = new Uint8Array(16 * 1024).fill(97);
+	for (let i = 0; i < 15; i++) assert.equal(reads.push(buffer), undefined);
+	buffer.fill(98);
+	const batch = reads.push(buffer)!;
+	assert.equal(batch.length, 256 * 1024);
+	assert.equal(batch[0], 97);
+	assert.equal(batch.at(-1), 98);
+	buffer.fill(99);
+	assert.equal(batch.at(-1), 98);
+	assert.equal(reads.push(Uint8Array.of(1, 2)), undefined);
+	assert.deepEqual(reads.push(Uint8Array.of(3, 10, 4)), Uint8Array.of(1, 2, 3, 10, 4));
+	const tail = Uint8Array.of(5, 10);
+	const delivered = reads.push(tail);
+	tail.fill(0);
+	assert.deepEqual(delivered, Uint8Array.of(5, 10));
 });

@@ -1,4 +1,4 @@
-import { appServerConnectionChannel, type IAppServerByteTransport, type AppServerConnectionTarget } from '../common/appServerTransport.js';
+import { appServerConnectionChannel, AppServerReadBuffer, type IAppServerByteTransport, type AppServerConnectionTarget } from '../common/appServerTransport.js';
 import { AppServerProtocolIncompatibleError } from '../common/appServerProtocolCompatibility.js';
 import { MessageChannelMain } from 'electron/main';
 import type { WebContents } from 'electron/main';
@@ -289,13 +289,17 @@ export class AppServerConnectionRelay extends Disposable {
 		};
 		let firstRead = true;
 		let firstWrite = true;
-		const data = transport.onData(chunk => {
+		const reads = new AppServerReadBuffer();
+		const data = transport.onData(input => {
 			if (firstRead) { firstRead = false; this.trace('first-read', nonce); }
+			if (input.byteLength > DEFAULT_MAX_JSONL_FRAME_BYTES) { close(); return; }
+			const chunk = reads.push(input);
+			if (!chunk) return;
 			const size = chunk.byteLength;
 			if (sent.length >= 128 || bytes + size > DEFAULT_MAX_JSONL_FRAME_BYTES) { close(); return; }
 			sent.push(size);
 			bytes += size;
-			port1.postMessage({ data: new Uint8Array(chunk) });
+			port1.postMessage({ data: chunk });
 			// A JSONL reply can span many pipe reads. Let the reader finish a modest
 			// frame while the renderer is busy, then apply backpressure at its newline.
 			// Both limits also bound a fragmented or unterminated frame.

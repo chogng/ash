@@ -12,8 +12,8 @@ import { AccessibilitySignal, IAccessibilitySignalService } from '../../../../pl
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { DisposableStore, Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../base/common/event.js';
-import type { FoldingRangeProvider } from '../../../common/languages.js';
-import type { ITextModel } from '../../../common/model.js';
+import type { FoldingRange, FoldingRangeProvider } from '../../../common/languages.js';
+import type { IModelDeltaDecoration, ITextModel } from '../../../common/model.js';
 import { type ICodeEditor, type IEditorMouseEvent, MouseTargetType } from '../../../browser/editorBrowser.js';
 import { EditorFoldingModel, type CollapseMemento } from './foldingModel.js';
 import { EditorFoldingRangeSource, type EditorFoldingRange, type EditorFoldingRegion } from './foldingRanges.js';
@@ -31,7 +31,8 @@ import {
 	type ServicesAccessor,
 } from '../../../browser/editorFeatureRegistration.js';
 import { EditorHiddenRangeModel } from './hiddenRangeModel.js';
-import { computeEditorIndentFoldingRanges } from './indentRangeProvider.js';
+import { IndentIndex, foldingKernel, unpackRanges } from './foldingIndex.js';
+import { computeEditorIndentFoldingRanges, type EditorIndentFoldingOptions } from './indentRangeProvider.js';
 import { computeEditorLanguageFoldingRanges, mergeEditorFoldingRanges } from './syntaxRangeProvider.js';
 import { FoldingRangeService } from '../common/languageFoldingRanges.js';
 import { FoldingDecorationProvider } from './foldingDecorations.js';
@@ -53,12 +54,14 @@ interface FoldingStateMemento {
 }
 
 class FoldingDecorationPresenter extends Disposable {
-	private decorationIds: string[] = [];
+	private readonly controls;
+	private renderedRegions?: readonly EditorFoldingRegion[];
 	private visibleWindow = '';
 
 	constructor(private readonly editor: ICodeEditor, private readonly folding: EditorFoldingModel, private readonly decorations: FoldingDecorationProvider) {
 		super();
-		this._register(folding.onDidChange(() => this.refresh()));
+		this.controls = editor.createDecorationsCollection();
+		this._register(folding.onDidChange(() => this.refresh(false)));
 		this._register(folding.model.onDidChangeContent(change => {
 			// An Enter at a header's end moves its tracked decoration into the body.
 			// Reanchor visible controls to physical headers when line structure changes.
@@ -69,27 +72,36 @@ class FoldingDecorationPresenter extends Disposable {
 		this._register(editor.onDidChangeConfiguration(event => {
 			if (event.hasChanged(EditorOption.showFoldingControls) || event.hasChanged(EditorOption.foldingHighlight)) this.refresh();
 		}));
-		this._register(toDisposable(() => decorations.removeDecorations(this.decorationIds)));
+		this._register(toDisposable(() => this.controls.clear()));
 		this.refresh();
 	}
 
 	private refresh(force = true): void {
 		const visible = this.editor.getVisibleRanges();
 		const window = visible.map(range => `${range.startLineNumber}:${range.endLineNumber}`).join(',');
-		if (!force && window === this.visibleWindow) return;
+		// Updating hidden lines can synchronously deliver a layout event before
+		// the folding event. Both describe the same immutable region snapshot.
+		const regions = this.folding.regions;
+		if (!force && window === this.visibleWindow && regions === this.renderedRegions) return;
+		this.renderedRegions = regions;
 		this.visibleWindow = window;
 		this.decorations.showFoldingControls = this.editor.getOption(EditorOption.showFoldingControls);
 		this.decorations.showFoldingHighlights = this.editor.getOption(EditorOption.foldingHighlight);
 		let hiddenThrough = -1;
 		// The folding model retains every region. Offscreen gutter controls need
 		// no tracked decorations; scrolling installs their presentation on demand.
-		const next = this.folding.regions.flatMap(region => {
+		const next: IModelDeltaDecoration[] = [];
+		let viewport = 0;
+		for (const region of regions) {
 			const startLineNumber = region.startLineIndex + 1;
 			const endLineNumber = region.endLineIndex + 1;
 			const hidden = region.endLineIndex <= hiddenThrough;
 			if (region.collapsed && region.endLineIndex > hiddenThrough) hiddenThrough = region.endLineIndex;
-			if (hidden || !visible.some(range => range.startLineNumber <= startLineNumber && startLineNumber <= range.endLineNumber)) return [];
-			return [{
+			if (hidden) continue;
+			while (viewport < visible.length && visible[viewport].endLineNumber < startLineNumber) viewport++;
+			if (viewport === visible.length) break;
+			if (visible[viewport].startLineNumber > startLineNumber) continue;
+			next.push({
 				range: new Range(
 					startLineNumber,
 					this.folding.model.getLineMaxColumn(startLineNumber),
@@ -101,15 +113,16 @@ class FoldingDecorationPresenter extends Disposable {
 					hidden,
 					region.source === EditorFoldingRangeSource.Manual,
 				),
-			}];
-		});
-		this.decorations.changeDecorations(accessor => {
-			this.decorationIds = accessor.deltaDecorations(this.decorationIds, next);
-		});
+			});
+		}
+		this.controls.set(next);
 	}
 }
 
 class FoldingRangeSource extends Disposable {
+	private index?: IndentIndex;
+	private activeProviders: readonly FoldingRangeProvider[] = [];
+	private lastProviderResult?: { input: readonly FoldingRange[]; output: readonly EditorFoldingRange[]; total: number };
 	private request: CancellationTokenSource | undefined;
 	private readonly providerListeners = this._register(new DisposableStore());
 	private readonly scheduledRefresh = this._register(new RunOnceScheduler(() => this.refresh(), 200));
@@ -123,49 +136,77 @@ class FoldingRangeSource extends Disposable {
 			readonly configuration?: IConfigurationService;
 			readonly configurations: ILanguageConfigurationService;
 			readonly languageFeaturesService: ILanguageFeaturesService;
-			readonly tabSize?: number;
 			readonly onError: (error: unknown) => void;
 		},
 	) {
 		super();
 		// Tracked folds move with each edit. Resolve the provider ranges once the
 		// burst settles, or immediately if a fold command needs the local ranges.
-		this._register(folding.model.onDidChangeContent(() => {
+		this._register(toDisposable(() => this.index?.dispose()));
+		this._register(folding.model.onDidChangeContent(change => {
+			this.index?.change(change, folding.model.lineCount);
 			this.request?.dispose(true);
 			this.scheduledRefresh.schedule();
 		}));
-		this._register(folding.onWillChangeFoldState(() => this.scheduledRefresh.flush()));
-		this._register(folding.model.onDidChangeLanguage(() => this.refresh()));
+		this._register(folding.onWillChangeFoldState(() => {
+			if (this.scheduledRefresh.isScheduled()) this.refresh(true);
+		}));
+		const reset = () => {
+			this.index?.dispose();
+			this.index = undefined;
+			this.lastProviderResult = undefined;
+			this.refresh();
+		};
+		this._register(folding.model.onDidChangeLanguage(reset));
+		this._register(folding.model.onDidChangeOptions(event => { if (event.tabSize) reset(); }));
 		this._register(folding.model.onDidChangeTokens(() => { if (!folding.model.tokenization.syntaxTree) this.scheduledRefresh.schedule(); }));
-		this._register(options.configurations.onDidChange(() => this.refresh()));
+		this._register(options.configurations.onDidChange(reset));
 		if (options.configuration) this._register(options.configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration('editor.defaultFoldingRangeProvider')) this.refresh(); }));
 		this._register(options.languageFeaturesService.foldingRangeProvider.onDidChange(() => this.refresh()));
 		this._register(providerSelectionChanged.event(() => this.refresh()));
 		this._register(editor.onDidChangeConfiguration(event => {
-			if (event.hasChanged(EditorOption.folding) || event.hasChanged(EditorOption.foldingStrategy) || event.hasChanged(EditorOption.foldingMaximumRegions)) this.refresh();
+			if (event.hasChanged(EditorOption.folding) || event.hasChanged(EditorOption.foldingStrategy) || event.hasChanged(EditorOption.foldingMaximumRegions)) reset();
 		}));
 		this._register(toDisposable(() => this.request?.dispose(true)));
 		this.refresh();
 	}
 
-	private refresh(): void {
+	private refresh(immediate = false): void {
 		this.scheduledRefresh.cancel();
 		this.request?.dispose(true);
 		this.providerListeners.clear();
-		this.limitReporter.update(0, false);
 		if (!this.editor.getOption(EditorOption.folding)) {
+			this.activeProviders = [];
+			this.limitReporter.update(0, false);
 			this.folding.setRanges([]);
 			return;
 		}
 		const indentationOnly = this.editor.getOption(EditorOption.foldingStrategy) === 'indentation';
-		const sharedSyntax = !indentationOnly && this.folding.model.tokenization.syntaxTree;
-		const indentation = sharedSyntax ? [] : computeEditorIndentFoldingRanges(this.folding.model, { tabSize: this.options.tabSize });
-		const local = sharedSyntax ? [] : indentationOnly ? indentation : mergeEditorFoldingRanges(
-			computeEditorLanguageFoldingRanges(this.folding.model, this.folding.model.getLanguageId(), this.options.configurations),
-			indentation,
-		);
-		if (!sharedSyntax) this.applyRanges(local);
-		if (indentationOnly || !this.options.languageFeaturesService.foldingRangeProvider.has(this.folding.model)) return;
+		const model = this.folding.model;
+		const kernel = foldingKernel();
+		const local = () => {
+			const rules = this.options.configurations.getLanguageConfiguration(model.getLanguageId()).foldingRules;
+			const limit = this.limitReporter.limit;
+			const options: EditorIndentFoldingOptions = {
+				markers: rules?.markers, offSide: rules?.offSide, limit,
+				report: total => this.limitReporter.update(total, total > limit ? limit : false),
+			};
+			if (kernel) this.index ??= new IndentIndex(kernel, options, limit);
+			const indentation = this.index?.compute(model) ?? computeEditorIndentFoldingRanges(model, options);
+			if (indentationOnly) {
+				this.publish(this.index ? indentation : [...indentation].sort((a, b) => a.startLineIndex - b.startLineIndex));
+			} else {
+				this.applyRanges(false, computeEditorLanguageFoldingRanges(model, model.getLanguageId(), this.options.configurations), indentation);
+			}
+		};
+		if (indentationOnly || !this.options.languageFeaturesService.foldingRangeProvider.has(model)) {
+			this.activeProviders = [];
+			local();
+			return;
+		}
+		// Pending extensions must not leave a newly attached editor without controls.
+		const provisional = immediate || (!model.tokenization.syntaxTree && !this.folding.regions.length);
+		if (provisional) local();
 		const request = this.request = new CancellationTokenSource();
 		let selected = FoldingController.getFoldingRangeProviders(this.options.languageFeaturesService, this.folding.model);
 		const preferred = this.options.configuration?.getValue<string | null>('editor.defaultFoldingRangeProvider', { overrideIdentifier: this.folding.model.getLanguageId(), resource: this.folding.model.uri });
@@ -173,21 +214,54 @@ class FoldingRangeSource extends Disposable {
 		for (const provider of selected) {
 			if (provider.onDidChange) this.providerListeners.add(provider.onDidChange(() => this.scheduledRefresh.schedule()));
 		}
-		void this.service.provideFoldingRanges(this.folding.model.getLanguageId(), request.token, selected).then(ranges => {
+		void this.service.provideFoldingRanges(this.folding.model.getLanguageId(), request.token, selected, this.options.onError).then(ranges => {
 			if (request.token.isCancellationRequested || this.request !== request) return;
-			this.applyRanges(local, ranges.map(range => ({ startLineIndex: range.start - 1, endLineIndex: range.end - 1 })));
-		}, error => {
+			if (ranges === undefined) {
+				this.activeProviders = [];
+				if (!provisional) local();
+				return;
+			}
+			const sameSource = selected.length === this.activeProviders.length && selected.every((provider, i) => provider === this.activeProviders[i]);
+			this.activeProviders = selected;
+			if (sameSource && this.lastProviderResult?.input === ranges) {
+				const { total, output } = this.lastProviderResult;
+				const limit = this.limitReporter.limit;
+				this.limitReporter.update(total, total > limit ? limit : false);
+				this.publish(output, total <= limit);
+				return;
+			}
+			const output = this.applyRanges(sameSource, ranges.map(range => ({ startLineIndex: range.start - 1, endLineIndex: range.end - 1 })));
+			this.lastProviderResult = { input: ranges, output, total: this.limitReporter.computed };
+		}).catch(error => {
 			if (!request.token.isCancellationRequested) this.options.onError(error);
 		});
 	}
 
-	private applyRanges(...ranges: readonly (readonly EditorFoldingRange[])[]): void {
+	private publish(ranges: readonly EditorFoldingRange[], recover = false): void {
+		this.folding.setProviderRanges(ranges, this.editor.getSelections() ?? [], recover);
+	}
+
+	private applyRanges(recover: boolean, ...ranges: readonly (readonly EditorFoldingRange[])[]): readonly EditorFoldingRange[] {
+		const limit = this.limitReporter.limit;
+		const kernel = foldingKernel();
+		if (kernel) {
+			const input = new Uint32Array(ranges.reduce((size, source) => size + source.length * 2, 0));
+			let i = 0;
+			for (const source of ranges) for (const range of source) {
+				input[i++] = range.startLineIndex;
+				input[i++] = range.endLineIndex;
+			}
+			const result = kernel.merge_ranges(input, this.folding.model.lineCount, limit);
+			this.limitReporter.update(result[0], result[0] > limit ? limit : false);
+			const output = unpackRanges(result, 1);
+			this.publish(output, recover && result[0] <= limit);
+			return output;
+		}
 		const ordered = mergeEditorFoldingRanges(...ranges);
-		const limit = this.editor.getOption(EditorOption.foldingMaximumRegions);
 		this.limitReporter.update(ordered.length, ordered.length > limit ? limit : false);
 		if (ordered.length <= limit) {
-			this.folding.setProviderRanges(ordered);
-			return;
+			this.publish(ordered, recover);
+			return ordered;
 		}
 		const enclosingEnds: number[] = [];
 		const ranked = ordered.map((range, index) => {
@@ -199,7 +273,9 @@ class FoldingRangeSource extends Disposable {
 			return { range, depth, index };
 		});
 		const selected = ranked.sort((left, right) => left.depth - right.depth || left.index - right.index).slice(0, limit);
-		this.folding.setProviderRanges(selected.sort((left, right) => left.index - right.index).map(item => item.range));
+		const output = selected.sort((left, right) => left.index - right.index).map(item => item.range);
+		this.publish(output);
+		return output;
 	}
 }
 
@@ -361,13 +437,15 @@ export class FoldingController extends Disposable {
 	}
 
 	private relocateHiddenSelections(regions: readonly EditorFoldingRegion[]): void {
-		const collapsed = regions.filter(region => region.collapsed).sort((left, right) => left.startLineIndex - right.startLineIndex);
 		const relocate = (position: Position): Position => {
-			const region = collapsed.find(region =>
-				position.lineNumber - 1 > region.startLineIndex && position.lineNumber - 1 <= region.endLineIndex);
-			return region
-				? new Position(region.startLineIndex + 1, this.folding.model.getLineMaxColumn(region.startLineIndex + 1))
-				: position;
+			const line = position.lineNumber - 1;
+			for (const region of regions) {
+				if (region.startLineIndex >= line) break;
+				if (region.collapsed && line <= region.endLineIndex) {
+					return new Position(region.startLineIndex + 1, this.folding.model.getLineMaxColumn(region.startLineIndex + 1));
+				}
+			}
+			return position;
 		};
 		const selections = this.editor.getSelections() ?? [];
 		const next = selections.map(selection => Selection.fromPositions(
@@ -379,7 +457,7 @@ export class FoldingController extends Disposable {
 
 	private revealPosition(): void {
 		const position = this.editor.getPosition();
-		if (position) this.viewport.revealPosition(Position.lift(position));
+		if (position) this.editor.revealPositionInCenterIfOutsideViewport(position);
 	}
 }
 
@@ -403,7 +481,6 @@ registerEditorContribution({
 			configuration: context.getOptionalService(IConfigurationService),
 			configurations: context.configurations,
 			languageFeaturesService: context.languageFeaturesService,
-			tabSize: context.options.indentation?.tabSize,
 			onError: context.onLanguageError,
 		}));
 		context.register(new FoldingDecorationPresenter(context.editor, folding, new FoldingDecorationProvider(context.editor)));

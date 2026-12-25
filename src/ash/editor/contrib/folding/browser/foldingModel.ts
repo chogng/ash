@@ -62,15 +62,35 @@ export class EditorFoldingModel extends Disposable {
 		return this.textModel;
 	}
 
-	/** Returns ordered, immutable current regions. */
+	private snapshot: readonly EditorFoldingRegion[] | undefined;
+	private snapshotVersion = -1;
+
+	private notifyChange(coordinatesChanged = false): void {
+		// Folding commands change only flags. Reuse the previous coordinates
+		// until an edit or replacement invalidates their tracked positions.
+		if (!coordinatesChanged && this.snapshot && this.snapshotVersion === this.textModel.version) {
+			this.snapshot = Object.freeze(this.snapshot.map((region, i) => region.collapsed === this.records[i].collapsed
+				? region : Object.freeze({ ...region, collapsed: this.records[i].collapsed })));
+		} else {
+			this.snapshot = undefined;
+		}
+		this.changeEmitter.fire();
+	}
+
+	/** Share the immutable tracked ranges across gutter and sticky scroll reads. */
 	get regions(): readonly EditorFoldingRegion[] {
-		return Object.freeze(this.records.map(record => this.toRegion(record)));
+		if (!this.snapshot || this.snapshotVersion !== this.textModel.version) {
+			this.snapshot = Object.freeze(this.records.map(record => this.toRegion(record)));
+			this.snapshotVersion = this.textModel.version;
+		}
+		return this.snapshot;
 	}
 
 	/** Stores collapsed and manually created ranges for the editor view state. */
 	getMemento(): CollapseMemento | undefined {
-		const ranges = this.regions
-			.filter(region => region.collapsed || region.source === EditorFoldingRangeSource.Manual)
+		const ranges = this.records
+			.filter(record => record.collapsed || record.source === EditorFoldingRangeSource.Manual)
+			.map(record => this.toRegion(record))
 			.map(region => ({
 				startLineNumber: region.startLineIndex + 1,
 				endLineNumber: region.endLineIndex + 1,
@@ -133,29 +153,43 @@ export class EditorFoldingModel extends Disposable {
 		const previous = this.records;
 		this.records = Object.freeze(next);
 		disposeRecords(previous);
-		this.changeEmitter.fire();
+		this.notifyChange(true);
 	}
 
 	/** Replaces provider ranges while retaining manual ranges and matching collapsed state. */
-	setProviderRanges(ranges: readonly EditorFoldingRange[]): void {
+	setProviderRanges(ranges: readonly EditorFoldingRange[], selections: readonly Range[] = [], recoverMissing = true): void {
 		if (!Array.isArray(ranges)) throw new TypeError('Folding ranges must be an array');
 		const current = this.regions;
 		const providers = current.filter(region => region.source === EditorFoldingRangeSource.Provider);
 		// Most edits change syntax inside existing folds. Preserve their tracked
 		// handles, manual ranges and collapse state without rebuilding decorations.
-		if (providers.length === ranges.length && providers.every((range, index) => range.startLineIndex === ranges[index].startLineIndex && range.endLineIndex === ranges[index].endLineIndex)) return;
-		const collapsedProviders = new Map(current
-			.filter(region => region.source === EditorFoldingRangeSource.Provider)
-			.map(region => [editorFoldingRangeKey(region), region.collapsed]));
-		const manualRanges = current
-			.filter(region => region.source === EditorFoldingRangeSource.Manual)
-			.map(region => ({ ...region }));
-		const providerRanges = ranges.map(range => ({
-			...range,
-			collapsed: collapsedProviders.get(editorFoldingRangeKey(range)) ?? range.collapsed ?? false,
-			source: EditorFoldingRangeSource.Provider,
+		if (!current.some(region => region.source === EditorFoldingRangeSource.Recovered) && providers.length === ranges.length && providers.every((range, index) => range.startLineIndex === ranges[index].startLineIndex && range.endLineIndex === ranges[index].endLineIndex)) return;
+		const previous = new Map(current.map(region => [region.startLineIndex, region]));
+		const manual = current.filter(region => region.source === EditorFoldingRangeSource.Manual);
+		const candidates: EditorFoldingRange[] = [...manual];
+		for (const range of ranges) {
+			const prior = previous.get(range.startLineIndex);
+			previous.delete(range.startLineIndex);
+			if (prior?.source === EditorFoldingRangeSource.Manual || manual.some(other => crosses(range, other))) continue;
+			const preserve = prior?.endLineIndex === range.endLineIndex || !selections.some(selection =>
+				selection.startLineNumber > range.startLineIndex + 1 && selection.startLineNumber <= range.endLineIndex + 1);
+			candidates.push({ ...range, collapsed: preserve && (prior?.collapsed ?? range.collapsed ?? false), source: EditorFoldingRangeSource.Provider });
+		}
+		for (const region of previous.values()) {
+			if (recoverMissing && region.source !== EditorFoldingRangeSource.Manual && region.collapsed) {
+				candidates.push({ ...region, source: EditorFoldingRangeSource.Recovered });
+			}
+		}
+		// A temporarily missing fold survives until expanded. A crossing result
+		// cannot displace an earlier enclosing range.
+		candidates.sort((a, b) => a.startLineIndex - b.startLineIndex);
+		const ends: number[] = [];
+		this.setRanges(candidates.filter(range => {
+			while (ends.length && ends[ends.length - 1] < range.startLineIndex) ends.pop();
+			if (ends.length && range.endLineIndex > ends[ends.length - 1]) return false;
+			ends.push(range.endLineIndex);
+			return true;
 		}));
-		this.setRanges([...manualRanges, ...providerRanges]);
 	}
 
 	/** Toggles the innermost fold whose header is exactly `lineIndex`. */
@@ -166,7 +200,7 @@ export class EditorFoldingModel extends Disposable {
 		if (!record) return undefined;
 		record.collapsed = !record.collapsed;
 		const region = this.toRegion(record);
-		this.changeEmitter.fire();
+		this.notifyChange();
 		return region;
 	}
 
@@ -181,7 +215,7 @@ export class EditorFoldingModel extends Disposable {
 		if (!record) return undefined;
 		record.collapsed = !record.collapsed;
 		const region = this.toRegion(record);
-		this.changeEmitter.fire();
+		this.notifyChange();
 		return region;
 	}
 
@@ -196,7 +230,7 @@ export class EditorFoldingModel extends Disposable {
 		const targets = new Set<EditorFoldingRegionRecord>();
 		const levels = options?.levels ?? 1;
 		const depths = options?.direction === 'down' && levels > 1
-			? new Map(this.records.map(record => [record, this.getNestingDepth(record)]))
+			? this.nestingDepths()
 			: undefined;
 		if (lineIndexes.length === 0 && depths) {
 			for (const [record, depth] of depths) {
@@ -245,7 +279,7 @@ export class EditorFoldingModel extends Disposable {
 			}
 		}
 		for (const record of targets) record.collapsed = collapsed;
-		if (targets.size > 0) this.changeEmitter.fire();
+		if (targets.size > 0) this.notifyChange();
 	}
 
 	/** Collapses the innermost containing fold together with every nested descendant. */
@@ -271,7 +305,7 @@ export class EditorFoldingModel extends Disposable {
 		if (existingManual) {
 			if (!existingManual.collapsed) {
 				existingManual.collapsed = true;
-				this.changeEmitter.fire();
+				this.notifyChange();
 			}
 			return this.toRegion(existingManual);
 		}
@@ -306,7 +340,7 @@ export class EditorFoldingModel extends Disposable {
 		if (removed.size === 0) return;
 		this.records = Object.freeze(this.records.filter(record => !removed.has(record)));
 		for (const record of removed) record.range.dispose();
-		this.changeEmitter.fire();
+		this.notifyChange(true);
 	}
 
 	/** Sets the collapse state of every current range. */
@@ -319,7 +353,7 @@ export class EditorFoldingModel extends Disposable {
 			record.collapsed = collapsed;
 			changed = true;
 		}
-		if (changed) this.changeEmitter.fire();
+		if (changed) this.notifyChange();
 		return changed;
 	}
 
@@ -328,14 +362,14 @@ export class EditorFoldingModel extends Disposable {
 		if (!Number.isSafeInteger(level) || level < 1) throw new RangeError('Folding level must be a positive safe integer');
 		this.willChangeFoldState.fire();
 		let changed = false;
-		for (const record of this.records) {
+		for (const [record, depth] of this.nestingDepths()) {
+			if (record.collapsed || depth !== level) continue;
 			const range = record.range.range;
-			if (record.collapsed || this.getNestingDepth(record) !== level) continue;
 			if (selectedLineIndexes.some(line => line >= range.startLineNumber - 1 && line <= range.endLineNumber - 1)) continue;
 			record.collapsed = true;
 			changed = true;
 		}
-		if (changed) this.changeEmitter.fire();
+		if (changed) this.notifyChange();
 		return changed;
 	}
 
@@ -349,7 +383,7 @@ export class EditorFoldingModel extends Disposable {
 		const removed = this.records.filter(record => !normalized.includes(record));
 		this.records = Object.freeze(normalized);
 		disposeRecords(removed);
-		this.changeEmitter.fire();
+		this.notifyChange(true);
 	}
 
 	private setContainingRegionRecursively(lineIndex: number, collapsed: boolean): EditorFoldingRegion | undefined {
@@ -369,7 +403,7 @@ export class EditorFoldingModel extends Disposable {
 			candidate.collapsed = collapsed;
 			changed = true;
 		}
-		if (changed) this.changeEmitter.fire();
+		if (changed) this.notifyChange();
 		return this.toRegion(target);
 	}
 
@@ -385,13 +419,16 @@ export class EditorFoldingModel extends Disposable {
 		});
 	}
 
-	private getNestingDepth(record: EditorFoldingRegionRecord): number {
-		const range = record.range.range;
-		return 1 + this.records.filter(candidate => {
-			if (candidate === record) return false;
-			const candidateRange = candidate.range.range;
-			return candidateRange.getStartPosition().lineNumber <= range.getStartPosition().lineNumber && candidateRange.getEndPosition().lineNumber >= range.getEndPosition().lineNumber;
-		}).length;
+	private nestingDepths(): Map<EditorFoldingRegionRecord, number> {
+		const depths = new Map<EditorFoldingRegionRecord, number>();
+		const ends: number[] = [];
+		for (const record of this.records) {
+			const range = record.range.range;
+			while (ends.length && ends[ends.length - 1] < range.startLineNumber) ends.pop();
+			ends.push(range.endLineNumber);
+			depths.set(record, ends.length);
+		}
+		return depths;
 	}
 
 	private toRegion(record: EditorFoldingRegionRecord): EditorFoldingRegion {
@@ -447,4 +484,10 @@ function recordsEqual(left: readonly EditorFoldingRegionRecord[], right: readonl
 
 function disposeRecords(records: readonly EditorFoldingRegionRecord[]): void {
 	for (const record of records) record.range.dispose();
+}
+
+function crosses(a: EditorFoldingRange, b: EditorFoldingRange): boolean {
+	return a.startLineIndex < b.startLineIndex
+		? b.startLineIndex <= a.endLineIndex && a.endLineIndex < b.endLineIndex
+		: a.startLineIndex <= b.endLineIndex && b.endLineIndex < a.endLineIndex;
 }

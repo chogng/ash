@@ -17,32 +17,38 @@ import { createContentSegmenter } from '../contentSegmenter.js';
 import { GPULifecycle } from '../gpuDisposable.js';
 import { quadVertices } from '../gpuUtils.js';
 import { type GlyphRasterizer } from '../raster/glyphRasterizer.js';
+import type { SemanticGlyphStyle } from '../semanticTokenStyle.js';
 import { ViewGpuContext } from '../viewGpuContext.js';
-import { fullFileRenderStrategyWgsl } from './fullFileRenderStrategy.wgsl.js';
+import { glyphFields, packedCellBytes, PackedGlyphFrame, type GlyphFrameModule } from './glyphFrame.js';
+import { renderStrategyWgsl } from './fullFileRenderStrategy.wgsl.js';
 
 const FLOATS_PER_CELL = 6;
 const BYTES_PER_CELL = FLOATS_PER_CELL * Float32Array.BYTES_PER_ELEMENT;
 const emptyCells = new Float32Array(0);
 
 interface GlyphRow extends GpuLineGeometry {
-	readonly cells: Float32Array;
+	readonly cells: Float32Array | Float64Array;
 	data: ViewLineRenderingData;
 	readonly top: number;
 	readonly lineHeight: number;
 	readonly fixedAdvance: boolean;
 	readonly reusable: boolean;
+	readonly semantic: readonly ResolvedSemanticToken[] | undefined;
+	readonly styleKey: object;
 }
 
 /** Owns the glyphs and hit-test geometry of the last visible frame. Strategies choose GPU row addresses. */
 export abstract class BaseRenderStrategy extends ViewEventHandler implements IGpuRenderStrategy {
 	public abstract readonly type: string;
-	public readonly wgsl = fullFileRenderStrategyWgsl;
+	public readonly wgsl: string;
+	private readonly packed: PackedGlyphFrame | undefined;
 	public get glyphRasterizer(): GlyphRasterizer { return this.rasterizer.value; }
 
 	private readonly cellBuffer = this._register(new MutableDisposable<IReference<GPUBuffer>>());
 	private readonly scrollBuffer: GPUBuffer;
 	private readonly scrollOffset = new Float32Array(2);
 	private bigNumbersDelta = 0;
+	private scrollUploaded = false;
 	private readonly bindingsChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeBindGroupEntries = this.bindingsChanged.event;
 	private rows = new Map<number, GlyphRow>();
@@ -70,8 +76,11 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 		private readonly gpuContext: ViewGpuContext,
 		private readonly device: GPUDevice,
 		private readonly rasterizer: { value: GlyphRasterizer; },
+		bindings?: GlyphFrameModule,
 	) {
 		super();
+		this.packed = bindings ? this._register(new PackedGlyphFrame(bindings)) : undefined;
+		this.wgsl = renderStrategyWgsl(!!this.packed);
 		context.addEventHandler(this);
 		this._register(toDisposable(() => context.removeEventHandler(this)));
 		this.scrollBuffer = this._register(GPULifecycle.createBuffer(device, {
@@ -82,9 +91,14 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 	public override onScrollChanged(event?: ViewScrollChangedEvent): boolean {
 		if (this.isDisposed) { return false; }
 		const ratio = this.gpuContext.devicePixelRatio.get();
-		this.scrollOffset[0] = (event?.scrollLeft ?? this.context.viewLayout.getCurrentScrollLeft()) * ratio;
-		this.scrollOffset[1] = ((event?.scrollTop ?? this.context.viewLayout.getCurrentScrollTop()) - this.bigNumbersDelta) * ratio;
-		this.device.queue.writeBuffer(this.scrollBuffer, 0, this.scrollOffset);
+		const left = Math.fround((event?.scrollLeft ?? this.context.viewLayout.getCurrentScrollLeft()) * ratio);
+		const top = Math.fround(((event?.scrollTop ?? this.context.viewLayout.getCurrentScrollTop()) - this.bigNumbersDelta) * ratio);
+		if (!this.scrollUploaded || left !== this.scrollOffset[0] || top !== this.scrollOffset[1]) {
+			this.scrollOffset[0] = left;
+			this.scrollOffset[1] = top;
+			this.device.queue.writeBuffer(this.scrollBuffer, 0, this.scrollOffset);
+			this.scrollUploaded = true;
+		}
 		return true;
 	}
 
@@ -99,7 +113,13 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 		this.bigNumbersDelta = viewport.bigNumbersDelta;
 		this.onScrollChanged();
 		const { rows, longest } = this.encodeViewport(viewport, options);
-		this.uploadRows(viewport, rows, this.rowStride(longest));
+		if (this.packed) {
+			this.instanceCount = this.packed.encode(rows.values(), this.gpuContext.devicePixelRatio.get());
+			const replaced = this.ensureCellBuffer(this.instanceCount, packedCellBytes);
+			this.packed.upload(this.device.queue, this.cellBuffer.value!.object, replaced);
+		} else {
+			this.uploadRows(viewport, rows, this.rowStride(longest));
+		}
 		this.rows = rows;
 		return this.instanceCount;
 	}
@@ -115,13 +135,14 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 			const height = viewport.lineHeights?.[lineNumber - viewport.startLineNumber] ?? viewport.lineHeight;
 			const semantic = this.gpuContext.getSemanticTokens(lineNumber);
 			const selected = foreground !== undefined && viewport.selections.some(s => !s.isEmpty() && s.startLineNumber <= lineNumber && s.endLineNumber >= lineNumber);
-			// Decorations can change through CSS, and semantic styles can change independently of text.
-			// Re-encode styled rows and compare the resulting cells before sending them to the device.
-			const reusable = !selected && data.inlineDecorations.length === 0 && semantic.length === 0;
+			// CSS decorations and selections can change independently of text.
+			// Only immutable token snapshots with the same theme are reusable.
+			const reusable = !selected && data.inlineDecorations.length === 0 && (!semantic.length || Object.isFrozen(semantic));
 			const previous = this.rows.get(lineNumber - 1);
 			const fixedAdvance = options.useMonospaceOptimizations && data.isBasicASCII;
 			let row: GlyphRow;
 			if (reusable && previous?.reusable && previous.top === top && previous.lineHeight === height
+				&& previous.semantic === (semantic.length ? semantic : undefined) && previous.styleKey === this.gpuContext.semanticStyleKey
 				&& previous.newLineWidth === options.spaceWidth && previous.fixedAdvance === fixedAdvance
 				&& previous.data.minColumn === data.minColumn && previous.data.tabSize === data.tabSize
 				&& previous.data.content === data.content && previous.data.tokens.equals(data.tokens)) {
@@ -132,26 +153,32 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 				row = this.encodeRow(lineNumber, data, viewport, height, options, semantic, selected ? foreground : undefined, top, fixedAdvance, reusable);
 			}
 			next.set(lineNumber - 1, row);
-			longest = Math.max(longest, row.cells.length / FLOATS_PER_CELL);
+			if (!this.packed) longest = Math.max(longest, row.cells.length / FLOATS_PER_CELL);
 		}
 		return { rows: next, longest };
 	}
 
-	private uploadRows(viewport: ViewportData, next: ReadonlyMap<number, GlyphRow>, stride: number): void {
-		const first = this.firstRow(viewport) * stride;
-		const count = (viewport.endLineNumber - viewport.startLineNumber + 1) * stride;
-		const required = first + count;
+	private ensureCellBuffer(required: number, cellBytes: number): boolean {
 		const block = Math.min(8192, 2 ** Math.ceil(Math.log2(Math.max(1, required))));
 		const capacity = Math.max(1, Math.ceil(required / block)) * block;
 		// Leave headroom for resizing. Release large buffers once the visible workload is much smaller.
 		if (required > this.gpuCapacity || capacity <= this.gpuCapacity / 4 || !this.cellBuffer.value) {
 			this.gpuCapacity = capacity;
 			this.cellBuffer.value = GPULifecycle.createBuffer(this.device, {
-				label: this.bufferLabel, size: this.gpuCapacity * BYTES_PER_CELL, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+				label: this.packed ? 'Ash Rust GPU glyphs' : this.bufferLabel, size: this.gpuCapacity * cellBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
 			});
 			this.previousStride = 0;
 			this.bindingsChanged.fire();
+			return true;
 		}
+		return false;
+	}
+
+	private uploadRows(viewport: ViewportData, next: ReadonlyMap<number, GlyphRow>, stride: number): void {
+		const first = this.firstRow(viewport) * stride;
+		const count = (viewport.endLineNumber - viewport.startLineNumber + 1) * stride;
+		const required = first + count;
+		this.ensureCellBuffer(required, BYTES_PER_CELL);
 
 		// The CPU mirror covers only the drawable window, even for document-relative GPU addresses.
 		const rebuild = this.previousStride !== stride || this.firstInstance !== first || this.instanceCount !== count || this.windowStart !== viewport.startLineNumber;
@@ -180,7 +207,7 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 		this.previousStride = stride;
 	}
 
-	private stageChangedCells(offset: number, cells: Float32Array, previousLength: number, dirty: BufferDirtyTracker): boolean {
+	private stageChangedCells(offset: number, cells: Float32Array | Float64Array, previousLength: number, dirty: BufferDirtyTracker): boolean {
 		const length = Math.max(previousLength, cells.length);
 		let start = 0;
 		while (start < length && this.staging[offset + start] === (cells[start] ?? 0)) { start++; }
@@ -213,45 +240,89 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 		const ratio = this.gpuContext.devicePixelRatio.get();
 		const segmenter = createContentSegmenter(data, options);
 		const tokens = data.tokens;
-		const cells = new Float32Array(data.content.length * FLOATS_PER_CELL);
-		const leftByOffset = new Array<number>(data.content.length + 1);
+		const fields = this.packed ? glyphFields : FLOATS_PER_CELL;
+		const space = options.spaceWidth * ratio;
 		let x = (data.minColumn - 1) * options.spaceWidth * ratio;
+		// Only browser shaping needs a metrics pass. Rust builds the painted
+		// offsets and insertion positions directly for fixed-width ASCII.
+		let widths: Float64Array<ArrayBuffer> | undefined;
+		if (this.packed && !fixedAdvance) {
+			widths = new Float64Array(data.content.length);
+			for (let i = 0; i < widths.length; i++) {
+				const chars = segmenter.getSegmentAtIndex(i);
+				widths[i] = chars === undefined ? NaN : this.glyphRasterizer.getTextMetrics(chars === '\t' ? ' ' : chars).width;
+			}
+		}
+		const layout = this.packed?.layout(data.content, x, space, data.tabSize, widths);
+		const length = layout?.painted.length ?? data.content.length;
+		const cells = layout ? new Float64Array(length * fields) : new Float32Array(length * fields);
+		const leftByOffset = new Array<number>(data.content.length + 1);
+		if (layout) {
+			for (let i = 0; i < layout.positions.length; i++) leftByOffset[i] = layout.positions[i]! / ratio;
+		}
 		let tabOffset = 0;
 		let glyphCount = 0;
+		// A semantic range can span multiple lexical tokens. Resolve its color
+		// and font flags once per run, keeping decorations and selection per glyph.
+		let style: SemanticGlyphStyle | undefined;
+		let styledToken: ResolvedSemanticToken | undefined;
+		let styledMetadata: number | undefined;
+		let plainStyleId: number | undefined;
 		let semanticIndex = 0;
 		let tokenIndex = 0;
 		leftByOffset[0] = x / ratio;
-		for (let i = 0; i < data.content.length; i++) {
+		for (let indexInRow = 0; indexInRow < length; indexInRow++) {
+			const i = layout ? layout.painted[indexInRow]! : indexInRow;
 			const chars = segmenter.getSegmentAtIndex(i);
 			if (chars === undefined) { continue; }
-			const start = x;
-			const advance = fixedAdvance ? options.spaceWidth * ratio : this.glyphRasterizer.getTextMetrics(chars === '\t' ? ' ' : chars).width;
-			if (chars === '\t') {
-				const column = i + tabOffset;
-				const next = CursorColumns.nextRenderTabStop(column, data.tabSize);
-				x += (next - column) * advance;
-				tabOffset = next - i - 1;
-			} else {
-				x += advance;
+			const start = layout ? layout.positions[i]! : x;
+			if (!layout) {
+				const advance = fixedAdvance ? options.spaceWidth * ratio : this.glyphRasterizer.getTextMetrics(chars === '\t' ? ' ' : chars).width;
+				if (chars === '\t') {
+					const column = i + tabOffset;
+					const next = CursorColumns.nextRenderTabStop(column, data.tabSize);
+					x += (next - column) * advance;
+					tabOffset = next - i - 1;
+				} else {
+					x += advance;
+				}
+				for (let j = i; j < i + chars.length; j++) { leftByOffset[j] = start / ratio; }
+				leftByOffset[i + chars.length] = x / ratio;
+				if (chars === ' ' || chars === '\t') { continue; }
 			}
-			for (let j = i; j < i + chars.length; j++) { leftByOffset[j] = start / ratio; }
-			leftByOffset[i + chars.length] = x / ratio;
-			if (chars === ' ' || chars === '\t') { continue; }
 			while (semanticIndex < semantic.length && semantic[semanticIndex]!.endColumn <= i) { semanticIndex++; }
 			while (tokenIndex + 1 < tokens.getCount() && i >= tokens.getEndOffset(tokenIndex)) { tokenIndex++; }
 			const token = semantic[semanticIndex];
-			const style = this.gpuContext.resolveSemanticStyle(token && token.startColumn <= i ? token : undefined, tokens.getCount() ? tokens.getMetadata(tokenIndex) : 0);
+			const activeToken = token && token.startColumn <= i ? token : undefined;
+			const metadata = tokens.getCount() ? tokens.getMetadata(tokenIndex) : 0;
+			if (!style || activeToken !== styledToken || metadata !== styledMetadata) {
+				style = this.gpuContext.resolveSemanticStyle(activeToken, metadata);
+				styledToken = activeToken;
+				styledMetadata = metadata;
+				plainStyleId = undefined;
+			}
 			const selected = foreground !== undefined && viewport.selections.some(s => !s.isEmpty() && s.containsPosition({ lineNumber, column: i + 1 })
 				&& (s.endLineNumber !== lineNumber || i + 1 < s.endColumn));
-			const styleId = decorationStyleSetId(this.gpuContext, lineNumber, i, data.inlineDecorations, style.color, selected ? foreground : undefined);
+			const styleId = !selected && data.inlineDecorations.length === 0
+				? plainStyleId ??= decorationStyleSetId(this.gpuContext, lineNumber, i, data.inlineDecorations, style.color, undefined)
+				: decorationStyleSetId(this.gpuContext, lineNumber, i, data.inlineDecorations, style.color, selected ? foreground : undefined);
 			const glyph = this.gpuContext.atlas.getGlyph(this.glyphRasterizer, chars, style.tokenMetadata, styleId, start);
-			const index = glyphCount++ * FLOATS_PER_CELL;
-			cells[index] = Math.floor(start);
-			cells[index + 1] = Math.round(top * ratio + Math.floor((height * ratio - glyph.fontBoundingBoxAscent - glyph.fontBoundingBoxDescent) / 2) + glyph.fontBoundingBoxAscent);
-			cells[index + 4] = glyph.glyphIndex;
-			cells[index + 5] = glyph.pageIndex;
+			const index = glyphCount++ * fields;
+			if (this.packed) {
+				cells[index] = start;
+				cells[index + 1] = glyph.fontBoundingBoxAscent;
+				cells[index + 2] = glyph.fontBoundingBoxDescent;
+			} else {
+				cells[index] = Math.floor(start);
+				cells[index + 1] = Math.round(top * ratio + Math.floor((height * ratio - glyph.fontBoundingBoxAscent - glyph.fontBoundingBoxDescent) / 2) + glyph.fontBoundingBoxAscent);
+			}
+			cells[index + fields - 2] = glyph.glyphIndex;
+			cells[index + fields - 1] = glyph.pageIndex;
 		}
-		return { data, top, fixedAdvance, reusable, lineHeight: height, cells: cells.subarray(0, glyphCount * FLOATS_PER_CELL), leftByOffset, newLineWidth: options.spaceWidth };
+		return {
+			data, top, fixedAdvance, reusable, lineHeight: height, cells: cells.subarray(0, glyphCount * fields),
+			leftByOffset, newLineWidth: options.spaceWidth, semantic: semantic.length ? semantic : undefined, styleKey: this.gpuContext.semanticStyleKey,
+		};
 	}
 }
 

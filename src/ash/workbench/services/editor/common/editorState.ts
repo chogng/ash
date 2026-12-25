@@ -50,7 +50,7 @@ export type EditorGroupChangeEvent =
 		readonly preserveFocus?: true;
 	}
 	| { readonly kind: 'editorMoved'; readonly editor: EditorInstanceState; readonly previousIndex: number; }
-	| { readonly kind: 'editorStateChanged'; readonly editor: EditorInstanceState; };
+	| { readonly kind: 'editorStateChanged'; readonly editor: EditorInstanceState; readonly dirtyOnly?: true; };
 
 export type EditorPartChangeEvent =
 	| { readonly kind: 'groupAdded'; readonly group: EditorGroupState; }

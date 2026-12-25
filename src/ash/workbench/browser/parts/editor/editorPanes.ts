@@ -117,18 +117,18 @@ export class EditorPaneInstance extends Disposable {
 		this.pane.setVisible(visibility);
 	}
 
-	observeWorkingCopy(listener: () => void): void {
+	observeWorkingCopy(listener: (change: 'dirty' | 'external' | 'copies') => void): void {
 		const subscriptions = this._register(new DisposableStore());
 		const observe = (): void => {
 			subscriptions.clear();
 			for (const copy of getEditorWorkingCopies(this.pane)) {
-				subscriptions.add(copy.onDidChangeDirty(listener));
-				subscriptions.add(copy.onDidChangeExternalChange(listener));
+				subscriptions.add(copy.onDidChangeDirty(() => listener('dirty')));
+				subscriptions.add(copy.onDidChangeExternalChange(() => listener('external')));
 			}
 		};
 		observe();
 		if (this.pane.onDidChangeWorkingCopies) {
-			this._register(this.pane.onDidChangeWorkingCopies(() => { observe(); listener(); }));
+			this._register(this.pane.onDidChangeWorkingCopies(() => { observe(); listener('copies'); }));
 		}
 	}
 }

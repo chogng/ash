@@ -171,6 +171,9 @@ export class ViewGpuContext extends Disposable {
 		return this.semanticStyleResolver.resolve(token, tokenMetadata);
 	}
 
+	/** Changes with either the theme or the semantic highlighting preference. */
+	public get semanticStyleKey(): object { return this.semanticStyleResolver; }
+
 	public refreshSemanticStyles(theme: IColorTheme): void {
 		this.semanticStyleResolver = new SemanticTokenStyleResolver(theme, this.semanticHighlightingEnabled(theme));
 	}

@@ -1,0 +1,86 @@
+// Read matching Desktop runs from the report directory. Fail on partial or mismatched runs.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+const [directory = '.build/editor-perf/syntax-crate', factsDirectory] = args.filter(arg => arg !== '--function');
+const scenarios = args.includes('--function') ? ['function'] : ['toggle', 'identifier'];
+function rows(product, scenario, source = directory) {
+	const file = join(source, product + '-' + scenario + '.jsonl');
+	const data = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+	assert.ok(data.every(row => row.scenario === scenario), file);
+	return data;
+}
+
+function p95(samples, value) {
+	const times = samples.map(value).sort((a, b) => a - b);
+	assert.ok(times.every(t => Number.isFinite(t) && t >= 0));
+	return times[Math.ceil(times.length * .95) - 1].toFixed(1);
+}
+
+console.log('## Interactive Recovery · model tokens only · P95 (ms)\n');
+console.log('Keydown to current-version token accuracy. Brackets, input response and paint are not observed.\n');
+console.log('| Scenario | Lines | Buffer | VS Code 24 | Ash 24 | Ash visible | Queue | Parse | Query | Apply |');
+console.log('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|');
+for (const scenario of scenarios) {
+	const vs = rows('vscode', scenario);
+	const ash = rows('ash', scenario);
+	assert.equal(new Set(vs.map(r => r.build)).size, 1);
+	for (const n of [6343, 201040]) {
+		const reference = vs.filter(r => r.n === n);
+		for (const backend of ['typescript', 'rust']) {
+			const run = ash.filter(r => r.n === n && r.backend === backend);
+			const { rounds, keys } = reference.at(-1);
+			assert.ok(rounds >= 20 && keys > 0);
+			assert.equal(run.at(-1).rounds, rounds);
+			assert.equal(run.at(-1).keys, keys);
+			assert.equal(run.length, rounds + 1);
+			assert.equal(reference.length, rounds + 1);
+			const samples = run.slice(0, rounds);
+			for (const [i, r] of samples.entries()) {
+				assert.equal(r.round, i);
+				assert.equal(reference[i].round, i);
+				assert.equal(reference[i].version, 3 + (i + 1) * keys);
+				assert.equal(r.version, reference[i].version);
+				assert.ok(reference[i].tokens > 1);
+				assert.equal(r.query.version, r.version);
+				assert.ok(r.query.completed && r.query.execution === 'rust');
+			}
+			const metrics = [r => r.commonMs, r => r.recoveryMs, r => r.query.queueMs, r => r.parseMs,
+				r => r.query.duration, r => r.query.applyMs].map(value => p95(samples, value));
+			console.log('| ' + [scenario, n, backend, p95(reference.slice(0, rounds), r => r.recoveryMs), ...metrics].join(' | ') + ' |');
+		}
+	}
+}
+
+console.log('\n## Background Completion\n');
+console.log('VS Code document completion is unmeasured. The optional Ash run requests facts after visible recovery. Both clocks start at the final keydown.');
+if (factsDirectory) {
+	const scenario = scenarios.at(-1);
+	const data = rows('ash', scenario, factsDirectory);
+	console.log('\n| Lines | Buffer | Visible P95 (ms) | Structure P95 (ms) |');
+	console.log('|---:|---|---:|---:|');
+	for (const n of [6343, 201040]) {
+		for (const backend of ['typescript', 'rust']) {
+			const samples = data.filter(row => row.n === n && row.backend === backend);
+			const { rounds, keys } = samples.pop();
+			assert.ok(rounds >= 20 && keys > 0);
+			assert.equal(samples.length, rounds);
+			for (const [i, row] of samples.entries()) {
+				assert.equal(row.round, i);
+				assert.equal(row.version, 3 + (i + 1) * keys);
+				assert.equal(row.facts.version, row.version);
+				assert.equal(row.facts.model, row.query.model);
+				assert.ok(row.facts.completed && row.facts.execution === 'rust');
+				assert.ok(row.structureMs >= row.recoveryMs);
+				if (scenario === 'function') {
+					assert.equal(row.symbols, 1);
+					assert.equal(row.folds, 1);
+					assert.equal(row.diagnostics, 0);
+				}
+			}
+			console.log('| ' + [n, backend, p95(samples, r => r.recoveryMs), p95(samples, r => r.structureMs)].join(' | ') + ' |');
+		}
+	}
+}

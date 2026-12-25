@@ -594,6 +594,41 @@ fn typescript_tags_include_javascript_declarations_and_typescript_extensions() {
 }
 
 #[test]
+fn large_shared_session_highlights_distant_rows_and_updates_without_a_full_snapshot() {
+    let language = SyntaxLanguage::Javascript;
+    let revision = DocumentRevision::new(1);
+    let prefix = " ".repeat(AnalysisLimits::default().max_document_bytes);
+    let text = format!("//{prefix}\nconst café = '😀';\n");
+    assert!(matches!(
+        SyntaxDocument::open(language, revision, &text),
+        Err(SyntaxError::DocumentTooLarge { .. })
+    ));
+    let mut session = crate::SyntaxSession::open_shared(language, revision, &text).unwrap();
+    assert!(session.snapshot().is_none());
+    let highlight = |session: &crate::SyntaxSession| {
+        session
+            .document()
+            .editor_highlight(1..2, &|| false)
+            .unwrap()
+    };
+    let before = highlight(&session);
+    assert_eq!(before[0].tokens.last().unwrap().end, 18);
+    let at = text.find('😀').unwrap();
+    session
+        .update(DocumentRevision::new(2), &[SyntaxEdit::insert(at, "新")])
+        .unwrap();
+    let after = highlight(&session);
+    assert_eq!(after[0].tokens.last().unwrap().end, 19);
+    session
+        .update(
+            DocumentRevision::new(3),
+            &[SyntaxEdit::delete(at..at + "新".len())],
+        )
+        .unwrap();
+    assert_eq!(highlight(&session), before);
+}
+
+#[test]
 fn shared_editor_queries_reuse_incremental_tree_with_utf16_and_facts() {
     for (language, source, name) in [
         (
@@ -1366,12 +1401,13 @@ fn embedded_language_identity_brackets_and_preview_use_the_same_coordinates() {
     let text = "<script>const value = { unknown };</script>";
     let document =
         SyntaxDocument::open(SyntaxLanguage::Html, DocumentRevision::new(1), text).unwrap();
-    let rows = document.editor_highlight(0..1, &|| false).unwrap();
+    let (rows, brackets) = document.editor_viewport(&[0..1], 4, &|| false).unwrap();
+    assert_eq!(rows, document.editor_highlight(0..1, &|| false).unwrap());
     let unknown = text.find("unknown").unwrap();
     assert!(rows[0].tokens.iter().any(|token| token.start <= unknown
         && token.end > unknown
         && token.language_id == Some("javascript")));
-    let brackets = document.editor_brackets(&[0..1], 4, &|| false).unwrap();
+    assert_eq!(brackets, document.editor_brackets(&[0..1], 4, &|| false).unwrap());
     assert!(
         brackets
             .iter()

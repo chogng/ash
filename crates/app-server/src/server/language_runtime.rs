@@ -368,8 +368,12 @@ pub(super) fn language_server_state_to_dto(state: &LanguageServerState) -> Langu
     }
 }
 
+#[path = "language_folding.rs"]
+mod folding;
+
 #[derive(Clone)]
 struct AppServerLanguageDocumentSnapshot {
+    folds: folding::FoldingResults,
     relative_path: PathBuf,
     language_id: String,
     revision: ash_lsp_manager::LanguageDocumentRevision,
@@ -718,6 +722,17 @@ impl LanguageRuntimeGuard {
                 connection,
             }
         }
+    }
+
+    pub(super) fn folding_results(&self, path: &Path) -> folding::FoldingResults {
+        self.selected_runtime()
+            .dir_state
+            .documents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(path)
+            .map(|snapshot| snapshot.folds.clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn document_snapshots(&self) -> LanguageDocumentSnapshots {
@@ -1461,19 +1476,28 @@ impl AppServerLanguageRuntime {
         relative_path: &Path,
         document: LspDocumentSnapshot,
     ) -> Result<(), String> {
-        self.dir_state
-            .documents
-            .lock()
-            .map_err(|_| String::from("language document snapshots are unavailable"))?
-            .insert(
+        {
+            let mut documents = self
+                .dir_state
+                .documents
+                .lock()
+                .map_err(|_| String::from("language document snapshots are unavailable"))?;
+            let folds = documents
+                .get(document.path())
+                .filter(|old| old.language_id == document.language_id())
+                .map(|old| old.folds.clone())
+                .unwrap_or_default();
+            documents.insert(
                 document.path().to_path_buf(),
                 AppServerLanguageDocumentSnapshot {
+                    folds,
                     relative_path: relative_path.to_path_buf(),
                     language_id: document.language_id().to_owned(),
                     revision: document.revision(),
                     text: Arc::from(document.text()),
                 },
             );
+        }
         self.manager
             .as_ref()
             .ok_or_else(|| String::from("language service is unavailable"))?

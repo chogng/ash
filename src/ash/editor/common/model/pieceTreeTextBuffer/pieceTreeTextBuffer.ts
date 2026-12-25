@@ -1,3 +1,5 @@
+import { AppendText } from './appendText.js';
+import { RustTextBuffer, type TextKernelFactory } from './rustTextBuffer.js';
 import { PieceBuffer, PieceNode, canCoalesce, coalescePieces, createPiece, lowerBound, nodeLength, nodeLineFeeds, nodePieces, slicePiece, updateNodeAndAncestors, type BufferPiece } from './pieceTreeBase.js';
 import { containsRTL, isBasicASCII } from '../../../../base/common/strings.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
@@ -19,7 +21,7 @@ export interface PieceTreeTextBufferStatistics {
 
 const MINIMUM_RECLAIMABLE_TEXT_UNITS = 64 * 1_024;
 const MAXIMUM_RECLAIMABLE_TEXT_UNITS = 64 * 1_024 * 1_024;
-const MAXIMUM_PIECE_COUNT = 4_096;
+const MAXIMUM_NODE_COUNT = 4_096;
 
 /**
  * Private piece-tree storage for `TextModel`.
@@ -43,8 +45,9 @@ interface PreparedBufferEdit {
 export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	private readonly changeContentEmitter = this._register(new Emitter<void>());
 	public readonly onDidChangeContent: Event<void> = this.changeContentEmitter.event;
+	readonly rust?: RustTextBuffer;
 	private originalBuffer: string;
-	private addBuffer = '';
+	private addBuffer = new AppendText();
 	private root: PieceNode | undefined;
 	private readonly bom: string;
 	private eol: '\n' | '\r\n';
@@ -52,7 +55,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	private mightContainRTLValue: boolean | undefined;
 	private mightContainNonBasicASCIIValue: boolean | undefined;
 
-	constructor(text: string, eol: '\n' | '\r\n' = preferredEOL(text), bom = '', shouldNormalizeEOL = true) {
+	constructor(text: string, eol: '\n' | '\r\n' = preferredEOL(text), bom = '', shouldNormalizeEOL = true, kernel?: TextKernelFactory) {
 		super();
 		if (bom !== '' && bom !== '\uFEFF') throw new TypeError('PieceTreeTextBuffer BOM must be empty or UTF-8 BOM');
 		if (!bom && text.startsWith('\uFEFF')) {
@@ -63,7 +66,10 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 		this.eol = eol;
 		this.originalBuffer = shouldNormalizeEOL ? normalizeTextToEOL(text, eol) : text;
 		this.mightContainUnusualLineTerminatorsValue = text.includes('\u2028') || text.includes('\u2029');
-		if (this.originalBuffer.length > 0) this.root = this.createRootNode(createPiece(PieceBuffer.Original, 0, this.originalBuffer));
+		if (kernel) {
+			this.rust = this._register(new RustTextBuffer(kernel()));
+			this.rust.reset(this.originalBuffer);
+		} else if (this.originalBuffer.length > 0) this.root = this.createRootNode(createPiece(PieceBuffer.Original, 0, this.originalBuffer));
 	}
 
 	equals(other: ITextBuffer): boolean {
@@ -89,15 +95,15 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	}
 
 	getLength(): number {
-		return nodeLength(this.root);
+		return this.rust?.length ?? nodeLength(this.root);
 	}
 
 	getLineCount(): number {
-		return nodeLineFeeds(this.root) + 1;
+		return this.rust?.lineCount ?? nodeLineFeeds(this.root) + 1;
 	}
 
 	get pieceCount(): number {
-		return nodePieces(this.root);
+		return this.rust?.pieceCount ?? nodePieces(this.root);
 	}
 
 	getBOM(): string {
@@ -109,7 +115,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	}
 
 	getStatistics(): PieceTreeTextBufferStatistics {
-		const retainedTextUnits =
+		const retainedTextUnits = this.rust?.retained ??
 			this.originalBuffer.length +
 			this.addBuffer.length;
 		return Object.freeze({
@@ -124,12 +130,28 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	}
 
 	private getText(): string {
+		if (this.rust) return this.rust.read(0, this.getLength());
 		const parts: string[] = [];
 		this.collectText(this.root, parts);
 		return parts.join('');
 	}
 
 	createSnapshot(preserveBOM = false): TextBufferSnapshot {
+		if (this.rust) {
+			const read = this.rust.snapshot();
+			const bom = preserveBOM ? this.bom : '';
+			const length = this.getLength() + bom.length;
+			return Object.freeze({
+				length,
+				lineCount: this.getLineCount(),
+				getText: () => bom + read(0, length - bom.length),
+				getTextBetweenOffsets: (start: number, end: number) => {
+					assertOffsetRange(start, end, length);
+					if (start === end) return '';
+					return (start === 0 ? bom : '') + read(Math.max(0, start - bom.length), end - bom.length);
+				},
+			});
+		}
 		const segments: TextBufferSnapshotSegment[] = [];
 		if (preserveBOM && this.bom) segments.push({ source: this.bom, startOffset: 0, length: this.bom.length });
 		this.collectSnapshotSegments(this.root, segments);
@@ -143,6 +165,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	getTextBetweenOffsets(startOffset: number, endOffset: number): string {
 		this.assertRange(startOffset, endOffset);
 		if (startOffset === endOffset) return '';
+		if (this.rust) return this.rust.read(startOffset, endOffset);
 		const parts: string[] = [];
 		this.collectRange(this.root, 0, startOffset, endOffset, parts);
 		return parts.join('');
@@ -168,6 +191,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	getNearestChunk(offset: number): string {
 		assertSafeIndex(offset, 'offset');
 		if (offset > this.getLength()) throw new RangeError(`offset must be between 0 and ${this.getLength()}`);
+		if (this.rust) return this.rust.read(offset, Math.min(this.getLength(), offset + 16384));
 		let node = leftmost(this.root);
 		let nodeStartOffset = 0;
 		while (node) {
@@ -207,6 +231,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	getCharCode(offset: number): number {
 		assertSafeIndex(offset, 'offset');
 		if (offset > this.getLength()) throw new RangeError(`offset must be between 0 and ${this.getLength()}`);
+		if (this.rust) return this.rust.read(offset, Math.min(offset + 1, this.getLength())).charCodeAt(0);
 		return this.getNearestChunk(offset).charCodeAt(0);
 	}
 
@@ -290,6 +315,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 				`offset must be a safe integer between 0 and ${this.getLength()}`,
 			);
 		}
+		if (this.rust) return this.rust.position(offset, this.eol);
 		const lineIndex = this.countLineFeedsBefore(this.root, offset);
 		const startOffset = this.lineStartOffset(lineIndex);
 		return new Position(
@@ -299,6 +325,51 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 				this.lineEndOffset(lineIndex) - startOffset,
 			) + 1,
 		);
+	}
+
+	/** The model already validated, sorted and normalized these operations. */
+	applyTransaction(edits: readonly {
+		readonly startOffset: number;
+		readonly endOffset: number;
+		readonly identifier?: ValidAnnotatedEditOperation['identifier'];
+		readonly range: Range;
+		readonly replacedText?: string;
+		readonly text: string;
+		readonly forceMoveMarkers: boolean;
+	}[], replay?: 'undo' | 'redo'): ApplyEditsResult {
+		if (!this.rust) throw new Error('A Rust text kernel is required');
+		const changes = edits.map(edit => ({
+			rangeOffset: edit.startOffset, rangeLength: edit.endOffset - edit.startOffset,
+			range: edit.range, text: edit.text, forceMoveMarkers: edit.forceMoveMarkers,
+		}));
+		const single = edits[0];
+		if (edits.length === 1 && single && this.eol === '\n') {
+			const range = !replay && single.startOffset === single.endOffset && single.text.length && !single.text.includes('\n')
+				? this.rust.insertInline(single.startOffset, single.range, single.text)
+				: this.rust.replaceOne(changes[0]!, replay);
+			if (range) {
+				const replacedText = single.replacedText!;
+				this.updateCharacterFlags({ text: single.text, replacedText });
+				const textChange = new TextChange(single.startOffset, replacedText, single.startOffset, single.text);
+				this.changeContentEmitter.fire();
+				return new ApplyEditsResult([{ identifier: single.identifier ?? null, range, text: replacedText, textChange }], changes, null);
+			}
+		}
+		const data = this.rust.apply(changes, replay);
+		let at = 5;
+		const inverse = edits.map(edit => {
+			const newOffset = data[at++]!;
+			const range = new Range(data[at++]! + 1, data[at++]! + 1, data[at++]! + 1, data[at++]! + 1);
+			const replacedText = edit.replacedText!;
+			this.updateCharacterFlags({ text: edit.text, replacedText });
+			return {
+				identifier: edit.identifier ?? null,
+				range, text: replacedText,
+				textChange: new TextChange(edit.startOffset, replacedText, newOffset, edit.text),
+			};
+		});
+		this.changeContentEmitter.fire();
+		return new ApplyEditsResult(inverse, changes.reverse(), null);
 	}
 
 	applyEdits(rawOperations: ValidAnnotatedEditOperation[], recordTrimAutoWhitespace: boolean, computeUndoEdits: boolean): ApplyEditsResult {
@@ -345,8 +416,11 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 			text: operation.text,
 			forceMoveMarkers: operation.forceMoveMarkers,
 		}));
-		for (const operation of operations.slice().reverse()) {
-			this.replace(operation);
+		this.rust?.apply(operations);
+		for (let i = operations.length - 1; i >= 0; i--) {
+			const operation = operations[i]!;
+			this.updateCharacterFlags(operation);
+			if (!this.rust) this.replace(operation);
 		}
 
 		let reverseEdits: IValidEditOperation[] | null = null;
@@ -381,10 +455,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 		return new ApplyEditsResult(reverseEdits, changes, trimAutoWhitespaceLineNumbers);
 	}
 
-	private replace(operation: PreparedBufferEdit): void {
-		const { rangeOffset: startOffset, rangeLength, text, replacedText } = operation;
-		const endOffset = startOffset + rangeLength;
-		this.assertRange(startOffset, endOffset);
+	private updateCharacterFlags({ text, replacedText }: Pick<PreparedBufferEdit, 'text' | 'replacedText'>): void {
 		// Replacing basic ASCII with basic ASCII cannot add or remove characters
 		// counted by either flag. Other edits may remove the last matching character.
 		if ((this.mightContainRTLValue !== undefined || this.mightContainNonBasicASCIIValue !== undefined) && (!isBasicASCII(text) || !isBasicASCII(replacedText))) {
@@ -394,6 +465,12 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 		if (!this.mightContainUnusualLineTerminatorsValue && (text.includes('\u2028') || text.includes('\u2029'))) {
 			this.mightContainUnusualLineTerminatorsValue = true;
 		}
+	}
+
+	private replace(operation: PreparedBufferEdit): void {
+		const { rangeOffset: startOffset, rangeLength, text } = operation;
+		const endOffset = startOffset + rangeLength;
+		this.assertRange(startOffset, endOffset);
 		const endNode = this.ensureBoundary(endOffset);
 		const startNode = this.ensureBoundary(startOffset);
 		let current = startNode;
@@ -405,7 +482,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 
 		if (text.length > 0) {
 			const addStartOffset = this.addBuffer.length;
-			this.addBuffer += text;
+			this.addBuffer.append(text);
 			const inserted = new PieceNode(createPiece(PieceBuffer.Add, addStartOffset, text));
 			this.root = insertBefore(this.root, endNode, inserted);
 			this.coalesceAround(inserted);
@@ -420,7 +497,8 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 		const text = normalizeTextToEOL(this.getText(), eol);
 		this.eol = eol;
 		this.originalBuffer = text;
-		this.addBuffer = '';
+		this.addBuffer = new AppendText();
+		if (this.rust) return this.rust.reset(text);
 		this.root = text.length > 0 ? this.createRootNode(createPiece(PieceBuffer.Original, 0, text)) : undefined;
 	}
 
@@ -437,7 +515,9 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	/** Reports whether retaining obsolete piece buffers exceeds the maintenance budget. */
 	needsCompaction(): boolean {
 		const statistics = this.getStatistics();
-		const fragmented = statistics.pieceCount > MAXIMUM_PIECE_COUNT;
+		// A red-black node holds one piece. The Rust tree packs up to 16
+		// pieces per leaf, so count allocations rather than individual spans.
+		const fragmented = (this.rust?.nodeCount ?? statistics.pieceCount) > MAXIMUM_NODE_COUNT;
 		const disproportionatelyRetained =
 			statistics.reclaimableTextUnits >=
 			MINIMUM_RECLAIMABLE_TEXT_UNITS &&
@@ -456,7 +536,8 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	compact(): void {
 		const text = this.getText();
 		this.originalBuffer = text;
-		this.addBuffer = '';
+		this.addBuffer = new AppendText();
+		if (this.rust) return this.rust.reset(text);
 		this.root = text.length > 0 ? this.createRootNode(createPiece(PieceBuffer.Original, 0, text)) : undefined;
 	}
 
@@ -480,13 +561,14 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	): void {
 		if (!node) return;
 		this.collectSnapshotSegments(node.left, segments);
-		segments.push({
-			source: node.piece.buffer === PieceBuffer.Original
-				? this.originalBuffer
-				: this.addBuffer,
-			startOffset: node.piece.startOffset,
-			length: node.piece.length,
-		});
+		const { buffer, startOffset, length } = node.piece;
+		if (buffer === PieceBuffer.Original) {
+			segments.push({ source: this.originalBuffer, startOffset, length });
+		} else {
+			this.addBuffer.visit(startOffset, length, (source, start, count) => {
+				segments.push({ source, startOffset: start, length: count });
+			});
+		}
 		this.collectSnapshotSegments(node.right, segments);
 	}
 
@@ -531,12 +613,14 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 	}
 
 	private lineStartOffset(lineIndex: number): number {
+		if (this.rust) return this.rust.lineStart(lineIndex);
 		return lineIndex === 0
 			? 0
 			: this.lineFeedOffset(lineIndex - 1) + 1;
 	}
 
 	private lineEndOffset(lineIndex: number): number {
+		if (this.rust) return this.rust.lineEnd(lineIndex, this.eol);
 		if (lineIndex + 1 >= this.getLineCount()) return this.getLength();
 		const lineFeedOffset = this.lineFeedOffset(lineIndex);
 		return this.eol === '\r\n' ? lineFeedOffset - 1 : lineFeedOffset;
@@ -557,7 +641,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 			if (remaining < node.piece.lineFeedOffsets.length) {
 				return baseOffset +
 					leftLength +
-					node.piece.lineFeedOffsets[remaining];
+					node.piece.lineFeedOffsets[remaining] - node.piece.startOffset;
 			}
 			remaining -= node.piece.lineFeedOffsets.length;
 			baseOffset += leftLength + node.piece.length;
@@ -580,7 +664,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 			offset - leftLength,
 			node.piece.length,
 		);
-		count += lowerBound(node.piece.lineFeedOffsets, pieceOffset);
+		count += lowerBound(node.piece.lineFeedOffsets, node.piece.startOffset + pieceOffset);
 		if (offset <= leftLength + node.piece.length) return count;
 		return count + this.countLineFeedsBefore(
 			node.right,

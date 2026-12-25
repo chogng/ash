@@ -6,7 +6,7 @@ import type {
 	TreeSitterTokenizationMeasure,
 } from '../../../../editor/common/services/treeSitter/treeSitterLibraryService.js';
 import { syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
-import { raceCancellationError } from '../../../../base/common/async.js';
+import { raceCancellationError, timeout } from '../../../../base/common/async.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Range, type IRange } from '../../../../editor/common/core/range.js';
 import { StringEdit, StringReplacement } from '../../../../editor/common/core/edits/stringEdit.js';
@@ -15,7 +15,7 @@ import { TextModelChangeReason } from '../../../../editor/common/core/textChange
 import type { TextModel } from '../../../../editor/common/model/textModel.js';
 import type { ISyntaxApi, SyntaxQueryResult, SyntaxRange, SyntaxFactsDelta, SyntaxFactsSplice, SyntaxPosition } from '../../../../platform/syntax/common/syntaxApi.js';
 
-/** The editor owns text; this handle owns only one connection-scoped Rust analysis document. */
+/** The editor owns text; this handle owns the full Rust document and a short-lived first-paint preview. */
 export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextModel, documentId: string): TreeSitterSyntaxSession {
 	const generation = api.generation;
 	let tabSize = model.getOptions().tabSize;
@@ -26,12 +26,52 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	let pending: { previousRevision: number; revision: number; edit: StringEdit; } | undefined;
 	let queued = false;
 	let facts: { revision: number; tabSize: number; value: TreeSitterFacts; } | undefined;
-	const opened = api.open({
-		documentId,
-		revision: model.version,
-		language: syntaxLanguageForEditorLanguage(model.getLanguageId())!,
-		text: model.getValue(),
-	}, 'shared').then(() => { ready = true; });
+	const revision = model.version;
+	const language = syntaxLanguageForEditorLanguage(model.getLanguageId())!;
+	let text = model.getValue();
+	const prefixController = length >= 1024 * 1024 && model.getLineCount() > 96 ? new AbortController() : undefined;
+	// Parse a bounded prefix in an isolated document. A cut through a multiline
+	// construct can change captures, so never reuse its tree for real queries.
+	async function paintPrefix(signal: AbortSignal) {
+		const prefixId = documentId + '-prefix';
+		const lines = 96;
+		const end = model.getOffsetAt({ lineNumber: lines + 1, column: 1 });
+		if (end > 64 * 1024) return undefined;
+		await api.open({ documentId: prefixId, revision, language, text: text.slice(0, end) }, 'shared');
+		try {
+			if (signal.aborted || disposed || generation !== api.generation || model.version !== revision) return undefined;
+			const result = await api.query({
+				documentId: prefixId, revision, kind: 'highlight', tabSize,
+				ranges: [{ startLineIndex: 0, endLineIndex: lines }], lines: [],
+			}, signal);
+			if (signal.aborted || disposed || generation !== api.generation || model.version !== revision) return undefined;
+			return editorResult(result, 'highlight', lines);
+		} finally {
+			if (generation === api.generation) void api.close({ documentId: prefixId }).catch(() => undefined);
+		}
+	}
+	// Limit how long the full parse waits, independently of the preview
+	// lifetime. A late prefix can still paint until the real document opens.
+	const initialPaint = prefixController ? paintPrefix(prefixController.signal).catch(() => undefined) : undefined;
+	async function startAfterPreview(preview: Promise<unknown>) {
+		const deadline = timeout(100);
+		try {
+			await Promise.race([preview, deadline]);
+		} finally {
+			deadline.cancel();
+		}
+		await timeout(0);
+		await openDocument();
+	}
+	function openDocument() {
+		if (disposed || generation !== api.generation) throw new CancellationError();
+		const opening = api.open({ documentId, revision, language, text }, 'shared');
+		text = '';
+		return opening;
+	}
+	const opened = (initialPaint ? startAfterPreview(initialPaint) : openDocument()).then(() => {
+		ready = true;
+	}).finally(() => prefixController?.abort());
 	// Once open, post flushed updates and queries in call order. The backend's
 	// document resource serializes execution; waiting for each acknowledgement here
 	// would put a second scheduling barrier behind synchronous input listeners.
@@ -50,28 +90,44 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 		try { return ready ? invoke() : opened.then(invoke); }
 		catch (error) { return Promise.reject(error); }
 	}
+	// A slow parse can span many input tasks. Compose later edits while the
+	// server is busy, but still pipeline the query for the update just sent.
+	let updating: Promise<void> | undefined;
 	function flush(): void {
+		if (updating) return;
 		const batch = pending;
 		pending = undefined;
 		if (!batch || disposed) return;
 		const edits = batch.edit.replacements.map(edit => ({ startOffset: edit.replaceRange.start, endOffset: edit.replaceRange.endExclusive, text: edit.newText }));
-		void send(() => api.update({ documentId, previousRevision: batch.previousRevision, revision: batch.revision, edits }))
+		const sent = updating = send(() => api.update({ documentId, previousRevision: batch.previousRevision, revision: batch.revision, edits }))
 			.catch(error => { failure = error; });
+		void sent.then(() => {
+			if (updating !== sent) return;
+			updating = undefined;
+			flush();
+		});
 	}
 	return {
 		execution: 'rust',
+		initialPaint,
 		[Symbol.dispose]() { this.dispose(); },
 		setTabSize: value => { tabSize = value; },
 		update: change => {
 			if (disposed) return;
+			prefixController?.abort();
 			const edit = change.isEolChange
 				? StringEdit.replace(new OffsetRange(0, length), model.getValue())
 				: new StringEdit(change.changes.map(edit => new StringReplacement(OffsetRange.ofStartAndLength(edit.rangeOffset, edit.rangeLength), edit.text)));
-			const combined = pending ? pending.edit.compose(edit) : edit;
-			// Composition uses old-document UTF-16 offsets, including edits inside
-			// an earlier insertion. Keep batches within the transport's edit limit.
-			if (pending && combined.replacements.length > 1024) flush();
-			pending = { previousRevision: pending?.previousRevision ?? change.version - 1, revision: change.version, edit: pending ? combined : edit };
+			let combined = pending ? pending.edit.compose(edit) : edit;
+			// Collapse only the affected span if a multi-cursor batch exceeds the
+			// wire limit. Never bypass the single outstanding update barrier.
+			if (combined.replacements.length > 1024) {
+				const start = combined.replacements[0]!.replaceRange.start;
+				const end = combined.replacements.at(-1)!.replaceRange.endExclusive;
+				const range = Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end + combined.getLengthDelta()));
+				combined = StringEdit.replace(new OffsetRange(start, end), model.getValueInRange(range));
+			}
+			pending = { previousRevision: pending?.previousRevision ?? change.version - 1, revision: change.version, edit: combined };
 			length = model.getValueLength();
 			// History already reports a complete replay. Send it while synchronous
 			// editor listeners run, so parsing can overlap their work as before.
@@ -87,31 +143,41 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 			}
 		},
 		request: async (operation, data, token): Promise<TreeSitterSyntaxResult> => {
-			const revision = model.version;
+			const revision = model.version, queuedAt = performance.now();
 			// Synchronous content listeners may request intermediate versions. Let
 			// their cancellation win before flushing or querying that input burst.
 			await Promise.resolve();
+			if (pending && updating && revision === model.version) {
+				await raceCancellationError(updating, token, 'Syntax update superseded');
+			}
 			throwIfCancelled(token);
 			if (revision !== model.version) throw new CancellationError('Obsolete syntax query');
 			flush();
 			if (operation === 'selection') {
 				const { ranges } = data as { ranges: readonly IRange[]; };
 				const result = await raceCancellationError(send(() => api.selectionRanges({ documentId, revision, ranges: ranges.map(toSyntaxRange) }), token), token, 'Syntax selection cancelled');
+				if (disposed || generation !== api.generation || revision !== model.version || result.revision !== revision) throw new CancellationError('Obsolete syntax selection');
 				return { revision: result.revision, selections: result.ranges.map(value => fromSyntaxRange(value.range)), measures: [] };
 			}
 			const values = data as { ranges?: readonly { startLineNumber: number; endLineNumber: number; }[]; line?: number; lines?: readonly string[]; };
 			const base = facts, requestedTabSize = tabSize;
-			const result = await raceCancellationError(send(() => withAbortSignal(token, signal => api.query({
-				documentId, revision, kind: operation, tabSize: requestedTabSize, factsRevision: base?.revision, factsTabSize: base?.tabSize,
-				ranges: values.ranges?.map(range => ({ startLineIndex: range.startLineNumber - 1, endLineIndex: range.endLineNumber })) ?? [],
-				lineIndex: values.line === undefined ? undefined : values.line - 1,
-				lines: values.lines ?? [],
-			}, signal)), token), token, 'Syntax query cancelled');
+			let queueMs = 0;
+			const result = await raceCancellationError(send(() => {
+				if (revision !== model.version) throw new CancellationError('Obsolete syntax query');
+				queueMs = performance.now() - queuedAt;
+				return withAbortSignal(token, signal => api.query({
+					documentId, revision, kind: operation, tabSize: requestedTabSize, factsRevision: base?.revision, factsTabSize: base?.tabSize,
+					ranges: values.ranges?.map(range => ({ startLineIndex: range.startLineNumber - 1, endLineIndex: range.endLineNumber })) ?? [],
+					lineIndex: values.line === undefined ? undefined : values.line - 1,
+					lines: values.lines ?? [],
+				}, signal));
+			}, token), token, 'Syntax query cancelled');
 			throwIfCancelled(token);
 			if (disposed || api.generation !== generation) {
 				throw new Error('Syntax session is unavailable');
 			}
-			const converted = editorResult(result, operation, model.getLineCount());
+			if (revision !== model.version || result.revision !== revision) throw new CancellationError('Obsolete syntax result');
+			const converted = editorResult(result, operation, model.getLineCount(), queueMs);
 			if (result.facts) {
 				const value = applyFactsDelta(result.facts, base);
 				// Concurrent requests can finish after a newer result. Each applies
@@ -126,6 +192,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 		dispose: () => {
 			if (disposed) return;
 			disposed = true;
+			prefixController?.abort();
 			pending = undefined;
 			facts = undefined;
 			void opened.then(() => { if (api.generation === generation) return api.close({ documentId }); }).catch(() => undefined);
@@ -133,10 +200,10 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	};
 }
 
-function editorResult(result: SyntaxQueryResult, operation: 'highlight' | 'facts' | 'preview', lineCount: number): TreeSitterSyntaxResult {
+function editorResult(result: SyntaxQueryResult, operation: 'highlight' | 'facts' | 'preview', lineCount: number, queueMs?: number): TreeSitterSyntaxResult {
 	const timing = { incremental: result.incremental, completed: true, lines: lineCount };
 	const measures: TreeSitterTokenizationMeasure[] = [{
-		...timing, operation: operation === 'facts' ? 'facts' : 'query', duration: result.queryMs,
+		...timing, queueMs, operation: operation === 'facts' ? 'facts' : 'query', duration: result.queryMs,
 	}];
 	if (result.parseMs > 0) measures.unshift({ ...timing, operation: 'parse', duration: result.parseMs });
 	const common = { revision: result.revision, measures };

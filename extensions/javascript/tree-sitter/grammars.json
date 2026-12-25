@@ -1,7 +1,7 @@
 [
   {
     "name": "javascript",
-    "editorBundled": false,
+    "editorBundled": true,
     "highlights": ["queries/javascript.scm", "queries/jsx.scm"],
     "tags": ["queries/javascript.tags.scm"],
     "injections": [],

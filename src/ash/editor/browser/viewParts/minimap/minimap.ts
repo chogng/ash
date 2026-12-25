@@ -38,6 +38,7 @@ export interface MinimapOptions {
 	readonly readLayout: () => EditorViewportLayout;
 	readonly readVisualProjection: () => EditorVisualLineProjection;
 	readonly readProjectionRevision: () => number;
+	readonly requestRender: () => void;
 	readonly scrollTo: (position: EditorScrollPosition) => void;
 }
 
@@ -54,6 +55,14 @@ export class Minimap extends ViewPart {
 	private sliderTop = 0;
 	private rasterKey: string | undefined;
 	private rasterDirty = true;
+	private rasterVersion: number | undefined;
+	private projectionRevision: number | undefined;
+	private repaintDue = false;
+	private readonly repaint = this._register(new RunOnceScheduler(() => {
+		this.repaintDue = true;
+		this.invalidateRaster();
+		this.source.requestRender();
+	}, 16));
 	private readonly scrolling = this._register(new RunOnceScheduler(() => {
 		this.domNode.classList.remove('stanza-editor-minimap-scrolling');
 	}, 500));
@@ -174,15 +183,26 @@ export class Minimap extends ViewPart {
 			context.viewportHeight,
 			padding.top,
 			padding.bottom,
-			this.source.model.version,
+			rows,
 			this.source.model.getOptions().tabSize,
-			this.source.readProjectionRevision(),
 		].join(':');
-		if (this.rasterDirty || this.rasterKey !== rasterKey) {
+		const version = this.source.model.version;
+		const revision = this.source.readProjectionRevision();
+		// Keep slider and geometry changes synchronous. Coalesce edits without
+		// restarting the timer so continuous typing cannot starve the overview.
+		if (this.rasterKey === rasterKey && this.rasterVersion !== version && !this.repaintDue) {
+			if (!this.repaint.isScheduled()) this.repaint.schedule();
+			return;
+		}
+		if (this.rasterDirty || this.rasterKey !== rasterKey || this.projectionRevision !== revision || this.rasterVersion !== version) {
+			this.repaint.cancel();
+			this.repaintDue = false;
 			if (this.canvas.width !== width) this.canvas.width = width;
 			if (this.canvas.height !== height) this.canvas.height = height;
 			this.paint(geometry, scaleY, rasterOffset);
 			this.rasterKey = rasterKey;
+			this.rasterVersion = version;
+			this.projectionRevision = revision;
 			this.rasterDirty = false;
 		}
 	}

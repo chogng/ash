@@ -1077,6 +1077,26 @@ test('EditorPart opens cross-resource language targets and reveals their selecti
 	dom.window.close();
 });
 
+test('dirty and clean notifications retain the tab and update its accessible name', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const registry = new EditorPaneRegistry();
+	const file = input('C:/project/main.ts');
+	using copy = new TestWorkingCopy(file.resource);
+	using registration = registry.registerEditorPane(descriptor('stanza.editor.code', '.ts', () => new TestEditorPane('stanza.editor.code', copy)));
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	await editor.openEditor(file, { pinned: true });
+	const tab = editor.domNode.querySelector<HTMLElement>('.ash-tab')!;
+	const label = tab.querySelector<HTMLElement>('[role="tab"]')!;
+	const clean = label.getAttribute('aria-label');
+	copy.markDirty();
+	assert.equal(tab.dataset.state, 'dirty');
+	assert.match(label.getAttribute('aria-label')!, /unsaved changes/i);
+	await copy.save();
+	assert.equal(editor.domNode.querySelector('.ash-tab'), tab);
+	assert.equal(tab.dataset.state, undefined);
+	assert.equal(label.getAttribute('aria-label'), clean);
+});
+
 test('EditorPart retains tabs and switches loaded panes', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const registry = new EditorPaneRegistry();
@@ -5455,6 +5475,21 @@ test('editor context keys follow preview, readonly, dirty, and close transitions
 		},
 		{ dirty: true, resource: resource.toString(), resourceSet: true },
 	);
+
+	// Once pinned, dirty changes must update both scopes without projecting the resource again.
+	const dirtyChanges: boolean[] = [];
+	using dirtyListener = editor.onDidChangeEditors(change => {
+		if (change.kind === 'groupChanged' && change.event.kind === 'editorStateChanged' && change.event.dirtyOnly) {
+			dirtyChanges.push(change.event.editor.isDirty);
+		}
+	});
+	await workingCopy?.save();
+	assert.equal(contextKeys.getValue('activeEditorIsDirty'), false);
+	assert.equal(groupContext.getValue('activeEditorIsDirty'), false);
+	workingCopy?.markDirty();
+	assert.equal(contextKeys.getValue('activeEditorIsDirty'), true);
+	assert.equal(groupContext.getValue('activeEditorIsDirty'), true);
+	assert.deepEqual(dirtyChanges, [false, true]);
 
 	await editor.closeEditor(activeInput);
 	assert.deepEqual(

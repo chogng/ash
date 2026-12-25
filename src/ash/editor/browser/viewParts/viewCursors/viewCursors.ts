@@ -101,7 +101,8 @@ export class ViewCursors extends ViewPart {
 	}
 
 	private resetMovementAnimation(): void {
-		for (const animation of this.domNode.getAnimations?.() ?? []) animation.currentTime = 0;
+		// Blinking is restarted by updateBlinking on the child cursors. Reading
+		// layer animations here forces style resolution before the text pass.
 		const generation = ++this.movementRenderGeneration;
 		queueMicrotask(() => {
 			if (generation === this.movementRenderGeneration) this.pauseMovementAnimation = true;
@@ -162,7 +163,6 @@ export class ViewCursors extends ViewPart {
 		this.editContextEnabled = options.get(EditorOption.effectiveEditContext);
 		for (const cursor of this.cursors) cursor.onConfigurationChanged(event);
 		this.updateBlinking();
-		this.updateDomClassName();
 		return true;
 	}
 
@@ -171,7 +171,6 @@ export class ViewCursors extends ViewPart {
 		this.reconcileCursors(event.selections, this.pauseMovementAnimation);
 		this.selectionIsEmpty = event.selections[0]?.isEmpty() ?? true;
 		this.updateBlinking();
-		this.updateDomClassName();
 		this.resetMovementAnimation();
 		return true;
 	}
