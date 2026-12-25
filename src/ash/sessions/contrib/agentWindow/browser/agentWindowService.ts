@@ -751,7 +751,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (editorEntry.editorInput) { this.editorEntries.set(extUri.getComparisonKey(editorEntry.editorInput.resource), editorEntry); }
 				const mode = entry.agentWindowMode === 'current' ? (retainedMode === 'code' ? 'code' : 'chat')
 					: entry.agentWindowMode ?? (entry.content === 'documents' ? 'code' : 'chat');
-				this.conversation.setChatSource(entry.chatSource);
+				this.sessions.setChatSource(entry.chatSource);
 				const visibleSidebar = this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id;
 				if (previousEntry && visibleSidebar && visibleSidebar !== this.appliedCustomViewSidebarId) {
 					// Only Chat and Code supply workspace navigation. A feature sidebar stays scoped to its entry.

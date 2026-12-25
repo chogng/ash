@@ -36,7 +36,7 @@ export class SessionsPart<TContent extends ISessionsPartContent> extends Part {
 
 	override setVisible(visible: boolean): void {
 		super.setVisible(visible);
-		this.content.setVisible(visible);
+		this.content.setContentVisible(visible);
 	}
 
 	focus(): void {

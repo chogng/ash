@@ -1351,7 +1351,7 @@ class TestCustomView extends AbstractCustomView {
 class EntryFixture extends Disposable {
 	private readonly configuration = this._register(new InMemoryConfigurationService());
 	public readonly conversationKinds: Parameters<ISessionsConversationService['setConversationKind']>[0][] = [];
-	public readonly chatSource: Parameters<ISessionsConversationService['setChatSource']>[0][] = [];
+	public readonly chatSource: Parameters<ISessionsService['setChatSource']>[0][] = [];
 	private readonly dom = new JSDOM('', { url: 'https://entry-layout.test' });
 	public readonly container = this.dom.window.document.body;
 	private readonly services = this._register(new InstantiationService());
@@ -1544,7 +1544,7 @@ class EntryFixture extends Disposable {
 			get activeEditor() { return fixture.activeInput; }, visibleEditors: [],
 			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
-		this.services.registerInstance(ISessionsService, { onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }),  ...sessions } as unknown as ISessionsService);
+		this.services.registerInstance(ISessionsService, { setChatSource: (content: string | undefined) => { this.chatSource.push(content); }, onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }),  ...sessions } as unknown as ISessionsService);
 		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, onDidReplaceSession: Event.None, getSessionReplacement: () => undefined, getReplacedDraft: () => undefined, state: 'loading' } as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => { this.errors.push(message); } } as unknown as INotificationService);
@@ -1553,7 +1553,6 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(ISessionsConversationService, {
 			hasDesktopChatSource: constObservable(false),
 			isDraftMounted: () => false,
-			setChatSource: content => { this.chatSource.push(content); },
 			focus: () => { this.focused = 'conversation'; },
 			openInNewWindow: async () => { throw new Error('Unexpected popup'); },
 			focusDraftPicker: () => { throw new Error('Unexpected picker'); },

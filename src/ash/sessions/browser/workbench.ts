@@ -177,6 +177,7 @@ import { IModelService } from '../../editor/common/services/model.js';
 import { ModelService } from '../../editor/common/services/modelService.js';
 import { ITextResourcePropertiesService } from '../../editor/common/services/textResourceConfiguration.js';
 import '../../workbench/services/textresourceProperties/common/textResourcePropertiesService.js';
+import { ISessionsPartService } from '../../workbench/services/sessions/browser/sessionsPartService.js';
 import { ISessionsConversationService } from '../../workbench/services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
 import { ConversationCoveredContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -1122,7 +1123,7 @@ export abstract class Workbench extends Disposable {
 				derived(reader => conversationVisible.read(reader) && !hasDesktopChatSource.read(reader)),
 				() => this.sessionsPart?.focus(),
 			),
-			activateSelection: selection => view.activateSelection(selection),
+			returnToGrid: selection => view.activateSelection(selection),
 			markVisibleThreadViewed: entry => view.markVisibleThreadViewed(entry),
 			closeSelection: selection => {
 				view.closeVisibleSelection(selection);
@@ -1136,6 +1137,8 @@ export abstract class Workbench extends Disposable {
 			(host: ISessionsPartContentHost) => services.createInstance(SessionsGridContent, host, contentOptions),
 		));
 		services.registerInstance(ISessionsConversationService, sessionsPart.content);
+		services.registerInstance(ISessionsPartService, sessionsPart.content);
+		this._register(view.attachPart(services.get(ISessionsPartService)));
 		return sessionsPart;
 	}
 

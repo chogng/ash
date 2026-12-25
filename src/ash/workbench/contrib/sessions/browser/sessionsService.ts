@@ -48,6 +48,7 @@ export interface ISessionsService {
 	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void>;
 	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;
 	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: ISessionComposerState['forkSource']; }): ISessionComposerState;
+	setChatSource(sourceId: string | undefined): void;
 	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
 	closeVisibleSelection(selection: SessionsViewSelection): void;
 	/** Release a displaced empty composer once no other surface needs it. */

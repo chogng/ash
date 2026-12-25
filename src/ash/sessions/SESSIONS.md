@@ -134,7 +134,9 @@ The view service:
 It delegates model lifecycle operations to `ISessionsManagementService`.
 The window checks that its navigation intent is still current after thread
 preparation, then commits the foreground choice. `VisibleSessions` owns slot
-order and the active pane. The grid reads each pane’s selection directly. `sessionGridState.ts` validates and migrates
+order and the active pane. `SessionsService.attachPart` sends the visible panes and active pane to
+[`ISessionsPartService.updatePanes`](../workbench/services/sessions/browser/sessionsPartService.ts).
+`SessionsGridContent` maps pane identities to mounted views and reports focus back to the window service. `sessionGridState.ts` validates and migrates
 the saved arrangement, draft catalog, and split geometry.
 
 Visible-session slots have stable identities independent of list position. The view service coordinates membership, activation, directional placement, cancellation, and persisted leaf bindings; the Sessions Part owns rendering and split geometry. Explicit batch opening resolves and prepares its sessions before committing a visibility change. Geometry and layout operations remain independent of providers and comparison membership. See [LAYOUT.md](LAYOUT.md#sessions-part) for the grid and restoration contract.
@@ -202,8 +204,10 @@ matches the Session ID or falls back to the first root. It can be absent while
 loading. Use `getChat(threadId)` to resolve an explicit target.
 
 Commands that follow the window use `gridHost`, which follows `activePane`.
-Code rendering observes `codePanes` and `codeHost`. Compact Chat observes
-`compactPane`. Each pane holds a single selection from which its session and
+Window entries select a Chat source through `ISessionsService.setChatSource`.
+Native Chat uses `compactPane`. Contributed sources use their own pane so
+commands cannot target a hidden Code session. Returning to Code restores
+`codePanes` and their active pane. Each pane holds a single selection from which its session and
 chat are derived. A detached pane binds just its own chat. Each
 [session host](../workbench/services/sessions/browser/sessionHost.ts)
 binds its own `session`, `chat` and `chatResource`. The compact host and the

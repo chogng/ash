@@ -15,6 +15,9 @@ import './media/sessionsPart.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
+import { Emitter } from '../../../../../base/common/event.js';
+import type { ISessionGridPane } from '../../../../services/sessions/browser/sessionGridPane.js';
+import type { ISessionView, ISessionsPartService } from '../../../../services/sessions/browser/sessionsPartService.js';
 import { ISessionsService } from '../sessionsService.js';
 import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../../browser/parts/sessions/sessionsPartContent.js';
 import { type SessionsViewSelection, sessionViewSelectionKey } from '../../../../services/sessions/browser/visibleSessions.js';
@@ -48,7 +51,7 @@ export interface SessionsGridContentOptions {
 		panelId: string,
 		selection: SessionsViewSelection,
 	) => ISessionsConversationPane;
-	readonly activateSelection: (selection: SessionsViewSelection) => void;
+	readonly returnToGrid: (selection: SessionsViewSelection) => void;
 	readonly markVisibleThreadViewed: (entry: SessionRecencyEntry) => void;
 	readonly closeSelection: (selection: SessionsViewSelection) => void;
 	readonly createNewSession: () => void;
@@ -62,13 +65,13 @@ const sessionInfoAvailable = new RawContextKey<boolean>('sessions.infoAvailable'
 const sessionInfoVisible = new RawContextKey<boolean>('sessions.infoVisible', false);
 
 /** Hosts the shared session grid and its visible SessionViews. */
-export class SessionsGridContent extends Disposable implements ISessionsPartContent, ISessionsConversationService {
+export class SessionsGridContent extends Disposable implements ISessionsPartContent, ISessionsPartService, ISessionsConversationService {
 	private readonly content: HTMLElement;
 	private readonly chatViews = this._register(new DisposableMap<string, SessionView<string, ISessionPane>>());
-	private readonly chatSource = observableValue<string | undefined>(this, undefined);
-	readonly hasDesktopChatSource = this.chatSource.map(id => id !== undefined);
+	private readonly renderedSource = observableValue<ISessionGridPane | undefined>(this, undefined);
+	readonly hasDesktopChatSource = this.renderedSource.map(pane => pane !== undefined);
 	private get desktopChatView(): SessionView<string, ISessionPane> | undefined {
-		const source = this.chatSource.get();
+		const source = this.renderedSource.get()?.chatSource;
 		return source === undefined ? undefined : this.chatViews.get(source);
 	}
 	private readonly grid: SessionGridLayout;
@@ -82,7 +85,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private readonly splitActive: IContextKey<boolean>;
 	private readonly infoAvailable: IContextKey<boolean>;
 	private readonly infoVisible: IContextKey<boolean>;
-	private mainKeys: readonly string[] = [];
+	private readonly focusPaneEmitter = this._register(new Emitter<string>());
+	readonly onDidFocusPane = this.focusPaneEmitter.event;
+	private readonly mountedPanes = new Map<string, ISessionGridPane>();
 	private kind: SessionsConversationKind = 'code';
 	private visible = true;
 	private get agentViewsVisible(): boolean { return this.visible && !this.desktopChatView; }
@@ -108,7 +113,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	) {
 		super();
 		this._register(chatViewsFactory.onDidUnregisterSource(id => {
-			if (this.chatSource.get() === id) this.setChatSource(undefined);
+			if (this.renderedSource.get()?.chatSource === id) services.get(ISessionsService).setChatSource(undefined);
 			this.chatViews.deleteAndDispose(id);
 		}));
 		this.chatContentWidth = this._register(services.createInstance(ChatContentWidthController));
@@ -148,8 +153,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			{ id: 'sessions.focusBelow', title: localize2('sessions.focusBelow', 'Focus Session Below'), run: () => this.focusNeighbor(Direction.Down) },
 			{
 				id: 'sessions.toggleMaximized', title: localize2('sessions.toggleMaximized', 'Toggle Maximized Session'), run: () => {
-					const id = this.activeGridId;
-					if (id) this.grid.toggleMaximized(id);
+					const pane = this.activeGridPane;
+					if (pane) this.toggleMaximizePane(pane);
 				}
 			},
 		];
@@ -220,11 +225,12 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 					view.dispose();
 				}
 				this.entries.clear();
+				this.mountedPanes.clear();
 				for (const view of this.recentViews.values()) view.dispose();
 				this.recentViews.clear();
 			}),
 		);
-		this.updateVisibleSessions([], undefined);
+		this.empty.update(sessionService.state, sessionService.error);
 	}
 
 	adjustChatContentWidth(windowContainer: HTMLElement): void {
@@ -235,24 +241,29 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.chatContentWidth.show(windowContainer, visible ? column : undefined, () => this.focus());
 	}
 
-	setChatSource(sourceId: string | undefined): void {
-		if (sourceId === this.chatSource.get()) return;
-		const previous = this.desktopChatView;
-		if (sourceId !== undefined && !this.chatViews.has(sourceId)) {
-			const view = new SessionView(this.content, {
-				selection: sourceId,
-				kind: 'chat',
-				contentWidth: this.chatContentWidth,
-				createPane: (_kind, container, _panelId, source) => this.chatViewsFactory.createChatView(source, container),
-			});
-			view.element.classList.add('last-slot');
-			this.chatViews.set(sourceId, view);
-		}
-		previous?.setVisible(false);
-		this.chatSource.set(sourceId, undefined);
+	prepareChatSource(sourceId: string): void {
+		if (this.chatViews.has(sourceId)) return;
+		const view = new SessionView(this.content, {
+			selection: sourceId,
+			kind: 'chat',
+			contentWidth: this.chatContentWidth,
+			createPane: (_kind, container, _panelId, source) => this.chatViewsFactory.createChatView(source, container),
+		});
+		view.element.classList.add('last-slot');
+		this.chatViews.set(sourceId, view);
+	}
+
+	private renderSource(pane: ISessionGridPane | undefined): void {
+		if (pane === this.renderedSource.get()) return;
+		const sourceId = pane?.chatSource;
+		if (sourceId !== undefined) this.prepareChatSource(sourceId);
+		this.desktopChatView?.setVisible(false);
+		this.renderedSource.set(pane, undefined);
 		this.host.container.classList.toggle('desktop-chat-source', sourceId !== undefined);
-		this.reconcileGrid();
-		this.updateContentVisibility();
+		if (pane) {
+			this.reconcileGrid();
+			this.updateContentVisibility();
+		}
 	}
 
 	setConversationKind(kind: SessionsConversationKind): Promise<void> {
@@ -277,7 +288,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	}
 
 	focus(): void {
-		const active = this.desktopChatView ?? this.activeAgentView;
+		const active = this.getActiveSessionView();
 		const popup = active === this.activeAgentView && active ? this.detachedViews.get(active)?.mount : undefined;
 		if (popup) {
 			void popup.focus().catch(error => this.notifications.error(String(error)));
@@ -301,7 +312,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			title: selection.kind === 'session' ? selection.active.session.title.get() : selection.session.title,
 			isAvailable: () => !this.isDisposed && !view.isDisposed,
 			getResource: () => getSessionChatResource(view.currentSelection),
-			didReturn: () => this.options.activateSelection(view.currentSelection),
+			didReturn: () => this.options.returnToGrid(view.currentSelection),
 			setVisible: visible => { if (!view.isDisposed) view.setVisible(visible); },
 			layout: ({ width, height }) => view.layout({ top: 0, left: 0, width, height }),
 			focus: window => {
@@ -366,31 +377,77 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}
 	}
 
-	private get activeGridId(): string | undefined {
-		const active = this.activeAgentView;
-		return !this.desktopChatView && active && !this.detachedViews.has(active) ? this.mainKeys.find(id => this.entries.get(id) === active) : undefined;
+	private get activeGridPane(): ISessionGridPane | undefined {
+		const view = this.activeAgentView;
+		if (!view || this.desktopChatView || this.detachedViews.has(view)) return undefined;
+		return this.mountedPanes.get(sessionViewSelectionKey(view.currentSelection));
+	}
+
+	private keyOfPane(pane: ISessionGridPane): string | undefined {
+		const selection = pane.selection.get();
+		if (!selection || this.desktopChatView) return undefined;
+		const key = sessionViewSelectionKey(selection);
+		return this.mountedPanes.get(key) === pane ? key : undefined;
+	}
+
+	getViewOfPane(pane: ISessionGridPane): ISessionView | undefined {
+		if (pane === this.renderedSource.get()) return this.desktopChatView;
+		const key = this.keyOfPane(pane);
+		return key === undefined ? undefined : this.entries.get(key);
+	}
+
+	getActiveSessionView(): AgentSessionView | SessionView<string, ISessionPane> | undefined {
+		return this.desktopChatView ?? this.activeAgentView;
+	}
+
+	getFocusedSessionView(): ISessionView | undefined {
+		const focused = this.content.ownerDocument.activeElement;
+		if (!focused || !this.content.contains(focused)) return undefined;
+		if (this.desktopChatView) return this.desktopChatView.element.contains(focused) ? this.desktopChatView : undefined;
+		return [...this.entries.values()].find(view => view.element.contains(focused));
+	}
+
+	getNeighborPane(pane: ISessionGridPane, direction: Direction): ISessionGridPane | undefined {
+		const key = this.keyOfPane(pane);
+		const neighbor = key && this.grid.neighbor(key, direction);
+		if (!neighbor || this.detachedViews.has(this.entries.get(neighbor)!)) return undefined;
+		return this.mountedPanes.get(neighbor);
+	}
+
+	focusPane(pane: ISessionGridPane): void {
+		if (pane === this.renderedSource.get()) {
+			if (this.visible) this.desktopChatView?.focus();
+			return;
+		}
+		const key = this.keyOfPane(pane);
+		const view = key && this.entries.get(key);
+		if (!view || !this.visible || this.detachedViews.has(view)) return;
+		if (view !== this.activeAgentView) this.focusPaneEmitter.fire(pane.id);
+		view.focus();
+	}
+
+	toggleMaximizePane(pane: ISessionGridPane): void {
+		const key = this.keyOfPane(pane);
+		if (key && !this.detachedViews.has(this.entries.get(key)!)) this.grid.toggleMaximized(key);
 	}
 
 	private focusNeighbor(direction: Direction): void {
-		if (!this.visible) return;
-		const id = this.activeGridId;
-		const neighbor = id && this.grid.neighbor(id, direction);
-		const view = neighbor ? this.entries.get(neighbor) : undefined;
-		if (!view || this.detachedViews.has(view)) return;
-		this.options.activateSelection(view.currentSelection);
-		view.focus();
+		const active = this.activeGridPane;
+		const neighbor = active && this.getNeighborPane(active, direction);
+		if (neighbor) this.focusPane(neighbor);
 	}
+
 	private reconcileGrid(): void {
 		const desktopChat = this.desktopChatView;
-		const source = this.chatSource.get();
-		const entries = desktopChat && source !== undefined ? [{ id: source, view: desktopChat }] : this.mainKeys.flatMap(id => {
+		const source = this.renderedSource.get()?.chatSource;
+		const entries = desktopChat && source !== undefined ? [{ id: source, view: desktopChat }] : [...this.mountedPanes.keys()].flatMap(id => {
 			const view = this.entries.get(id);
 			return view ? [{ id, view: this.detachedViews.get(view)?.placeholder ?? view }] : [];
 		});
 		const docked = entries.flatMap(({ view }) => view instanceof SessionView ? [view] : []);
 		for (const view of docked) view.setSplit(docked.length > 1);
 		const active = source ?? [...this.entries].find(([, view]) => view === this.activeAgentView)?.[0] ?? 'empty';
-		this.splitActive.set(this.agentViewsVisible && entries.length > 1 && this.activeGridId !== undefined);
+		this.splitActive.set(this.agentViewsVisible && entries.length > 1 && this.activeGridPane !== undefined);
 		this.content.classList.toggle('single-chat', entries.length === 1);
 		this.grid.reconcile(entries.length ? entries : [{ id: 'empty', view: this.empty }], active, desktopChat === undefined);
 		this.updateInfoContext();
@@ -448,10 +505,23 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		if (this.visible) this.activeAgentView.focus();
 	}
 
-	updateVisibleSessions(
-		selections: readonly SessionsViewSelection[],
-		active: SessionsViewSelection | undefined,
-	): void {
+	updatePanes(panes: readonly ISessionGridPane[], activePane: ISessionGridPane | undefined): void {
+		if (activePane?.chatSource !== undefined) {
+			this.renderSource(activePane);
+			return;
+		}
+		this.renderSource(undefined);
+		const selections: SessionsViewSelection[] = [];
+		let active: SessionsViewSelection | undefined;
+		const previousKey = this.mountedPanes.size === 1 ? this.mountedPanes.keys().next().value : undefined;
+		this.mountedPanes.clear();
+		for (const pane of panes) {
+			const selection = pane.selection.get();
+			if (!selection) continue;
+			this.mountedPanes.set(sessionViewSelectionKey(selection), pane);
+			selections.push(selection);
+			if (pane === activePane) active = selection;
+		}
 		// Materializing a draft changes its identity, not its view or live input.
 		for (const [key, view] of [...this.entries]) {
 			const selection = view.currentSelection;
@@ -467,9 +537,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			this.entries.set(destination, view);
 		}
 		this.empty.update(this.sessionService.state, this.sessionService.error);
-		const replaced = this.mainKeys.length === 1 && selections.length === 1 && selections[0].kind === 'session' ? this.mainKeys[0] : undefined;
-		this.mainKeys = selections.map(sessionViewSelectionKey);
-		const desired = new Set(this.mainKeys);
+		const replaced = selections.length === 1 && selections[0].kind === 'session' ? previousKey : undefined;
+		const desired = this.mountedPanes;
 		const focused = this.content.ownerDocument.activeElement;
 		const transferFocus = this.agentViewsVisible && this.activeAgentView?.element.contains(focused)
 			&& !desired.has(sessionViewSelectionKey(this.activeAgentView.currentSelection));
@@ -536,7 +605,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}
 		this.activeAgentView = active ? this.entries.get(sessionViewSelectionKey(active)) : undefined;
 		this.reconcileGrid();
-		for (const key of desired) {
+		for (const key of desired.keys()) {
 			const view = this.entries.get(key)!;
 			if (!this.detachedViews.has(view)) view.setVisible(this.agentViewsVisible);
 		}
@@ -584,7 +653,10 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			bindPane: bindAgentSession,
 			shouldRecreatePane: (previous, next) => previous.kind === 'untitled' && next.kind === 'untitled'
 				&& previous.session.providerId !== next.session.providerId,
-			activateSelection: this.options.activateSelection,
+			activateSelection: selected => {
+				const pane = this.mountedPanes.get(sessionViewSelectionKey(selected));
+				if (pane) this.focusPaneEmitter.fire(pane.id);
+			},
 			closeSelection: this.options.closeSelection,
 		});
 		setDisposableOwner(view, this);
@@ -592,7 +664,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		return view;
 	}
 
-	setVisible(visible: boolean): void {
+	setContentVisible(visible: boolean): void {
 		this.visible = visible;
 		this.updateContentVisibility();
 	}
@@ -600,7 +672,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private updateContentVisibility(): void {
 		this.desktopChatView?.setVisible(this.visible);
 		this.grid.setVisible(this.visible);
-		this.splitActive.set(this.agentViewsVisible && this.mainKeys.length > 1 && this.activeGridId !== undefined);
+		this.splitActive.set(this.agentViewsVisible && this.mountedPanes.size > 1 && this.activeGridPane !== undefined);
 		for (const view of this.entries.values()) {
 			if (!this.detachedViews.has(view)) view.setVisible(this.agentViewsVisible);
 		}

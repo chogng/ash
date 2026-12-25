@@ -1,9 +1,10 @@
 import { SessionGridHost } from '../../../../workbench/services/sessions/browser/sessionHost.js';
-import { SessionGridPane, SessionGridPaneKind } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
+import { type ISessionGridPane, SessionGridPane, SessionGridPaneKind } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
 import type { IOpenSessionOptions, ISessionsService, SessionsChatModelPreference, StoredChatSelection } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import type { ISessionsPartService } from '../../../../workbench/services/sessions/browser/sessionsPartService.js';
+import { Disposable, DisposableStore, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { autorun, derived, observableSignalFromEvent, observableValue, transaction, type IReader } from '../../../../base/common/observable.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -16,7 +17,7 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { WELCOME_COMPLETE_KEY } from '../../../../workbench/services/sessions/common/welcome.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, sessionDraftInputId, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ClosedItemHistory } from '../../../../workbench/contrib/sessions/browser/closedItemHistory.js';
 import { SessionsRecencyHistory, type SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState } from '../../../../workbench/services/sessions/browser/sessionGridState.js';
@@ -82,9 +83,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this._register(autorun(reader => this.compactPane.show(this.resolveCompactSelection(reader))));
 		const editing = derived(reader => {
 			if (!this.conversationVisible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
-			const compact = this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader);
-			if (compact) return compact.kind === 'draft' ? compact.id : undefined;
-			const active = this.codeHost.selection.read(reader);
+			const pane = this.activePane.read(reader);
+			if (pane === this.compactPane) {
+				const compact = this.chatSelection.read(reader);
+				return compact?.kind === 'draft' ? compact.id : undefined;
+			}
+			const active = pane?.selection.read(reader);
 			return active?.kind === 'untitled' ? active.session.untitledSessionId : undefined;
 		});
 		const prefixes = [chatDraftStorageKey('untitled:'), chatDraftStorageKey('ash-chat:untitled:')];
@@ -137,13 +141,60 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 	}
 	get navigationRevision(): number { return this._navigationRevision; }
+
+	private readonly presentation = observableValue<{ part: ISessionsPartService; source?: ISessionGridPane } | undefined>(this, undefined);
+
+	/** The Part is created after the model and can be released independently. */
+	attachPart(part: ISessionsPartService): IDisposable {
+		if (this.presentation.get()) throw new Error('Sessions Part already attached');
+		const binding = new DisposableStore();
+		binding.add(toDisposable(() => this.presentation.set(undefined)));
+		try {
+			this.presentation.set({ part });
+			binding.add(part.onDidFocusPane(id => {
+				const selection = this.panes.get().find(pane => pane.id === id)?.selection.get();
+				if (selection) this.activateSelection(selection);
+			}));
+			binding.add(autorun(reader => {
+				const panes = this.panes.read(reader);
+				for (const pane of panes) pane.selection.read(reader);
+				part.updatePanes(panes, this.activePane.read(reader));
+			}));
+			return binding;
+		} catch (error) {
+			binding.dispose();
+			throw error;
+		}
+	}
+
 	readonly codeHost = new SessionGridHost(this.slots.activePane);
 	readonly codePanes = this.slots.panes;
-	readonly compactPane = new SessionGridPane(SessionGridPaneKind.Slot, id => this.sessionService.getDraftSession(id));
-	readonly activePane = derived(reader => this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader)
-		? this.compactPane : this.slots.activePane.read(reader));
+	readonly compactPane = new SessionGridPane(SessionGridPaneKind.Slot, id => this.sessionService.getDraftSession(id), ASH_CHAT_SOURCE);
+	readonly activePane = derived(reader => {
+		const presentation = this.presentation.read(reader);
+		// Restored selection is available before the window registers its Chat sources.
+		if (!presentation && this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader)) return this.compactPane;
+		return presentation?.source ?? this.slots.activePane.read(reader);
+	});
 	readonly gridHost = new SessionGridHost(this.activePane);
-	readonly panes = derived(reader => this.activePane.read(reader) === this.compactPane ? [this.compactPane] : this.slots.panes.read(reader));
+	readonly panes = derived(reader => {
+		const active = this.activePane.read(reader);
+		return active?.chatSource !== undefined ? [active] : this.slots.panes.read(reader);
+	});
+
+	setChatSource(sourceId: string | undefined): void {
+		const presentation = this.presentation.get();
+		if (!presentation) throw new Error('Sessions Part is not attached');
+		if (presentation.source?.chatSource === sourceId) return;
+		const { part } = presentation;
+		if (sourceId === undefined) {
+			this.presentation.set({ part });
+			return;
+		}
+		part.prepareChatSource(sourceId);
+		const source = sourceId === ASH_CHAT_SOURCE ? this.compactPane : new SessionGridPane(SessionGridPaneKind.Slot, () => undefined, sourceId);
+		this.presentation.set({ part, source });
+	}
 
 	private get activeSelection(): SessionsViewSelection | undefined { return this.slots.activePane.get()?.selection.get(); }
 	get canNavigateBack(): boolean { return this.navigation.canGoBack; }

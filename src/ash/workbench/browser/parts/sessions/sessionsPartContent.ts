@@ -9,6 +9,6 @@ export interface ISessionsPartContentHost {
 /** Window-provided content whose lifetime is owned by the Sessions Part. */
 export interface ISessionsPartContent extends IDisposable {
 	layout(dimension: IDimension): void;
-	setVisible(visible: boolean): void;
+	setContentVisible(visible: boolean): void;
 	focus(): void;
 }

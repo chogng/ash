@@ -3,7 +3,6 @@ import type { IConversationHost } from '../../../browser/windowContributions.js'
 import { SessionConversationLinks } from '../../../../workbench/contrib/sessions/browser/agentHost/sessionConversationLinks.js';
 import { isInlineFollowUp, sessionIdentity, type ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
-import { autorun } from '../../../../base/common/observable.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { NEW_SESSION_ACTION_ID } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
@@ -34,11 +33,6 @@ export function registerConversationNavigation(services: InstantiationService, l
 	const isCompactChat = () => CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND)
 		&& contextKeys.getValue(AgentWindowModeContext.key) === 'chat';
 	const isAgentSessionVisible = () => layout.isPartVisible('sessions') && !content.hasDesktopChatSource.get();
-	lifetime.add(autorun(reader => {
-		const activeSelection = view.codeHost.selection.read(reader);
-		const visibleSelections = view.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
-		content.updateVisibleSessions(visibleSelections, activeSelection);
-	}));
 	const conversationLinks = services.createInstance(SessionConversationLinks, primaryProviderId);
 	const focusConversation = (sessionId: string, threadId: string): void => {
 		const selected = view.codeHost.content.get();

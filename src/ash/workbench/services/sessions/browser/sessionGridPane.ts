@@ -10,6 +10,7 @@ export const enum SessionGridPaneKind {
 }
 
 export interface ISessionGridPane extends ISessionBinding, IPaneViewState {
+	readonly chatSource?: string;
 	readonly kind: SessionGridPaneKind;
 	toggleSticky(): void;
 }
@@ -25,7 +26,7 @@ export class SessionGridPane extends SessionBinding implements ISessionGridPane 
 		this.tabs.reveal(this.chat.get(), tx);
 	}
 
-	constructor(readonly kind: SessionGridPaneKind, draft: (id: string) => ISession | undefined) {
+	constructor(readonly kind: SessionGridPaneKind, draft: (id: string) => ISession | undefined, readonly chatSource?: string) {
 		super(draft);
 		this.tabs = new SessionPaneTabs(this.session, this.chat, this.isDetached);
 	}

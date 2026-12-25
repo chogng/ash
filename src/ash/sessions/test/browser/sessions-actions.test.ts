@@ -96,6 +96,7 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	const onDidChange = new Emitter<void>();
 	const created: Array<string | undefined> = [];
 	const viewService: ISessionsService = {
+		setChatSource() { },
 		async openNewChatInSession() { },
 		gridHost: { kind: 'grid', content: constObservable({ kind: 'empty' } as const), id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),

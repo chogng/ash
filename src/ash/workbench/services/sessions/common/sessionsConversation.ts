@@ -10,8 +10,6 @@ export interface ISessionsConversationService {
 	isDraftMounted(draftId: string): boolean;
 	openInNewWindow(selection: { readonly kind: 'session'; readonly active: IActiveSessionThread; } | { readonly kind: 'untitled'; readonly session: ISessionComposerState; }): Promise<void>;
 	setConversationKind(kind: SessionsConversationKind): Promise<void>;
-	/** Select the desktop Chat source in the session grid. */
-	setChatSource(sourceId: string | undefined): void;
 	focus(): void;
 	focusDraftPicker(picker: 'workspace' | 'environment'): void;
 }

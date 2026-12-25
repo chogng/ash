@@ -1,5 +1,6 @@
 import { createDraftSession, copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
+import { ASH_CHAT_SOURCE } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chat/chatViewFactory.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
 import { SharedChatInputComposerContribution } from '../../../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.contribution.js';
@@ -64,7 +65,7 @@ import { registerTestExtensionService } from '../../../workbench/test/common/tes
 import { IVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../workbench/contrib/speech/browser/speechService.js';
-import { autorun, observableValue } from '../../../base/common/observable.js';
+import { observableValue } from '../../../base/common/observable.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
@@ -86,6 +87,9 @@ import { registerTestChatWindowParts } from '../../../workbench/contrib/chatWind
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
+import { SessionGridPane, SessionGridPaneKind } from '../../../workbench/services/sessions/browser/sessionGridPane.js';
+import { ISessionsPartService } from '../../../workbench/services/sessions/browser/sessionsPartService.js';
+import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { ISessionsConversationService } from '../../../workbench/services/sessions/common/sessionsConversation.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -554,7 +558,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	paneServices.registerCollection(new ServiceCollection(chatWindowRegistration));
 	const contentOptions: SessionsGridContentOptions = {
 		createChatPane: (container, panelId, selection) => cowork.createPane(container, panelId, selection, () => { viewService.openNewSession(); }),
-		activateSelection: selection => viewService.activateSelection(selection),
+		returnToGrid: selection => viewService.activateSelection(selection),
 		markVisibleThreadViewed: entry => viewService.markVisibleThreadViewed(entry),
 		closeSelection: selection => viewService.closeVisibleSelection(selection),
 		createNewSession: () => { viewService.openNewSession(); },
@@ -567,11 +571,41 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const { content } = part;
 	paneServices.registerInstance(ISessionsConversationService, content);
 	using commands = new CommandService(paneServices);
-	using partListener = autorun(reader => {
-		const activeSelection = viewService.codeHost.selection.read(reader);
-		const visibleSelections = viewService.codePanes.read(reader).flatMap(pane => pane.selection.read(reader) ?? []);
-		content.updateVisibleSessions(visibleSelections, activeSelection);
+	paneServices.registerInstance(ISessionsPartService, content);
+	const grid = paneServices.get(ISessionsPartService);
+	using partListener = viewService.attachPart(grid);
+	const [left, right] = viewService.codePanes.get();
+	assert.ok(grid.getViewOfPane(left));
+	const originalView = grid.getViewOfPane(right);
+	assert.ok(originalView);
+	assert.equal(grid.getActiveSessionView(), originalView);
+	assert.throws(() => viewService.setChatSource('missing-source'), /Unknown Chat view source/);
+	assert.equal(viewService.activePane.get(), right);
+	assert.equal(grid.getActiveSessionView(), originalView);
+	const sources = paneServices.get(IChatViewFactory);
+	const sourceView = (element: HTMLElement) => ({
+		element: element.ownerDocument.createElement('section'),
+		setSplit() { }, setVisible() { }, dispose() { }, [Symbol.dispose]() { }, focus() { },
+		addContext() { }, appendToDraft() { }, async startVoiceConversation() { },
 	});
+	using nativeSource = sources.registerSource(ASH_CHAT_SOURCE, sourceView);
+	using contributedSource = sources.registerSource('test-source', sourceView);
+	viewService.setChatSource(ASH_CHAT_SOURCE);
+	assert.equal(viewService.activePane.get(), viewService.compactPane);
+	assert.equal(grid.getViewOfPane(right), undefined);
+	const compactView = grid.getViewOfPane(viewService.compactPane);
+	assert.ok(compactView);
+	assert.equal(grid.getActiveSessionView(), compactView);
+	viewService.setChatSource('test-source');
+	assert.notEqual(grid.getActiveSessionView(), compactView);
+	assert.equal(grid.getViewOfPane(viewService.compactPane), undefined);
+	contributedSource.dispose();
+	assert.equal(viewService.activePane.get(), right);
+	assert.equal(grid.getActiveSessionView(), originalView);
+	viewService.setChatSource(ASH_CHAT_SOURCE);
+	assert.equal(grid.getActiveSessionView(), compactView);
+	viewService.setChatSource(undefined);
+	assert.equal(grid.getActiveSessionView(), originalView);
 
 	await content.captureActiveDraft();
 	assert.equal(part.domNode.dataset.part, 'sessions');
@@ -594,6 +628,8 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 
 	(part.domNode.querySelector('.ash-sessions-chat-slot input, .ash-sessions-chat-slot textarea') as HTMLElement).focus();
 	assert.ok(part.domNode.querySelector('.ash-sessions-chat-slot.active'));
+	assert.equal(grid.getFocusedSessionView(), grid.getViewOfPane(left));
+	assert.equal(grid.getActiveSessionView(), grid.getViewOfPane(left));
 	assert.equal(part.domNode.querySelector('.ash-editor-group, .ash-editor-title-control, [role=tab]'), null);
 	const closeButtons = part.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-chat-slot-close:not([hidden]) button');
 	assert.equal(closeButtons.length, 2);
@@ -700,10 +736,10 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(coworkView.querySelector('.ash-chat-input-part'), retainedCoworkInput);
 	assert.equal(await content.captureActiveDraft(), undefined);
 	assert.equal(coworkView.querySelectorAll('.ash-native-chat-attachment').length, 0);
-	const grid = part.domNode.querySelector('.ash-sessions-chat-grid');
+	const gridElement = part.domNode.querySelector('.ash-sessions-chat-grid');
 	content.restoreDraft(draft);
 	await Promise.all([content.setConversationKind('code'), content.setConversationKind('chat'), content.setConversationKind('code')]);
-	assert.equal(part.domNode.querySelector('.ash-sessions-chat-grid'), grid);
+	assert.equal(part.domNode.querySelector('.ash-sessions-chat-grid'), gridElement);
 	assert.equal(part.domNode.querySelector('[data-conversation-kind="code"]'), codeView);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedCodeInput);
 	assert.deepEqual((await content.captureActiveDraft())?.draft, draft);
@@ -752,7 +788,15 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 			}),
 		},
 	} as const;
-	content.updateVisibleSessions([unavailable], unavailable);
+	const render = (...selections: SessionsViewSelection[]) => {
+		const panes = selections.map(selection => {
+			const pane = new SessionGridPane(SessionGridPaneKind.Slot, () => undefined);
+			pane.show(selection);
+			return pane;
+		});
+		grid.updatePanes(panes, panes[0]);
+	};
+	render(unavailable);
 	assert.equal(await content.didActiveCodeHistoryFail(), true);
 
 	const { session, threadId } = unavailable.active;
@@ -797,7 +841,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	}));
 	catalog = conversations.map(selection => selection.active.session);
 	const show = (selection: typeof conversations[number]) => {
-		content.updateVisibleSessions([selection], selection);
+		render(selection);
 		const slot = part.domNode.querySelector('.ash-sessions-chat-slot.active');
 		assert.ok(slot);
 		return slot;
@@ -812,17 +856,19 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	// Three displaced sessions exceed the cache. The least recently viewed one is rebuilt.
 	assert.notEqual(show(secondSession), secondSlot);
 	assert.notEqual(show(firstSession), firstSlot);
-	content.updateVisibleSessions([firstSession, secondSession], firstSession);
+	render(firstSession, secondSession);
 	content.focus();
 	const secondInput = part.domNode.querySelectorAll('.ash-sessions-chat-slot')[1]?.querySelector('.ash-chat-input-part');
-	content.updateVisibleSessions([secondSession], secondSession);
+	render(secondSession);
 	assert.ok(secondInput?.contains(dom.window.document.activeElement));
 	const outside = dom.window.document.createElement('button');
 	dom.window.document.body.append(outside);
 	outside.focus();
-	content.updateVisibleSessions([thirdSession], thirdSession);
+	render(thirdSession);
 	assert.equal(dom.window.document.activeElement, outside);
 	outside.remove();
+	partListener.dispose();
+	assert.throws(() => viewService.setChatSource(ASH_CHAT_SOURCE), /not attached/);
 	part.dispose();
 	assert.equal(content.isDisposed, true);
 	assert.equal(part.domNode.isConnected, false);
