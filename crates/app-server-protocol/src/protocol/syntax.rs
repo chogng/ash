@@ -245,6 +245,10 @@ pub struct SyntaxCaptureDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub language_id: Option<String>,
+    /// Strictly interior ASCII identifier edits preserve the surrounding captures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stable_identifier: Option<bool>,
     pub start: usize,
     pub end: usize,
     pub name: String,
@@ -271,7 +275,20 @@ pub struct SyntaxBracketDto {
     pub min_indent: i64,
 }
 
-/// CPU measurements exclude transport and renderer work; all results use one tree revision.
+/// Wall offsets from receipt of this request, on the server monotonic clock.
+/// Thread CPU excludes queueing, transport and time descheduled in the handler.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SyntaxQueryTimingDto {
+    pub admitted_ms: f64,
+    pub executing_ms: f64,
+    pub handler_ms: f64,
+    pub prepared_ms: f64,
+    pub finished_ms: f64,
+    pub thread_cpu_ms: Option<f64>,
+}
+
+/// Parse and query durations are elapsed time, not thread CPU usage.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SyntaxQueryResult {
@@ -280,6 +297,9 @@ pub struct SyntaxQueryResult {
     pub rows: Vec<SyntaxRowDto>,
     pub facts: Option<SyntaxFactsDeltaDto>,
     pub brackets: Vec<SyntaxBracketDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timing: Option<SyntaxQueryTimingDto>,
     pub parse_ms: f64,
     pub query_ms: f64,
     pub incremental: bool,

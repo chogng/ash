@@ -142,9 +142,12 @@ function decodeResult(value: unknown, model: TextModel): TreeSitterSyntaxResult 
 	return result;
 }
 
+let nextTelemetrySession = 0;
+
 export function createTreeSitterSyntaxSession(model: TextModel, configuration: IConfigurationService, library: ITreeSitterLibraryService, themes: IThemeService): TextModelSyntaxSession | undefined {
 	if (!library.supportsLanguage(model.getLanguageId())) return undefined;
 	const session = library.createSession(model);
+	const sessionId = ++nextTelemetrySession;
 	return {
 		session, resolveStyle: (capture, language) => {
 			const [tokenType, ...modifiers] = capture.split('.');
@@ -157,7 +160,11 @@ export function createTreeSitterSyntaxSession(model: TextModel, configuration: I
 				...(fontStyle?.length ? { fontStyle } : {}),
 			};
 		}, measure: configuration.getValue('editor.experimental.treeSitterTelemetry') === true ? sample => {
-			performance.measure(`ash.treeSitter.${sample.operation}`, { start: performance.now() - sample.duration, duration: sample.duration, detail: { ...sample, version: sample.version ?? model.version, model: model.uri.path, execution: session.execution } });
+			performance.measure(`ash.treeSitter.${sample.operation}`, {
+				start: performance.now() - sample.duration, duration: sample.duration,
+				detail: { ...sample, version: sample.version ?? model.version, model: model.uri.path, execution: session.execution,
+					sessionId, tabSize: model.getOptions().tabSize },
+			});
 		} : undefined
 	};
 }

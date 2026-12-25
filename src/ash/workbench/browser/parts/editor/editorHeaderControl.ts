@@ -310,9 +310,17 @@ export class EditorHeaderControl extends Disposable {
 		const model = control.getModel();
 		if (!model) return;
 		const scheduler = this.symbolListeners.add(new RunOnceScheduler(() => void this.loadSymbols(model, control), 150));
-		this.symbolListeners.add(model.onDidChangeContent(() => scheduler.schedule()));
-		this.symbolListeners.add(model.onDidChangeLanguage(() => scheduler.schedule()));
-		this.symbolListeners.add(this.languageFeatures!.documentSymbolProvider.onDidChange(() => scheduler.schedule()));
+		const invalidate = () => {
+			this.symbolRequest.clear();
+			if (this.outline) {
+				this.outline = null;
+				this.updateCurrentSymbol(null);
+			}
+			scheduler.schedule();
+		};
+		this.symbolListeners.add(model.onDidChangeContent(invalidate));
+		this.symbolListeners.add(model.onDidChangeLanguage(invalidate));
+		this.symbolListeners.add(this.languageFeatures!.documentSymbolProvider.onDidChange(invalidate));
 		this.symbolListeners.add(control.onDidChangeCursorSelection(() => this.updateCurrentSymbol(control.getPosition?.() ?? null)));
 		void this.loadSymbols(model, control);
 	}
@@ -322,7 +330,7 @@ export class EditorHeaderControl extends Disposable {
 		this.symbolRequest.value = toDisposable(() => controller.dispose(true));
 		try {
 			const outline = await OutlineModel.create(this.languageFeatures!.documentSymbolProvider, model, controller.token, error => console.error('Could not load editor breadcrumb symbols', error));
-			if (controller.token.isCancellationRequested || control.getModel?.() !== model) return;
+			if (controller.token.isCancellationRequested || control.getModel?.() !== model || !outline || outline.version !== model.version) return;
 			this.outline = outline;
 			this.updateCurrentSymbol(control.getPosition?.() ?? null);
 		} catch (error) {

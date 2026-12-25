@@ -1,4 +1,5 @@
 import { CancellationTokenSource, CancellationToken } from '../../../../../base/common/cancellation.js';
+import { CancellationError } from '../../../../../base/common/errors.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import assert from 'node:assert/strict';
@@ -10,6 +11,19 @@ import { LanguageFeaturesService } from '../../../../common/services/languageFea
 import { OutlineModel } from '../../browser/outlineModel.js';
 
 suite('OutlineModel', () => {
+	test('a cancelled syntax provider cannot publish an empty tree or discard a live peer', async () => {
+		using model = new TextModel('first');
+		using features = new LanguageFeaturesService();
+		using cancelled = features.documentSymbolProvider.register('*', {
+			provideDocumentSymbols: () => { throw new CancellationError(); },
+		});
+		const create = () => OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => { throw error; });
+		assert.equal(await create(), null);
+		using live = features.documentSymbolProvider.register('*', {
+			provideDocumentSymbols: () => [symbol('first', 1, 1, 1, 6)],
+		});
+		assert.equal((await create())?.getTopLevelSymbols()[0]?.name, 'first');
+	});
 	test('large outlines allow an edit to cancel conversion before any stale tree is published', async () => {
 		using model = new TextModel('x\n'.repeat(5000), { languageId: 'typescript' });
 		using features = new LanguageFeaturesService();

@@ -31,7 +31,13 @@ export interface TreeSitterTokenStyle extends LanguageTokenPresentation {
 }
 
 export interface TreeSitterTokenizationMeasure {
-	readonly operation: 'parse' | 'query' | 'facts';
+	readonly operation: 'parse' | 'query' | 'facts' | 'reuse';
+	readonly requestedAt?: number;
+	readonly dispatchedAt?: number;
+	readonly receivedAt?: number;
+	readonly appliedAt?: number;
+	readonly server?: import('../../../../platform/syntax/common/syntaxApi.js').SyntaxQueryTiming;
+	readonly cancellation?: 'superseded' | 'viewport';
 	/** Renderer request to dispatch, excluding transport and server queueing. */
 	readonly queueMs?: number;
 	readonly applyMs?: number;
@@ -43,6 +49,8 @@ export interface TreeSitterTokenizationMeasure {
 }
 
 export interface RelativeToken {
+	/** The parser allows edits strictly inside this ASCII identifier. */
+	readonly stableIdentifier?: boolean;
 	readonly languageId?: string;
 	readonly start: number;
 	readonly end: number;

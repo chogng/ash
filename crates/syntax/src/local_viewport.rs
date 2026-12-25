@@ -1,6 +1,6 @@
 //! Validate a token edit against its complete enclosing JS/TS statement.
-//! The shifted tree is only used for this query. It never becomes the
-//! incremental parser's baseline or the source of published document facts.
+//! A successful proof also permits publication of the shifted tree. Edited
+//! nodes retain Tree-sitter's change flags for the next native reparse.
 use super::*;
 
 // Bound both the local grammar invocation and the shape walk. The previous
@@ -52,6 +52,18 @@ fn supported_token(kind: &str, value: RopeSlice<'_>) -> bool {
 }
 
 impl SyntaxDocument {
+    pub(crate) fn commit_checked_statement(&mut self, checked: Self, edit: &SyntaxEdit) {
+        // This is the same edited tree that would be passed to the full
+        // parser. Explicit invalidation still re-runs text-dependent queries.
+        self.editor_cache
+            .get_mut()
+            .shift_baseline(&[edit], &self.text, checked.tree.clone());
+        self.text = checked.text;
+        self.tree = checked.tree;
+        self.injection_cache.get_mut().clear();
+        self.revision = checked.revision;
+    }
+
     pub(crate) fn checked_viewport_document(
         &self,
         text: &Rope,
@@ -67,6 +79,8 @@ impl SyntaxDocument {
             || self.tree.root_node().has_error()
             || base.start != current.start
             || current.len() > MAX_STATEMENT_BYTES
+            || (base.len() == current.len()
+                && self.text.byte_slice(base.clone()) == text.byte_slice(current.clone()))
         {
             return Ok(None);
         }

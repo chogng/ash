@@ -769,6 +769,12 @@ impl Drop for RequestRegistration {
     }
 }
 
+struct RequestTiming {
+    received: Instant,
+    admitted: Instant,
+    executing: Instant,
+}
+
 struct PreparedRequest {
     registration: RequestRegistration,
     request: JsonRpcRequest<Value>,
@@ -3903,6 +3909,7 @@ impl AppServer {
         request: &mut JsonRpcRequest<Value>,
         cancellation: &CancellationToken,
         admitted_git_runtime: Option<&Arc<git_runtime::GitRuntime>>,
+        timing: RequestTiming,
     ) -> Result<Value, RpcError> {
         match client_method(&request.method) {
             Some(ClientMethod::TransportHello) => {
@@ -5758,10 +5765,12 @@ impl AppServer {
             Some(ClientMethod::SyntaxOpenShared) => self
                 .syntax_processor
                 .syntax_open_shared(connection, &request.params),
-            Some(ClientMethod::SyntaxQuery) => {
-                self.syntax_processor
-                    .syntax_query(connection, &request.params, cancellation)
-            }
+            Some(ClientMethod::SyntaxQuery) => self.syntax_processor.syntax_query_at(
+                connection,
+                &request.params,
+                cancellation,
+                timing,
+            ),
             Some(ClientMethod::SyntaxCancel) => self
                 .syntax_processor
                 .syntax_cancel(connection, &request.params),

@@ -844,9 +844,6 @@ test('Python default queries highlight decorators, functions and Unicode strings
 	await assertFresh(value, model, 'python');
 });
 
-const modelFeatures = registerTextModelFeatures(createTextModelFeatures);
-afterModelFeatures(() => modelFeatures.dispose());
-
 test('a large Rust document paints a bounded prefix without certifying it as accurate', async () => {
 	using model = new TextModel('// comment\n'.repeat(100_000), { languageId: 'javascript' });
 	const opened: [string, number][] = [];
@@ -923,3 +920,127 @@ test('first paint arriving after an edit is ignored', async () => {
 	await full.complete();
 	await value.whenReady(CancellationToken.None);
 });
+
+test('certified member edits update UTF-16 tokens and bracket endpoints synchronously and still send the text', async () => {
+	using model = new TextModel('/*😀*/ obj.value + (2);\nobj.other;');
+	const updates: number[] = [], requests: number[] = [];
+	const measures: TreeSitterTokenizationMeasure[] = [];
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update(change) { updates.push(change.version); }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request() {
+			requests.push(model.version);
+			const line = model.getLineContent(1), left = line.indexOf('(') + 1;
+			return {
+				revision: model.version, measures: [],
+				rows: [
+					{ row: 0, tokens: [{ start: line.indexOf('.') + 1, end: line.indexOf(' +'), name: 'property', stableIdentifier: true },
+						{ start: left, end: left + 1, name: 'number' }] },
+					{ row: 1, tokens: [{ start: 4, end: 9, name: 'property' }] },
+				],
+				brackets: [{ text: '(', closeText: ')', opening: new Range(1, left, 1, left + 1),
+					closing: new Range(1, left + 2, 1, left + 3), range: new Range(1, left, 1, left + 3), level: 0, equalLevel: 0, minIndent: 0 }]
+			};
+		},
+	}, () => undefined, sample => measures.push(sample));
+	value.setVisibleLines([{ startLineNumber: 1, endLineNumber: 2 }]);
+	await value.whenReady(CancellationToken.None);
+	const second = value.getTokenCaptures(2);
+	const at = model.getLineContent(1).indexOf('value') + 3;
+	for (const [removed, text] of [[0, 'x_$0'], [4, ''], [1, 't']] as const) {
+		model.applyOperations([{ range: new Range(1, at, 1, at + removed), text }]);
+		assert.equal(value.modelVersion, model.version);
+		assert.equal(value.getTokenCaptures(2), second);
+		const line = model.getLineContent(1);
+		assert.deepEqual(value.getTokenCaptures(1).map(t => line.slice(t.start, t.end)), [line.split('.')[1]!.split(' ')[0], '2']);
+		const [pair] = value.getBracketPairs(new Range(1, 1, 1, line.length + 1));
+		assert.equal(model.getValueInRange(pair!.range), '(2)');
+		assert.equal(model.getValueInRange(pair!.closing!), ')');
+	}
+	assert.deepEqual(updates, [2, 3, 4]);
+	assert.deepEqual(requests, [1]);
+	assert.deepEqual(measures.map(m => m.operation), ['reuse', 'reuse', 'reuse']);
+	for (const [line, column, text] of [[2, 7, 'x'], [1, at - 2, 'x'], [1, at, '/*'], [1, at, '😀']] as const) {
+		model.applyOperations([{ range: new Range(line, column, line, column), text }]);
+		assert.equal(value.hasAccurateTokensForLine(line), false);
+		await value.whenReady(CancellationToken.None);
+	}
+	assert.deepEqual(requests, [1, 5, 6, 7, 8]);
+});
+
+test('a rejected structure request is evicted without evicting a newer revision or retrying a cancelled consumer', async () => {
+	using model = new TextModel('class Item {}');
+	const replies: DeferredPromise<void>[] = [];
+	const facts = { folds: [], symbols: [], diagnostics: [] };
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request(operation) {
+			const revision = model.version;
+			if (operation === 'facts') {
+				const reply = new DeferredPromise<void>();
+				replies.push(reply);
+				await reply.p;
+				return { revision, facts, measures: [] };
+			}
+			return { revision, rows: [{ row: 0, tokens: [] }], measures: [] };
+		}
+	}, () => undefined);
+	await value.whenReady(CancellationToken.None);
+	await assert.rejects(value.getFacts(CancellationToken.Cancelled));
+	assert.equal(replies.length, 0);
+	const failed = assert.rejects(value.getFacts(CancellationToken.None), /offline/);
+	await replies[0]!.error(new Error('offline'));
+	await failed;
+	const obsolete = assert.rejects(value.getFacts(CancellationToken.None));
+	model.applyOperations([{ range: new Range(1, 9, 1, 9), text: 'x' }]);
+	const live = value.getFacts(CancellationToken.None);
+	await replies[1]!.complete();
+	await obsolete;
+	using cancelled = new CancellationTokenSource();
+	const other = assert.rejects(value.getFacts(cancelled.token));
+	cancelled.cancel();
+	await other;
+	const joined = value.getFacts(CancellationToken.None);
+	assert.equal(replies.length, 3);
+	await replies[2]!.complete();
+	assert.equal(await joined, facts);
+	assert.equal(await live, facts);
+	assert.equal(await value.getFacts(CancellationToken.None), facts);
+	assert.equal(replies.length, 3);
+});
+
+test('rapid viewport changes await the last highlight before retrying shared structure once', async () => {
+	using model = new TextModel('one\ntwo\nthree');
+	const paints: DeferredPromise<void>[] = [];
+	const facts = { folds: [], symbols: [], diagnostics: [] };
+	const samples: TreeSitterTokenizationMeasure[] = [];
+	let attempts = 0;
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request(operation, _data, token) {
+			if (operation === 'facts') {
+				if (++attempts === 1) await new Promise((_, reject) => token.onCancellationRequested(() => reject(new Error('preempted'))));
+				return { revision: model.version, facts, measures: [] };
+			}
+			const paint = new DeferredPromise<void>();
+			paints.push(paint);
+			if (paints.length > 1) await paint.p;
+			return { revision: model.version, rows: [], measures: [] };
+		},
+	}, () => undefined, sample => samples.push(sample));
+	await value.whenReady(CancellationToken.None);
+	const first = value.getFacts(CancellationToken.None), second = value.getFacts(CancellationToken.None);
+	for (const line of [2, 3]) {
+		value.setVisibleLines([{ startLineNumber: line, endLineNumber: line }]);
+		await Promise.resolve();
+	}
+	await paints[1]!.complete();
+	assert.equal(attempts, 1);
+	await paints[2]!.complete();
+	assert.equal(await first, facts);
+	assert.equal(await second, facts);
+	assert.equal(attempts, 2);
+	assert.deepEqual(samples.filter(s => s.operation === 'facts').map(s => s.cancellation), ['viewport']);
+});
+
+const modelFeatures = registerTextModelFeatures(createTextModelFeatures);
+afterModelFeatures(() => modelFeatures.dispose());

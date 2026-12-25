@@ -21,8 +21,8 @@ function p95(samples, value) {
 
 console.log('## Interactive Recovery · model tokens only · P95 (ms)\n');
 console.log('Keydown to current-version token accuracy. Brackets, input response and paint are not observed.\n');
-console.log('| Scenario | Lines | Buffer | VS Code 24 | Ash 24 | Ash visible | Queue | Parse | Query | Apply |');
-console.log('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|');
+console.log('| Scenario | Lines | Buffer | VS Code 24 | Ash 24 | Ash visible | Reused | Queue | Parse | Query | Apply |');
+console.log('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|');
 for (const scenario of scenarios) {
 	const vs = rows('vscode', scenario);
 	const ash = rows('ash', scenario);
@@ -44,11 +44,15 @@ for (const scenario of scenarios) {
 				assert.equal(reference[i].version, 3 + (i + 1) * keys);
 				assert.equal(r.version, reference[i].version);
 				assert.ok(reference[i].tokens > 1);
-				assert.equal(r.query.version, r.version);
-				assert.ok(r.query.completed && r.query.execution === 'rust');
+				const source = r.reuse ?? r.query;
+				assert.equal(source.version, r.version);
+				assert.ok(source.completed && source.execution === 'rust');
+				if (r.reuse) assert.equal(r.reuse.operation, 'reuse');
 			}
-			const metrics = [r => r.commonMs, r => r.recoveryMs, r => r.query.queueMs, r => r.parseMs,
-				r => r.query.duration, r => r.query.applyMs].map(value => p95(samples, value));
+			const rpc = samples.filter(r => !r.reuse);
+			const metrics = [p95(samples, r => r.commonMs), p95(samples, r => r.recoveryMs), samples.length - rpc.length,
+				...[r => r.query.queueMs, r => r.parseMs, r => r.query.duration, r => r.query.applyMs]
+					.map(value => rpc.length ? p95(rpc, value) : '—')];
 			console.log('| ' + [scenario, n, backend, p95(reference.slice(0, rounds), r => r.recoveryMs), ...metrics].join(' | ') + ' |');
 		}
 	}
@@ -71,7 +75,7 @@ if (factsDirectory) {
 				assert.equal(row.round, i);
 				assert.equal(row.version, 3 + (i + 1) * keys);
 				assert.equal(row.facts.version, row.version);
-				assert.equal(row.facts.model, row.query.model);
+				assert.equal(row.facts.model, (row.reuse ?? row.query).model);
 				assert.ok(row.facts.completed && row.facts.execution === 'rust');
 				assert.ok(row.structureMs >= row.recoveryMs);
 				if (scenario === 'function') {

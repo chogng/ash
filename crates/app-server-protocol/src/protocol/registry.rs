@@ -2702,6 +2702,8 @@ use crate::protocol::syntax::SyntaxQueryParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::syntax::SyntaxQueryResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::syntax::SyntaxQueryTimingDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::syntax::SyntaxRangeDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::syntax::SyntaxRowDto;
@@ -8646,6 +8648,7 @@ typescript_bindings! {
     SyntaxFoldsSpliceDto,
     SyntaxDiagnosticsSpliceDto,
     SyntaxBracketDto,
+    SyntaxQueryTimingDto,
     SyntaxQueryResult,
     LanguageLocationKindDto,
     LanguagePositionDto,

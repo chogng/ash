@@ -45,7 +45,7 @@ impl SyntaxDocument {
             // Compare the last published facts tree, shifted through every edit,
             // with the current tree only when a structural consumer needs it.
             // Explicit edits also cover text changes with identical syntax.
-            if !ranges.is_empty() {
+            if cache.needs_tree_diff && !ranges.is_empty() {
                 ranges.extend(
                     tree.changed_ranges(input.tree)
                         .map(|range| range.start_byte..range.end_byte),
@@ -250,6 +250,7 @@ impl SyntaxDocument {
         cache.tree = Some(input.tree.clone());
         cache.result = Some(Arc::clone(&facts));
         cache.dirty.clear();
+        cache.needs_tree_diff = false;
         cache.rows_moved = false;
         cache.pending.clear();
         cache.line_folds = line_folds;

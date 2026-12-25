@@ -799,6 +799,7 @@ dependencies = [
  "log",
  "pulldown-cmark 0.13.6",
  "rfd",
+ "rustix 1.1.6",
  "serde",
  "serde-saphyr",
  "serde_json",

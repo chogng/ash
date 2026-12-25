@@ -59,6 +59,8 @@ impl From<Point> for SyntaxPoint {
 pub struct EditorToken {
     /// Editor configuration ID for embedded text; the host language is otherwise implied.
     pub language_id: Option<&'static str>,
+    /// Strictly interior ASCII identifier edits preserve this capture and its context.
+    pub stable_identifier: bool,
     pub start: usize,
     pub end: usize,
     pub name: String,
@@ -288,6 +290,7 @@ pub(super) struct EditorCache {
     undo: Option<UndoTree>,
     pending: HashMap<usize, Arc<NodeFacts>>,
     dirty: Vec<Range<usize>>,
+    needs_tree_diff: bool,
     rows_moved: bool,
     lines: LineFoldCache,
     line_folds: Arc<Vec<EditorFold>>,
@@ -313,6 +316,13 @@ impl EditorCache {
     }
 
     pub(super) fn apply_edits(&mut self, edits: &[&SyntaxEdit], text: &Rope, edited_tree: Tree) {
+        self.needs_tree_diff = true;
+        self.shift_baseline(edits, text, edited_tree);
+    }
+
+    // A checked statement already matches the shifted tree node for node.
+    // Keep any earlier unverified edit pending until facts are published.
+    pub(super) fn shift_baseline(&mut self, edits: &[&SyntaxEdit], text: &Rope, edited_tree: Tree) {
         self.pending.clear();
         if self.result.is_none() {
             // Legacy snapshot consumers never request editor facts. Do not retain

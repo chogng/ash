@@ -21,6 +21,7 @@ use ash_app_server_protocol::protocol::syntax::SyntaxPositionDto;
 use ash_app_server_protocol::protocol::syntax::SyntaxQueryKindDto;
 use ash_app_server_protocol::protocol::syntax::SyntaxQueryParams;
 use ash_app_server_protocol::protocol::syntax::SyntaxQueryResult;
+use ash_app_server_protocol::protocol::syntax::SyntaxQueryTimingDto;
 use ash_app_server_protocol::protocol::syntax::SyntaxRangeDto;
 use ash_app_server_protocol::protocol::syntax::SyntaxRowDto;
 use ash_app_server_protocol::protocol::syntax::SyntaxSelectionRangeDto;
@@ -124,12 +125,15 @@ impl SyntaxRequestProcessor {
         result(&())
     }
 
-    pub(super) fn syntax_query(
+    pub(super) fn syntax_query_at(
         &self,
         connection: &ConnectionState,
         params: &Value,
         cancellation: &CancellationToken,
+        timing: super::RequestTiming,
     ) -> Result<Value, RpcError> {
+        let handler = Instant::now();
+        let cpu_start = thread_cpu_time();
         let params: SyntaxQueryParams = decode(params)?;
         if params.tab_size == 0
             || params.tab_size > 1000
@@ -164,6 +168,7 @@ impl SyntaxRequestProcessor {
             rows: Vec::new(),
             facts: None,
             brackets: Vec::new(),
+            timing: None,
             parse_ms: 0.0,
             query_ms: 0.0,
             incremental: session.is_incremental(),
@@ -173,11 +178,13 @@ impl SyntaxRequestProcessor {
                 if ranges.iter().map(std::ops::Range::len).sum::<usize>() > 10_000 {
                     return Err(invalid_params());
                 }
-                let (rows, brackets, query_time) = session
-                    .query_viewport(&ranges, params.tab_size, &cancelled)
+                let document = session
+                    .viewport_document(&cancelled)
                     .map_err(syntax_error)?;
                 started = Instant::now();
-                response.query_ms = query_time.as_secs_f64() * 1000.0;
+                let (rows, brackets) = document
+                    .editor_viewport(&ranges, params.tab_size, &cancelled)
+                    .map_err(syntax_error)?;
                 response.rows = project_rows(rows);
                 let range = |value: &SyntaxRange| SyntaxRangeDto {
                     start: SyntaxPositionDto {
@@ -303,7 +310,19 @@ impl SyntaxRequestProcessor {
             .check()
             .map_err(|_| syntax_error(SyntaxError::ParseCancelled))?;
         response.parse_ms = session.take_parse_time().as_secs_f64() * 1000.0;
-        response.query_ms += started.elapsed().as_secs_f64() * 1000.0;
+        let finished = Instant::now();
+        response.query_ms = finished.duration_since(started).as_secs_f64() * 1000.0;
+        let offset = |at: Instant| at.duration_since(timing.received).as_secs_f64() * 1000.0;
+        response.timing = Some(SyntaxQueryTimingDto {
+            admitted_ms: offset(timing.admitted),
+            executing_ms: offset(timing.executing),
+            handler_ms: offset(handler),
+            prepared_ms: offset(started),
+            finished_ms: offset(finished),
+            thread_cpu_ms: cpu_start
+                .zip(thread_cpu_time())
+                .map(|(start, end)| end.saturating_sub(start).as_secs_f64() * 1000.0),
+        });
         result(&response)
     }
 
@@ -436,6 +455,22 @@ impl SyntaxRequestProcessor {
     }
 }
 
+// The processor is synchronous. Both samples belong to the same worker.
+fn thread_cpu_time() -> Option<std::time::Duration> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+        Some(std::time::Duration::new(
+            now.tv_sec as u64,
+            now.tv_nsec as u32,
+        ))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
 fn project_rows(rows: Vec<ash_syntax::EditorRow>) -> Vec<SyntaxRowDto> {
     rows.into_iter()
         .map(|row| SyntaxRowDto {
@@ -445,6 +480,7 @@ fn project_rows(rows: Vec<ash_syntax::EditorRow>) -> Vec<SyntaxRowDto> {
                 .into_iter()
                 .map(|token| SyntaxCaptureDto {
                     language_id: token.language_id.map(str::to_owned),
+                    stable_identifier: token.stable_identifier.then_some(true),
                     start: token.start,
                     end: token.end,
                     name: token.name,

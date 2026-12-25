@@ -1,5 +1,6 @@
 import { SymbolKind } from '../../../common/languages.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { Position } from '../../../common/core/position.js';
 import { Range } from '../../../common/core/range.js';
@@ -70,6 +71,7 @@ export class OutlineModel extends TreeElement {
 		if (!isLanguageFeatureRequestCurrent(request)) return null;
 
 		const providers = registry.ordered(model);
+		let cancelled = false;
 		const results = await Promise.all(providers.map(async (provider, order) => {
 			try {
 				const symbols = await provider.provideDocumentSymbols(request.model, token);
@@ -82,12 +84,16 @@ export class OutlineModel extends TreeElement {
 				}
 				return { provider, order, symbols: normalized };
 			} catch (error) {
-				if (isLanguageFeatureRequestCurrent(request)) onError(error);
+				// A shared syntax session can be replaced while this model and
+				// the caller's token remain live. Cancellation has no empty result.
+				if (isCancellationError(error)) cancelled = true;
+				else if (isLanguageFeatureRequestCurrent(request)) onError(error);
 				return undefined;
 			}
 		}));
 		if (!isLanguageFeatureRequestCurrent(request)) return null;
 		if (!sameProviders(providers, registry.ordered(model))) return null;
+		if (cancelled && !results.some(Boolean)) return null;
 
 		const outline = new OutlineModel(model.uri, request.snapshot.version);
 		const occurrences = new Map<DocumentSymbolProvider, number>();

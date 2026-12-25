@@ -161,10 +161,10 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 			}
 			const values = data as { ranges?: readonly { startLineNumber: number; endLineNumber: number; }[]; line?: number; lines?: readonly string[]; };
 			const base = facts, requestedTabSize = tabSize;
-			let queueMs = 0;
+			let dispatchedAt = queuedAt;
 			const result = await raceCancellationError(send(() => {
 				if (revision !== model.version) throw new CancellationError('Obsolete syntax query');
-				queueMs = performance.now() - queuedAt;
+				dispatchedAt = performance.now();
 				return withAbortSignal(token, signal => api.query({
 					documentId, revision, kind: operation, tabSize: requestedTabSize, factsRevision: base?.revision, factsTabSize: base?.tabSize,
 					ranges: values.ranges?.map(range => ({ startLineIndex: range.startLineNumber - 1, endLineIndex: range.endLineNumber })) ?? [],
@@ -172,17 +172,20 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 					lines: values.lines ?? [],
 				}, signal));
 			}, token), token, 'Syntax query cancelled');
+			const receivedAt = performance.now();
 			throwIfCancelled(token);
 			if (disposed || api.generation !== generation) {
 				throw new Error('Syntax session is unavailable');
 			}
 			if (revision !== model.version || result.revision !== revision) throw new CancellationError('Obsolete syntax result');
-			const converted = editorResult(result, operation, model.getLineCount(), queueMs);
+			const converted = editorResult(result, operation, model.getLineCount(), {
+				requestedAt: queuedAt, dispatchedAt, receivedAt, queueMs: dispatchedAt - queuedAt, server: result.timing,
+			});
 			if (result.facts) {
 				const value = applyFactsDelta(result.facts, base);
 				// Concurrent requests can finish after a newer result. Each applies
 				// against its captured base, and only the newest advances the cache.
-				if (!facts || facts.revision <= result.revision) {
+				if (requestedTabSize === tabSize && (!facts || facts.revision <= result.revision)) {
 					facts = { revision: result.revision, tabSize: requestedTabSize, value };
 				}
 				return { ...converted, facts: value };
@@ -200,10 +203,10 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	};
 }
 
-function editorResult(result: SyntaxQueryResult, operation: 'highlight' | 'facts' | 'preview', lineCount: number, queueMs?: number): TreeSitterSyntaxResult {
+function editorResult(result: SyntaxQueryResult, operation: 'highlight' | 'facts' | 'preview', lineCount: number, phases?: Pick<TreeSitterTokenizationMeasure, 'requestedAt' | 'dispatchedAt' | 'receivedAt' | 'queueMs' | 'server'>): TreeSitterSyntaxResult {
 	const timing = { incremental: result.incremental, completed: true, lines: lineCount };
 	const measures: TreeSitterTokenizationMeasure[] = [{
-		...timing, queueMs, operation: operation === 'facts' ? 'facts' : 'query', duration: result.queryMs,
+		...timing, ...phases, operation: operation === 'facts' ? 'facts' : 'query', duration: result.queryMs,
 	}];
 	if (result.parseMs > 0) measures.unshift({ ...timing, operation: 'parse', duration: result.parseMs });
 	const common = { revision: result.revision, measures };

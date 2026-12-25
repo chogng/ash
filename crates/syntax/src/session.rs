@@ -130,9 +130,7 @@ impl SyntaxSession {
                     .update_cancellable(revision, edits, cancelled)?;
                 self.parse_time += started.elapsed();
                 if let Some(previous) = previous {
-                    let edits = fact_edits(previous.slice(..), &effective);
-                    FactsHistory::extend(&mut history.latest, &edits);
-                    FactsHistory::extend(&mut history.acknowledged, &edits);
+                    history.record(previous.slice(..), &effective);
                 }
             }
         }
@@ -172,6 +170,14 @@ impl SyntaxSession {
 }
 
 impl FactsHistory {
+    fn record(&mut self, previous: ropey::RopeSlice<'_>, effective: &[SyntaxEdit]) {
+        if self.latest.is_some() || self.acknowledged.is_some() {
+            let edits = fact_edits(previous, effective);
+            Self::extend(&mut self.latest, &edits);
+            Self::extend(&mut self.acknowledged, &edits);
+        }
+    }
+
     fn extend(base: &mut Option<FactsBase>, edits: &[[usize; 6]]) {
         if let Some(value) = base {
             // A slow consumer gets a full snapshot when its edit history exceeds the limit.
@@ -230,6 +236,8 @@ pub struct ScheduledSyntaxSession {
     revision: DocumentRevision,
     text: Rope,
     changes: Vec<Change>,
+    // Only the current revision may reuse a successful statement proof.
+    checked: Option<SyntaxDocument>,
 }
 
 struct Change {
@@ -244,6 +252,7 @@ impl ScheduledSyntaxSession {
             text: parsed.document.text().into(),
             parsed,
             changes: Vec::new(),
+            checked: None,
         }
     }
 
@@ -275,6 +284,7 @@ impl ScheduledSyntaxSession {
                 self.stage(edit);
             }
         }
+        self.checked = None;
         self.revision = revision;
         Ok(())
     }
@@ -340,24 +350,12 @@ impl ScheduledSyntaxSession {
         self.parsed.take_parse_time()
     }
 
-    /// Only viewport queries may use the checked projection. The next
-    /// structural request still consumes every staged edit via prepare().
-    /// The duration covers the query alone, excluding tree preparation.
-    pub fn query_viewport(
-        &mut self,
-        ranges: &[Range<usize>],
-        tab_size: usize,
-        cancelled: &impl Fn() -> bool,
-    ) -> Result<(Vec<crate::EditorRow>, Vec<crate::EditorBracket>, Duration), SyntaxError> {
-        if self.parsed.snapshot().is_some() {
-            return Err(SyntaxError::RequiresSharedSession);
-        }
-        if cancelled() {
-            return Err(SyntaxError::ParseCancelled);
-        }
-        let local = if let [change] = self.changes.as_slice() {
+    fn check_statement(&mut self, cancelled: &impl Fn() -> bool) -> Result<(), SyntaxError> {
+        if self.checked.is_none()
+            && let [change] = self.changes.as_slice()
+        {
             let started = Instant::now();
-            let view = self.parsed.document.checked_viewport_document(
+            self.checked = self.parsed.document.checked_viewport_document(
                 &self.text,
                 self.revision,
                 change.base.clone(),
@@ -365,15 +363,37 @@ impl ScheduledSyntaxSession {
                 cancelled,
             )?;
             self.parsed.parse_time += started.elapsed();
-            view
-        } else {
-            None
-        };
-        let doc = if let Some(doc) = &local {
-            doc
-        } else {
-            self.prepare(cancelled)?.document()
-        };
+        }
+        Ok(())
+    }
+
+    /// Prepare just the tree required for the requested rows. A checked tree
+    /// does not publish facts or advance their consumer's acknowledged base.
+    pub fn viewport_document(
+        &mut self,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<&SyntaxDocument, SyntaxError> {
+        if self.parsed.snapshot().is_some() {
+            return Err(SyntaxError::RequiresSharedSession);
+        }
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
+        }
+        self.check_statement(cancelled)?;
+        if self.checked.is_none() {
+            self.commit_changes(cancelled)?;
+        }
+        Ok(self.checked.as_ref().unwrap_or(&self.parsed.document))
+    }
+
+    /// The duration covers the query alone, excluding tree preparation.
+    pub fn query_viewport(
+        &mut self,
+        ranges: &[Range<usize>],
+        tab_size: usize,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<(Vec<crate::EditorRow>, Vec<crate::EditorBracket>, Duration), SyntaxError> {
+        let doc = self.viewport_document(cancelled)?;
         let queried = Instant::now();
         let (rows, brackets) = doc.editor_viewport(ranges, tab_size, cancelled)?;
         if cancelled() {
@@ -389,6 +409,12 @@ impl ScheduledSyntaxSession {
         if cancelled() {
             return Err(SyntaxError::ParseCancelled);
         }
+        self.check_statement(cancelled)?;
+        self.commit_changes(cancelled)?;
+        Ok(&mut self.parsed)
+    }
+
+    fn commit_changes(&mut self, cancelled: &impl Fn() -> bool) -> Result<(), SyntaxError> {
         if self.revision != self.parsed.document.revision() {
             let edits = self
                 .changes
@@ -400,12 +426,25 @@ impl ScheduledSyntaxSession {
                     )
                 })
                 .collect::<Vec<_>>();
-            self.parsed
-                .update_cancellable(self.revision, &edits, cancelled)?;
+            if cancelled() {
+                return Err(SyntaxError::ParseCancelled);
+            }
+            if let Some(checked) = self.checked.take() {
+                let Analysis::Shared(history) = &mut self.parsed.analysis else {
+                    return Err(SyntaxError::RequiresSharedSession);
+                };
+                history.record(self.parsed.document.text(), &edits);
+                self.parsed
+                    .document
+                    .commit_checked_statement(checked, &edits[0]);
+            } else {
+                self.parsed
+                    .update_cancellable(self.revision, &edits, cancelled)?;
+            }
             self.changes.clear();
             self.text = self.parsed.document.text().into();
         }
-        Ok(&mut self.parsed)
+        Ok(())
     }
 }
 

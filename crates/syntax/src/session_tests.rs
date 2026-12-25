@@ -357,6 +357,19 @@ fn measure_viewport_recovery(in_function: bool) {
                 .editor_viewport(std::slice::from_ref(&range), 4, &|| false)
                 .unwrap()
         );
+        let facts = prepared
+            .document()
+            .editor_facts(4, &|| false)
+            .unwrap()
+            .delta(None, &[]);
+        let fresh = cold
+            .document()
+            .editor_facts(4, &|| false)
+            .unwrap()
+            .delta(None, &[]);
+        assert_eq!(facts.symbols.items, fresh.symbols.items);
+        assert_eq!(facts.folds.items, fresh.folds.items);
+        assert_eq!(facts.diagnostics.items, fresh.diagnostics.items);
         for first in (0..n).step_by(4096) {
             let range = first..(first + 4096).min(n);
             assert!(
@@ -515,4 +528,130 @@ fn checked_viewport_preserves_replacements_and_deletions_until_commit() {
     let committed = session.prepare(&|| false).unwrap().document();
     assert_eq!(committed.revision(), rev(3));
     assert_eq!(committed.text(), text.as_str());
+}
+
+#[test]
+fn checked_publication_matches_cold_structure_through_renames_and_fallback() {
+    let rev = DocumentRevision::new;
+    for language in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
+        let mut text = "// 💡\r\nexport class Counter {\r\n  value(input) { return input.count; }\r\n}\r\nfunction tail() { return true; }".to_owned();
+        let mut session = ScheduledSyntaxSession::new(
+            SyntaxSession::open_shared(language, rev(1), &text).unwrap(),
+        );
+        session
+            .prepare(&|| false)
+            .unwrap()
+            .facts_delta(4, None, &|| false)
+            .unwrap();
+        for (i, (find, replacement)) in [
+            ("Counter", "Renamed"),
+            ("value", "method"),
+            ("count", "total"),
+            ("total", "total + 42"),
+            ("tail", "other"),
+            ("input.total", "/*"),
+            ("/*", "input.total"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let version = rev(2 + i as u64);
+            let start = text.find(find).unwrap();
+            let range = start..start + find.len();
+            text.replace_range(range.clone(), replacement);
+            session
+                .update(version, &[SyntaxEdit::replace(range, replacement)])
+                .unwrap();
+            let cold = SyntaxDocument::open(language, version, &text).unwrap();
+            let rows = [0..cold.line_count()];
+            if i != 1 {
+                let (tokens, pairs, _) = session.query_viewport(&rows, 4, &|| false).unwrap();
+                assert_eq!(
+                    (tokens, pairs),
+                    cold.editor_viewport(&rows, 4, &|| false).unwrap()
+                );
+                assert_eq!(session.checked.is_some(), matches!(i, 0 | 2 | 4));
+            }
+            assert!(matches!(
+                session.prepare(&|| true),
+                Err(SyntaxError::ParseCancelled)
+            ));
+            let current = session.prepare(&|| false).unwrap();
+            assert_eq!(current.document().snapshot(), cold.snapshot());
+            assert_eq!(
+                current
+                    .document()
+                    .editor_viewport(&rows, 4, &|| false)
+                    .unwrap(),
+                cold.editor_viewport(&rows, 4, &|| false).unwrap()
+            );
+            let facts = current.facts_delta(4, None, &|| false).unwrap().delta;
+            let fresh = cold.editor_facts(4, &|| false).unwrap().delta(None, &[]);
+            assert_eq!(facts.symbols.items, fresh.symbols.items);
+            assert_eq!(facts.folds.items, fresh.folds.items);
+            assert_eq!(facts.diagnostics.items, fresh.diagnostics.items);
+        }
+    }
+}
+
+#[test]
+fn coalesced_inverse_identifier_edits_publish_no_spurious_fact_shift() {
+    let rev = DocumentRevision::new;
+    let text = "function name() { return 1; }";
+    let mut session = ScheduledSyntaxSession::new(
+        SyntaxSession::open_shared(SyntaxLanguage::Javascript, rev(1), text).unwrap(),
+    );
+    session
+        .prepare(&|| false)
+        .unwrap()
+        .facts_delta(4, None, &|| false)
+        .unwrap();
+    session
+        .update(rev(2), &[SyntaxEdit::insert(10, "new")])
+        .unwrap();
+    session.viewport_document(&|| false).unwrap();
+    assert!(session.checked.is_some());
+    session
+        .update(rev(3), &[SyntaxEdit::delete(10..13)])
+        .unwrap();
+    let current = session.prepare(&|| false).unwrap();
+    assert_eq!(current.document().text(), text);
+    let delta = current
+        .facts_delta(4, Some((rev(1), 4)), &|| false)
+        .unwrap();
+    assert_eq!(delta.base_revision, Some(rev(1)));
+    assert!(delta.edits.is_empty());
+    assert!(delta.delta.symbols.items.is_empty());
+}
+
+#[test]
+fn only_complete_text_invariant_js_captures_allow_interior_edits() {
+    let rev = DocumentRevision::new;
+    let language = SyntaxLanguage::Javascript;
+    for (text, expected) in [
+        ("const name = input.value;", vec!["value"]),
+        (
+            "let value0 = 1, $input = 2, result_ = 3;",
+            vec!["value0", "$input", "result_"],
+        ),
+        ("let Name0 = 1, _x0 = 2, normal = 3, café0 = 4;", vec![]),
+        ("const obj = { value: 1 }; obj.run();", vec![]),
+        ("obj.café + obj.\\u0061bc;", vec![]),
+        ("function bad() { return obj.value;", vec![]),
+        (
+            "obj?.value + other.nested.prop;",
+            vec!["value", "nested", "prop"],
+        ),
+    ] {
+        let doc = SyntaxDocument::open(language, rev(1), text).unwrap();
+        let rows = doc.editor_highlight(0..1, &|| false).unwrap();
+        let utf16 = text.encode_utf16().collect::<Vec<_>>();
+        let marked = rows[0]
+            .tokens
+            .iter()
+            .filter(|t| t.stable_identifier)
+            .map(|t| String::from_utf16(&utf16[t.start..t.end]).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(marked, expected, "{text}");
+    }
 }

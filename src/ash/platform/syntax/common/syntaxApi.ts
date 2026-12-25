@@ -138,9 +138,20 @@ export interface SyntaxQueryParams extends SyntaxAnalyzeParams {
 	readonly lineIndex?: number;
 	readonly lines: readonly string[];
 }
+/** Monotonic offsets from Rust receipt. No renderer time origin is implied. */
+export interface SyntaxQueryTiming {
+	readonly admittedMs: number;
+	readonly executingMs: number;
+	readonly handlerMs: number;
+	readonly preparedMs: number;
+	readonly finishedMs: number;
+	readonly threadCpuMs: number | null;
+}
+
 export interface SyntaxQueryResult {
+	readonly timing?: SyntaxQueryTiming;
 	readonly revision: number;
-	readonly rows: readonly { row: number; tokens: readonly { start: number; end: number; name: string; languageId?: string | null; }[]; }[];
+	readonly rows: readonly { row: number; tokens: readonly { start: number; end: number; name: string; languageId?: string | null; stableIdentifier?: boolean; }[]; }[];
 	readonly facts: SyntaxFactsDelta | null;
 	readonly brackets: readonly { range: SyntaxRange; opening: SyntaxRange; closing: SyntaxRange | null; text: string; closeText: string | null; level: number; equalLevel: number; minIndent: number; }[];
 	readonly parseMs: number;

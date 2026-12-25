@@ -93,6 +93,7 @@ impl SyntaxDocument {
                             continue;
                         }
                         merged.push(super::EditorToken {
+                            stable_identifier: false,
                             start: segment[0],
                             end: segment[1],
                             name: token

@@ -9,12 +9,13 @@ import type {
 	TreeSitterTokenizationMeasure,
 } from '../../../services/treeSitter/treeSitterLibraryService.js';
 import { raceCancellationError, RunOnceScheduler, runWhenGlobalIdle } from '../../../../../base/common/async.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { Range } from '../../../core/range.js';
 import { LineRange, LineRangeSet } from '../../../core/ranges/lineRange.js';
 import { BackgroundTokenizationState, SynchronousTokenizationUnavailableError } from '../../../tokenizationTextModelPart.js';
 import type { LanguageToken } from '../../../tokens/languageTokens.js';
+import type { TextModelChange } from '../../../core/textChange.js';
 import type { TextModel } from '../../textModel.js';
 
 /** Renderer cache only. Parsing, queries and structural facts run in the shared background session. */
@@ -51,6 +52,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		private readonly session: TreeSitterSyntaxSession,
 		private readonly resolveStyle: (capture: string, language: string) => TreeSitterTokenStyle | undefined,
 		private readonly measure?: (sample: TreeSitterTokenizationMeasure) => void,
+		onContentChange: Event<TextModelChange> = model.onDidChangeContent,
 	) {
 		super();
 		this._register(session);
@@ -70,9 +72,22 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			this.queueRefresh();
 		}));
 		this._register(model.onWillDispose(() => this.dispose()));
-		this._register(model.onDidChangeContent(change => {
-			this.invalidateQueries();
+		this._register(onContentChange(change => {
+			const started = this.measure && performance.now();
+			const reused = this.reuseIdentifier(change);
+			this.invalidateQueries(reused !== undefined);
 			this.session.update(change);
+			if (reused !== undefined) {
+				this.parsedVersion = change.version;
+				if (started !== undefined) {
+					const appliedAt = performance.now();
+					this.measure?.({ operation: 'reuse', appliedAt, duration: appliedAt - started, completed: true,
+						version: change.version, lines: this.model.getLineCount(), incremental: true });
+				}
+				this.prefetch.schedule();
+				this.changeEmitter.fire([{ fromLineNumber: reused, toLineNumber: reused }]);
+				return;
+			}
 			this.accurate.clear();
 			// Old paint data remains available while current-version syntax is prepared.
 			// Shift it for line insertions, but never certify it as current syntax.
@@ -94,14 +109,45 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		this.background?.dispose(true);
 		this.background = undefined;
 	}
-	private invalidateQueries(): void {
+	// Only the parser may certify a capture. Keep both boundary characters,
+	// the line count and indentation unchanged. No grammar runs on the UI thread.
+	private reuseIdentifier(change: TextModelChange): number | undefined {
+		if (this.execution !== 'rust' || this.parsedVersion + 1 !== change.version || change.version !== this.model.version
+			|| this.controller || change.isEolChange || change.changes.length !== 1 || !this.coversCurrentViewport()) return;
+		const { range, text } = change.changes[0]!;
+		const line = range.startLineNumber;
+		if (line !== range.endLineNumber || !this.accurate.has(line - 1) || text.length > 8192 || /[^A-Za-z0-9_$]/.test(text)) return;
+		const tokens = this.rows.get(line - 1);
+		const start = range.startColumn - 1, end = range.endColumn - 1;
+		if (!tokens?.some(t => t.stableIdentifier && t.start < start && end < t.end)) return;
+
+		const delta = text.length - (end - start);
+		if (delta !== 0) {
+			this.rows.set(line - 1, tokens.map(t => t.end <= start ? t : {
+				...t, start: t.start >= end ? t.start + delta : t.start, end: t.end + delta,
+			}));
+			const shift = (r: TreeSitterBracket['range']) => {
+				const left = r.startLineNumber === line && r.startColumn > end;
+				const right = r.endLineNumber === line && r.endColumn > end;
+				return left || right ? new Range(r.startLineNumber, r.startColumn + (left ? delta : 0),
+					r.endLineNumber, r.endColumn + (right ? delta : 0)) : r;
+			};
+			this.brackets = this.brackets.map(pair => ({
+				...pair, range: shift(pair.range), opening: shift(pair.opening), closing: pair.closing && shift(pair.closing),
+			}));
+		}
+		return line;
+	}
+	private invalidateQueries(retainViewport = false): void {
 		this.cancelBackground();
 		this.controller?.dispose(true);
 		this.controller = undefined;
 		this.factsRequest?.controller.dispose(true);
 		this.factsRequest = undefined;
-		this.coveredRanges = new LineRangeSet();
-		this.brackets = [];
+		if (!retainViewport) {
+			this.coveredRanges = new LineRangeSet();
+			this.brackets = [];
+		}
 	}
 	get execution(): 'rust' | 'worker' { return this.session.execution ?? 'worker'; }
 	get modelVersion(): number { return this.parsedVersion; }
@@ -185,33 +231,48 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 
 	async getFacts(token: CancellationToken): Promise<TreeSitterFacts> {
 		this.assertNotDisposed();
+		throwIfCancelled(token);
 		// Content listeners can ask for folds before the renderer's queued paint
 		// request runs. Put visible syntax on the wire before bulk structure work.
 		this.queueRefresh(true);
 		if (this.factsRequest?.version !== this.model.version) {
 			const controller = new CancellationTokenSource(), version = this.model.version;
 			const promise = this.requestFacts(controller.token).then(result => {
-				for (const sample of result.measures) this.measure?.(sample);
-				if (result.revision !== this.model.version || !result.facts) throw new Error('Obsolete syntax facts');
+				throwIfCancelled(controller.token);
+				if (result.revision !== version || version !== this.model.version || !result.facts) throw new Error('Obsolete syntax facts');
+				for (const sample of result.measures) this.measure?.({ ...sample, version });
 				return result.facts;
 			});
-			void promise.catch(() => undefined);
+			void promise.catch(() => {
+				// A rejected request is not a cache entry. A late rejection must
+				// never clear the replacement for a newer version or tab size.
+				if (this.factsRequest?.controller === controller) this.factsRequest = undefined;
+				controller.dispose();
+			});
 			this.factsRequest = { version, controller, promise };
 		}
 		return raceCancellationError(this.factsRequest.promise, token, 'Syntax facts cancelled');
 	}
 	private async requestFacts(token: CancellationToken): Promise<TreeSitterSyntaxResult> {
+		const version = this.model.version, lines = this.model.getLineCount();
 		while (true) {
 			throwIfCancelled(token);
 			const query = this.factsQuery = new CancellationTokenSource(token);
+			const requestedAt = this.measure && performance.now();
 			try {
 				const result = await this.session.request('facts', {}, query.token);
 				throwIfCancelled(query.token);
 				return result;
 			} catch (error) {
-				// A new viewport preempts lower-priority structure work. Keep the
-				// callers' shared promise and retry after its highlight was submitted.
-				if (!query.token.isCancellationRequested || token.isCancellationRequested) throw error;
+				if (!query.token.isCancellationRequested) throw error;
+				if (requestedAt !== undefined) this.measure?.({
+					operation: 'facts', requestedAt, duration: performance.now() - requestedAt, lines, version,
+					incremental: this.parsedVersion !== -1, completed: false,
+					cancellation: token.isCancellationRequested ? 'superseded' : 'viewport',
+				});
+				if (token.isCancellationRequested) throw error;
+				// Coalesce repeated scrolls before restarting an interrupted traversal.
+				await this.whenReady(token);
 			} finally {
 				query.dispose();
 				if (this.factsQuery === query) this.factsQuery = undefined;
@@ -271,8 +332,8 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			this.applyRows(result);
 			this.parsedVersion = result.revision;
 			this.applyBracketCoverage(viewport, result.brackets ?? []);
-			const applyMs = performance.now() - applyStart;
-			for (const sample of result.measures) this.measure?.(sample.operation === 'query' ? { ...sample, applyMs, version } : sample);
+			const appliedAt = performance.now(), applyMs = appliedAt - applyStart;
+			for (const sample of result.measures) this.measure?.(sample.operation === 'query' ? { ...sample, applyMs, appliedAt, version } : sample);
 			if (this.execution === 'rust') this.prefetch.schedule();
 			this.changeEmitter.fire(ranges.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber })));
 		}, error => {
@@ -287,7 +348,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			this.count += row.tokens.length - (previous?.length ?? 0);
 			if (!previous || previous.length < 64 || previous.length !== row.tokens.length || !previous.every((token, i) => {
 				const next = row.tokens[i]!;
-				return token.start === next.start && token.end === next.end && token.name === next.name && token.languageId === next.languageId;
+				return token.start === next.start && token.end === next.end && token.name === next.name && token.languageId === next.languageId && token.stableIdentifier === next.stableIdentifier;
 			})) this.rows.set(row.row, row.tokens);
 			this.accurate.add(row.row);
 		}

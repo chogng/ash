@@ -440,6 +440,11 @@ impl AppServer {
                                             &mut request,
                                             &cancellation,
                                             admitted_git_runtime.as_ref(),
+                                            super::RequestTiming {
+                                                received: received_at,
+                                                admitted: admission.ready_at,
+                                                executing: execution_started,
+                                            },
                                         )),
                                     )
                                     .await,

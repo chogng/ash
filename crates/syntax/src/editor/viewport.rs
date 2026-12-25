@@ -28,6 +28,11 @@ impl SyntaxDocument {
         let query = &input.configuration.editor_highlights;
         let mut cursor = QueryCursor::new();
         cursor.set_point_range(Point::new(rows.start, 0)..Point::new(rows.end, 0));
+        // Never infer this from a rendered style or an embedded capture.
+        let check_identifiers = depth == 0
+            && self.language == crate::SyntaxLanguage::Javascript
+            && input.configuration.injections.is_none()
+            && !input.root().has_error();
         let mut captures = cursor.captures(query, input.root(), input.source());
         let mut lines = vec![Vec::new(); rows.len()];
         let mut text_lines = vec![None; rows.len()];
@@ -42,6 +47,19 @@ impl SyntaxDocument {
                 continue;
             }
             let node = capture.node;
+            let candidate = check_identifiers
+                && match (name, node.kind()) {
+                    // Member properties admit reserved words and have no text predicates.
+                    ("property", "property_identifier") => node.parent().is_some_and(|p| {
+                        p.kind() == "member_expression"
+                            && p.child_by_field_name("property") == Some(node)
+                    }),
+                    ("variable", "identifier") => node.parent().is_some_and(|p| {
+                        p.kind() == "variable_declarator"
+                            && p.child_by_field_name("name") == Some(node)
+                    }),
+                    _ => false,
+                };
             for row in
                 rows.start.max(node.start_position().row)..rows.end.min(node.end_position().row + 1)
             {
@@ -60,7 +78,13 @@ impl SyntaxDocument {
                 // paint host delimiters such as Diff's +/- markers as embedded code.
                 let mut record = |start: usize, end: usize| {
                     if start < end {
-                        lines[row - rows.start].push((start, end, matched.pattern_index, name));
+                        lines[row - rows.start].push((
+                            start,
+                            end,
+                            matched.pattern_index,
+                            name,
+                            candidate,
+                        ));
                     }
                 };
                 if depth == 0 {
@@ -98,7 +122,7 @@ impl SyntaxDocument {
             let line = text_lines[index].as_deref().unwrap_or_default();
             events.clear();
             active.clear();
-            for (order, &(start, end, _, _)) in captures.iter().enumerate() {
+            for (order, &(start, end, _, _, _)) in captures.iter().enumerate() {
                 events.push((start, Some(order)));
                 events.push((end, None));
             }
@@ -116,8 +140,14 @@ impl SyntaxDocument {
                             .filter(|last| last.end == column && last.name == name)
                         {
                             last.end = end;
+                            last.stable_identifier = false;
                         } else {
+                            let (from, to, _, _, candidate) = captures[order];
                             tokens.push(EditorToken {
+                                stable_identifier: candidate
+                                    && from == byte
+                                    && to == boundary
+                                    && stable_identifier(name, &line.as_bytes()[byte..boundary]),
                                 language_id: (depth > 0).then(|| self.language.editor_id()),
                                 start: column,
                                 end,
@@ -361,6 +391,21 @@ impl SyntaxDocument {
         pairs.dedup_by_key(|pair| (pair.opening.bytes.start, pair.opening.bytes.end));
         Ok(pairs)
     }
+}
+
+fn stable_identifier(name: &str, bytes: &[u8]) -> bool {
+    if !bytes
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'$'))
+    {
+        return false;
+    }
+    // Interior edits keep both endpoints. In a binding, exclude the uppercase
+    // and constant predicates and retain a non-letter so no JS keyword or
+    // builtin in the bundled query can match the edited spelling.
+    name == "property"
+        || bytes[0] == b'$'
+        || (bytes[0].is_ascii_lowercase() && !bytes[bytes.len() - 1].is_ascii_alphabetic())
 }
 
 fn closing(kind: &str) -> Option<&'static str> {

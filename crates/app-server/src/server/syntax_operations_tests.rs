@@ -18,6 +18,27 @@ use ash_syntax::SyntaxLanguage;
 use serde_json::json;
 use std::sync::Arc;
 
+impl super::SyntaxRequestProcessor {
+    fn syntax_query(
+        &self,
+        connection: &super::ConnectionState,
+        params: &serde_json::Value,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<serde_json::Value, super::RpcError> {
+        let now = std::time::Instant::now();
+        self.syntax_query_at(
+            connection,
+            params,
+            cancellation,
+            super::super::RequestTiming {
+                received: now,
+                admitted: now,
+                executing: now,
+            },
+        )
+    }
+}
+
 #[test]
 fn projects_syntax_ranges_as_utf16_positions() {
     let source = "{\n  \"emoji😀\": [\n  ]\n}\n";
@@ -279,6 +300,18 @@ async fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection
     assert_eq!(highlighted["rows"][0]["tokens"][0]["end"], 5);
     assert!(!highlighted["brackets"].as_array().unwrap().is_empty());
     assert_eq!(highlighted["incremental"], false);
+    let timing = &highlighted["timing"];
+    let phases = [
+        "admittedMs",
+        "executingMs",
+        "handlerMs",
+        "preparedMs",
+        "finishedMs",
+    ]
+    .map(|name| timing[name].as_f64().unwrap());
+    assert!(phases.is_sorted());
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    assert!(timing["threadCpuMs"].as_f64().unwrap() >= 0.0);
     assert!(
         server
             .syntax_processor

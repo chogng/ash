@@ -2,7 +2,7 @@ import { TreeSitterSyntaxTokenBackend } from './treeSitter/treeSitterSyntaxToken
 import { LanguageResultAcceptance, LanguageResultStoreChangeReason } from '../languageResultStore.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, DisposableStore } from '../../../../base/common/lifecycle.js';
-import { type TextModelContentChange } from '../../core/textChange.js';
+import type { TextModelChange, TextModelContentChange } from '../../core/textChange.js';
 import { Position } from '../../core/position.js';
 import { type Range } from '../../core/range.js';
 import { countEOL } from '../../core/misc/eolCounter.js';
@@ -60,9 +60,13 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 		this.languageIdCodec.encodeLanguageId(textModel.getLanguageId());
 		this.syntaxProviderRegistry = options.syntaxProviderRegistry ?? this._register(new SyntaxProviderRegistry());
 		this.hasWorkerProvider = options.syntaxService?.workerFactory !== undefined;
+		// Process edits at the same point even when a parser loads after the view.
+		// Shift semantic spans first, before publishing any synchronous syntax.
+		const syntaxEdits = options.createSyntaxSession && !options.createSyntaxTokenBackend
+			? this._register(new Emitter<TextModelChange>()) : undefined;
 		this.createSyntaxTokenBackend = options.createSyntaxTokenBackend ?? (options.createSyntaxSession ? model => {
 			const source = options.createSyntaxSession!(model);
-			return source ? new TreeSitterSyntaxTokenBackend(model, source.session, source.resolveStyle, source.measure) : undefined;
+			return source ? new TreeSitterSyntaxTokenBackend(model, source.session, source.resolveStyle, source.measure, syntaxEdits?.event) : undefined;
 		} : undefined);
 		this.tokenStore = this._register(createLanguageTokenStore(textModel));
 		this.coordinator = this._register(new LanguageRequestCoordinator(textModel, () => createSyntaxWorker(this.syntaxProviderRegistry, options.syntaxService ?? {}, this.languageIdCodec, textModel)));
@@ -105,6 +109,7 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 					this.semanticTokensStore.acceptEdit(edit.range, eolCount, firstLineLength, lastLineLength, edit.text.charCodeAt(0) || 0);
 				}
 			}
+			syntaxEdits?.fire(change);
 			if (!this.lineBackend.value) {
 				this.changeEmitter.fire(editedTokenLines(change.changes));
 			}
