@@ -40,6 +40,7 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		await symlink(resolve(import.meta.dirname, '../../node_modules'), join(directory, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
 		await mkdir(join(directory, 'extensions/theme-defaults/themes'), { recursive: true });
 		await writeFile(join(directory, 'extensions/theme-defaults/package.json'), JSON.stringify({ publisher: 'test', name: 'theme-defaults', version: '1.0.0' }));
+		await mkdir(join(directory, 'extensions/removed-package/node_modules'), { recursive: true });
 		await mkdir(join(directory, 'extensions/capability'));
 		await writeFile(join(directory, 'extensions/capability/Cargo.toml'), '[package]\nname = "capability"\nversion = "1.0.0"\n');
 		await mkdir(join(directory, 'extensions/installed-editor'), { recursive: true });

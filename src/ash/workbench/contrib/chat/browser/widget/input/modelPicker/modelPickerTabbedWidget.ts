@@ -159,7 +159,7 @@ export class TabbedModelPicker extends Disposable {
 			createActionList: () => {
 				const models = this.delegate.getModels();
 				const current = this.delegate.isAutomaticModel() ? undefined : this.delegate.getSelectedModel();
-				const items = [...buildModelPickerItems(models, current, configureInMenu)];
+				const items = [...buildModelPickerItems(models, current, configureInMenu, this.delegate.getModelNotice)];
 				empty.hidden = models.length > 0;
 				if (!models.length) {
 					const destinations = this.destinations;

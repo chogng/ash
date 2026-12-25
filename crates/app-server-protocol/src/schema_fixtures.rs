@@ -699,7 +699,7 @@ fn dto_driven_typescript_preserves_model_ref_and_patch_shape() {
     ));
     assert!(typescript.contains("sourceUrl?: string | null, localAttachment?: LocalAttachment, }"));
     assert!(typescript.contains(
-        r#"{ "type": "hostResource", name: string, resource: HostResourceRef, } | { "type": "toolSelection", disabled: Array<ToolName>,"#
+        r#"{ "type": "hostResource", name: string, resource: HostResourceRef, } | { "type": "toolSelection", artifact?: ArtifactIntent, disabled: Array<ToolName>,"#
     ));
     assert!(typescript.contains("threadRecapModel?: TaskModelSelectionDto | null"));
     assert!(typescript.contains("recap?: string | null"));

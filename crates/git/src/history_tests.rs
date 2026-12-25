@@ -410,6 +410,12 @@ async fn file_history_follows_renames_and_blame_uses_unsaved_contents() {
     repository.write("old.txt", "first line\nsecond line\n");
     repository.write("unrelated.txt", "unrelated\n");
     repository.commit_all("Initial author record");
+    repository.git(&[
+        "commit",
+        "--amend",
+        "--no-edit",
+        "--date=2001-01-01T00:00:00Z",
+    ]);
     let initial = repository.git(&["rev-parse", "HEAD"]);
     repository.git(&["mv", "old.txt", "renamed.txt"]);
     repository.commit_all("Rename file");
@@ -438,6 +444,9 @@ async fn file_history_follows_renames_and_blame_uses_unsaved_contents() {
         .await
         .unwrap();
     assert_eq!(line.object_id, initial);
+    assert_eq!(line.author_time, 978_307_200);
+    assert_eq!(line.commit_time, items.items[1].commit_time);
+    assert_ne!(line.author_time, line.commit_time);
     assert_eq!(line.author_email, "ash@example.invalid");
     let dirty = client
         .blame_line(

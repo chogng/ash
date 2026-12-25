@@ -131,6 +131,7 @@ import { getChatInputAccessibilityHelp, getReplyInputAccessibilityHelp } from '.
 import { ChatInputNotificationWidget } from './chatInputNotificationWidget.js';
 import { ChatInputNotificationActionKind, ChatInputNotificationSeverity, IChatInputNotificationService } from './chatInputNotificationService.js';
 import { IVoiceModeOnboardingService } from '../../../../agentsVoice/browser/voiceModeOnboarding.js';
+import { getModelBadge } from './modelPicker/modelPickerBadges.js';
 import { ModelPickerActionItem } from './modelPicker/modelPickerActionItem.js';
 import { ChatInputModelSelectionController } from './chatInputModelSelectionController.js';
 import { findModelForChatInput, sameModel } from './chatInputModelUtils.js';
@@ -2465,6 +2466,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			selection: this.modelSelection,
 			getInputLifecycle: () => this.inputLifecycle.signal,
 			getModels: () => this.state.models,
+			getModelNotice: (model: ModelCatalogEntry) => getModelBadge(model, {})?.text,
 			canSelectModel: () => this.state.canSelectModel !== false,
 			getSelectedModel: () => this.state.selectedModel,
 			getSelectedModelEntry: () => this.state.selectedModelEntry ?? findModelForChatInput(this.state.models, this.state.selectedModel),

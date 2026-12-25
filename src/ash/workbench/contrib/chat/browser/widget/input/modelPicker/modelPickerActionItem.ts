@@ -18,6 +18,7 @@ export interface IModelPickerDelegate {
 	readonly selection?: ChatInputModelSelectionController;
 	getInputLifecycle?(): AbortSignal;
 	getModels(): readonly ModelCatalogEntry[];
+	readonly getModelNotice?: (model: ModelCatalogEntry) => string | undefined;
 	getSelectedModel(): ModelRef | undefined;
 	getSelectedModelEntry(): ModelCatalogEntry | undefined;
 	getSelectedReasoningEffort(): ModelReasoningEffort | undefined;

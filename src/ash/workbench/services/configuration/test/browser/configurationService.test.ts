@@ -43,6 +43,8 @@ test('Workspace membership preserves URI boundaries, root ranking and casing', (
 		'ash-remote://ssh+other/Work/src/file', 'file:///aaa/b/file',
 		'file:///trailing/child/file', 'file:///decorated/file', 'file:///fragment/file',
 		'ash-remote://ssh+build/repeated//root/file', 'ash-remote://ssh+build/repeated/root/file',
+		'ash-remote://ssh+build/Work///src/file', 'ash-remote://ssh+build/Work/src/%2E%2E/file',
+		'ash-remote://ssh+build/Work/../outside', 'ash-remote://ssh+build/Work%2Fsrc/file',
 		'ash-remote://ssh+build/escaped/a%2fb/file', 'ash-remote://ssh+build/escaped/a/b/file',
 		'ash-remote://ssh+build/escaped/a%5Cb/file', 'file:///elsewhere',
 	];

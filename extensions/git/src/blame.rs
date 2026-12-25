@@ -2,6 +2,8 @@ use crate::GitRuntime;
 use crate::api::invalid;
 use crate::changes::relative_resource;
 use crate::model::Blame;
+use crate::model::BlameLine;
+use crate::model::Configuration;
 use external_ext_sdk::ExtensionError;
 use serde_json::Value;
 use serde_json::json;
@@ -91,75 +93,28 @@ impl GitRuntime {
         {
             return Ok(());
         }
-        let response = self
-            .api
-            .blame(
-                &repository,
-                &path,
-                active["selection"]["startLineNumber"].as_u64().unwrap_or(1) as usize,
-                document["contents"].as_str(),
-                document["encoding"].as_str(),
-                None,
-            )
-            .map(|line| json!(line));
+        let response = self.api.blame(
+            &repository,
+            &path,
+            active["selection"]["startLineNumber"].as_u64().unwrap_or(1) as usize,
+            document["contents"].as_str(),
+            document["encoding"].as_str(),
+            None,
+        );
         let (annotation, label, details) = match response {
-            Ok(line) => {
-                let dates=self.api.editor(json!({"method":"formatTimestamps","timestamps":[line["authorTime"].as_i64().unwrap_or(0)*1000]}),None)?;
-                let uncommitted = line["objectId"]
-                    .as_str()
-                    .is_some_and(|id| id.bytes().all(|byte| byte == b'0'));
-                let author = if uncommitted {
-                    self.api.text("git.blameYou", &[])
-                } else {
-                    line["authorName"].as_str().unwrap_or_default().to_owned()
-                };
-                let subject = if uncommitted {
-                    self.api.text("git.uncommittedChanges", &[])
-                } else {
-                    line["subject"].as_str().unwrap_or_default().to_owned()
-                };
-                let id = line["objectId"].as_str().unwrap_or_default();
-                let short = id
-                    .chars()
-                    .take(repository.configuration.number("commitShortHashLength", 7) as usize)
-                    .collect::<String>();
-                let values = [
-                    ("subject", subject.as_str()),
-                    ("authorName", author.as_str()),
-                    (
-                        "authorEmail",
-                        line["authorEmail"].as_str().unwrap_or_default(),
-                    ),
-                    ("authorDate", dates[0]["date"].as_str().unwrap_or_default()),
-                    (
-                        "authorDateAgo",
-                        dates[0]["relative"].as_str().unwrap_or_default(),
-                    ),
-                    ("hash", id),
-                    ("shortHash", short.as_str()),
-                ];
-                let format = |template: &str| {
-                    let mut text = template.to_owned();
-                    for (key, value) in values {
-                        text = text.replace(&format!("${{{key}}}"), value);
-                    }
-                    text
-                };
-                let details = format!(
-                    "{author} <{}>\n{subject}\n{id}",
-                    line["authorEmail"].as_str().unwrap_or_default()
-                );
-                (
-                    format(repository.configuration.text(
-                        "blame.editorDecoration.template",
-                        "${subject}, ${authorName} (${authorDateAgo})",
-                    )),
-                    format(repository.configuration.text(
-                        "blame.statusBarItem.template",
-                        "${authorName} (${authorDateAgo})",
-                    )),
-                    details,
-                )
+            Ok(mut line) => {
+                let dates = self.api.editor(
+                    json!({
+                        "method": "formatTimestamps",
+                        "timestamps": [line.author_time.saturating_mul(1000), line.commit_time.saturating_mul(1000)]
+                    }),
+                    None,
+                )?;
+                if line.object_id.bytes().all(|byte| byte == b'0') {
+                    line.author_name = self.api.text("git.blameYou", &[]);
+                    line.subject = self.api.text("git.uncommittedChanges", &[]);
+                }
+                format_blame(&line, &dates, &repository.configuration)
             }
             Err(_) => (String::new(), String::new(), String::new()),
         };
@@ -193,3 +148,61 @@ impl GitRuntime {
         self.publish()
     }
 }
+
+fn format_blame(
+    line: &BlameLine,
+    dates: &Value,
+    configuration: &Configuration,
+) -> (String, String, String) {
+    let id = line.object_id.as_str();
+    let short = id
+        .chars()
+        .take(configuration.number("commitShortHashLength", 7) as usize)
+        .collect::<String>();
+    let values = [
+        ("subject", line.subject.as_str()),
+        ("authorName", line.author_name.as_str()),
+        ("authorEmail", line.author_email.as_str()),
+        ("authorDate", dates[0]["date"].as_str().unwrap_or_default()),
+        (
+            "authorDateAgo",
+            dates[0]["relative"].as_str().unwrap_or_default(),
+        ),
+        (
+            "committerDate",
+            dates[1]["date"].as_str().unwrap_or_default(),
+        ),
+        (
+            "committerDateAgo",
+            dates[1]["relative"].as_str().unwrap_or_default(),
+        ),
+        ("hash", id),
+        ("shortHash", short.as_str()),
+    ];
+    let format = |template: &str| {
+        let mut text = template.to_owned();
+        for (key, value) in values {
+            text = text.replace(&format!("${{{key}}}"), value);
+        }
+        text
+    };
+    let details = format!(
+        "{} <{}>\n{}\n{id}",
+        line.author_name, line.author_email, line.subject
+    );
+    (
+        format(configuration.text(
+            "blame.editorDecoration.template",
+            "${subject}, ${authorName} (${authorDateAgo})",
+        )),
+        format(configuration.text(
+            "blame.statusBarItem.template",
+            "${authorName} (${authorDateAgo})",
+        )),
+        details,
+    )
+}
+
+#[cfg(test)]
+#[path = "blame_tests.rs"]
+mod tests;

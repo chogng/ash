@@ -909,6 +909,7 @@ pub struct BlameLine {
     pub author_name: String,
     pub author_email: String,
     pub author_time: i64,
+    pub commit_time: i64,
     pub subject: String,
 }
 

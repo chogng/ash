@@ -9,7 +9,7 @@ import { WellDefinedPrefixTree } from '../../../../base/common/prefixTree.js';
 import { equals } from '../../../../base/common/objects.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { ConfigurationModel, ConfigurationModelParser, UserSettings } from '../../../../platform/configuration/common/configurationModels.js';
-import { ConfigurationTarget, isConfigurationOverrides, isConfigurationUpdateOverrides, type IConfigurationChange, type IConfigurationChangeEvent, type IConfigurationData, type IConfigurationModel, type IConfigurationOverrides, type IConfigurationService, type IConfigurationUpdateOptions, type IConfigurationUpdateOverrides, type IConfigurationValue } from '../../../../platform/configuration/common/configuration.js';
+import { ConfigurationTarget, getConfigurationValue, isConfigurationOverrides, isConfigurationUpdateOverrides, withOverrideIdentifiers, type IConfigurationChange, type IConfigurationChangeEvent, type IConfigurationData, type IConfigurationModel, type IConfigurationOverrides, type IConfigurationService, type IConfigurationUpdateOptions, type IConfigurationUpdateOverrides, type IConfigurationValue } from '../../../../platform/configuration/common/configuration.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, type IRegisteredConfiguration, ConfigurationScope, keyFromOverrideIdentifiers, overrideIdentifiersFromKey } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ILogService, NullLoggerService } from '../../../../platform/log/common/log.js';
@@ -132,7 +132,7 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 	}
 
 	getWorkspaceFolder(resource: URI): IWorkspaceFolder | null {
-		return this.workspaceFolders.findSubstr(resource) ?? null;
+		return this.workspaceFolders.findSubstr(extUriBiasedIgnorePathCase.normalizePath(resource)) ?? null;
 	}
 
 	/** Publishes one immutable snapshot of the workspace accepted by this window's host. */
@@ -318,10 +318,9 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 		const overrideEntries = this.userConfiguration.overrides
 			.filter(block => block.keys.includes(key))
 			.map(block => Object.freeze({
-				identifiers: [...block.identifiers],
-				value: new ConfigurationModel(block.contents, block.keys, [], undefined, configurationModelLog).getValue<Readonly<T>>(key)!,
+				identifiers: block.identifiers,
+				value: getConfigurationValue<Readonly<T>>(block.contents, key)!,
 			}));
-		const overrideIdentifiers = [...new Set(overrideEntries.flatMap(entry => entry.identifiers))];
 		const userLocal = hasBase || hasOverride || overrideEntries.length > 0
 			? Object.freeze({
 				...(hasBase ? { value: base } : {}),
@@ -329,7 +328,7 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 				...(overrideEntries.length > 0 ? { overrides: overrideEntries } : {}),
 			})
 			: undefined;
-		return Object.freeze({
+		return Object.freeze(withOverrideIdentifiers<Readonly<T>>({
 			defaultValue,
 			...(userLocalValue === undefined ? {} : { userValue: userLocalValue, userLocalValue }),
 			value: this.resolveSection(key, overrides) as Readonly<T>,
@@ -338,8 +337,7 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 			...inspectModel<T>('workspace', this.workspaceConfiguration, key, overrides),
 			...inspectModel<T>('workspaceFolder', this.folderModel(overrides?.resource), key, overrides),
 			...(this.policyConfiguration.getValue(key) === undefined ? {} : { policyValue: this.policyConfiguration.getValue<Readonly<T>>(key), policy: { value: this.policyConfiguration.getValue<Readonly<T>>(key) } }),
-			...configurationOverrideIdentifiers(key, [this.userConfiguration, this.workspaceConfiguration, this.folderModel(overrides?.resource)], overrideIdentifiers),
-		});
+		}));
 	}
 
 	async reloadConfiguration(target?: ConfigurationTarget | IWorkspaceFolder): Promise<void> {
@@ -746,16 +744,11 @@ function inspectModel<T>(name: 'workspace' | 'workspaceFolder', model: Configura
 	const value = model.getValue<Readonly<T>>(key);
 	const override = overrides?.overrideIdentifier ? model.getOverrideValue<Readonly<T>>(key, overrides.overrideIdentifier) : undefined;
 	const effective = overrides?.overrideIdentifier ? model.override(overrides.overrideIdentifier).getValue<Readonly<T>>(key) : value;
-	const blocks = model.overrides.filter(block => block.keys.includes(key)).map(block => ({ identifiers: block.identifiers, value: new ConfigurationModel(block.contents, block.keys, [], undefined, configurationModelLog).getValue(key) }));
+	const blocks = model.overrides.filter(block => block.keys.includes(key)).map(block => ({ identifiers: block.identifiers, value: getConfigurationValue(block.contents, key) }));
 	return effective === undefined && blocks.length === 0 ? {} : {
 		...(effective === undefined ? {} : { [`${name}Value`]: effective }),
 		[name]: { ...(value === undefined ? {} : { value }), ...(override === undefined ? {} : { override }), ...(blocks.length ? { overrides: blocks } : {}) },
 	};
-}
-
-function configurationOverrideIdentifiers(key: string, models: ConfigurationModel[], initial: string[]): { overrideIdentifiers?: string[]; } {
-	const identifiers = [...new Set([...initial, ...models.flatMap(model => model.overrides.filter(block => block.keys.includes(key)).flatMap(block => block.identifiers))])];
-	return identifiers.length ? { overrideIdentifiers: identifiers } : {};
 }
 
 function editSetting(source: string, key: string, value: unknown, identifiers: string[]): string {
@@ -918,7 +911,8 @@ function indexWorkspaceFolders(workspace: IWorkspace): TernarySearchTree<URI, IW
 		// Existing membership ranks encoded path length, then snapshot order. A
 		// better ancestor always wins beneath this root, so this root cannot win.
 		// Skipping it also preserves that policy for escaped or trailing slashes.
-		if (!index.findSubstr(folder.uri)) index.set(folder.uri, folder);
+		const root = extUriBiasedIgnorePathCase.normalizePath(folder.uri);
+		if (!index.findSubstr(root)) index.set(root, folder);
 	}
 	return index;
 }

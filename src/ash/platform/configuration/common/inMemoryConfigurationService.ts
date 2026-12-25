@@ -6,6 +6,7 @@ import type { IWorkspaceFolder } from '../../workspace/common/workspace.js';
 import { Registry } from '../../registry/common/platform.js';
 import {
 	ConfigurationTarget,
+	withOverrideIdentifiers,
 	isConfigurationOverrides,
 	isConfigurationUpdateOverrides,
 	type IConfigurationChange,
@@ -123,14 +124,13 @@ export class InMemoryConfigurationService extends Disposable implements IConfigu
 			}
 			: undefined;
 
-		return {
+		return withOverrideIdentifiers<Readonly<T>>({
 			defaultValue: configuration.defaultValue as Readonly<T>,
 			value,
 			default: { value: configuration.defaultValue as Readonly<T> },
 			...(memoryValue === undefined ? {} : { memoryValue }),
 			...(memory === undefined ? {} : { memory }),
-			...(overrideEntries.length === 0 ? {} : { overrideIdentifiers: [...new Set(overrideEntries.flatMap(entry => entry.identifiers))] }),
-		};
+		});
 	}
 
 	public async reloadConfiguration(target?: ConfigurationTarget | IWorkspaceFolder): Promise<void> {

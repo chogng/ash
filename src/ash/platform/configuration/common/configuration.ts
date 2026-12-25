@@ -79,6 +79,33 @@ export interface IConfigurationValue<T> {
 	readonly overrideIdentifiers?: string[];
 }
 
+/** Keep the identifier list tied to the inspected layers even after settings change. */
+export function withOverrideIdentifiers<T>(inspection: IConfigurationValue<T>): IConfigurationValue<T> {
+	const user = inspection.userLocal?.overrides;
+	const workspace = inspection.workspace?.overrides;
+	const folder = inspection.workspaceFolder?.overrides;
+	const memory = inspection.memory?.overrides;
+	if (!user && !workspace && !folder && !memory) return inspection;
+
+	let identifiers: string[] | undefined;
+	return Object.defineProperty(inspection, 'overrideIdentifiers', {
+		enumerable: true,
+		get() {
+			if (!identifiers) {
+				const unique = new Set<string>();
+				for (const layer of [user, workspace, folder, memory]) {
+					if (!layer) continue;
+					for (const group of layer) {
+						for (const id of group.identifiers) unique.add(id);
+					}
+				}
+				identifiers = [...unique];
+			}
+			return identifiers;
+		},
+	});
+}
+
 export interface IConfigurationModel {
 	readonly contents: IStringDictionary<unknown>;
 	readonly keys: string[];

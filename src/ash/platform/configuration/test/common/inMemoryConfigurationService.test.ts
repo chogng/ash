@@ -116,7 +116,13 @@ test('in-memory configuration validates writes and reports canonical data', asyn
 	});
 	assert.equal(service.getValue(tabSize, { overrideIdentifier: 'typescript' }), 6);
 	assert.equal(service.getValue(tabSize, { overrideIdentifier: 'javascript' }), 6);
+	const snapshot = service.inspect(tabSize);
+	assert.equal(typeof Object.getOwnPropertyDescriptor(snapshot, 'overrideIdentifiers')?.get, 'function');
 	await service.updateValue(tabSize, undefined, { overrideIdentifiers: ['typescript', 'javascript'] });
+	const identifiers = snapshot.overrideIdentifiers;
+	assert.deepEqual(identifiers, ['javascript', 'typescript']);
+	assert.equal(snapshot.overrideIdentifiers, identifiers);
+	assert.equal(service.inspect(tabSize).overrideIdentifiers, undefined);
 	assert.equal(service.getValue(tabSize, { overrideIdentifier: 'typescript' }), 4);
 	await service.reloadConfiguration(ConfigurationTarget.MEMORY);
 });

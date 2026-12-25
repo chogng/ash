@@ -3,7 +3,6 @@ import type { IAction } from '../../../../../../../base/common/actions.js';
 import type { ICommandService } from '../../../../../../../platform/commands/common/commands.js';
 import type { ModelRef } from '../../../../../../services/chat/common/chatService.js';
 import type { ModelCatalogEntry } from '../../../../../../services/chat/common/modelCatalog.js';
-import { getModelBadge } from './modelPickerBadges.js';
 import { createModelItem } from './modelPickerItemPrimitives.js';
 import { localize } from '../../../../../../../nls.js';
 import { MANAGE_CHAT_COMMAND_ID } from '../../../../common/constants.js';
@@ -23,9 +22,10 @@ export function buildModelPickerItems(
 	models: readonly ModelCatalogEntry[],
 	selected: ModelRef | undefined,
 	showProviderIcon = false,
+	getModelNotice?: (model: ModelCatalogEntry) => string | undefined,
 ): readonly IActionListItem<ModelCatalogEntry>[] {
 	return models.map(entry => {
-		const item = createModelItem(entry, selected, getModelBadge(entry, {})?.text);
+		const item = createModelItem(entry, selected, getModelNotice?.(entry));
 		const icon = showProviderIcon ? getModelProviderIcon(entry) : undefined;
 		if (icon) {
 			return { ...item, group: { title: '', icon } };

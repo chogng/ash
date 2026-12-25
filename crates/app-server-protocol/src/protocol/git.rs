@@ -1638,6 +1638,8 @@ pub struct GitBlameResult {
     pub author_email: String,
     #[ts(type = "number")]
     pub author_time: i64,
+    #[ts(type = "number")]
+    pub commit_time: i64,
     pub subject: String,
 }
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

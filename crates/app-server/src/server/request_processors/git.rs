@@ -518,6 +518,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             author_name: line.author_name,
             author_email: line.author_email,
             author_time: line.author_time,
+            commit_time: line.commit_time,
             subject: line.subject,
         })
     }

@@ -28,7 +28,6 @@ import { getFastModelVariant, modelPickerAccelerationOptions, renderModelSpeedMe
 import { applyModelReasoningEffort, resolveModelReasoningEffort } from '../chatModelConfigurationLogic.js';
 import { getModelProviderIcon } from './modelProviderIcons.js';
 import { getModelPickerLabel } from './modelPickerPresentation.js';
-import { getModelBadge } from './modelPickerBadges.js';
 import { createModelItem } from './modelPickerItemPrimitives.js';
 import type { ModelPreferencesUpdate } from '../../../../../../../platform/models/common/agentModels.js';
 import { autorun } from '../../../../../../../base/common/observable.js';
@@ -394,7 +393,7 @@ export class ChatModelSliderWidget extends Disposable {
 				const byName = delegate.menuOnly ? groupByMap(currentModels, entry => entry.displayName) : undefined;
 				const actions = currentModels.map((entry): IAction => {
 					const id = modelRefIdentity(entry.model);
-					const item = createModelItem(entry, automatic ? undefined : activeSelectedRef, getModelBadge(entry, {})?.text);
+					const item = createModelItem(entry, automatic ? undefined : activeSelectedRef, delegate.getModelNotice?.(entry));
 					modelDetails.set(id, item.detail);
 					const duplicates = byName?.get(item.label);
 					return {

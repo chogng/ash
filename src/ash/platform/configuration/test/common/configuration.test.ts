@@ -380,6 +380,13 @@ test('workbench configuration preserves combined override blocks in data and ins
 		overrideIdentifiers: ['typescript', 'javascript'],
 	});
 
+	const snapshot = service.inspect(tabSize);
+	assert.equal(typeof Object.getOwnPropertyDescriptor(snapshot, 'overrideIdentifiers')?.get, 'function');
+	await service.updateValue(tabSize, 3, { overrideIdentifier: 'markdown' });
+	const identifiers = snapshot.overrideIdentifiers;
+	assert.deepEqual(identifiers, ['typescript', 'javascript']);
+	assert.equal(snapshot.overrideIdentifiers, identifiers);
+	assert.deepEqual(service.inspect(tabSize).overrideIdentifiers, ['typescript', 'javascript', 'markdown']);
 	await service.updateValue(tabSize, 6, { overrideIdentifiers: ['javascript', 'typescript', 'javascript'] }, ConfigurationTarget.USER_LOCAL);
 	assert.equal(service.getValue<number>(tabSize, { overrideIdentifier: 'javascript' }), 6);
 	assert.match((await service.read()).source, /"\[typescript\]\[javascript\]"\s*:\s*\{\s*"editor\.tabSize"\s*:\s*6/u);

@@ -82,6 +82,8 @@ async function preparePackages(): Promise<boolean> {
 	for (const entry of (await readdir(browserExtensionRoots[0], { withFileTypes: true })).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
 		const packageRoot = resolve(browserExtensionRoots[0], entry.name);
 		const files = await readdir(packageRoot);
+		// Removing a workspace package can leave its ignored dependency directory behind.
+		if (files.length === 1 && files[0] === 'node_modules' && (await lstat(resolve(packageRoot, 'node_modules'))).isDirectory()) { continue; }
 		// Product capability processes have independent packages and no browser manifest.
 		if (!files.includes('package.json') && (files.includes('Cargo.toml') || files.includes('runtime.json'))) { continue; }
 		// Installed editor clients publish their own package; they are absent from the product catalog.

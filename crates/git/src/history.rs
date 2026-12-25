@@ -836,6 +836,7 @@ pub struct GitBlameLine {
     pub author_name: String,
     pub author_email: String,
     pub author_time: i64,
+    pub commit_time: i64,
     pub subject: String,
 }
 
@@ -937,13 +938,17 @@ impl GitClient {
                 .copied()
                 .ok_or_else(|| GitError::invalid_output(&output.command, "missing blame metadata"))
         };
+        let timestamp = |key| {
+            required(key)?
+                .parse::<i64>()
+                .map_err(|_| GitError::invalid_output(&output.command, "invalid blame time"))
+        };
         Ok(GitBlameLine {
             object_id,
             author_name: required("author")?.to_owned(),
             author_email: required("author-mail")?.trim_matches(['<', '>']).to_owned(),
-            author_time: required("author-time")?
-                .parse()
-                .map_err(|_| GitError::invalid_output(&output.command, "invalid blame time"))?,
+            author_time: timestamp("author-time")?,
+            commit_time: timestamp("committer-time")?,
             subject: required("summary")?.to_owned(),
         })
     }
