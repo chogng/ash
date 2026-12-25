@@ -200,17 +200,17 @@ pub(crate) struct RequestAdmission {
     pub(crate) ready_at: Instant,
 }
 
-/// Admission covers the resource queue, execution, and delivery. Dropping a
-/// cancelled waiter releases exactly the same permits as a completed request.
+/// The connection slot covers queued and executing requests. Host budgets,
+/// lane concurrency and task tracking also cover response delivery.
 struct Reservation {
     _host: HostRequestPermit,
-    _connection: OwnedSemaphorePermit,
+    connection_slot: OwnedSemaphorePermit,
     _network: Option<OwnedSemaphorePermit>,
     _tracked: TaskTrackerToken,
 }
 
 type JobFuture = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
-type Job = Box<dyn FnOnce(RequestAdmission) -> JobFuture + Send>;
+type Job = Box<dyn FnOnce(RequestAdmission, OwnedSemaphorePermit) -> JobFuture + Send>;
 
 /// A connection owns its admissions. The host owns all execution threads.
 pub(crate) struct RequestDispatcher {
@@ -306,7 +306,7 @@ impl RequestDispatchHandle {
         };
         Ok(Reservation {
             _host: reserve_host_request(&self.budgets.host, lane)?,
-            _connection: Arc::clone(capacity).try_acquire_owned().map_err(|_| ())?,
+            connection_slot: Arc::clone(capacity).try_acquire_owned().map_err(|_| ())?,
             _network: if lane == RequestLane::Network {
                 Some(
                     Arc::clone(&self.network)
@@ -339,12 +339,20 @@ impl RequestDispatchHandle {
                 ready_at: Instant::now(),
             };
             executor.spawn(async move {
-                let _reservation = reservation;
+                let Reservation {
+                    connection_slot,
+                    _host,
+                    _network,
+                    _tracked,
+                } = reservation;
                 let _slot = available
                     .acquire()
                     .await
                     .expect("request lane remains open");
-                let result = std::panic::AssertUnwindSafe(async move { job(admission).await })
+                let result =
+                    std::panic::AssertUnwindSafe(
+                        async move { job(admission, connection_slot).await },
+                    )
                     .catch_unwind()
                     .await
                     .unwrap_or_else(|_| Err(io::Error::other("request task panicked")));
@@ -406,11 +414,16 @@ impl RequestDispatchHandle {
                 .await;
             }
         };
-        let job: Job = Box::new(move |admission| {
+        let job: Job = Box::new(move |admission, connection_slot| {
             Box::pin(async move {
                 let _bytes = bytes;
                 server
-                    .execute_request(&mut connection, prepared, admission, deliver)
+                    .execute_request(&mut connection, prepared, admission, move |response| {
+                        // The writer may expose the response to a closed-loop client
+                        // before this task resumes. Allow its replacement immediately.
+                        drop(connection_slot);
+                        deliver(response)
+                    })
                     .await
             })
         });

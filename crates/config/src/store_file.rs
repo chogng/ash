@@ -6,7 +6,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// Only reuse the parse of the exact current bytes. File timestamps cannot
+// distinguish rapid edits, and the separate Hooks file can change independently.
+#[derive(Default)]
+pub(crate) struct DocumentCache(std::sync::Mutex<Option<(String, UserConfigDocument)>>);
+
 pub(crate) fn read_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
+    read_config(path, None)
+}
+
+fn read_config(path: &Path, cache: Option<&DocumentCache>) -> Result<DecodedDocument, ConfigError> {
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -17,12 +26,27 @@ pub(crate) fn read_document(path: &Path) -> Result<DecodedDocument, ConfigError>
         }
         Err(error) => return Err(io_error(error)),
     };
-    crate::document_migration::decode(&source).map_err(|error| {
+    if let Some(cache) = cache
+        && let Some((previous, document)) = cache.0.lock().unwrap().as_ref()
+        && previous == &source
+    {
+        return Ok(DecodedDocument {
+            document: document.clone(),
+            rewrite_required: false,
+        });
+    }
+    let decoded = crate::document_migration::decode(&source).map_err(|error| {
         ConfigError(format!(
             "invalid user configuration '{}': {error}",
             path.display()
         ))
-    })
+    })?;
+    if let Some(cache) = cache
+        && !decoded.rewrite_required
+    {
+        *cache.0.lock().unwrap() = Some((source, decoded.document.clone()));
+    }
+    Ok(decoded)
 }
 
 pub(crate) fn write_document(
@@ -41,8 +65,18 @@ pub(crate) fn write_hooks(path: &Path, hooks: &HooksConfig) -> Result<(), Config
 }
 
 pub(crate) fn read_authority_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
+    read_with_cache(path, None)
+}
+
+pub(crate) fn read_with_cache(
+    path: &Path,
+    cache: Option<&DocumentCache>,
+) -> Result<DecodedDocument, ConfigError> {
     ash_async_utils::runtime::blocking(|| {
-        let mut decoded = read_document(path)?;
+        let mut decoded = match cache {
+            Some(cache) => read_config(path, Some(cache))?,
+            None => read_document(path)?,
+        };
         let hooks_path = crate::hooks::document_path(path);
         decoded.document.hooks = crate::hooks::read_document(&hooks_path, "user")?;
         Ok(decoded)

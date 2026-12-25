@@ -157,6 +157,27 @@ pub(crate) struct NativeWatcher {
     probe: tempfile::TempDir,
 }
 
+#[derive(Debug)]
+enum StartupError {
+    Timeout,
+    Failed(String),
+}
+
+impl From<String> for StartupError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl StartupError {
+    fn message(self) -> String {
+        match self {
+            Self::Timeout => "file watcher helper timed out before Ready".into(),
+            Self::Failed(message) => message,
+        }
+    }
+}
+
 enum HelperMode {
     Native,
     Polling,
@@ -226,13 +247,14 @@ impl NativeWatcher {
             },
             timeout,
         )
+        .map_err(StartupError::message)
     }
 
     fn spawn_with_sink(
         mut command: Command,
         send: impl Fn(notify::Result<Event>) + Send + 'static,
         timeout: Duration,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, StartupError> {
         // The parent owns probe cleanup even when the helper must be killed inside an OS call.
         let probe = tempfile::Builder::new()
             .prefix("ash-native-watch-")
@@ -252,6 +274,9 @@ impl NativeWatcher {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| error.to_string())?;
+        // Command retains its configured stdin for reuse. Close that copy of
+        // the peer now so an early helper exit produces EOF before Ready.
+        drop(command);
         let pending: Pending = Arc::default();
         let (ready, started) = mpsc::channel();
         pending.lock().unwrap().insert(0, ready);
@@ -292,7 +317,12 @@ impl NativeWatcher {
         );
         started
             .recv_timeout(START_TIMEOUT)
-            .map_err(|_| "native watcher did not initialize".to_string())??;
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => StartupError::Timeout,
+                mpsc::RecvTimeoutError::Disconnected => {
+                    StartupError::Failed("file watcher reader exited before Ready".into())
+                }
+            })??;
         Ok(watcher)
     }
 

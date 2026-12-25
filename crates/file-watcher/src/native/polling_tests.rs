@@ -108,3 +108,38 @@ async fn sharing_a_scan_notifies_early_and_late_subscribers_once_and_keeps_the_s
     drop((third, second));
     assert!(scan.upgrade().is_none());
 }
+
+#[test]
+fn stalled_launch_is_replaced_before_registering_roots() {
+    let listeners = Arc::default();
+    let mut launches = 0;
+    let mut helper = start_helper(&listeners, || {
+        launches += 1;
+        if launches == 1 {
+            let mut command = Command::new("/bin/sleep");
+            command.arg("30");
+            Ok(command)
+        } else {
+            helper_command(HelperMode::Polling)
+        }
+    })
+    .unwrap();
+    assert_eq!(launches, 2);
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let roots = Roots::from([(root, (RecursiveMode::Recursive, true))]);
+    helper
+        .apply_polling(&roots, &BTreeSet::new(), Duration::from_millis(100))
+        .unwrap();
+}
+
+#[test]
+fn failed_launch_without_timeout_is_not_retried() {
+    let mut launches = 0;
+    let result = start_helper(&Arc::default(), || {
+        launches += 1;
+        Ok(Command::new("/usr/bin/false"))
+    });
+    assert!(result.is_err());
+    assert_eq!(launches, 1);
+}

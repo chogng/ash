@@ -2336,6 +2336,31 @@ async fn changes_committed_by_another_connection_publish_to_local_subscribers() 
     remove_config_files(&path);
 }
 
+#[test]
+fn cached_config_parse_observes_same_length_edits_and_invalid_toml() {
+    let path = config_path("cached-config-edit");
+    let store = ConfigStore::open(&path).unwrap();
+    let file = store.config_path();
+    let source = std::fs::read_to_string(file).unwrap();
+    let modified = std::fs::metadata(file).unwrap().modified().unwrap();
+    let initial = store.read_snapshot().unwrap();
+    assert_eq!(store.read_snapshot().unwrap().revision, initial.revision);
+    let invalid = source.replacen("=", "!", 1);
+    assert_ne!(source, invalid);
+    std::fs::write(file, invalid).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+    assert!(store.read_snapshot().is_err());
+    std::fs::write(file, source).unwrap();
+    assert_eq!(store.read_snapshot().unwrap().revision, initial.revision);
+    drop(store);
+    remove_config_files(&path);
+}
+
 #[tokio::test]
 async fn valid_external_toml_edits_advance_revision_and_publish() {
     let path = config_path("external-toml-edit");
@@ -2694,6 +2719,7 @@ async fn standalone_hook_edits_publish_without_rewriting_user_settings() {
     crate::store_file::write_hooks(&hooks_path, &hooks).unwrap();
     let store = ConfigStore::open_with_paths(tmp.join("state.sqlite3"), &path).unwrap();
     assert_eq!(store.hooks_path(), hooks_path);
+    assert_eq!(store.read_snapshot().unwrap().values.hooks, hooks);
     assert_eq!(
         store.committed_snapshot().values.hooks.hooks[&hook.id],
         hook
@@ -2707,6 +2733,7 @@ async fn standalone_hook_edits_publish_without_rewriting_user_settings() {
         .unwrap();
     assert_eq!(change.revision, ConfigRevision::INITIAL.next());
     assert!(store.committed_snapshot().values.hooks.hooks.is_empty());
+    assert!(store.read_snapshot().unwrap().values.hooks.hooks.is_empty());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
     drop(store);
     std::fs::remove_dir_all(tmp).unwrap();

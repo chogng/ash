@@ -111,12 +111,7 @@ impl PollingLease {
         }
         let listeners = Arc::new(Mutex::new(Listeners::default()));
         listeners.lock().unwrap().attach(&listener);
-        let sinks = Arc::clone(&listeners);
-        let mut helper = NativeWatcher::spawn_with_sink(
-            helper_command(HelperMode::Polling)?,
-            move |event| sinks.lock().unwrap().dispatch(event),
-            REGISTER_TIMEOUT,
-        )?;
+        let mut helper = start_helper(&listeners, || helper_command(HelperMode::Polling))?;
         helper.apply_polling(roots, &BTreeSet::new(), interval)?;
         let scan = Arc::new(SharedScan {
             slot: Arc::clone(&slot),
@@ -126,6 +121,31 @@ impl PollingLease {
         *current = Arc::downgrade(&scan);
         Ok(Self { scan, listener })
     }
+}
+
+// Polling is also the last fallback when FSEvents is unavailable. A stalled
+// launch is safe to retry only before sending roots. The failed helper has
+// already been killed and joined, and the slot lock keeps concurrent leases together.
+fn start_helper(
+    listeners: &Arc<Mutex<Listeners>>,
+    mut command: impl FnMut() -> Result<Command, String>,
+) -> Result<NativeWatcher, String> {
+    let mut start = || {
+        let sinks = Arc::clone(listeners);
+        NativeWatcher::spawn_with_sink(
+            command()?,
+            move |event| sinks.lock().unwrap().dispatch(event),
+            REGISTER_TIMEOUT,
+        )
+    };
+    match start() {
+        Err(StartupError::Timeout) => {
+            log::warn!("polling watcher timed out before Ready; restarting helper once");
+            start()
+        }
+        result => result,
+    }
+    .map_err(StartupError::message)
 }
 
 /// Runs the private macOS polling helper; it loads no product state or credentials.

@@ -3917,9 +3917,15 @@ async fn watch_worktree_metadata(
     .map(|(path, recursive)| WatchPath { path, recursive })
     .collect();
     let Some((watcher, subscriber, registration, receiver)) = tokio::task::block_in_place(|| {
-        let watcher = Arc::new(FileWatcher::new().ok()?);
+        let watcher = FileWatcher::new()
+            .inspect_err(|error| log::warn!("Git worktree watcher failed: {error}"))
+            .ok()?;
+        let watcher = Arc::new(watcher);
         let (subscriber, receiver) = watcher.add_subscriber();
-        let registration = subscriber.register_paths(paths).ok()?;
+        let registration = subscriber
+            .register_paths(paths)
+            .inspect_err(|error| log::warn!("Git worktree subscription failed: {error}"))
+            .ok()?;
         Some((watcher, subscriber, registration, receiver))
     }) else {
         return;
@@ -4191,7 +4197,8 @@ async fn watch_git(
                 git_runtime.identity.common_dir().to_path_buf(),
             ],
         )
-    }) else {
+    })
+    .inspect_err(|error| log::warn!("Git status watcher failed: {error}")) else {
         return;
     };
     let file_watcher = Arc::new(file_watcher);
@@ -4199,6 +4206,7 @@ async fn watch_git(
     let mut watched_paths = git_runtime.watched_paths();
     let Ok(mut registration) =
         tokio::task::block_in_place(|| subscriber.register_paths(watched_paths.clone()))
+            .inspect_err(|error| log::warn!("Git status subscription failed: {error}"))
     else {
         return;
     };

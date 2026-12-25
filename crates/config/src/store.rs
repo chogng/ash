@@ -40,6 +40,7 @@ pub struct ConfigStore {
     database_path: PathBuf,
     config_path: PathBuf,
     connection: ash_sqlite::Database,
+    document_cache: crate::store_file::DocumentCache,
     subscribers: Arc<ChangeSubscribers>,
     committed: Arc<watch::Sender<ResolvedConfigSnapshot>>,
     monitor_shutdown: Option<Sender<()>>,
@@ -144,7 +145,7 @@ impl ConfigStore {
                 },
             )
             .await?;
-            let authority = synchronize_authority(&mut connection, &config_path).await?;
+            let authority = synchronize_authority(&mut connection, &config_path, None).await?;
             drop(connection);
             let subscribers = ChangeSubscribers::new();
             let (committed, _) = watch::channel(authority.snapshot());
@@ -165,6 +166,7 @@ impl ConfigStore {
                 database_path,
                 config_path,
                 connection: db,
+                document_cache: Default::default(),
                 subscribers,
                 committed,
                 monitor_shutdown: Some(monitor_shutdown),
@@ -180,7 +182,12 @@ impl ConfigStore {
 
     pub async fn read_snapshot_async(&self) -> Result<ResolvedConfigSnapshot, ConfigError> {
         let mut connection = self.connection.lock().await;
-        let authority = synchronize_authority(&mut connection, &self.config_path).await?;
+        let authority = synchronize_authority(
+            &mut connection,
+            &self.config_path,
+            Some(&self.document_cache),
+        )
+        .await?;
         drop(connection);
         let snapshot = authority.snapshot();
         self.publish_snapshot(snapshot.clone());
@@ -363,13 +370,14 @@ pub(crate) async fn reconcile_external_snapshot(
     connection: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<ResolvedConfigSnapshot, ConfigError> {
-    let authority = synchronize_authority(connection, config_path).await?;
+    let authority = synchronize_authority(connection, config_path, None).await?;
     Ok(authority.snapshot())
 }
 
 async fn synchronize_authority(
     connection: &mut SqliteConnection,
     config_path: &Path,
+    cache: Option<&crate::store_file::DocumentCache>,
 ) -> Result<ConfigAuthority, ConfigError> {
     let has_pending: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM config_pending_command)")
@@ -377,7 +385,7 @@ async fn synchronize_authority(
             .await
             .map_err(sql_error)?;
     if !has_pending {
-        let observed = read_authority(connection, config_path).await?;
+        let observed = read_authority(connection, config_path, cache).await?;
         if !observed.content_changed
             && !observed.rewrite_required
             && !observed.digest_upgrade_required
@@ -402,7 +410,7 @@ async fn reconcile_authority(
         content_changed,
         digest_upgrade_required,
         rewrite_required,
-    } = read_authority(transaction, config_path).await?;
+    } = read_authority(transaction, config_path, None).await?;
     if rewrite_required {
         crate::store_file::write_document(config_path, &authority.document)?;
     }
@@ -512,6 +520,7 @@ async fn finish_pending(
 async fn read_authority(
     connection: &mut SqliteConnection,
     config_path: &Path,
+    cache: Option<&crate::store_file::DocumentCache>,
 ) -> Result<ObservedAuthority, ConfigError> {
     let metadata = sqlx::query_as::<_, (u32, i64, i64, String)>(
         "SELECT document_schema_version, revision, generation, content_digest
@@ -527,14 +536,17 @@ async fn read_authority(
             metadata.0
         )));
     }
-    let decoded = crate::store_file::read_authority_document(config_path)?;
+    let decoded = crate::store_file::read_with_cache(config_path, cache)?;
     let content_digest = crate::store_file::document_digest(&decoded.document)?;
+    let digest_upgrade_required = crate::store_file::is_legacy_digest(&metadata.3);
+    let content_changed = if digest_upgrade_required {
+        !crate::store_file::document_matches_digest(&decoded.document, &metadata.3)?
+    } else {
+        content_digest != metadata.3
+    };
     Ok(ObservedAuthority {
-        content_changed: !crate::store_file::document_matches_digest(
-            &decoded.document,
-            &metadata.3,
-        )?,
-        digest_upgrade_required: crate::store_file::is_legacy_digest(&metadata.3),
+        content_changed,
+        digest_upgrade_required,
         rewrite_required: decoded.rewrite_required,
         authority: ConfigAuthority {
             schema_version: metadata.0,

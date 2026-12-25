@@ -109,7 +109,7 @@ async fn stalled_extension_packages_queries_leave_state_changes_available() {
                 prepared.scope,
                 cancellation.token(),
                 lane,
-                Box::new(move |_| {
+                Box::new(move |_, _slot| {
                     Box::pin(async move {
                         started.send(()).unwrap();
                         tokio::task::block_in_place(|| {
@@ -192,7 +192,7 @@ async fn stalled_language_requests_leave_syntax_edits_and_highlighting_available
                 None,
                 cancellation.token(),
                 lane,
-                Box::new(move |_| {
+                Box::new(move |_, _slot| {
                     Box::pin(async move {
                         started.send(()).unwrap();
                         tokio::task::block_in_place(|| {
@@ -1317,6 +1317,37 @@ async fn network_requests_require_connection_initialization() {
         );
         requests.finish().await.unwrap();
     };
+    server.close_connection(connection).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_can_replace_a_request_as_soon_as_delivery_begins() {
+    let server = Arc::new(server().await);
+    let mut connection = server.product_host_connection();
+    crate::tests::initialize(&server, &mut connection).await;
+    let mut dispatcher = RequestDispatcher::start(server.executor()).unwrap();
+    dispatcher.handle.ordinary = Arc::new(tokio::sync::Semaphore::new(1));
+    let (started, delivery) = tokio::sync::oneshot::channel();
+    let (release, held) = tokio::sync::oneshot::channel();
+    dispatcher
+        .dispatch(
+            Arc::clone(&server),
+            &connection,
+            json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}).to_string(),
+            move |response| async move {
+                started.send(response).unwrap();
+                held.await.unwrap();
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+    let response = delivery.await.unwrap();
+    assert!(serde_json::from_str::<Value>(&response).unwrap()["result"].is_object());
+    assert!(dispatcher.reserve(RequestLane::Interactive).is_ok());
+    assert!(!dispatcher.tasks.is_empty());
+    release.send(()).unwrap();
+    dispatcher.finish().await.unwrap();
     server.close_connection(connection).await;
 }
 
