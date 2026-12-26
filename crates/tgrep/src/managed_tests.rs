@@ -312,7 +312,7 @@ fn operation(client: &Session, method: &str, request: Value) -> Value {
     let deadline = Instant::now() + super::super::TIMEOUT;
     let mut op = client.prepare(method, request).unwrap();
     client.submit(&mut op, &token, deadline).unwrap();
-    client.finish(&op, &token, deadline).unwrap()
+    client.finish(op, &token, deadline).unwrap()
 }
 
 #[test]
@@ -463,7 +463,7 @@ fn managed_operations_replay_the_same_persisted_intent_after_a_lost_response() {
     op.id = None;
     let replay = client.submit(&mut op, &token, deadline).unwrap();
     assert_eq!(first["id"], replay["id"]);
-    client.finish(&op, &token, deadline).unwrap();
+    client.finish(op, &token, deadline).unwrap();
     assert_eq!(search(&session, "before_marker").matches.len(), 1);
     assert_eq!(
         client.rpc("status", json!({}), &token, deadline).unwrap()["status"]["leases"],
@@ -734,6 +734,79 @@ fn managed_filenames_and_cancelled_waiters_do_not_wait_for_blocked_content() {
 }
 
 #[test]
+fn managed_catalog_contention_retries_only_an_uncommitted_attach_on_the_same_view() {
+    let (root, index, first) = fixture();
+    assert_eq!(search(&first, "before_marker").matches.len(), 1);
+    let token = CancellationSource::new().token();
+    let second = SearchSession::open(
+        Executable::resolve(&InstallContext::current()).unwrap(),
+        root.path(),
+        index.path(),
+        &token,
+    )
+    .unwrap();
+    let client = client(&second);
+    let deadline = Instant::now() + super::super::TIMEOUT;
+    let mut op = client.pending.lock().unwrap().clone().unwrap();
+    let mut receipt = client.inspect(&op, &token, deadline).unwrap();
+    assert_eq!(search(&second, "before_marker").matches.len(), 1);
+
+    // Model recovery after acknowledging a failed attach with a registered lease.
+    // The daemon has retired the token, so only the journal can supply its result.
+    receipt["state"] = json!("failed");
+    receipt["result"] = Value::Null;
+    receipt["committed_state"] = json!("not-committed");
+    receipt["error"] = json!({
+        "category":"busy", "reason_code":"catalog-io", "retryable":true,
+        "committed_state":"not-committed", "detail":"database is locked"
+    });
+    assert!(op.can_retry_attach(&receipt));
+    for (field, value) in [
+        ("cancelled", json!(true)),
+        ("committed_state", json!("unknown")),
+        ("committed_state", json!("committed")),
+        ("kind", json!("refresh")),
+        ("state", json!("preparing")),
+    ] {
+        let mut other = receipt.clone();
+        other[field] = value;
+        assert!(!op.can_retry_attach(&other));
+    }
+    for (field, value) in [
+        ("retryable", json!(false)),
+        ("reason_code", json!("view-work-active")),
+        ("committed_state", json!("unknown")),
+    ] {
+        let mut other = receipt.clone();
+        other["error"][field] = value;
+        assert!(!op.can_retry_attach(&other));
+    }
+    let mut stale = op.clone();
+    stale.envelope["request"]["accept_current"]["version"] = json!(0);
+    assert!(
+        !client
+            .same_attach_target(&stale, &receipt, &token, deadline)
+            .unwrap()
+    );
+
+    let path = client.journal.join(format!("{}.result.json", op.sequence));
+    persist(&path, &receipt).unwrap();
+    op.attempt = MAX_ATTACH_ATTEMPTS;
+    assert!(!op.can_retry_attach(&receipt));
+    op.attempt -= 1;
+    *client.pending.lock().unwrap() = Some(op);
+    let before = client.sequence.load(Ordering::Relaxed);
+    assert_eq!(search(&second, "before_marker").matches.len(), 1);
+    assert_eq!(client.sequence.load(Ordering::Relaxed), before + 1);
+    assert!(client.pending.lock().unwrap().is_none());
+    assert!(!path.exists());
+    assert_eq!(
+        client.rpc("status", json!({}), &token, deadline).unwrap()["status"]["leases"],
+        2
+    );
+}
+
+#[test]
 fn managed_pending_intent_and_lost_acknowledgment_resume_without_a_new_token() {
     let (_root, _index, session) = fixture();
     let token = CancellationSource::new().token();
@@ -881,7 +954,9 @@ fn managed_glob_and_content_share_a_registration_and_observe_creation() {
         session.file_fuzzy("new", 10, &token).unwrap().matches.len(),
         1
     );
-    assert_eq!(read().total_matches, 2);
+    let after_hint = read();
+    assert_eq!(after_hint.total_matches, 2);
+    assert!(after_hint.paths.contains(&PathBuf::from("new.rs")));
     assert_eq!(search(&session, "changed_marker").matches.len(), 1);
     assert_eq!(read().total_matches, 2);
 }

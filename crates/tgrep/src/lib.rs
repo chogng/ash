@@ -1074,13 +1074,22 @@ impl Session {
     ) -> Result<Option<ash_file_search::GlobResult>, Error> {
         validate_relative(&query.scope)?;
         let deadline = Instant::now() + TIMEOUT;
-        self.synchronize_files(cancellation, deadline)?;
-        let mut response = self.rpc(
-            "files/glob",
-            serde_json::to_value(query)?,
-            cancellation,
-            deadline,
-        )?;
+        let read = || {
+            check(cancellation, deadline)?;
+            self.synchronize_files(cancellation, deadline)?;
+            self.rpc(
+                "files/glob",
+                serde_json::to_value(query)?,
+                cancellation,
+                deadline,
+            )
+        };
+        // A delayed watcher event can invalidate the snapshot after a path hint.
+        // Reconcile once more, leaving sustained churn to the caller's live scan.
+        let mut response = match read() {
+            Err(Error::NotReady(_)) => read()?,
+            result => result?,
+        };
         let value = response
             .get_mut("result")
             .ok_or_else(|| failed("missing glob result"))?

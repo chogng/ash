@@ -151,6 +151,22 @@ struct Operation {
     method: String,
     envelope: Value,
     id: Option<String>,
+    attempt: u8,
+}
+
+const MAX_ATTACH_ATTEMPTS: u8 = 4;
+
+impl Operation {
+    fn can_retry_attach(&self, receipt: &Value) -> bool {
+        self.method == "views.attach"
+            && self.attempt < MAX_ATTACH_ATTEMPTS
+            && receipt["kind"] == "attach"
+            && receipt["state"] == "failed"
+            && receipt["cancelled"] == false
+            && receipt["committed_state"] == "not-committed"
+            && serde_json::from_value::<ManagementError>(receipt["error"].clone())
+                .is_ok_and(|error| error.is_catalog_contention())
+    }
 }
 
 // Only the generation is stable for a view version. Readiness, membership and
@@ -288,17 +304,7 @@ impl Session {
             cancellation,
             deadline,
         )?;
-        let current =
-            match self
-                .process
-                .rpc("lookup", json!({"root":self.root}), cancellation, deadline)
-            {
-                Ok(current) => Some(current),
-                Err(Error::Management(error)) if error.reason_code == "worktree-not-attached" => {
-                    None
-                }
-                Err(error) => return Err(error),
-            };
+        let current = self.attached_root(cancellation, deadline)?;
         let acceptance = current
             .as_ref()
             .filter(|current| current["active"] == true)
@@ -309,11 +315,9 @@ impl Session {
         let mut operation = self.prepare("views.attach", request)?;
         // Keep intent available to cancellation cleanup before any RPC can commit it.
         *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(operation.clone());
-        let receipt = self.submit(&mut operation, cancellation, deadline)?;
-        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(operation.clone());
-        let mut receipt = receipt;
         loop {
-            check(cancellation, deadline)?;
+            let receipt = self.next_receipt(&mut operation, cancellation, deadline)?;
+            self.terminal_error(&receipt)?;
             if let Some(view) = receipt["progress"]["view"]
                 .as_str()
                 .or_else(|| receipt["result"]["current"]["id"].as_str())
@@ -328,9 +332,28 @@ impl Session {
                     Err(error) => return Err(error),
                 }
             }
-            self.terminal_error(&receipt)?;
             std::thread::sleep(Duration::from_millis(25));
-            receipt = self.inspect(&operation, cancellation, deadline)?;
+        }
+    }
+    fn attached_root(
+        &self,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Option<Value>, Error> {
+        match self
+            .process
+            .rpc("lookup", json!({"root":self.root}), cancellation, deadline)
+        {
+            Ok(current) => Ok(Some(current)),
+            Err(Error::Management(error))
+                if error.category == Category::Busy
+                    && error.reason_code == "worktree-not-attached"
+                    && error.retryable
+                    && error.committed_state == Commitment::NotCommitted =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
         }
     }
     fn owner(&self) -> Result<String, Error> {
@@ -354,6 +377,7 @@ impl Session {
             method: method.into(),
             envelope,
             id: None,
+            attempt: 1,
         })
     }
     fn validate_receipt(&self, op: &Operation, receipt: &Value) -> Result<(), Error> {
@@ -424,61 +448,149 @@ impl Session {
         }
         Ok(())
     }
-    fn finish(
+    fn same_attach_target(
         &self,
         op: &Operation,
+        receipt: &Value,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<bool, Error> {
+        let request = &op.envelope["request"];
+        let accepted = &request["accept_current"];
+        let progress = &receipt["progress"];
+        let Some(current) = self.attached_root(cancellation, deadline)? else {
+            return Ok(accepted.is_null()
+                && self.view.get().is_none()
+                && progress["view"].is_null());
+        };
+        if current["active"] != true
+            || current["generation"]["profile"] != request["profile"]
+            || self.view.get().is_some_and(|id| current["view"] != *id)
+            || (!progress["view"].is_null() && current["view"] != progress["view"])
+        {
+            return Ok(false);
+        }
+        if !accepted.is_null() {
+            return Ok(
+                current["view"] == accepted["view"] && current["version"] == accepted["version"]
+            );
+        }
+        // An initial attach can leave a lease on a pending, uncommitted view.
+        let view = self.process.rpc(
+            "views.recover",
+            json!({"id":current["view"]}),
+            cancellation,
+            deadline,
+        )?;
+        Ok(view["version"] == 1
+            && view["committed"] == false
+            && view["active"] == true
+            && view["pending"]["commit"] == request["revision"])
+    }
+    fn next_receipt(
+        &self,
+        op: &mut Operation,
         cancellation: &CancellationToken,
         deadline: Instant,
     ) -> Result<Value, Error> {
         loop {
             check(cancellation, deadline)?;
-            let result_path = self.journal.join(format!("{}.result.json", op.sequence));
-            let receipt = match std::fs::read(&result_path) {
-                Ok(bytes) => {
-                    let receipt = serde_json::from_slice(&bytes)?;
-                    self.validate_receipt(op, &receipt)?;
-                    receipt
+            let receipt = if op.id.is_none() {
+                // Lost submission responses must replay the original persisted token.
+                let receipt = self.submit(op, cancellation, deadline)?;
+                *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(op.clone());
+                receipt
+            } else {
+                match std::fs::read(self.journal.join(format!("{}.result.json", op.sequence))) {
+                    Ok(bytes) => {
+                        let receipt = serde_json::from_slice(&bytes)?;
+                        self.validate_receipt(op, &receipt)?;
+                        receipt
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        self.inspect(op, cancellation, deadline)?
+                    }
+                    Err(error) => return Err(error.into()),
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    self.inspect(op, cancellation, deadline)?
-                }
-                Err(error) => return Err(error.into()),
             };
+            if !op.can_retry_attach(&receipt)
+                || !self.same_attach_target(op, &receipt, cancellation, deadline)?
+            {
+                return Ok(receipt);
+            }
+
+            // A failed token always replays its terminal receipt. Keep the old
+            // journal recoverable until the identical intent has a new token.
+            self.acknowledge(op, &receipt, cancellation, deadline)?;
+            std::thread::sleep(
+                Duration::from_millis(25).min(deadline.saturating_duration_since(Instant::now())),
+            );
+            check(cancellation, deadline)?;
+            let mut next = self.prepare(&op.method, op.envelope["request"].clone())?;
+            next.attempt = op.attempt + 1;
+            *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(next.clone());
+            self.remove_journal(op);
+            *op = next;
+        }
+    }
+    fn acknowledge(
+        &self,
+        op: &Operation,
+        receipt: &Value,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        let result_path = self.journal.join(format!("{}.result.json", op.sequence));
+        if !result_path.exists() {
+            persist(&result_path, receipt)?;
+        }
+        loop {
+            check(cancellation, deadline)?;
+            match self.process.rpc(
+                "operations.acknowledge",
+                json!({"scope":self.owner()?,"through":op.sequence}),
+                cancellation,
+                deadline,
+            ) {
+                // Terminal publication precedes release of the worker's result guard.
+                // Retry only this explicit, uncommitted acknowledgment contention.
+                Err(Error::Management(error))
+                    if error.category == Category::Busy
+                        && error.retryable
+                        && error.committed_state == Commitment::NotCommitted
+                        && matches!(
+                            error.reason_code.as_str(),
+                            "operation-result-still-in-use"
+                                | "operation-still-protects-preparation"
+                        ) =>
+                {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                result => {
+                    result?;
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn remove_journal(&self, op: &Operation) {
+        let _ = std::fs::remove_file(self.journal.join(format!("{}.request.json", op.sequence)));
+        let _ = std::fs::remove_file(self.journal.join(format!("{}.result.json", op.sequence)));
+    }
+    fn finish(
+        &self,
+        mut op: Operation,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Value, Error> {
+        loop {
+            let receipt = self.next_receipt(&mut op, cancellation, deadline)?;
             if matches!(
                 receipt["state"].as_str(),
                 Some("completed" | "failed" | "cancelled")
             ) {
-                if !result_path.exists() {
-                    persist(&result_path, &receipt)?;
-                }
-                loop {
-                    check(cancellation, deadline)?;
-                    match self.process.rpc(
-                        "operations.acknowledge",
-                        json!({"scope":self.owner()?,"through":op.sequence}),
-                        cancellation,
-                        deadline,
-                    ) {
-                        // Terminal publication precedes release of the worker's result guard.
-                        // Retry only this explicit, uncommitted acknowledgment contention.
-                        Err(Error::Management(error))
-                            if error.category == Category::Busy
-                                && error.retryable
-                                && error.committed_state == Commitment::NotCommitted
-                                && matches!(
-                                    error.reason_code.as_str(),
-                                    "operation-result-still-in-use"
-                                        | "operation-still-protects-preparation"
-                                ) =>
-                        {
-                            std::thread::sleep(Duration::from_millis(25));
-                        }
-                        result => {
-                            result?;
-                            break;
-                        }
-                    }
-                }
+                self.acknowledge(&op, &receipt, cancellation, deadline)?;
                 let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                 if pending
                     .as_ref()
@@ -487,10 +599,7 @@ impl Session {
                     pending.take();
                 }
                 drop(pending);
-                let _ = std::fs::remove_file(
-                    self.journal.join(format!("{}.request.json", op.sequence)),
-                );
-                let _ = std::fs::remove_file(result_path);
+                self.remove_journal(&op);
                 self.terminal_error(&receipt)?;
                 return Ok(receipt["result"].clone());
             }
@@ -507,18 +616,8 @@ impl Session {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        if let Some(mut operation) = operation {
-            if operation.id.is_none() {
-                // A lost submission response may mean either no commit or accepted work.
-                // Replaying this exact persisted token handles both cases in the engine.
-                self.submit(&mut operation, cancellation, deadline)?;
-                *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(operation.clone());
-            }
-            self.finish(&operation, cancellation, deadline)?;
-            self.pending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
+        if let Some(operation) = operation {
+            self.finish(operation, cancellation, deadline)?;
         }
         Ok(())
     }
@@ -760,15 +859,9 @@ impl Session {
                 json!({"view":pin["view"],"expected_version":pin["version"],"owner":self.owner()?,"allocation_version":allocation}),
             )
         };
-        let mut operation = self.prepare(method, request)?;
+        let operation = self.prepare(method, request)?;
         *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(operation.clone());
-        self.submit(&mut operation, cancellation, deadline)?;
-        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(operation.clone());
-        self.finish(&operation, cancellation, deadline)?;
-        self.pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        self.finish(operation, cancellation, deadline)?;
         Ok(())
     }
     pub(super) fn close(

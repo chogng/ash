@@ -295,6 +295,98 @@ fn shared_rpc_validates_response_instances_ids_and_null_id_errors() {
 }
 
 #[test]
+fn glob_refreshes_intervening_path_hints_before_one_snapshot_retry() {
+    use std::net::TcpListener;
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    let mut server = Server::start(&executable, root.path(), index.path(), &token).unwrap();
+    let Protocol::Directory(info) = &server.protocol else {
+        panic!("expected a standalone directory");
+    };
+    let instance = info.instance.clone();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    server.address = listener.local_addr().unwrap();
+    let session = crate::Session {
+        executable,
+        root: dunce::simplified(root.path()).to_owned(),
+        process: Arc::new(server),
+        registration: crate::Registration::Directory,
+        changed: Mutex::default(),
+        initial_content_ready: false.into(),
+    };
+    let query = ash_file_search::GlobQuery {
+        scope: Default::default(),
+        include_patterns: vec!["**/*.rs".into()],
+        exclude_patterns: vec![],
+        required_pattern: None,
+        max_results: 1,
+    };
+    let changed = json!({"error":{"code":-32002,"message":"snapshot invalidated"}});
+    // The first read races a write. The next pair never gets a stable snapshot.
+    let replies = [
+        ("files/glob", changed.clone()),
+        (
+            "files/refresh",
+            json!({"result":{"files_ready":true,"processed_epoch":1}}),
+        ),
+        (
+            "files/glob",
+            json!({"result":{"result":{"paths":["late.rs"],"total_matches":1}}}),
+        ),
+        ("files/glob", changed.clone()),
+        ("files/glob", changed),
+    ];
+    thread::scope(|scope| {
+        let reader = scope.spawn(|| {
+            let result = session.file_glob(&query, &token).unwrap().unwrap();
+            assert_eq!(result.paths, [Path::new("late.rs")]);
+            assert!(matches!(
+                session.file_glob(&query, &token),
+                Err(Error::NotReady(_))
+            ));
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        for (index, (method, mut reply)) in replies.into_iter().enumerate() {
+            let (socket, _) = loop {
+                match listener.accept() {
+                    Ok(pair) => break pair,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            !reader.is_finished() && Instant::now() < deadline,
+                            "missing {method}"
+                        );
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut stream = BufReader::new(socket);
+            let mut line = String::new();
+            stream.read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["method"], method);
+            if index == 0 {
+                session.paths_changed(&[session.root.join("late.rs")]);
+            } else if method == "files/refresh" {
+                assert_eq!(request["params"]["changed"], json!(["late.rs"]));
+            }
+            reply["jsonrpc"] = json!("2.0");
+            reply["id"] = json!(1);
+            reply["instance"] = json!(instance);
+            writeln!(stream.get_mut(), "{reply}").unwrap();
+        }
+        drop(listener);
+    });
+}
+
+#[test]
 fn managed_protocol_authenticates_and_rejects_wrong_identity_and_untyped_errors() {
     use std::net::TcpListener;
     let root = tempfile::tempdir().unwrap();
