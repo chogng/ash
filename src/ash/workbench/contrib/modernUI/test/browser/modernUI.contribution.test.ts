@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { h } from '../../../../../base/browser/dom.js';
+import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import type { INativeHostApi } from '../../../../../platform/native/common/nativeHost.js';
 import type { AuxiliaryWindowOpenOptions, IAuxiliaryWindow, IAuxiliaryWindowService as IAuxiliaryWindowServiceContract } from '../../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import type { WorkbenchLayoutStyle } from '../../../../common/configuration.js';
 import type { Position as PanelPosition, IWorkbenchLayoutService as IWorkbenchLayoutServiceContract } from '../../../../services/layout/browser/layoutService.js';
@@ -244,16 +247,14 @@ test('frosted glass prioritizes live GPU updates and respects theme and transpar
 	assert.equal(root.classList.contains('ash-frosted-glass'), false);
 });
 
-test('window material follows the docked frame, theme, zoom and accessibility and ignores stale replies', async () => {
+async function createWindowMaterialFixture(store: DisposableStore, setWindowMaterial: INativeHostApi['setWindowMaterial']) {
 	const { WindowMaterialContribution } = await import('../../electron-browser/windowMaterial.contribution.js');
 	const { ContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
 	const { AccessibilityService } = await import('../../../../../platform/accessibility/browser/accessibilityService.js');
-	const { highContrastDarkColorTheme, lightColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
+	const { lightColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
 	const { SessionsConfiguration } = await import('../../../../services/sessions/common/configuration.js');
-	const { DeferredPromise } = await import('../../../../../base/common/async.js');
-	const { toDisposable } = await import('../../../../../base/common/lifecycle.js');
 	const dom = new JSDOM('<main><div data-window-material-sidebar></div></main>');
-	using lifetime = toDisposable(() => dom.window.close());
+	store.add(toDisposable(() => dom.window.close()));
 	const doc = dom.window.document;
 	const root = doc.querySelector('main')!;
 	const frame = root.firstElementChild!;
@@ -267,29 +268,35 @@ test('window material follows the docked frame, theme, zoom and accessibility an
 			disconnect(): void { resize = undefined; }
 		}
 	});
-	using config = new WorkbenchConfigurationService();
-	using layout = new TestWorkbenchLayoutService(root);
-	using themes = new TestThemeService(lightColorTheme);
-	using contexts = new ContextKeyService();
-	using accessibility = new AccessibilityService({ root, contextKeyService: contexts, configurationService: config });
-	using log = new NullLoggerService();
-	using zoom = new Emitter<number>();
+	const config = store.add(new WorkbenchConfigurationService());
+	const layout = store.add(new TestWorkbenchLayoutService(root));
+	const themes = store.add(new TestThemeService(lightColorTheme));
+	const contexts = store.add(new ContextKeyService());
+	const accessibility = store.add(new AccessibilityService({ root, contextKeyService: contexts, configurationService: config }));
+	const log = store.add(new NullLoggerService());
+	const zoom = store.add(new Emitter<number>());
+	const host = { setWindowMaterial, onDidChangeZoomLevel: zoom.event };
+	const setting = SessionsConfiguration.sidebarMica;
+	const material = store.add(new WindowMaterialContribution(setting, host, layout, config, themes, accessibility, log));
+	const active = () => doc.documentElement.dataset.windowMaterial;
+	return { dom, doc, config, themes, zoom, setting, material, active, get resize() { return resize; } };
+}
+
+test('window material follows the docked frame, theme, zoom and accessibility and ignores stale replies', async () => {
+	const { highContrastDarkColorTheme, lightColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
+	const { DeferredPromise } = await import('../../../../../base/common/async.js');
+	using store = new DisposableStore();
 	const calls: unknown[] = [];
 	const first = new DeferredPromise<'appkit-sidebar'>();
-	const host = {
-		setWindowMaterial: async options => {
-			calls.push(options);
-			if (calls.length === 1) return first.p;
-			return options ? 'appkit-sidebar' : 'none';
-		},
-		onDidChangeZoomLevel: zoom.event,
-	} satisfies Pick<import('../../../../../platform/native/common/nativeHost.js').INativeHostApi, 'setWindowMaterial' | 'onDidChangeZoomLevel'>;
-	const setting = SessionsConfiguration.sidebarMica;
-	using material = new WindowMaterialContribution(setting, host, layout, config, themes, accessibility, log);
-	const active = () => doc.documentElement.dataset.windowMaterial;
+	const fixture = await createWindowMaterialFixture(store, async options => {
+		calls.push(options);
+		if (calls.length === 1) return first.p;
+		return options ? 'appkit-sidebar' : 'none';
+	});
+	const { dom, doc, config, themes, zoom, setting, material, active } = fixture;
 	assert.equal(calls.length, 0);
 	await config.updateValue(setting, true);
-	resize!(300);
+	fixture.resize!(300);
 	assert.equal(active(), undefined);
 	assert.deepEqual(calls[0], { sidebarWidth: 300, dark: false });
 	await config.updateValue(setting, false);
@@ -298,13 +305,13 @@ test('window material follows the docked frame, theme, zoom and accessibility an
 	assert.equal(active(), undefined);
 	assert.equal(calls.at(-1), null);
 	await config.updateValue(setting, true);
-	resize!(240);
+	fixture.resize!(240);
 	await Promise.resolve();
 	assert.equal(active(), 'appkit-sidebar');
 	const mutations = new dom.window.MutationObserver(() => { });
 	mutations.observe(doc.documentElement, { attributeFilter: ['data-window-material'] });
 	themes.setColorTheme(darkColorTheme);
-	resize!(280);
+	fixture.resize!(280);
 	zoom.fire(1);
 	await Promise.resolve();
 	assert.equal(mutations.takeRecords().length, 0);
@@ -314,25 +321,74 @@ test('window material follows the docked frame, theme, zoom and accessibility an
 		{ sidebarWidth: 280, dark: true },
 		{ sidebarWidth: 280, dark: true },
 	]);
-	resize!(0);
+	fixture.resize!(0);
 	assert.equal(active(), undefined);
 	assert.equal(calls.at(-1), null);
-	resize!(260);
+	fixture.resize!(260);
 	await Promise.resolve();
 	assert.equal(active(), 'appkit-sidebar');
 	themes.setColorTheme(highContrastDarkColorTheme);
 	assert.equal(active(), undefined);
 	themes.setColorTheme(lightColorTheme);
-	resize!(280);
+	fixture.resize!(280);
 	await config.updateValue('workbench.reduceTransparency', 'on');
 	assert.equal(active(), undefined);
 	assert.equal(calls.at(-1), null);
 	await config.updateValue('workbench.reduceTransparency', 'off');
-	resize!(280);
+	fixture.resize!(280);
 	await Promise.resolve();
 	assert.equal(active(), 'appkit-sidebar');
 	material.dispose();
 	assert.equal(calls.at(-1), null);
 	assert.equal(active(), undefined);
-	assert.equal(resize, undefined);
+	assert.equal(fixture.resize, undefined);
+});
+
+test('Mica stays behind the opaque sidebar until paint and a quick re-enable cancels removal', async () => {
+	using store = new DisposableStore();
+	const calls: string[] = [];
+	const fixture = await createWindowMaterialFixture(store, async options => {
+		const material = options ? 'mica' : 'none';
+		calls.push(material);
+		return material;
+	});
+	const { dom, config, setting, active, material } = fixture;
+	const frames: FrameRequestCallback[] = [];
+	dom.window.requestAnimationFrame = callback => frames.push(callback);
+	const enable = async () => {
+		await config.updateValue(setting, true);
+		fixture.resize!(300);
+		await Promise.resolve();
+	};
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		await enable();
+		assert.equal(active(), 'mica');
+		await config.updateValue(setting, false);
+		assert.equal(active(), undefined);
+		assert.deepEqual(calls, ['mica']);
+		frames.shift()!(0);
+		assert.deepEqual(calls, ['mica']);
+		await enable();
+		mock.timers.tick(1000);
+		assert.equal(active(), 'mica');
+		assert.deepEqual(calls, ['mica', 'mica']);
+
+		await config.updateValue(setting, false);
+		frames.shift()!(0);
+		mock.timers.tick(1000);
+		assert.equal(active(), undefined);
+		assert.deepEqual(calls, ['mica', 'mica', 'none']);
+
+		await enable();
+		assert.equal(active(), 'mica');
+		await config.updateValue(setting, false);
+		material.dispose();
+		assert.equal(calls.at(-1), 'none');
+		frames.shift()!(0);
+		mock.timers.tick(1000);
+		assert.deepEqual(calls.slice(3), ['mica', 'none']);
+	} finally {
+		mock.timers.reset();
+	}
 });

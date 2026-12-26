@@ -1,20 +1,25 @@
+/* SplitView paints over the conversation. Blend against the opaque theme color in both sidebar modes. */
 .ash-sessions-window {
+	--ash-sessions-sidebar-divider: var(
+		--ash-contrastBorder,
+		var(
+			--ash-sideBar-border,
+			color-mix(
+				in srgb,
+				var(--ash-foreground) 14%,
+				var(--ash-sideBar-background)
+			)
+		)
+	);
+}
+
+.ash-sessions-window .ash-workbench-sidebar {
 	--ash-sessions-sidebar-divider: var(
 		--ash-contrastBorder,
 		var(--ash-sideBar-border, var(--ash-border))
 	);
-}
-
-/* SplitView paints over the conversation, so blend against the sidebar's opaque theme color here. */
-html[data-window-material] .ash-sessions-window {
-	--ash-sessions-sidebar-divider: var(
-		--ash-contrastBorder,
-		color-mix(
-			in srgb,
-			var(--ash-foreground) 14%,
-			var(--ash-sideBar-background)
-		)
-	);
+	background: var(--ash-sideBar-background);
+	border-right-color: var(--ash-sessions-sidebar-divider);
 }
 
 /* Inside the sidebar the same translucent ink as the selected row follows the backdrop. */
@@ -23,11 +28,6 @@ html[data-window-material] .ash-sessions-window .ash-workbench-sidebar {
 		--ash-contrastBorder,
 		var(--ash-sidebar-selection-background)
 	);
-}
-
-.ash-sessions-window .ash-workbench-sidebar {
-	background: var(--ash-sideBar-background);
-	border-right-color: var(--ash-sessions-sidebar-divider);
 }
 
 .ash-sessions-window .ash-sessions-list-section {

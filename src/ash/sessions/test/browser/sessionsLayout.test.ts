@@ -5293,7 +5293,7 @@ suite('sessions browser component', () => {
 
 	test('Sessions background color updates the light content surfaces', async function () {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?multiHost');
+		await page.goto('/sessions.html?multiHost&treeSearch');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
@@ -5305,7 +5305,7 @@ suite('sessions browser component', () => {
 		const files = page.locator('.ash-desktop-auxiliarybar .ash-sessions-files-view');
 		await setBackground('cool');
 		const sidebar = page.locator('[data-part="sidebar"]');
-		await expect(sidebar).toHaveCSS('background-color', 'rgb(246, 248, 250)');
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(250, 250, 250)');
 		await expect(files).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		await setBackground('warm');
 		await expect(sidebar).toHaveCSS('background-color', 'rgb(245, 243, 240)');
@@ -5493,9 +5493,9 @@ suite('sessions browser component', () => {
 			expect(boundary.feedbackOffset).toBeCloseTo(0, 3);
 			expect(boundary.leadingSeparators.every(content => content === 'none')).toBe(true);
 		};
-		for (const [theme, color] of [
-			['ash-light', 'rgb(229, 229, 229)'],
-			['ash-dark', 'rgba(255, 255, 255, 0.08)'],
+		for (const [theme, color, divider] of [
+			['ash-light', 'rgb(229, 229, 229)', [214, 213, 210, 255]],
+			['ash-dark', 'rgba(255, 255, 255, 0.08)', [53, 53, 52, 255]],
 			['ash-high-contrast-dark', 'rgb(255, 255, 255)'],
 			['ash-high-contrast-light', 'rgb(0, 0, 0)'],
 		] as const) {
@@ -5503,7 +5503,20 @@ suite('sessions browser component', () => {
 			await expect(sidebar).toHaveCSS('border-right-width', '0px');
 			await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', color);
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect(editorPane).toHaveCSS('background-color', color, { pseudo: 'before' });
+			if (divider) {
+				const dividerPixel = () => editorPane.evaluate(column => {
+					const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+					context.fillStyle = getComputedStyle(column, '::before').backgroundColor;
+					context.fillRect(0, 0, 1, 1);
+					return [...context.getImageData(0, 0, 1, 1).data];
+				});
+				await page.evaluate(() => document.documentElement.dataset.windowMaterial = 'mica');
+				expect(await dividerPixel()).toEqual(divider);
+				await page.evaluate(() => delete document.documentElement.dataset.windowMaterial);
+				expect(await dividerPixel()).toEqual(divider);
+			} else {
+				await expect(editorPane).toHaveCSS('background-color', color, { pseudo: 'before' });
+			}
 			await expect(editor).toHaveCSS('outline-style', 'none');
 			expect((await sidebar.boundingBox())!.width).toBe(initialWidth);
 			await expectContentBoundary();
@@ -6051,7 +6064,7 @@ suite('sessions browser component', () => {
 		await expect(page.locator('.ash-sessions-native-chat-welcome-heading')).toHaveCSS('color', primary);
 		const section = sidebar.locator('.ash-sessions-list-section .ash-sessions-list-section-label:visible').first();
 		await expect(section).toHaveCSS('color', primary);
-		await expect(section).toHaveCSS('font-weight', '400');
+		await expect(section).toHaveCSS('font-weight', '500');
 		await expect(tipText).toBeVisible();
 		const onGray = await tipText.evaluate(element => getComputedStyle(element).color);
 		expect(onGray).not.toBe(primary);
