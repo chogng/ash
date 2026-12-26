@@ -527,6 +527,7 @@
 		"--ash-icon-paint-size",
 		"--ash-icon-select-selected-border",
 		"--ash-input-box-action-inset",
+		"--ash-input-box-text-inset",
 		"--ash-input-style-input-background",
 		"--ash-input-style-input-border",
 		"--ash-input-style-input-foreground",
